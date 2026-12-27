@@ -43,9 +43,22 @@ pub(in crate::parser) fn regex_error(
     let metachar = failure.exception.as_deref().is_some_and(|exception| {
         exception.class_name() == "X::Syntax::Regex::UnrecognizedMetachar"
     });
+    // The engine's parser says that these stop somewhere, not where.
+    let stops = failure.exception.as_deref().is_some_and(|exception| {
+        matches!(
+            exception.class_name(),
+            "X::Syntax::Regex::Unterminated" | "X::Comp::Group"
+        )
+    });
     let error = mismatch_error(&failure, written, text, home)
-        .or_else(|| metachar.then(|| super::unterminated::after_metachar(text, home))?);
+        .or_else(|| metachar.then(|| super::unterminated::after_metachar(text, home))?)
+        .or_else(|| stops.then(|| super::unterminated::refused(text, home))?);
     error.unwrap_or_else(|| {
+        // `/ /` is taken for an empty regex before its end is looked for.
+        if matches!(home, RegexHome::Slashes) && written.trim().is_empty() {
+            let after = text.get(written.len() + 1..).unwrap_or_default();
+            return PError::from_runtime(failure).or_at(after);
+        }
         let at = super::error_place::offset(&failure, written).unwrap_or(0);
         PError::from_runtime(failure).or_at(&text[at..])
     })

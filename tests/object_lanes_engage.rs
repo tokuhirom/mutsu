@@ -332,3 +332,16 @@ fn elements_nothing_shares_leave_their_containers() {
     assert!(count(kernel, "entries") >= 1, "{kernel}");
     assert_eq!(count(kernel, "bails"), 0, "{kernel}");
 }
+
+/// `.values` and its like hand out element containers on an array, which kept
+/// a `Match` off the lane as well.
+#[test]
+fn a_matchs_captures_are_listed_by_the_lane() {
+    let code = r#"
+grammar G { token TOP { <x> }; token x { \d+ } }
+sub f($/) { my $n = 0; for ^100 { $n += $/.values.elems + $/.pairs.elems }; $n }
+die unless f(G.parse("12")) == 200;
+"#;
+    let calls = outcome(code, "callmethod:match-lane");
+    assert!(calls >= 195, "only {calls} of 200 calls took the lane");
+}

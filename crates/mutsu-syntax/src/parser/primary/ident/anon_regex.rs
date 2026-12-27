@@ -78,7 +78,12 @@ pub(super) fn anon_regex_term<'a>(
     if !r.starts_with('{') {
         return Ok(None);
     }
-    let (after, pattern) = parse_raw_braced_regex_body(r)?;
+    let word = match declarator {
+        "rule" => "rule",
+        "regex" => "regex",
+        _ => "token",
+    };
+    let (after, pattern) = parse_raw_braced_regex_body(r, word, rest.trim_start())?;
     let has_sym = name.as_deref().is_some_and(names_sym);
     let mut value = anon_regex_value(input, r, after, &pattern, kind, params, has_sym)?;
     if let Some(name) = name {

@@ -26,6 +26,10 @@ pub(super) fn parameter_traits(
             {
                 return super::will_trait::complain_node(names, block);
             }
+            if let Some(role) = crate::ast::routine_trait::does_type(t) {
+                let node = super::routine_traits::does_node(names, role)?;
+                return Ok(Item::rakuast(Box::new(node)));
+            }
             let mut fields = vec![node_field(Some("name"), name_from_identifier(t))];
             if let Some((_, argument)) = pd.trait_args.iter().find(|(name, _)| name == t) {
                 fields.push(node_field(
@@ -59,6 +63,7 @@ fn is_parameter_is_trait(name: &str) -> bool {
 pub(super) fn is_parameter_trait_name(name: &str) -> bool {
     is_parameter_is_trait(name)
         || crate::ast::will_complain::is_entry(name)
+        || crate::ast::routine_trait::does_type(name).is_some()
         || (!name.starts_with("__")
             && !name.is_empty()
             && name

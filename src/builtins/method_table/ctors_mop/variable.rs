@@ -1,4 +1,4 @@
-//! `Variable`'s rows (ADR-11276 §9.195): `block` and `var` of the reflective
+//! `Variable`'s rows (ADR-11276 §9.195): `block`, `var` and `willdo` of the reflective
 //! `Variable` a variable trait handler (`trait_mod:<is>(Variable $v, ...)`)
 //! receives, which Rakudo declares on `Variable`.
 //!
@@ -28,7 +28,28 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::NONE,
         named: &[],
     },
+    MethodRow {
+        owner: "Variable",
+        name: "willdo",
+        arity: 1,
+        handler: Handler::Interp(willdo),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    },
 ];
+
+/// `Variable.willdo(&code)`: a block to add as a phaser, which calls `code`
+/// with the variable.
+// Cost: O(1).
+fn willdo(
+    _interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let code = args.first()?.clone();
+    Some(Ok(Interpreter::variable_willdo(target, code)))
+}
 
 /// `Variable.block`: the block that owns the declaration
 /// (`runtime::attach_target`), to which the handler may add phasers.

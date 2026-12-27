@@ -22,6 +22,13 @@ pub(crate) fn retypes(method: &str) -> bool {
     RETYPING.contains(&method)
 }
 
+/// Whether a call of `method` with arguments (`args` of them) may be retyped:
+/// a sort with a comparator answers a plain `Seq`.
+// Cost: O(1), a scan of ten names.
+pub(crate) fn retypes_call(method: &str, args: usize) -> bool {
+    retypes(method) && (args == 0 || method != "sort")
+}
+
 /// Whether `elem` names a native element type (`int`, `uint8`, `num`, `str`).
 fn is_native_elem(elem: &str) -> bool {
     crate::native_types::is_native_int_type(elem)

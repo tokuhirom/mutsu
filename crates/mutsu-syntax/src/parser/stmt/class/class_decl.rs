@@ -358,33 +358,13 @@ pub fn parse_bracket_arg_exprs(bracket_suffix: &str) -> Option<Vec<Expr>> {
     }
 }
 
-/// Extract the tag names from an `is export(...)` argument list, e.g.
-/// `":ALL, :FOO"` -> `["ALL", "FOO"]`. Each colonpair `:NAME` contributes its
-/// name; bare words are also accepted (`export(FOO)`).
-fn extract_export_tag_names(inner: &str) -> Vec<String> {
-    let mut tags = Vec::new();
-    for part in inner.split(',') {
-        let t = part.trim().trim_start_matches(':').trim();
-        // Take the leading identifier (drop any `<...>`/value tail).
-        let name: String = t
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if !name.is_empty() {
-            tags.push(name);
-        }
-    }
-    tags
-}
-
 /// Record the tags of one `is export` trait whose argument list (if any)
 /// starts at `after_export`: each `:TAG` of `is export(:TAG, ...)`, or
 /// `DEFAULT` for a bare `is export`. Shared by class and role declarations.
 pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) -> Result<(), PError> {
-    reject_export_value(after_export)?;
-    if let Some(inner) = after_export.strip_prefix('(') {
-        let end = inner.find(')').unwrap_or(inner.len());
-        for tag in extract_export_tag_names(&inner[..end]) {
+    if after_export.starts_with(['(', '<']) {
+        let (_, tags) = crate::parser::stmt::sub::parse_export_trait_tags(after_export)?;
+        for tag in tags {
             if !export_tags.contains(&tag) {
                 export_tags.push(tag);
             }
@@ -392,34 +372,6 @@ pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) -> Re
     }
     if export_tags.is_empty() {
         export_tags.push("DEFAULT".to_string());
-    }
-    Ok(())
-}
-
-/// Refuse a number or a string as the argument of `is export`, which takes
-/// tags. `input` follows the word `export`.
-// Cost: O(n), n = length of the argument when it opens like a literal.
-pub fn reject_export_value(input: &str) -> Result<(), PError> {
-    let Some(inner) = input.strip_prefix('(') else {
-        return Ok(());
-    };
-    if !inner.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '"' | '\'')) {
-        return Ok(());
-    }
-    if let Ok((rest, Expr::Literal(literal))) = expression(inner)
-        && rest.starts_with(')')
-    {
-        let (text, kind) = match literal.view() {
-            crate::ast::LitView::Str(text) => (text.to_string(), "Str"),
-            crate::ast::LitView::Int(n) => (n.to_string(), "Int"),
-            _ => return Ok(()),
-        };
-        return Err(PError::fatal_at(
-            format!(
-                "Invalid value '{text}' of type '{kind}' in trait 'is export'. Use a Pair or a list of Pairs, with keys as tag names."
-            ),
-            input,
-        ));
     }
     Ok(())
 }
@@ -1021,8 +973,10 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // instead of a bareword call that gobbles the block.
     super::super::simple::register_user_type(&name);
     let (rest, mut body) = {
-        let _pkg =
-            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Class,
+        );
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);

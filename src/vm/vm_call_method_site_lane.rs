@@ -65,28 +65,34 @@ impl Interpreter {
         };
         // The names this lane leaves to the full path are part of the site's
         // static verdict (`vm_method_site_static`).
-        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
-            || self.retype_receiver_needed(code, name_idx)
-        {
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip) {
             return None;
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
+        if Self::retype_needed(code, name_idx, &self.stack[base]) {
+            return None;
+        }
         if !inline_receiver_admitted(&self.stack[base])
             && !callback_range_admitted(code, name_idx, &self.stack[base])
             && !(arity == 0 && shapeless_receiver_admitted(code, name_idx, &self.stack[base]))
         {
             return None;
         }
-        self.site_lane_answer(code, ip, name_idx, arity, None)
+        let of_match = self.stack[base].is_lazy_match_value();
+        let answer = self.site_lane_answer(code, ip, name_idx, arity, None)?;
+        if of_match {
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "match-lane");
+        }
+        Some(answer)
     }
 
-    /// Whether the full path would retype the call's answer to a native
-    /// array receiver's type (`my int @a; (@a).sort`).
+    /// Whether the full path may retype the call's answer to a native array
+    /// receiver's type (`my int @a; (@a).sort`). A `Match` is no array.
     // Cost: O(|name|).
-    fn retype_receiver_needed(&self, code: &CompiledCode, name_idx: u32) -> bool {
+    fn retype_needed(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
         crate::builtins::method_table::native_array_result::retypes(
             crate::vm::vm_value_helpers::const_str(code, name_idx),
-        )
+        ) && !receiver.is_match_instance()
     }
 
     /// Complete the `CallMethod` at `code.ops[ip]` with the lane's answer:

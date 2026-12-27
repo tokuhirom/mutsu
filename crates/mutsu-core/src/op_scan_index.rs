@@ -439,6 +439,19 @@ impl CompiledCode {
         }
     }
 
+    /// Whether `key` names a `state` variable of an `ENTER` phaser's block,
+    /// which all clones of the code share.
+    // Cost: O(s), s = the phaser variables of the chunk, almost always none;
+    // O(n), n = length of the key, with a stale index.
+    pub fn is_enter_state(&self, key: Symbol) -> bool {
+        match self.op_scan_index() {
+            Some(idx) => idx.phaser_states.iter().any(|(at, kind)| {
+                *kind == PhaserState::Enter && self.state_locals[*at as usize].1 == key
+            }),
+            None => PhaserState::of_key(key) == Some(PhaserState::Enter),
+        }
+    }
+
     /// The `state` variables a frame loads into its slots on entry and stores on
     /// exit: all but those of [`Self::phaser_state`], which live in the store.
     // Cost: O(t * s), t = state locals, s = those of phasers, almost always none.

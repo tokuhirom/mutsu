@@ -195,7 +195,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // fully-qualified name in a `when` matcher.
         super::super::simple::register_user_type(&name);
         // The rest of the unit is this class's: its `use`s import into it.
-        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Class);
         return Ok((
             r,
             with_header(
@@ -507,7 +507,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // A `unit grammar` also captures the remainder of the compilation unit
         // as its body; register its name before that body is parsed.
         super::super::simple::register_user_type(&name);
-        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Grammar);
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
         return Ok((

@@ -1083,6 +1083,23 @@ impl crate::runtime::type_state::TypeState {
         owners.extend(self.role_ancestor_names(role_name));
         for attr in &role.attributes {
             let key = (cx.name.to_string(), attr.name.clone());
+            let mut declared = attr
+                .declaring_package
+                .map(|p| p.resolve())
+                .into_iter()
+                .chain(owners.iter().cloned());
+            // `has @.x does R`: the class's container does it too.
+            let mixed_in = declared.clone().find_map(|owner| {
+                self.registry()
+                    .class_attribute_does_roles
+                    .get(&(owner, attr.name.clone()))
+                    .cloned()
+            });
+            if let Some(roles) = mixed_in {
+                self.registry_mut()
+                    .class_attribute_does_roles
+                    .insert(key.clone(), roles);
+            }
             if self
                 .registry()
                 .class_attribute_trait_objects
@@ -1090,12 +1107,7 @@ impl crate::runtime::type_state::TypeState {
             {
                 continue;
             }
-            let declared = attr
-                .declaring_package
-                .map(|p| p.resolve())
-                .into_iter()
-                .chain(owners.iter().cloned());
-            let found = declared.into_iter().find_map(|owner| {
+            let found = declared.find_map(|owner| {
                 self.registry()
                     .class_attribute_trait_objects
                     .get(&(owner, attr.name.clone()))

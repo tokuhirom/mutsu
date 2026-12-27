@@ -1,4 +1,5 @@
 use super::vm_call_method_ops::MethodName;
+use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable};
 use super::*;
 use crate::runtime::quanthash_map::{
     quanthash_hyper_kind, rebuild_quanthash_hyper, split_quanthash_items,
@@ -10,10 +11,17 @@ use crate::value::ValueMap;
 /// typed-container metadata. The stored map keys may be `.WHICH` strings, so
 /// losing `original_keys` exposes implementation keys such as `Str|1` to Raku
 /// code instead of the original logical keys.
-fn hash_with_replaced_map(source: &Value, map: ValueMap) -> Option<Value> {
+// Cost: O(n), n = entries.
+fn hash_with_replaced_map(source: &Value, mut map: ValueMap) -> Option<Value> {
     let ValueView::Hash(source_data) = source.view() else {
         return None;
     };
+    if !source_data.bare_values && !source.is_immutable_map() {
+        let vacant = vacant_element(source_data.value_type.as_deref());
+        for value in map.values_mut().filter(|value| value.is_nil()) {
+            *value = vacant.clone();
+        }
+    }
     let mut data = crate::value::HashData::new(map);
     data.value_type = source_data.value_type.clone();
     data.key_type = source_data.key_type.clone();
@@ -23,6 +31,28 @@ fn hash_with_replaced_map(source: &Value, map: ValueMap) -> Option<Value> {
     data.descriptor_name = source_data.descriptor_name.clone();
     data.bare_values = source_data.bare_values;
     Some(Value::hash_with_data(crate::gc::Gc::new(data)))
+}
+
+/// What an element of type `of` holds after `Nil` was stored in it.
+// Cost: O(k), k = length of the type's name.
+fn vacant_element(of: Option<&str>) -> Value {
+    Value::package(Symbol::intern(of.unwrap_or("Any")))
+}
+
+/// The results of a hyper over an array of `kind` as the elements of its
+/// answer: an `Array` has no element `Nil`, a `List` has.
+// Cost: O(n), n = results.
+fn answered_elements(
+    mut results: Vec<Value>,
+    kind: ArrayKind,
+    of: Option<&str>,
+) -> crate::gc::Gc<crate::value::ArrayData> {
+    if kind.is_real_array() && !kind.is_shaped() {
+        for result in results.iter_mut().filter(|result| result.is_nil()) {
+            *result = vacant_element(of);
+        }
+    }
+    crate::gc::Gc::new(crate::value::ArrayData::new(results))
 }
 
 /// The elements a hyper walks over.
@@ -851,136 +881,32 @@ impl Interpreter {
             }
             let item_args = args.clone();
             match modifier {
-                Some("?") => {
-                    let val = if !skip_native {
-                        if let Some(native_result) =
-                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
-                        {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "hypermethodcall",
-                                "native",
-                            );
-                            match native_result {
-                                Ok(value) => value,
-                                Err(error)
-                                    if self
-                                        .optional_call_missed_receiver(&error, &method, item) =>
-                                {
-                                    Value::package(crate::symbol::wk::any())
-                                }
-                                Err(error) => return Err(error),
-                            }
-                        } else {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "hypermethodcall",
-                                "user",
-                            );
-                            match self
-                                .call_method_mut_with_temp_target(item, &method, item_args, idx)
-                            {
-                                Ok((v, updated)) => {
-                                    *item = updated;
-                                    v
-                                }
-                                Err(error)
-                                    if self
-                                        .optional_call_missed_receiver(&error, &method, item) =>
-                                {
-                                    Value::package(crate::symbol::wk::any())
-                                }
-                                Err(error) => return Err(error),
-                            }
-                        }
+                // `».?m`, `».+m` and `».*m` descend into the lists and hashes
+                // among the elements, as `».m` does.
+                Some(modifier) => {
+                    let call = ModifiedCall {
+                        method: &method,
+                        method_sym,
+                        args: &item_args,
+                        modifier,
+                        idx,
+                    };
+                    let nodal =
+                        is_nodal_list_method(crate::qualified::last_segment(method_sym).as_str());
+                    method_is_nodal |= nodal;
+                    let val = if !nodal && is_nested_iterable(item) {
+                        let val = self.hyper_apply_leaves(item, &mut |vm, leaf| {
+                            let skip_native = vm.has_own_method(leaf, &method);
+                            vm.hyper_modified_call(&mut leaf.clone(), &call, skip_native)
+                        })?;
+                        itemize_if_descended(item, val)
                     } else {
-                        crate::vm::vm_stats::record_dispatch_entry_outcome(
-                            "hypermethodcall",
-                            "user",
-                        );
-                        match self.call_method_mut_with_temp_target(item, &method, item_args, idx) {
-                            Ok((v, updated)) => {
-                                *item = updated;
-                                v
-                            }
-                            Err(error)
-                                if self.optional_call_missed_receiver(&error, &method, item) =>
-                            {
-                                Value::package(crate::symbol::wk::any())
-                            }
-                            Err(error) => return Err(error),
-                        }
+                        self.hyper_modified_call(item, &call, skip_native)?
                     };
                     results.push(val);
                 }
-                Some("+") => {
-                    let vals = if !skip_native {
-                        if let Some(native_result) =
-                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
-                        {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "hypermethodcall",
-                                "native",
-                            );
-                            // One result per MRO level defining the method
-                            // (builtin-MRO all-candidates; hyper `».+`).
-                            let r = native_result?;
-                            let count = self.builtin_mro_method_candidate_count(item, &method);
-                            vec![r; count]
-                        } else {
-                            crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                "hypermethodcall",
-                                "user",
-                            );
-                            let (v, updated) = self
-                                .call_method_all_with_temp_target(item, &method, item_args, idx)?;
-                            *item = updated;
-                            v
-                        }
-                    } else {
-                        crate::vm::vm_stats::record_dispatch_entry_outcome(
-                            "hypermethodcall",
-                            "user",
-                        );
-                        let (v, updated) =
-                            self.call_method_all_with_temp_target(item, &method, item_args, idx)?;
-                        *item = updated;
-                        v
-                    };
-                    // `.+`/`.*` yield a List (parens), not an Array.
-                    results.push(Value::array(vals));
-                }
-                Some("*") => {
-                    if !skip_native
-                        && let Some(native_result) =
-                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
-                    {
-                        crate::vm::vm_stats::record_dispatch_entry_outcome(
-                            "hypermethodcall",
-                            "native",
-                        );
-                        match native_result {
-                            Ok(v) => {
-                                let count = self.builtin_mro_method_candidate_count(item, &method);
-                                results.push(Value::array(vec![v; count]))
-                            }
-                            Err(_) => results.push(Value::array(vec![])),
-                        }
-                    } else {
-                        crate::vm::vm_stats::record_dispatch_entry_outcome(
-                            "hypermethodcall",
-                            "user",
-                        );
-                        match self.call_method_all_with_temp_target(item, &method, item_args, idx) {
-                            Ok((vals, updated)) => {
-                                *item = updated;
-                                results.push(Value::array(vals));
-                            }
-                            Err(_) => results.push(Value::array(vec![])),
-                        }
-                    }
-                }
                 // `>>.[1;0]` reads each element as `.[1;0]` does.
-                _ if modifier.is_none()
-                    && item_args.len() > 1
+                None if item_args.len() > 1
                     && method == "AT-POS"
                     && !matches!(item.view(), ValueView::Instance { .. }) =>
                 {
@@ -991,8 +917,7 @@ impl Interpreter {
                     results.push(self.stack.pop().unwrap_or(Value::NIL));
                     method_is_nodal = true;
                 }
-                _ if modifier.is_none()
-                    && item_args.len() == 1
+                None if item_args.len() == 1
                     && matches!(
                         method.as_str(),
                         "postcircumfix:<[ ]>" | "postcircumfix:<{ }>"
@@ -1030,14 +955,7 @@ impl Interpreter {
                     // (Lazy-Match gate: a `view()` here would materialize a
                     // lazy Match per `».method` element just to see it is not
                     // an Iterable.)
-                    let is_iterable_item = !item.is_lazy_match_value()
-                        && matches!(
-                            item.view(),
-                            ValueView::Array(..)
-                                | ValueView::Seq(..)
-                                | ValueView::Slip(..)
-                                | ValueView::Hash(..)
-                        );
+                    let is_iterable_item = is_nested_iterable(item);
                     // A qualified dispatch (`».Any::elems`) still names a
                     // plain list-native method once the owner prefix is
                     // stripped, so nodality is decided on the unqualified tail.
@@ -1461,10 +1379,7 @@ impl Interpreter {
                     Self::array_inplace_reassign_inheriting_meta(&elems, &data, kind)
                 };
                 Ok((
-                    Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                        kind,
-                    ),
+                    Value::array_with_kind(answered_elements(results, kind, None), kind),
                     mutated,
                 ))
             }
@@ -1682,7 +1597,7 @@ impl Interpreter {
             push_hyper_result(&mut results, itemize_if_descended(element, old));
         }
         Ok(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
+            answered_elements(results, kind, None),
             kind,
         ))
     }
@@ -1719,7 +1634,7 @@ impl Interpreter {
             .vm_call_on_value(callable.clone(), call_args, None)
             .map(|v| crate::runtime::callback_containers::kept_result(callable, v));
         match modifier {
-            Some("?") => Ok(result.unwrap_or_else(|_| Value::package(crate::symbol::wk::any()))),
+            Some("?") => Ok(result.unwrap_or(Value::NIL)),
             Some("+") => Ok(iterable_instance_list(vec![result?])),
             Some("*") => Ok(iterable_instance_list(result.into_iter().collect())),
             _ => result,
@@ -1772,7 +1687,7 @@ impl Interpreter {
             push_hyper_result(&mut results, itemize_if_descended(sub, r));
         }
         Ok(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
+            answered_elements(results, kind, None),
             kind,
         ))
     }
@@ -2063,9 +1978,20 @@ impl Interpreter {
     pub(crate) fn hyper_array_answer(
         &mut self,
         target: &Value,
-        results: Vec<Value>,
+        mut results: Vec<Value>,
         nodal: bool,
     ) -> Result<Value, RuntimeError> {
+        if let ValueView::Array(source, kind) = target.view()
+            && kind.is_real_array()
+            && !nodal
+            && !crate::value::shaped_array::is_shaped_array(target)
+            // A native array has no element for a missing value.
+            && !source.value_type.as_deref().is_some_and(crate::native_types::is_native_array_element_type)
+        {
+            for result in results.iter_mut().filter(|result| result.is_nil()) {
+                *result = vacant_element(source.value_type.as_deref());
+            }
+        }
         let mut data = crate::value::ArrayData::new(results);
         let kind = match target.view() {
             ValueView::Array(source, kind)
@@ -2137,7 +2063,7 @@ fn hyper_target(target: Value) -> (Value, bool) {
 
 /// The elements an `Iterable` instance's `iterator` produced, as a List.
 // Cost: O(n), n = elements.
-fn iterable_instance_list(elems: Vec<Value>) -> Value {
+pub(super) fn iterable_instance_list(elems: Vec<Value>) -> Value {
     Value::array_with_kind(
         crate::gc::Gc::new(crate::value::ArrayData::new(elems)),
         crate::value::ArrayKind::List,

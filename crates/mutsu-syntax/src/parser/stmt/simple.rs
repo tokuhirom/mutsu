@@ -174,7 +174,7 @@ pub(in crate::parser) use pragma_preseed::{
     note_unit_role, package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
-    is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
+    has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
     term_keywords_shadowable, visible_user_infix_subs,
 };
 /// Crate-wide for the compiler's `is_definite_return_spec` too: an imported
@@ -625,13 +625,34 @@ pub(in crate::parser) fn restore_scopes(scopes: Vec<LexicalScope>) {
     SCOPES.with(|current| *current.borrow_mut() = scopes);
 }
 
-/// What kind of package a body belongs to, as far as its methods go.
+/// What kind of package a body belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PackageBody {
-    /// A class, role or grammar: it takes the methods declared in it.
-    Type,
+    Class,
+    Role,
+    Grammar,
     Module,
     Package,
+}
+
+impl PackageBody {
+    /// Whether the package takes the methods declared in it.
+    // Cost: O(1).
+    pub(in crate::parser) fn is_type(self) -> bool {
+        matches!(self, Self::Class | Self::Role | Self::Grammar)
+    }
+
+    /// The declarator.
+    // Cost: O(1).
+    pub(in crate::parser) fn declarator(self) -> &'static str {
+        match self {
+            Self::Class => "class",
+            Self::Role => "role",
+            Self::Grammar => "grammar",
+            Self::Module => "module",
+            Self::Package => "package",
+        }
+    }
 }
 
 /// A package-like declarator whose body is being parsed.
@@ -651,12 +672,12 @@ fn level_names(path: &[PackageLevel]) -> Vec<String> {
 // Cost: O(1), plus the length of the innermost role's name.
 pub(in crate::parser) fn innermost_package_body() -> Option<PackageBody> {
     if in_unnamed_package_body() {
-        return Some(PackageBody::Type);
+        return Some(PackageBody::Class);
     }
     PACKAGE_PATH.with(|path| {
         let path = path.borrow();
         match (innermost_role_body(), path.last()) {
-            (Some((_, depth)), _) if depth >= path.len() => Some(PackageBody::Type),
+            (Some((_, depth)), _) if depth >= path.len() => Some(PackageBody::Role),
             (_, Some(level)) => Some(level.body),
             (_, None) => UNIT_PACKAGE_BODY.with(|body| *body.borrow()),
         }

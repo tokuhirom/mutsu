@@ -72,7 +72,7 @@ impl Interpreter {
     fn indexed_grep_source(target: &Value, args: &[Value]) -> Option<Value> {
         let read = crate::runtime::element_adverbs::read_element_args(
             "grep",
-            crate::runtime::utils::value_type_name(target),
+            &crate::runtime::methods_signature_errors::invocant_type_name(target),
             args,
         );
         if matches!(read.form, Ok(GrepAdverb::V) | Err(_)) {
@@ -134,7 +134,7 @@ impl Interpreter {
         };
         let read = crate::runtime::element_adverbs::read_element_args(
             "grep",
-            crate::runtime::utils::value_type_name(&target),
+            &crate::runtime::methods_signature_errors::invocant_type_name(&target),
             args,
         );
         let grep_adverb = read.form?;
