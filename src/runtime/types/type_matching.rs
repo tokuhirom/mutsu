@@ -188,6 +188,7 @@ impl Interpreter {
     /// The value of the type argument `argument`, if it is a literal, a type or
     /// a list of such.
     // Cost: O(n), n = size of `argument`, plus the lookup of each name in it.
+    // ast-walkers: allow -- evaluates literals; any other term has no value here.
     fn value_of_type_argument(&self, argument: &Expr) -> Option<Value> {
         match argument {
             Expr::Literal(literal) => Some(Value::from(literal.clone())),

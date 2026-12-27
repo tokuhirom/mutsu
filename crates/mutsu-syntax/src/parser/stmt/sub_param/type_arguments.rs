@@ -34,6 +34,8 @@ pub(in crate::parser::stmt) fn refuse_type(input: &str) -> Result<(), PError> {
 /// Whether Rakudo has no value for the type argument `argument` while it
 /// compiles.
 // Cost: O(n), n = size of `argument`.
+// ast-walkers: allow -- only the elements of a literal list count, an unknown
+// kind of term is left to the run time.
 fn is_computed(argument: &Expr) -> bool {
     match argument {
         Expr::Binary {

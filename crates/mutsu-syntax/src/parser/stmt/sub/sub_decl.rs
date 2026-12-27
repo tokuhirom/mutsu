@@ -486,7 +486,6 @@ fn sub_decl_body_parsed(
         &mut traits.custom_traits,
         &name,
         at,
-        rest,
     )?;
     crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a sub", &name, at)?;

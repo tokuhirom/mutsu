@@ -149,26 +149,32 @@ pub(in crate::parser::stmt) fn value_left(mut value: &Expr) -> Option<crate::ast
 }
 
 /// Evaluates the argument of an `is DEPRECATED(...)` among `traits`, those of
-/// the routine `name` written from `input` up to `rest`, where it is no string
-/// yet: rakudo applies the trait while it compiles the declaration.
+/// the routine `name` written from `input` on, where it is no string yet:
+/// rakudo applies the trait while it compiles the declaration.
 // Cost: O(t) besides the run, t = number of `traits`.
 pub(in crate::parser::stmt) fn evaluate_deprecation(
     traits: &mut [(String, Option<Expr>)],
     name: &str,
     input: &str,
-    rest: &str,
 ) -> Result<(), PError> {
     for (written, argument) in traits {
         if written != "DEPRECATED" {
             continue;
         }
-        let Some(value) = argument.take() else {
+        // `heredoc_timing::check_routine` judges a heredoc in the argument.
+        let Some(kept) = argument.clone() else {
+            continue;
+        };
+        let Some(computed) = begin_argument(&kept) else {
             continue;
         };
         let target = TraitTarget::Attribute(name.to_string());
-        let value = value_at_parse(input, rest, value, target)?;
+        let value = run_at_parse(input, kept, computed, target)?;
         match value_left(&value).filter(|value| value.as_str().is_some()) {
-            Some(message) => *written = format!("DEPRECATED:{}", message.to_string_value()),
+            Some(message) => {
+                *written = format!("DEPRECATED:{}", message.to_string_value());
+                *argument = None;
+            }
             None => *argument = Some(value),
         }
     }
