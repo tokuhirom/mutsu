@@ -1626,7 +1626,13 @@ impl Compiler {
         args: &[Expr],
         modifier: &Option<char>,
     ) {
-        self.compile_expr(target);
+        // `@a[0, 1]>>.&{ $_++ }` writes the elements the slice names.
+        let may_write = matches!(name_expr, Expr::CodeVar(_) | Expr::Var(_))
+            || super::list_item_cells::block_writes_items(name_expr);
+        let kept = may_write
+            .then(|| super::list_item_cells::keeping_slices(target))
+            .flatten();
+        self.compile_expr(kept.as_ref().unwrap_or(target));
         self.compile_expr(name_expr);
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args

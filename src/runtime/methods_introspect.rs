@@ -389,7 +389,7 @@ impl Interpreter {
         // `ParametricRoleHOW` (not cached; the registered role takes over).
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
-            if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
+            if self.types.registry().roles_in_trait_dispatch.iter().any(|(role, _)| *role == resolved) {
                 return Ok(native_how_instance(
                     "Metamodel::ParametricRoleHOW",
                     &resolved,

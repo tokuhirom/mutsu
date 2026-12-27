@@ -187,6 +187,27 @@ pub fn smiley_after_type_arguments<'a>(input: &'a str, rest: &str) -> Option<&'a
     (matches!(smiley, "D" | "U" | "_") && head.ends_with("]:")).then_some(smiley)
 }
 
+/// Refuses a declaration's type `::?NAME` of a NAME that no `::?NAME` has.
+// Cost: O(n), n = length of the name.
+pub(in crate::parser::stmt) fn refuse_unknown_pseudo_type(input: &str) -> Result<(), PError> {
+    let Some(after) = input.strip_prefix("::?") else {
+        return Ok(());
+    };
+    let Ok((_, name)) = crate::parser::stmt::ident_pub(after) else {
+        return Ok(());
+    };
+    if matches!(name.as_str(), "PACKAGE" | "MODULE" | "CLASS" | "ROLE") {
+        return Ok(());
+    }
+    let symbol = format!("::?{name}");
+    Err(crate::parser::stmt::decl::refusal(
+        "X::NoSuchSymbol",
+        &format!("No such symbol '{symbol}'"),
+        &[("symbol", &symbol)],
+        input,
+    ))
+}
+
 pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     // Handle ::?CLASS and ::?ROLE pseudo-types
     let (mut rest, mut type_name) = if let Some(r) = input.strip_prefix("::?CLASS") {

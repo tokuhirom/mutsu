@@ -308,7 +308,7 @@ impl Interpreter {
             // their full key, which the bare-name probe does not read.
             if !self.has_multi_candidates(&proto_name)
                 && self
-                    .collect_multi_candidate_signatures(&proto_name, args.len())
+                    .collect_multi_candidate_signatures(&proto_name)
                     .is_empty()
             {
                 return Err(self.multi_no_candidates_error(&proto_name, &args));
@@ -542,13 +542,19 @@ impl Interpreter {
         if let Some(refusal) = self.named_proto_arity_refusal(name, args) {
             return refusal;
         }
-        let sig_lines = self.collect_multi_candidate_signatures(name, args.len());
+        let candidates = self.collect_multi_candidate_signatures(name);
+        let mutable = self.mutable_sub_candidates(&candidates, args);
+        let sig_lines: Vec<String> = candidates.into_iter().map(|(line, _)| line).collect();
         let call_profile = if crate::runtime::call_value_profile::signatures_have_where(&sig_lines) {
             let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
             format!("{name}({})", self.call_values_profile(args))
         } else {
             multi_call_profile(name, args)
         };
+        if let Some(listing) = mutable {
+            let message = format!("Cannot resolve caller {call_profile}; {listing}");
+            return Self::multi_no_match_exception(name, message);
+        }
         let sig_list = if sig_lines.is_empty() {
             String::new()
         } else {
@@ -665,8 +671,7 @@ impl Interpreter {
     pub(crate) fn collect_multi_candidate_signatures(
         &self,
         name: &str,
-        _arity: usize,
-    ) -> Vec<String> {
+    ) -> Vec<(String, std::sync::Arc<FunctionDef>)> {
         let mut sig_lines = Vec::new();
         // Multi candidates are stored with keys like:
         //   GLOBAL::name/arity:Type
@@ -708,7 +713,7 @@ impl Interpreter {
             // One candidate can stand under several keys; two of one signature
             // are both listed.
             if seen_sigs.insert((def.decl_order, sig_str.clone())) {
-                sig_lines.push(sig_str);
+                sig_lines.push((sig_str, def));
             }
         }
         sig_lines

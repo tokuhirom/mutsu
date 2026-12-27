@@ -577,6 +577,9 @@ impl super::Interpreter {
         if sigs.is_empty() {
             return self.proto_without_candidates(target, class_name, method_name, args);
         }
+        if let Some(error) = self.mutable_method_no_match(target, class_name, method_name, args, None) {
+            return error;
+        }
         if let Some(error) = self.valued_method_no_match(target, method_name, args, &sigs) {
             return error;
         }

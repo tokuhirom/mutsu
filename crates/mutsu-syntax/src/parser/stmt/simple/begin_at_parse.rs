@@ -74,6 +74,10 @@ thread_local! {
     /// value, and the unit declares the constant itself (ADR-20414 B1).
     static UNIT_CONSTANTS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level `token`s, `rule`s and `regex`es, which a regex in
+    /// a `BEGIN` may call as a subrule.
+    static UNIT_TOKENS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     pub(super) static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -165,6 +169,8 @@ pub struct UnitNames {
     ours: Vec<String>,
     /// See [`UNIT_CONSTANTS`].
     constants: Vec<String>,
+    /// See [`UNIT_TOKENS`].
+    tokens: Vec<String>,
     package_ours: super::begin_package_ours::UnitPackageOurs,
 }
 
@@ -181,6 +187,12 @@ impl UnitNames {
     // Cost: O(c), c = the unit's such constants.
     pub fn constant(&self, name: &str) -> bool {
         self.constants.iter().any(|constant| constant == name)
+    }
+
+    /// Whether `name` is a top-level `token`, `rule` or `regex` of the unit.
+    // Cost: O(t), t = the unit's tokens.
+    pub fn token(&self, name: &str) -> bool {
+        self.tokens.iter().any(|token| token == name)
     }
 
     /// Whether a package the unit finished at its top level declares `name`
@@ -201,6 +213,7 @@ pub(in crate::parser) fn unit_names() -> UnitNames {
     UnitNames {
         ours: UNIT_OUR_VARS.with(|ours| ours.borrow().clone()),
         constants: UNIT_CONSTANTS.with(|consts| consts.borrow().clone()),
+        tokens: UNIT_TOKENS.with(|tokens| tokens.borrow().clone()),
         package_ours: super::begin_package_ours::unit_package_ours(),
     }
 }
@@ -237,10 +250,11 @@ fn note_unit_pad_declarations(stmt: &Stmt) {
             UNIT_DECLARED_TYPES.with(|types| types.borrow_mut().push(name.resolve()));
             false
         }
-        Stmt::ProtoDecl { .. }
-        | Stmt::TokenDecl { .. }
-        | Stmt::RuleDecl { .. }
-        | Stmt::ProtoToken { .. } => true,
+        Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+            UNIT_TOKENS.with(|tokens| tokens.borrow_mut().push(name.resolve()));
+            true
+        }
+        Stmt::ProtoDecl { .. } | Stmt::ProtoToken { .. } => true,
         _ => false,
     };
     let stubs =
@@ -1656,6 +1670,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
         UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
         UNIT_CONSTANTS.with(|consts| std::mem::take(&mut *consts.borrow_mut())),
+        UNIT_TOKENS.with(|tokens| std::mem::take(&mut *tokens.borrow_mut())),
         super::begin_package_ours::take_unit_package_ours(),
     )
 }
@@ -1675,6 +1690,7 @@ pub(super) fn suspend_unit_declarations(unit: &mut crate::parser::unit_state::Su
     unit.take(&UNIT_REQUIRE_STUBS, Vec::new());
     unit.take(&UNIT_OUR_VARS, Vec::new());
     unit.take(&UNIT_CONSTANTS, Vec::new());
+    unit.take(&UNIT_TOKENS, Vec::new());
     unit.take_cell(&DOC_PHASER_PARSE, false);
     super::begin_package_ours::suspend_unit_state(unit);
 }
@@ -1687,6 +1703,7 @@ pub(in crate::parser) type ParseTimeUnitState = (
     UnitDeclaredVars,
     bool,
     bool,
+    Vec<String>,
     Vec<String>,
     Vec<String>,
     Vec<String>,
@@ -1708,11 +1725,13 @@ pub(in crate::parser) fn restore_parse_time_uses(
         stubs,
         ours,
         consts,
+        tokens,
         package_ours,
     ): ParseTimeUnitState,
 ) {
     super::begin_package_ours::restore_unit_package_ours(package_ours);
     UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
+    UNIT_TOKENS.with(|saved| *saved.borrow_mut() = tokens);
     UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
     UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
     UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));

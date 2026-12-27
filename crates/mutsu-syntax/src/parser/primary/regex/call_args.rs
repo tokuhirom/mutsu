@@ -2,6 +2,7 @@
 
 use crate::ast::Expr;
 use crate::parser::expr::{expression, listop_arg_expr_list_infix};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 
@@ -117,7 +118,8 @@ fn reject_statement_as_argument(input: &str) -> Result<(), PError> {
                 .get(word.len()..)
                 .filter(|_| input.starts_with(word))
                 .is_some_and(|rest| {
-                    rest.starts_with(char::is_whitespace) && !rest.trim_start().starts_with("=>")
+                    rest.starts_with(char::is_whitespace)
+                        && !rest.trim_start().starts_with_fat_arrow()
                 })
         });
     if leads {

@@ -1347,6 +1347,7 @@ impl Compiler {
             // existing typed aggregate constructor path.
             Expr::CallOn { target, args }
                 if Self::is_parameterized_aggregate_type_expr(target)
+                    && !args.iter().all(Self::is_callsite_line_marker)
                     && !self.sole_arg_names_a_type(args) =>
             {
                 self.compile_expr(&Expr::MethodCall {

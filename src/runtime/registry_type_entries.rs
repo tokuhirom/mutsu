@@ -394,6 +394,7 @@ impl Registry {
             role_user_puns,
             // In-flight declaration state of the creating thread.
             roles_in_trait_dispatch: _,
+            methods_in_trait_dispatch: _,
             declared_native_how,
             grammar_custom_how,
             class_find_method_how,

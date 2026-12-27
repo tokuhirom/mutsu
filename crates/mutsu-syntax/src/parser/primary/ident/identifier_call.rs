@@ -3,6 +3,7 @@ use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling
 use crate::parser::expr::{
     expression, expression_no_sequence, quoted_pair_value, should_wrap_whatevercode, term_expr,
 };
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::{
     consume_unspace, is_loop_label_name, is_raku_identifier_start, normalize_raku_identifier,
     skip_balanced_parens, ws, ws1,
@@ -670,10 +671,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // e.g., `(my => 1)`, `(sub => 1)`, `(class => 1)` are all valid pairs.
     {
         let after_ws = rest.trim_start();
-        if after_ws.starts_with("=>") && !after_ws.starts_with("==>") {
+        if after_ws.starts_with_fat_arrow() {
             let (r, _) = ws(rest)?;
-            let r2 = &r[2..];
-            let (r2, _) = ws(r2)?;
+            let (r2, _) = ws(r.after_fat_arrow().unwrap_or(r))?;
             let value_start = r2;
             let (r2, mut value) = quoted_pair_value(r2)?;
             // Wrap WhateverCode in the pair value (e.g. `foo => |*` should have
@@ -1886,7 +1886,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return parse_require_expr(input, rest);
         }
         "last" if !crate::parser::stmt::simple::is_user_declared_sub("last") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("last", rest)? {
@@ -1904,7 +1904,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "next" if !crate::parser::stmt::simple::is_user_declared_sub("next") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("next", rest)? {
@@ -1922,7 +1922,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "redo" if !crate::parser::stmt::simple::is_user_declared_sub("redo") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("redo", rest)? {
@@ -1946,8 +1946,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("expression"));
     }
 
-    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`
-    if is_loop_label_name(&name) {
+    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`. A
+    // declared type is the invocant of a call there: `f(A: 1, 2)`.
+    if is_loop_label_name(&name) && !crate::parser::stmt::simple::is_user_declared_type(&name) {
         let (r_ws, _) = ws(rest)?;
         if r_ws.starts_with(':')
             && let Ok((r, stmt)) = crate::parser::stmt::labeled_loop_stmt_pub(input)
@@ -1961,7 +1962,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `FOO(...)`, `FOO::Bar` and `FOO => ...` are not label references.
     if !rest.starts_with('(')
         && !rest.starts_with("::")
-        && !rest.trim_start().starts_with("=>")
+        && !rest.trim_start().starts_with_fat_arrow()
         && let Some(label) = crate::parser::stmt::simple::declared_loop_label_value(&name)
     {
         return Ok((
@@ -2382,8 +2383,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             "X::Comp: Unspace is not allowed in the middle of an identifier".to_string(),
         ));
     }
-    if r.starts_with("=>") && !r.starts_with("==>") && !name.contains("::") {
-        let r2 = &r[2..];
+    if let Some(r2) = r.after_fat_arrow().filter(|_| !name.contains("::")) {
         let (r2, _) = ws(r2)?;
         // Use quoted_pair_value for right-associative chaining:
         // a => b => c parses as a => (b => c)

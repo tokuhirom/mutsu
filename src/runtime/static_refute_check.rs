@@ -129,6 +129,8 @@ struct Survey<'ast> {
     /// of ([`args::written_kinds`]); `None` for one that is augmented or not
     /// judged.
     unit_types: HashMap<&'ast str, Option<Vec<&'ast str>>>,
+    /// Whether the unit augments a type.
+    augments: bool,
     /// The base type of every `subset` of the unit.
     subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
@@ -226,6 +228,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             }
             Stmt::AugmentClass { name, .. } => {
                 self.unit_types.insert(name.as_str(), None);
+                self.augments = true;
             }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
@@ -384,6 +387,7 @@ impl Interpreter {
             })
         };
         let typed_vars = typed_vars(&survey);
+        let unit_types = survey.judged_types();
         let mut errors: Vec<RuntimeError> = Vec::new();
         let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
         // What each name reaches outside the unit, resolved once per name.
@@ -426,7 +430,7 @@ impl Interpreter {
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
                     && lists.iter().all(|args| {
-                        self.proto_refutes(&proto.declared.params, args, &survey.type_decls)
+                        self.proto_refutes(&proto.declared.params, args, &unit_types)
                     }) =>
                 {
                     by_proto = if proto.only_star {
@@ -484,7 +488,7 @@ impl Interpreter {
                     .all(|declared| {
                         lists
                             .iter()
-                            .all(|args| self.proto_refutes(&declared.params, args, &survey.type_decls))
+                            .all(|args| self.proto_refutes(&declared.params, args, &unit_types))
                     }),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
                 Rules::CoreArray => lists
@@ -495,13 +499,13 @@ impl Interpreter {
                     .all(|declared| {
                         lists
                             .iter()
-                            .all(|args| self.only_refutes(&declared.params, args, &survey.type_decls))
+                            .all(|args| self.only_refutes(&declared.params, args, &unit_types))
                     }),
                 Rules::Multi => {
                     let params: Vec<_> = spelled.iter().map(|declared| &*declared.params).collect();
                     lists
                         .iter()
-                        .all(|args| self.multi_refutes(&params, args, &survey.type_decls))
+                        .all(|args| self.multi_refutes(&params, args, &unit_types))
                 }
             };
             if !refuted {

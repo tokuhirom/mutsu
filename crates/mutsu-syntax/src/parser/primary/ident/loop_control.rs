@@ -18,6 +18,7 @@
 
 use crate::ast::{ControlFlowKind, Expr};
 use crate::parser::expr::{expression, term_expr};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
@@ -117,7 +118,7 @@ fn starts_with_v6e_bareword_value(input: &str) -> bool {
     };
     !crate::parser::helpers::is_loop_label_name(&word)
         && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
-        && !rest.trim_start().starts_with("=>")
+        && !rest.trim_start().starts_with_fat_arrow()
 }
 
 /// `-1`, `+$x`, `!$ok`, `~$s`, `?$v`: a symbolic prefix operator directly
