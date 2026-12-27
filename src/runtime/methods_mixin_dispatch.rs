@@ -3,6 +3,12 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Whether `value` is an immutable `Map`.
+    // Cost: O(1).
+    pub(crate) fn is_map(value: &Value) -> bool {
+        matches!(value.view(), ValueView::Hash(map) if map.declared_type.as_deref() == Some("Map"))
+    }
+
     /// Apply a native array mutator to the value wrapped by a native `Mixin`.
     /// The mixin stores its inner value behind an `Arc`, so dispatching through
     /// the name-keyed mutable-call path would lose the receiver when there is
@@ -1230,6 +1236,21 @@ impl Interpreter {
                 self.dispatch_classhow_method("shortname", vec![target.clone()])
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
+        }
+        // A `Map` names the role too (`Map+{R}.new((:a(1)))`).
+        if method == "raku"
+            && args.is_empty()
+            && Self::is_map(inner.as_ref())
+            && let Some(suffix) = crate::value::role_mixin_suffix(mixins)
+        {
+            let rendered = self.call_method_with_values(inner.as_ref().clone(), "raku", vec![]);
+            return Some(rendered.map(|text| {
+                let text = text.to_string_value();
+                match text.strip_prefix("Map") {
+                    Some(rest) => Value::str(format!("Map{suffix}{rest}")),
+                    None => Value::str(text),
+                }
+            }));
         }
         // What `.WHY` answers without documentation.
         if method == "gist"

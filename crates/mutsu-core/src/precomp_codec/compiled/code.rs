@@ -332,7 +332,7 @@ impl Encode for CompiledCode {
         immutable_topic.encode(encoder)?;
         topic_site_decided.encode(encoder)?;
         visible_natives.encode(encoder)?;
-        Compat(declarator_doc.as_deref()).encode(encoder)?;
+        Compat(declarator_doc).encode(encoder)?;
         writes_topic.encode(encoder)?;
         declared_in_routine.encode(encoder)?;
         declared_in_role.encode(encoder)?;
@@ -534,8 +534,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             immutable_topic: Decode::decode(decoder)?,
             topic_site_decided: Decode::decode(decoder)?,
             visible_natives: Decode::decode(decoder)?,
-            declarator_doc: decode_serde::<Option<crate::decl_doc::DeclDoc>, _>(decoder)?
-                .map(std::sync::Arc::new),
+            declarator_doc: decode_serde(decoder)?,
             writes_topic: Decode::decode(decoder)?,
             declared_in_routine: Decode::decode(decoder)?,
             declared_in_role: Decode::decode(decoder)?,

@@ -163,6 +163,14 @@ median wall time fell 5-8%. At the new heap peak (massif, `bench-startup`), thes
 cover 724 KB of it, of which 572 KB is anonymous constants. The unnamed rest is mostly vtables.
 No single table dominates.
 
+**Update (#19197, fifth slice, 2026-12-27): the method table and the symbol chunk are gone from
+both lists.** The table's rows had grown to 225 KB of `.data.rel.ro`, 56 bytes each with up to
+three pointers. A row now holds indices only, and the function pointers sit in one array per kind
+of handler (33 KB). `Symbol`'s chunks are 512 ids instead of 4,096. `say "hello"` takes 800 minor
+faults instead of 879, and 6.2 ms instead of 6.3 ms on a machine where the same program as a
+non-PIE takes 5.1 ms with 503. What is left in `.data.rel.ro` (1.3 MB) is 9,700 small constants,
+vtables, and about 360 KB of panic locations.
+
 ## Cross-cutting cause 2: instruction speed
 
 Instructions, whole run, both interpreters under callgrind:

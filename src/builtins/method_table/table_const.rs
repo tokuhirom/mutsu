@@ -29,7 +29,8 @@
 
 #![allow(long_running_const_eval)]
 
-use super::packed_row::PackedRow;
+use super::packed_row::{HandlerKind, PackedRow};
+use super::row::{FrameFn, Handler, InterpFn, MutFn, NamedFn, NarrowFn, PureFirstFn, PureFn};
 use super::table::GROUPS;
 use super::{MethodRow, RowFlags};
 use crate::value::{DispatchShape, const_str_eq};
@@ -85,15 +86,103 @@ const fn flatten() -> [&'static MethodRow; N] {
 const ROWS: [&MethodRow; N] = flatten();
 
 /// Every row once, indexed by [`RowId`](super::RowId), packed so the loader
-/// relocates only its handler (see [`PackedRow`]).
+/// has nothing to relocate in it (see [`PackedRow`]).
 pub(super) static ALL: [PackedRow; N] = pack_rows();
+
+/// How many rows have a handler of `kind`.
+const fn count_kind(kind: HandlerKind) -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        if HandlerKind::of(&ROWS[i].handler) as u8 == kind as u8 {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The table of the handlers of one kind, in row order: a [`PackedRow`] holds
+/// its handler's position in it. `$filler` only gives the array a value before
+/// the loop writes every entry.
+macro_rules! handler_table {
+    ($name:ident, $ty:ty, $kind:ident, $filler:expr, $pattern:pat => $value:expr) => {
+        pub(super) static $name: [$ty; count_kind(HandlerKind::$kind)] = {
+            const FILLER: $ty = $filler;
+            let mut table = [FILLER; count_kind(HandlerKind::$kind)];
+            let (mut i, mut n) = (0, 0);
+            while i < N {
+                if let $pattern = ROWS[i].handler {
+                    table[n] = $value;
+                    n += 1;
+                }
+                i += 1;
+            }
+            assert!(n == table.len());
+            table
+        };
+    };
+}
+
+handler_table!(PURE_FNS, PureFn, Pure, |value, _| Ok(value.clone()),
+    Handler::Pure(f) => f);
+handler_table!(NARROW_FNS, NarrowFn, Narrow, |_, _| None, Handler::Narrow(f) => f);
+handler_table!(NAMED_FNS, NamedFn, Named, |_, _, _| None, Handler::Named(f) => f);
+handler_table!(INTERP_FNS, InterpFn, Interp, |_, _, _, _| None, Handler::Interp(f) => f);
+handler_table!(PURE_FIRST_FNS, (PureFirstFn, InterpFn), InterpPureFirst,
+    (|_, _| None, |_, _, _, _| None),
+    Handler::InterpPureFirst(pure, interp) => (pure, interp));
+handler_table!(MUT_FNS, MutFn, Mut, |_, _, _, _| None, Handler::Mut(f) => f);
+handler_table!(FRAME_FNS, (FrameFn, InterpFn), Frame,
+    (|_, _, _, _, _| None, |_, _, _, _| None),
+    Handler::Frame(frame, interp) => (frame, interp));
+
+const fn count_named_keys() -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        n += ROWS[i].named.len();
+        i += 1;
+    }
+    n
+}
+
+const _: () = assert!(
+    count_named_keys() < 60_000,
+    "named arguments no longer fit a row's u16 position"
+);
+
+const fn named_keys() -> [&'static str; count_named_keys()] {
+    let mut out = [""; count_named_keys()];
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        let named = ROWS[i].named;
+        let mut k = 0;
+        while k < named.len() {
+            out[n] = named[k];
+            n += 1;
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The named arguments of every row, in row order; a [`PackedRow`] holds the
+/// range that is its own.
+pub(super) static NAMED_KEYS: crate::packed_strs::PackedStrs =
+    crate::packed_strs::packed_strs!(&named_keys());
 
 // Cost: O(N); compile time only.
 const fn pack_rows() -> [PackedRow; N] {
-    let mut out = [PackedRow::pack(ROWS[0], 0, 0); N];
+    let mut out = [PackedRow::pack(ROWS[0], 0, 0, 0, 0); N];
+    let mut slots = [0u16; HandlerKind::COUNT];
+    let mut named = 0;
     let mut i = 0;
     while i < N {
-        out[i] = PackedRow::pack(ROWS[i], ROW_NAME[i], OWNER_INDEX.row_owner[i]);
+        let row = ROWS[i];
+        let slot = &mut slots[HandlerKind::of(&row.handler) as usize];
+        out[i] = PackedRow::pack(row, ROW_NAME[i], OWNER_INDEX.row_owner[i], *slot, named);
+        *slot += 1;
+        named += row.named.len() as u16;
         i += 1;
     }
     out
@@ -601,7 +690,7 @@ const fn mro_early_names() -> [bool; U] {
     out
 }
 
-/// Per name, whether some row of it is a [`Handler::Frame`](super::Handler::Frame) row.
+/// Per name, whether some row of it is a [`Handler::Frame`] row.
 const fn frame_names() -> [bool; U] {
     let mut out = [false; U];
     let mut id = 0;
@@ -641,7 +730,7 @@ pub(super) static MUT_ARITIES: [u8; U] = mut_arities();
 pub(super) static PREEMPTIVE_MU_ARITIES: [u8; U] = preemptive_arities("Mu");
 /// The names whose late rows the by-name cascade walks for first.
 pub(super) static MRO_EARLY_NAMES: [bool; U] = mro_early_names();
-/// The names some [`Handler::Frame`](super::Handler::Frame) row has.
+/// The names some [`Handler::Frame`] row has.
 pub(super) static FRAME_NAMES: [bool; U] = frame_names();
 /// Per name, one bit per [`DispatchShape`] some registered row answers on an instance.
 pub(super) static SHAPES: [u128; U] = REGISTERED.shapes;

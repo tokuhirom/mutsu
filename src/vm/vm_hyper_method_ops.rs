@@ -724,7 +724,25 @@ impl Interpreter {
         let wants_accessors = wants_cells
             && args.is_empty()
             && !matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array());
+        let plain_call = args.is_empty()
+            && modifier.is_none()
+            && !quoted
+            && !wants_cells
+            && !method.starts_with("postfix:<")
+            && quant_kind.is_none();
+        let nodal_name = plain_call && is_nodal_list_method(method.as_str());
         for (idx, item) in items.iter_mut().enumerate() {
+            if plain_call && let Some(val) = self.hyper_object_step(item, method_sym) {
+                let val = val?;
+                self.reify_map_grep_seq(&val)?;
+                method_is_nodal |= nodal_name;
+                if nodal_name {
+                    results.push(val);
+                } else {
+                    push_hyper_result(&mut results, val);
+                }
+                continue;
+            }
             if wants_accessors && let Some(cell) = self.hyper_accessor_cell(item, &method) {
                 results.push(cell);
                 continue;
@@ -1087,6 +1105,7 @@ impl Interpreter {
                                     "hypermethodcall",
                                     "user",
                                 );
+                                self.note_native_method_args(&name, item_args.len());
                                 let (v, updated) = self.call_method_mut_with_temp_target(
                                     item, &method, item_args, idx,
                                 )?;
@@ -1113,6 +1132,7 @@ impl Interpreter {
                             } else {
                                 None
                             };
+                            self.note_native_method_args(&name, item_args.len());
                             match planned {
                                 Some(result) => result?,
                                 None => self.try_compiled_method_or_interpret_sym(
@@ -1126,6 +1146,7 @@ impl Interpreter {
                                 "hypermethodcall",
                                 "user",
                             );
+                            self.note_native_method_args(&name, item_args.len());
                             let (v, updated) = self
                                 .call_method_mut_with_temp_target(item, &method, item_args, idx)?;
                             *item = updated;
@@ -1184,11 +1205,12 @@ impl Interpreter {
                 // observe it. A plain array binding is replaced (COW-detach), so
                 // a copy `my @x = @a` keeps its own Arc and is NOT corrupted —
                 // unlike the Arc-identity scan, which over-reaches COW copies.
+                // The array is the same one after it: it keeps its declared
+                // type and its default.
                 let new_arr = shaped.unwrap_or_else(|| {
-                    Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(items.clone())),
-                        kind,
-                    )
+                    let mut data = (**existing).clone();
+                    data.replace_items_raw(items.clone());
+                    Value::array_with_kind(crate::gc::Gc::new(data), kind)
                 });
                 self.write_back_hyper_target_var(code, var, new_arr);
             } else if let Some(shaped) = shaped {

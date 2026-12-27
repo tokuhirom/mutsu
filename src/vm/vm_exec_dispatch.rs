@@ -3643,10 +3643,12 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(e), e = flattened elements (a Range operand is expanded).
-            OpCode::FlattenSlurpy => {
+            OpCode::FlattenSlurpy { bare } => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let mut items = Vec::new();
-                if crate::runtime::utils::value_is_itemized_container(&val) {
+                if *bare {
+                    items.push(Value::bound_element(val));
+                } else if crate::runtime::utils::value_is_itemized_container(&val) {
                     items.push(val);
                 } else {
                     crate::vm::vm_value_helpers::flatten_value_for_slurpy(&val, &mut items);
@@ -6220,7 +6222,12 @@ impl Interpreter {
                         }
                     }
                 }
-                self.stack.push(Value::NIL);
+                // The statement's value is the emptied container.
+                let emptied = match self.find_local_slot(code, name) {
+                    Some(slot) => self.locals[slot].clone(),
+                    None => self.get_env_with_main_alias(name).unwrap_or(Value::NIL),
+                };
+                self.stack.push(emptied);
                 *ip += 1;
             }
 

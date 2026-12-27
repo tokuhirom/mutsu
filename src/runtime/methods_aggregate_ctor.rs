@@ -243,7 +243,8 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                         } else if base_class_name == "array"
                             && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
                         {
-                            self.check_native_array_items(ty, std::slice::from_ref(&val))?;
+                            let mut item = self.native_array_items(ty, vec![val])?;
+                            let val = item.pop().unwrap_or(Value::NIL);
                             Self::wrap_native_int_by_constraint(ty, val)?
                         } else {
                             val
@@ -309,6 +310,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         } else {
             args
         };
+        if base_class_name == "array"
+            && let [range] = args
+            && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
+        {
+            Self::check_native_array_range(ty, range)?;
+        }
         let mut items = Vec::new();
         for arg in args {
             match arg.view() {
@@ -392,8 +399,8 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         if base_class_name == "array"
             && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
         {
-            self.check_native_array_items(ty, &items)?;
-            items = items
+            items = self
+                .native_array_items(ty, items)?
                 .into_iter()
                 .map(|item| Self::wrap_native_int_by_constraint(ty, item))
                 .collect::<Result<_, _>>()?;
