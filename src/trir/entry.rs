@@ -152,10 +152,11 @@ impl Interpreter {
         }
         let chunk = if multi { &cf.multi_trir } else { &cf.trir };
         let chunk = chunk.as_ref()?;
-        if !chunk
-            .loop_heat
-            .admits_or_judges(|| cf.code.jit.loop_kernels.any_ran())
-        {
+        #[cfg(feature = "jit")]
+        let kernel_ran = || cf.code.jit.loop_kernels.any_ran();
+        #[cfg(not(feature = "jit"))]
+        let kernel_ran = || false;
+        if !chunk.loop_heat.admits_or_judges(kernel_ran) {
             return None;
         }
         let chunk = chunk.clone();
