@@ -26,18 +26,44 @@
 use crate::rakuast::item::Item;
 use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 
-/// How [`parse`] reads its source. Empty for now; new options are added as
-/// fields with a default.
-#[derive(Debug, Clone, Default)]
+/// How [`parse`] reads its source. New options are added as fields with a
+/// default.
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ParseOptions {
     /// Resolve the tree's lookups, as rakudo does before `CHECK`: each
     /// `RakuAST::Var::Lexical` and call then names the declaration it reads
     /// ([`RakuAstNode::resolution`]). Off by default; it costs one more walk.
     pub resolve_lookups: bool,
+    /// Look the modules the source uses up in the file system (`use lib` and
+    /// the other search paths) and read the names they export. On by default:
+    /// an imported operator can only be parsed when its declaration was read.
+    ///
+    /// When off, [`parse`] reads no file, so its result depends on the source
+    /// alone, not on the current directory. A `use Foo` is then treated like
+    /// one whose module is not found, except for the modules built into this
+    /// crate (`Test`, `NativeCall`, ...). No module code runs either way.
+    pub module_scan: bool,
+}
+
+impl Default for ParseOptions {
+    // Cost: O(1).
+    fn default() -> Self {
+        Self {
+            resolve_lookups: false,
+            module_scan: true,
+        }
+    }
 }
 
 impl ParseOptions {
+    /// [`ParseOptions::module_scan`] set to `on`.
+    // Cost: O(1).
+    pub fn with_module_scan(mut self, on: bool) -> Self {
+        self.module_scan = on;
+        self
+    }
+
     /// [`ParseOptions::resolve_lookups`] set to `on`.
     // Cost: O(1).
     pub fn with_resolve_lookups(mut self, on: bool) -> Self {
@@ -110,6 +136,8 @@ pub fn arm_stack_guard(stack_size: usize) {
 /// failure is listed in [`Parsed::diagnostics`].
 // Cost: O(n), n = length of the source (the parse dominates).
 pub fn parse(source: &str, options: &ParseOptions) -> Parsed {
+    let _no_module_files =
+        (!options.module_scan).then(crate::parser::module_files::NoModuleFiles::enter);
     let mut parsed = parse_unresolved(source);
     if options.resolve_lookups {
         parsed.tree = parsed.tree.map(crate::rakuast::resolve_unit_tree);

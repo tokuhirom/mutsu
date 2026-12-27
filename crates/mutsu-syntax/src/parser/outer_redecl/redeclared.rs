@@ -12,7 +12,7 @@
 use super::rebind::param_rebinds;
 use super::{Ctx, Scope, ScopeDiagnostic};
 use crate::ast::parsed::BlockParams;
-use crate::ast::var_marks::{DeclSite, TermMark};
+use crate::ast::var_marks::{DeclSite, Redeclares, TermMark};
 use crate::ast::{ConstantSigil, Expr, LitView, SignatureDecl, SrcSpan, Stmt};
 
 /// What declared a name of a scope.
@@ -233,9 +233,10 @@ impl Ctx {
     }
 
     /// Checks the variable a `Stmt::VarDecl` declares against what its scope
-    /// has already, and records it.
+    /// has already, and records it. Answers which variable a plain `my` names
+    /// again.
     // Cost: O(|name|).
-    pub(super) fn check_redeclared_variable(&mut self, stmt: &Stmt) {
+    pub(super) fn check_redeclared_variable(&mut self, stmt: &Stmt) -> Redeclares {
         let Stmt::VarDecl {
             name,
             expr,
@@ -245,7 +246,7 @@ impl Ctx {
             ..
         } = stmt
         else {
-            return;
+            return Redeclares::No;
         };
         // The halves of a declaration a `BEGIN` split are one declaration.
         if self.repeats_declaration
@@ -254,13 +255,13 @@ impl Ctx {
             || marks.static_bind_half
             || marks.begin_static
         {
-            return;
+            return Redeclares::No;
         }
         let sigilless = marks.term != TermMark::No
             || marks.sigilless_decl
             || *constant == Some(ConstantSigil::Term);
         let Some(symbol) = symbol(name, sigilless) else {
-            return;
+            return Redeclares::No;
         };
         let line = self.line;
         let site = marks.declared_at;
@@ -306,21 +307,21 @@ impl Ctx {
         }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
-            return;
+            return Redeclares::No;
         }
         // A routine or a block has an `@_` and a `%_` as soon as they are named.
         let implied = (!fatal && is_slurpy(&symbol)).then_some(Declared::Implied);
         let Some(earlier) = self.declare_symbol(symbol.clone(), now).or(implied) else {
-            return;
+            return Redeclares::No;
         };
         let same_declaration = site.is_some() && earlier == now;
         let free = marks.signature_element && self.is_unread_slurpy(&symbol, Some(earlier));
         if !written || same_declaration || generated || free {
-            return;
+            return Redeclares::No;
         }
         // `sub f { my ($a, $/) }` is a worry, which the group has reported.
         if marks.signature_element && self.has_unwritten(&symbol, earlier) && self.in_sub() {
-            return;
+            return Redeclares::No;
         }
         let family = matches!(earlier, Declared::Routine { kind, .. } if kind.is_family());
         if fatal || family {
@@ -336,7 +337,9 @@ impl Ctx {
                     ),
                 });
             }
-        } else if site.worries {
+            return Redeclares::No;
+        }
+        if site.worries {
             // Rakudo points before a name the scope has without a declaration.
             let at = match self.has_unwritten(&symbol, earlier) {
                 true => site.at - symbol.len() as u32,
@@ -347,6 +350,11 @@ impl Ctx {
                 line: self.line_of(Some(at)),
                 at,
             });
+        }
+        match earlier {
+            Declared::Implied => Redeclares::Parameter,
+            Declared::Variable(_) => Redeclares::Variable,
+            Declared::Routine { .. } => Redeclares::No,
         }
     }
 

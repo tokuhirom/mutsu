@@ -18,6 +18,11 @@ impl Interpreter {
         inv_value: Value,
         boundary_owner: Option<Symbol>,
     ) -> Result<Value, RuntimeError> {
+        // A `.wrap` around the dispatcher runs before a candidate is looked
+        // for; its `callsame` comes back here for the error.
+        if let Some(chain) = self.dispatcher_wrap_chain(receiver_class_name, method_name) {
+            return self.run_dispatcher_wrap_chain(receiver_class_name, method_name, &args, &inv_value, &chain);
+        }
         // The user candidates of a `multi method` (or an `augment`ed one) join
         // the candidates the receiver inherits from a built-in `proto`
         // (`Any.map`, `Any.elems`, `Mu.say`): a call none of the user's

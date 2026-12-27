@@ -142,6 +142,23 @@ impl ListGen {
         }
     }
 
+    /// The Array this walks when it hands out all of its element containers
+    /// and nothing has been pulled.
+    // Cost: O(1).
+    pub(crate) fn unread_cells_of(&self) -> Option<Value> {
+        match self {
+            ListGen::Positional {
+                array,
+                mode: PositionalMode::Values,
+                cells: true,
+                pos: 0,
+                end: None,
+                pending: None,
+            } => Some(array.clone()),
+            _ => None,
+        }
+    }
+
     /// The elements of the live Array `array` from index `from` up to `to`
     /// (exclusive; `None` for the rest), as containers: `.head(n)`,
     /// `.skip(n)`.
