@@ -214,6 +214,14 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         return pure_smart_match(left, &inner.as_ref().clone());
     }
 
+    // `Str.ACCEPTS` reads the text of a string itself, not the `.Str` of a
+    // role mixed into it: `("abc" but "shown") ~~ "abc"`.
+    if let ValueView::Mixin(inner, _) = left.view()
+        && let (ValueView::Str(text), ValueView::Str(matcher)) = (inner.view(), right.view())
+    {
+        return Some(*text == *matcher);
+    }
+
     match (left.view(), right.view()) {
         // Whatever / HyperWhatever on RHS always matches (`$x ~~ (**)` is True for
         // any value — a bare `**` pattern matches everything, like `*`).
@@ -998,6 +1006,23 @@ impl Interpreter {
             && self.has_user_method(class_name.as_str(), "Numeric")
         {
             return self.vm_smart_match_into(left, &value.to_value(), err);
+        }
+        // `Numeric.ACCEPTS` reads the topic through its own `.Numeric`, and one
+        // that throws does not match (`class N is Int { method Numeric { die } }`).
+        if let ValueView::Instance { class_name, .. } = left.view()
+            && is_numericish_matcher(right)
+            && self.has_user_method(class_name.as_str(), "Numeric")
+            // Two `Int`s are compared as they are.
+            && !(matches!(right.view(), ValueView::Int(_) | ValueView::BigInt(_))
+                && self.types.class_mro(class_name.as_str()).contains(&crate::sym!("Int")))
+        {
+            return match self.try_compiled_method_or_interpret(left.clone(), "Numeric", vec![]) {
+                Ok(number) => {
+                    crate::runtime::types::value_is_defined(&number)
+                        && self.vm_smart_match_into(&number, right, err)
+                }
+                Err(_) => false,
+            };
         }
         // `Range.ACCEPTS` compares against the endpoints' numeric values: an
         // endpoint object doing `Real` is read through its `.Bridge` (#20925).
