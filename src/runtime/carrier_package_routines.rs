@@ -36,7 +36,7 @@ impl Interpreter {
             return routines;
         };
         let package = package.to_string_value();
-        if package == "GLOBAL" {
+        if Symbol::intern(&package) == crate::symbol::wk::global_package() {
             return routines;
         }
         let mut called = CalledNames(Vec::new());

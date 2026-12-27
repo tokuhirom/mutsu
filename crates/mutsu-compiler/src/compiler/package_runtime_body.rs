@@ -35,7 +35,7 @@ impl Compiler {
             decl,
         } = stmt
         else {
-            unreachable!("the caller matched a PackageRuntimeBody");
+            return;
         };
         let (name, decl) = (*name, *decl);
         // A package body takes no signature: a placeholder directly in it is
