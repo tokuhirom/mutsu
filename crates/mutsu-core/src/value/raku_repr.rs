@@ -917,6 +917,7 @@ fn raku_value_node(v: &Value) -> String {
                     _ => "Seq.new()".to_string(),
                 };
             }
+            items.retain_rendered();
             let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
             let rendered = if items.len() == 1 {
                 format!("({},).Seq", inner)

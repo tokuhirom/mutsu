@@ -862,6 +862,17 @@ impl SeqBody {
         Ok(self.live_generation())
     }
 
+    /// A renderer (`.raku`, a string context) is about to read the elements
+    /// already here: rakudo's caches the Seq for that, so it stays readable.
+    /// A body that still has a source to pull, or was consumed, is left alone.
+    // Cost: O(1), one lock.
+    pub fn retain_rendered(&self) {
+        let mut state = self.lock_state();
+        if matches!(state.source, SeqSource::Reified) {
+            state.retained = true;
+        }
+    }
+
     /// Produce the elements without deciding what the read does to the Seq:
     /// unlike [`SeqBody::reify`] this does not mark the body retained, so a
     /// consumer that reads it next still consumes it. For an argument that must
