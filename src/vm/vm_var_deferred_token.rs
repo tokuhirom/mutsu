@@ -122,6 +122,164 @@ impl Interpreter {
         Some(Ok(()))
     }
 
+    /// The element `key` of `target`, when it was bound to an element that did
+    /// not exist (`@b[1] := %h<z>`, `my $l = (@a[5], 3)`), gets the container
+    /// of that element before a store reads and writes it. A store through any
+    /// other element leaves `target` as it is.
+    // Cost: O(1), plus O(p) for such an element, p = length of its path.
+    pub(super) fn settle_deferred_element(
+        &mut self,
+        target: &Value,
+        key: &Value,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let target = target.deref_container();
+        let target = target.descalarize();
+        let index = positional_step(key, is_positional);
+        let held = match (target.view(), index) {
+            (ValueView::Array(items, _), Some(i)) => items.get(i).cloned(),
+            (ValueView::Capture { positional, .. }, Some(i)) => positional.get(i).cloned(),
+            (ValueView::Hash(map), None) => map.get(&entry_key(&map, key)).cloned(),
+            _ => None,
+        };
+        let Some(held) = held else {
+            return Ok(());
+        };
+        if let ValueView::ContainerRef(cell) = held.view() {
+            if matches!(
+                cell.load().view(),
+                ValueView::HashEntryRef { eager: false, .. }
+            ) {
+                let seen = held.deref_container();
+                Value::store_through_cell(&cell, &seen);
+            }
+            return Ok(());
+        }
+        if !matches!(held.view(), ValueView::HashEntryRef { eager: false, .. }) {
+            return Ok(());
+        }
+        let Some(terminal) = self.entry_terminal(&held)? else {
+            return Ok(());
+        };
+        let container = match terminal.peek() {
+            Some(existing) if existing.is_container_ref() => existing,
+            existing => {
+                let seen = existing.unwrap_or_else(|| Value::package(crate::sym!("Any")));
+                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(seen));
+                if let Some((ty, owner)) = terminal.element_constraint() {
+                    crate::value::register_element_constraint(&cell, &ty, owner);
+                }
+                let container = Value::container_ref(cell);
+                terminal.insert(container.clone());
+                container
+            }
+        };
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        match (target.view(), index) {
+            (ValueView::Array(items, _), Some(i)) => {
+                // SAFETY: aliased in-place mutation of a shared container; see
+                // `gc_contents_mut`. No borrow into it is live across the write.
+                let data = unsafe { crate::value::gc_contents_mut(&items) };
+                data.replace_element(i, container);
+            }
+            (ValueView::Hash(map), None) => {
+                // SAFETY: as above.
+                let data = unsafe { crate::value::gc_contents_mut(&map) };
+                data.map.insert(entry_key(&map, key), container);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// `$l[0][0] = 8` where the element `key` of `target` is a container of
+    /// its own that others hold too (`my $l = ($x, 3)`, `%l<q> := $x`) and has
+    /// no value: the Array or Hash the next subscript needs goes into that
+    /// container.
+    // Cost: O(1), plus the construction of the new container.
+    pub(super) fn vivify_element_cell(
+        &mut self,
+        target: &Value,
+        key: &Value,
+        is_positional: bool,
+        next_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let target = target.deref_container();
+        let index = positional_step(key, is_positional);
+        let held = match (target.descalarize().view(), index) {
+            (ValueView::Array(items, _), Some(i)) => items.get(i).cloned(),
+            (ValueView::Capture { positional, .. }, Some(i)) => positional.get(i).cloned(),
+            (ValueView::Hash(map), None) => map.get(&entry_key(&map, key)).cloned(),
+            _ => None,
+        };
+        let Some(held) = held else {
+            return Ok(());
+        };
+        let ValueView::ContainerRef(cell) = held.view() else {
+            return self.vivify_hash_entry(target.descalarize(), key, &held, next_positional);
+        };
+        if held.is_immutable_element() {
+            // A bare value (`@a.BIND-POS(0, Any)`): the store refuses it.
+            return Ok(());
+        }
+        self.vivify_typed_cell(&held, next_positional, None)?;
+        let seen = held.deref_container();
+        let untyped = seen.is_nil() || seen.is_any_type_object();
+        if untyped && cell.readonly_kind().is_none() {
+            let (container, _) = self.vivified_container("Any", next_positional)?;
+            Value::store_through_cell(&cell, &container.itemize_for_element_store());
+        }
+        Ok(())
+    }
+
+    /// `%h<k>[0] = 8` where `%h<k>` holds the type object `held`: the entry
+    /// takes the Array or Hash the next subscript needs. A typed hash is left
+    /// to the store, which checks its value type.
+    // Cost: O(1) expected, plus the construction of the new container.
+    fn vivify_hash_entry(
+        &mut self,
+        target: &Value,
+        key: &Value,
+        held: &Value,
+        next_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::Hash(map) = target.view() else {
+            return Ok(());
+        };
+        let type_name = match held.view() {
+            ValueView::Package(name) => name.resolve(),
+            ValueView::Nil => "Any".to_string(),
+            _ => return Ok(()),
+        };
+        if map
+            .value_type
+            .as_deref()
+            .is_some_and(|t| t != "Any" && t != "Mu")
+            || target.is_immutable_map()
+        {
+            return Ok(());
+        }
+        if type_name == "Mu" {
+            return Err(super::vm_typed_scalar_vivify::mu_subscript_refusal(
+                next_positional,
+                None,
+            ));
+        }
+        if self.subscript_store_is_its_own(&type_name, next_positional) {
+            return Ok(());
+        }
+        let (container, _) = self.vivified_container(&type_name, next_positional)?;
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        // SAFETY: aliased in-place mutation of a shared container; see
+        // `gc_contents_mut`. No borrow into it is live across the write.
+        let data = unsafe { crate::value::gc_contents_mut(&map) };
+        data.map
+            .insert(entry_key(&map, key), container.itemize_for_element_store());
+        Ok(())
+    }
+
     /// `.AT-KEY(k)` on a missing element's DEFERRED vivification token
     /// (`SELF.AT-KEY('a').AT-KEY('b')` on an empty hash): Rakudo's
     /// `Any.AT-KEY` on an undefined container answers a container that
@@ -177,5 +335,15 @@ pub(crate) fn deferred_path_step(index: &Value, is_positional: bool) -> crate::v
     match positional_step(index, is_positional) {
         Some(i) => crate::value::EntryStep::Index(i),
         None => crate::value::EntryStep::Key(Value::hash_key_encode(index)),
+    }
+}
+
+/// The key `map` files the element under that the subscript `key` names.
+// Cost: O(k), k = length of the key's text.
+fn entry_key(map: &crate::value::HashData, key: &Value) -> String {
+    if map.key_type.is_some() {
+        crate::runtime::utils::value_which_key(key)
+    } else {
+        Value::hash_key_encode(key)
     }
 }

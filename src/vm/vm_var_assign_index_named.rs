@@ -3340,7 +3340,7 @@ impl Interpreter {
                                             // Phase 2: the element is a `:=`-bound
                                             // shared cell — write through it so the
                                             // alias observes the new value.
-                                            cell.store(native_store_val.clone());
+                                            Value::store_through_cell(&cell, &native_store_val);
                                         }
                                     } else {
                                         // The value already took the `Nil`
@@ -4155,6 +4155,12 @@ impl Interpreter {
         }
         if !is_bind_value && !inner_positional {
             self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
+        }
+        if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            self.settle_deferred_element(&root, &inner_idx, inner_positional)?;
+            if !is_bind_value {
+                self.vivify_element_cell(&root, &inner_idx, inner_positional, outer_positional)?;
+            }
         }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
