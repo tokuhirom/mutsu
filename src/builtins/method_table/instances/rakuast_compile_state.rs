@@ -27,7 +27,12 @@ fn context(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 }
 
 // Cost: O(f), f = fields of the node.
-fn resolved_constant_value(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+fn resolved_constant_value(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
     let value = native_node(target).and_then(|base| match base.view() {
         ValueView::RakuAst(node) => node
             .fields
@@ -39,7 +44,8 @@ fn resolved_constant_value(target: &Value, _args: &[Value]) -> Result<Value, Run
             }),
         _ => None,
     });
-    Ok((value.unwrap_or(crate::rakuast::Item::from(Value::NIL))).to_value())
+    let value = value.map_or(Value::NIL, |value| value.to_value());
+    Some(super::rakuast_external_value::held_value(interp, value))
 }
 
 // Cost: O(f), f = fields of the node.
@@ -114,7 +120,7 @@ pub(super) fn implicit_constant_value(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if let Some(value) = named_field(target, "value") {
-        return Some(Ok(value));
+        return Some(super::rakuast_external_value::held_value(interp, value));
     }
     let base = native_node(target)?;
     if let ValueView::RakuAst(node) = base.view()
@@ -140,10 +146,15 @@ const fn unit_row(
     }
 }
 
-/// `Implicit.scope`: the scope it was built with, else `my`, which rakudo
-/// 2026.11 answers for every implicit declaration (#19059).
+/// `Implicit.scope`: the scope it was built with, else `our` for an enum's
+/// member and `my` for the others (#19059).
 // Cost: O(f).
 fn implicit_scope(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    if matches!(target.view(), ValueView::Instance { class_name, .. }
+        if class_name == crate::sym!("RakuAST::VarDeclaration::Implicit::EnumValue"))
+    {
+        return Ok(Value::str_from("our"));
+    }
     Ok(named_field(target, "scope").unwrap_or_else(|| Value::str_from("my")))
 }
 
@@ -154,7 +165,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         owner: "RakuAST::Declaration::ResolvedConstant",
         name: "compile-time-value",
         arity: 0,
-        handler: Handler::Pure(resolved_constant_value),
+        handler: Handler::Interp(resolved_constant_value),
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },

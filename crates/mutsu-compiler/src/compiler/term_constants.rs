@@ -33,16 +33,16 @@ impl Compiler {
     }
 
     /// The package-store name of an `our` declaration spelled `spelled` whose
-    /// lexical storage key is `storage`. A qualified store (`Pkg::b`) is keyed
-    /// by the spelling; an unqualified one (a GLOBAL-scope `constant b`) IS the
-    /// lexical key, so it stays in the term namespace.
+    /// lexical storage key is `storage`. An unqualified one (a GLOBAL-scope
+    /// `constant b`) IS the lexical key. A constant of a package keeps its term
+    /// key (`Pkg::\b`): `Pkg::b` is the package's `$b`.
+    // Cost: O(|spelled| + |storage|).
     pub(super) fn qualify_our_storage_name(&self, spelled: &str, storage: &str) -> String {
         let qualified = self.qualify_our_variable_name(spelled);
         if qualified == spelled {
             return storage.to_string();
         }
         if storage.starts_with(crate::term_names::TERM_PREFIX)
-            && self.terms_beside_our_scalars.contains(&qualified)
             && let Some((package, _)) =
                 crate::qualified::split_qualified(crate::symbol::Symbol::intern(&qualified))
         {
@@ -51,17 +51,6 @@ impl Compiler {
                 .to_string();
         }
         qualified
-    }
-
-    /// Note the constants of `stmts` that share their name with an `our $x` of
-    /// the same package. Both would be stored as `P::x`, so such a constant is
-    /// stored under its term key, `P::\x` (#24254).
-    // Cost: O(n), n = statements in `stmts`.
-    pub(super) fn note_terms_beside_our_scalars(&mut self, stmts: &[Stmt]) {
-        for name in terms_beside_our_scalars(stmts) {
-            let qualified = self.qualify_our_variable_name(&name);
-            self.terms_beside_our_scalars.insert(qualified);
-        }
     }
 
     /// Give the package its constants declared inside a body (`if 0 { constant
@@ -444,33 +433,4 @@ impl Compiler {
             crate::ast::LvalueRoot::Sigilless(name) => self.sigilless_storage_key(name),
         })
     }
-}
-
-/// The constants that `stmts` declare beside an `our $x` of the same name.
-// Cost: O(n), n = statements in `stmts`.
-pub(super) fn terms_beside_our_scalars(stmts: &[Stmt]) -> Vec<String> {
-    let declared = |constants: bool| {
-        stmts.iter().filter_map(move |stmt| match stmt {
-            Stmt::VarDecl {
-                name,
-                is_our: true,
-                constant,
-                ..
-            } if !name.starts_with(['@', '%', '&', '*'])
-                && crate::term_names::is_term_constant_decl(name, *constant) == constants =>
-            {
-                Some(name)
-            }
-            _ => None,
-        })
-    };
-    let mut constants = declared(true).peekable();
-    if constants.peek().is_none() {
-        return Vec::new();
-    }
-    let scalars: std::collections::HashSet<&String> = declared(false).collect();
-    constants
-        .filter(|name| scalars.contains(name))
-        .cloned()
-        .collect()
 }

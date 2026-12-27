@@ -684,7 +684,7 @@ impl Compiler {
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
                     self.keep_my_and_our_slots_apart(name, false);
-                    Some(self.declare_local(name))
+                    Some(self.declare_marked_local(name, marks))
                 } else {
                     None
                 };
@@ -779,12 +779,7 @@ impl Compiler {
                     // state declaration in the initializer needs its own
                     // `StateVarInit` to run every time.
                     let state_guard = if preapply_default || !Self::expr_has_state_decl(expr) {
-                        let key_sym = super::compile_session::state_key(
-                            &self.current_package,
-                            name,
-                            self.code.ops.len(),
-                            marks.declared_at,
-                        );
+                        let key_sym = self.state_var_key(name, marks, self.code.ops.len());
                         let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                         Some((guard_idx, key_sym))
                     } else {
@@ -835,12 +830,7 @@ impl Compiler {
                         self.code.ops[guard_idx] = OpCode::StateVarInitGuard(key_sym, ip as u32);
                         key_sym
                     } else {
-                        super::compile_session::state_key(
-                            &self.current_package,
-                            name,
-                            ip,
-                            marks.declared_at,
-                        )
+                        self.state_var_key(name, marks, ip)
                     };
                     self.code.state_locals.push((slot as usize, key_sym));
                     self.code.emit(OpCode::StateVarInit(slot, key_sym));

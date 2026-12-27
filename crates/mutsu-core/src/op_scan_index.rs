@@ -41,6 +41,9 @@ pub struct OpScanIndex {
     /// by ip, so the state locals initialised in a range are a binary search
     /// plus the matches rather than a walk over all of `state_locals`.
     state_inits_by_ip: Box<[(usize, u32)]>,
+    /// The variables of `ENTER` and `NEXT` phasers' blocks, by their index into
+    /// `state_locals`: almost always none.
+    phaser_states: Box<[(u32, PhaserState)]>,
     /// `slot` -> the key of the FIRST `state_locals` entry for it, as
     /// `publish_state_local` looks it up on every write to a local.
     state_key_by_slot: FxHashMap<usize, Symbol>,
@@ -147,6 +150,29 @@ impl BlockRangeFacts {
     }
 }
 
+/// The phaser whose block a `state` variable belongs to, for the two whose
+/// block is not cloned each time it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhaserState {
+    /// Nothing starts it afresh.
+    Enter,
+    /// Each run of the loop starts it afresh.
+    Next,
+}
+
+impl PhaserState {
+    /// The phaser that `key` names (`compile_session::phaser_state_key`).
+    // Cost: O(n), n = length of the key.
+    fn of_key(key: Symbol) -> Option<Self> {
+        let (_, site) = key.as_str().rsplit_once('@')?;
+        match site.split('/').nth(1)? {
+            "enter" => Some(Self::Enter),
+            "next" => Some(Self::Next),
+            _ => None,
+        }
+    }
+}
+
 impl OpScanIndex {
     fn build(code: &CompiledCode) -> Self {
         let mut label_targets: FxHashMap<String, usize> = FxHashMap::default();
@@ -224,6 +250,10 @@ impl OpScanIndex {
             duplicate_label,
             state_key_by_slot,
             state_inits_by_ip: state_inits_by_ip.into_boxed_slice(),
+            phaser_states: (0u32..)
+                .zip(&code.state_locals)
+                .filter_map(|(i, (_, key))| Some((i, PhaserState::of_key(*key)?)))
+                .collect(),
             block_onces: block_onces.into_boxed_slice(),
             state_init_ips: state_init_ips
                 .into_iter()
@@ -391,6 +421,33 @@ impl CompiledCode {
                 f(i as usize);
             }
         }
+    }
+
+    /// Whether the `i`-th `state_locals` entry is a variable of an `ENTER` or
+    /// a `NEXT` phaser's block, and which. Such a variable outlives the scope
+    /// its slot belongs to: what the slot holds after that is not its value.
+    // Cost: O(s), s = such variables of the chunk, almost always none; O(n), n =
+    // length of the key, with a stale index.
+    pub fn phaser_state(&self, i: usize) -> Option<PhaserState> {
+        match self.op_scan_index() {
+            Some(idx) => idx
+                .phaser_states
+                .iter()
+                .find(|(at, _)| *at as usize == i)
+                .map(|(_, kind)| *kind),
+            None => PhaserState::of_key(self.state_locals[i].1),
+        }
+    }
+
+    /// The `state` variables a frame loads into its slots on entry and stores on
+    /// exit: all but those of [`Self::phaser_state`], which live in the store.
+    // Cost: O(t * s), t = state locals, s = those of phasers, almost always none.
+    pub fn frame_state_locals(&self) -> impl Iterator<Item = &(usize, Symbol)> {
+        self.state_locals
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.phaser_state(*i).is_none())
+            .map(|(_, entry)| entry)
     }
 
     /// The slots of the `once` sites (`BlockOnceExpr`) in `[start, end)`.

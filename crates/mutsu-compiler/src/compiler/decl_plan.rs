@@ -207,10 +207,6 @@ impl Compiler {
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
-        for name in &package_body_lexicals.terms_beside_scalars {
-            let qualified = chunk_compiler.qualify_our_variable_name(name);
-            chunk_compiler.terms_beside_our_scalars.insert(qualified);
-        }
         chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
@@ -1564,7 +1560,6 @@ impl Compiler {
             names: body_lexicals,
             ours,
             sigilless: Self::sigilless_predecls(body),
-            terms_beside_scalars: super::term_constants::terms_beside_our_scalars(body),
         }
     }
 
@@ -1879,8 +1874,8 @@ impl Compiler {
 pub(super) struct PackageChunkLexicals {
     pub(super) names: std::collections::HashSet<String>,
     pub(super) ours: std::collections::HashSet<String>,
-    /// The body's own sigilless variables (`my \v`).
+    /// The body's own sigilless variables (`my \v`). Its `our` constants need no
+    /// entry: the package store holds them under a term key (`P::\x`), beside
+    /// an `our $x`.
     pub(super) sigilless: Vec<String>,
-    /// The body's `our` constants that share their name with an `our $x` of it.
-    terms_beside_scalars: Vec<String>,
 }
