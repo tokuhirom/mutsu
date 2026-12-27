@@ -69,12 +69,6 @@ fn report_uncaught(
     }
 }
 
-/// Stack for the `mutsu-main` thread the interpreter actually runs on. Matches
-/// the logical stack a `start`/Promise worker may recurse through
-/// (`native_stack::LOGICAL_STACK_BYTES`, ADR-17392), so the ADR-0100 recursion
-/// guard fires at a comparable depth wherever user code runs.
-const MAIN_THREAD_STACK_SIZE: usize = 256 * 1024 * 1024;
-
 fn main() {
     // Before anything else: a fatal signal from here on writes a crash report
     // (to stderr, or $MUTSU_CRASH_DIR/<pid>.txt) naming the signal, fault
@@ -84,48 +78,20 @@ fn main() {
     // malloc arenas so they cannot eat the address space the heap and the
     // worker stacks share (ADR-0123 §5).
     mutsu::cap_malloc_arenas();
-
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let end = huge_text::ProgramEnd::new();
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let over = end.flag();
-    // Spawn the real entry point on a thread with a larger stack to avoid
-    // stack overflows during deeply-recursive grammar matching and deep user
-    // recursion (each Raku-level call consumes a sizeable native frame, so
-    // realistic recursive code — e.g. File::Directory::Tree's rmtree over a
-    // 120-deep directory tree — needs far more than the default 8MB).
-    let builder = std::thread::Builder::new()
-        .name("mutsu-main".to_string())
-        .stack_size(MAIN_THREAD_STACK_SIZE);
-    let handler = builder
-        .spawn(move || {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            let _end = end;
-            run_main()
-        })
-        .expect("failed to spawn main thread");
     // A program that runs for more than a moment gets its code on 2 MiB pages.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    huge_text::wait_and_move(&over);
-    match handler.join() {
-        Ok(()) => {}
-        Err(payload) => std::panic::resume_unwind(payload),
-    }
+    huge_text::arrange();
+    // Deeply-recursive grammar matching and deep user recursion need far more
+    // than the process's own 8 MiB of stack: each Raku-level call consumes a
+    // sizeable native frame.
+    mutsu::program_stack::run(run_main);
 }
 
 fn run_main() {
-    // ADR-0100: arm the deep-recursion guard for this thread, from the top of
-    // its stack and with the size the spawn above asked for. Without it, deep
-    // Raku recursion walks off the end of the stack and the Rust runtime
-    // aborts, which no `try` can contain and no `END` phaser survives.
-    mutsu::arm_stack_guard(MAIN_THREAD_STACK_SIZE);
-    // GC STW accounting: this big-stack thread is the interpreter's main
+    // GC STW accounting: this thread is the interpreter's main
     // mutator; register it so a worker-side collector can count its
     // quiescence (blocked in await/.finish/sleep) toward the rendezvous.
     mutsu::gc_register_main_thread();
-    // The alternate signal stack is per-thread, and this — not the OS main
-    // thread — is where the interpreter actually runs.
-    mutsu::crash_report::install();
     mutsu::crash_report::selftest_if_requested();
     let args: Vec<String> = env::args().collect();
 
