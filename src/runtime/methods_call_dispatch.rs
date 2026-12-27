@@ -270,6 +270,9 @@ impl Interpreter {
         {
             return result;
         }
+        if method == "CALL-ME" && Self::is_regex_like_value(&target) {
+            return Err(super::refused_argument::regex_called_directly(&args));
+        }
         if matches!(method, "CALL-ME" | "Range")
             && let Some(result) = self.enum_type_call_or_range(&target, method, &args)
         {

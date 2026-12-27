@@ -693,6 +693,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             && !input[kw_len..].starts_with('(')
         {
             let r = &input[kw_len..];
+            super::lone_keyword::refuse_glued(kw, r)?;
             let (r, _) = ws(r)?;
             if r.starts_with('{') {
                 let (r, body) = parse_block_body(r)?;
@@ -755,6 +756,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             .starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '(')
     {
         let r = &input[4..];
+        super::lone_keyword::refuse_glued("once", r)?;
         let (r, _) = ws(r)?;
         if r.starts_with('{') {
             let (r, body) = parse_block_body(r)?;

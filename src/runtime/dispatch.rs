@@ -152,7 +152,7 @@ impl Interpreter {
     /// definition may still resolve as a built-in regex character class
     /// (`alpha`, `digit`, `xdigit`, ...) — see
     /// [`Self::eval_token_call_candidates_at`].
-    pub(super) fn eval_token_call_values(
+    pub(crate) fn eval_token_call_values(
         &mut self,
         name: &str,
         arg_values: &[Value],
