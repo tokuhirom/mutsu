@@ -4,7 +4,7 @@ use Test;
 # `handles <AT-POS>` / `handles <AT-KEY>` answer the container of the
 # delegate's element, as the delegate's own accessor does.
 
-plan 20;
+plan 23;
 
 class Row  { has @.a handles <AT-POS> }
 class Item { has $.a handles <AT-POS> }
@@ -90,4 +90,22 @@ class Composed does Rows { }
     class Bytes { has $.a handles <AT-POS> }
     my $p = Bytes.new(a => Buf.new(1, 2));
     is $p[1] + 1, 3, 'an element of a Buf';
+}
+
+{
+    class Node { has $.a is rw; has @.l }
+    class Nodes {
+        has @!nodes handles <AT-POS>;
+        submethod BUILD { @!nodes[$_] = Node.new for ^3 }
+    }
+    my $nodes = Nodes.new;
+    $nodes[$_].a = 10 + $_ for ^3;
+    is-deeply (^3).map({ $nodes[$_].a }).List, (10, 11, 12),
+        'assigning an attribute of each element leaves the elements in place';
+    class Raw { has @!nodes = Node.new, Node.new; method AT-POS($i) is raw { @!nodes[$i] } }
+    my $raw = Raw.new;
+    $raw[$_].a = 10 + $_ for ^2;
+    is-deeply (^2).map({ $raw[$_].a }).List, (10, 11), '... with an AT-POS that is raw';
+    $raw[$_].l = $_, 7 for ^2;
+    is-deeply (^2).map({ $raw[$_].l.List }).List, ((0, 7), (1, 7)), '... and an array attribute';
 }

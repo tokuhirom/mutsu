@@ -1621,6 +1621,9 @@ impl Compiler {
             let var_name_idx = self.code.add_constant(Value::str(var_name));
 
             self.compile_expr(call.invocant);
+            // The temporary names the element's value. Bound to its container,
+            // the next iteration of a loop would write through it.
+            self.code.emit(OpCode::DerefContainer);
             self.emit_store_by_name(tmp_target_idx);
 
             self.emit_read_by_name(tmp_target_idx);
@@ -1689,6 +1692,9 @@ impl Compiler {
             let call_name_idx = self.code.add_constant(Value::str(name.resolve()));
 
             self.compile_expr(call.invocant);
+            // The temporary names the element's value. Bound to its container,
+            // the next iteration of a loop would write through it.
+            self.code.emit(OpCode::DerefContainer);
             self.emit_store_by_name(tmp_target_idx);
 
             self.emit_read_by_name(tmp_target_idx);
