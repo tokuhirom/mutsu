@@ -102,44 +102,38 @@ const fn count_kind(kind: HandlerKind) -> usize {
 }
 
 /// The table of the handlers of one kind, in row order: a [`PackedRow`] holds
-/// its handler's position in it.
+/// its handler's position in it. `$filler` only gives the array a value before
+/// the loop writes every entry.
 macro_rules! handler_table {
-    ($name:ident, $ty:ty, $kind:ident, $pattern:pat => $value:expr) => {
+    ($name:ident, $ty:ty, $kind:ident, $filler:expr, $pattern:pat => $value:expr) => {
         pub(super) static $name: [$ty; count_kind(HandlerKind::$kind)] = {
-            let mut out: [Option<$ty>; count_kind(HandlerKind::$kind)] =
-                [None; count_kind(HandlerKind::$kind)];
+            const FILLER: $ty = $filler;
+            let mut table = [FILLER; count_kind(HandlerKind::$kind)];
             let (mut i, mut n) = (0, 0);
             while i < N {
                 if let $pattern = ROWS[i].handler {
-                    out[n] = Some($value);
+                    table[n] = $value;
                     n += 1;
                 }
                 i += 1;
             }
-            let Some(first) = out[0] else {
-                panic!("no handler of this kind")
-            };
-            let mut table = [first; count_kind(HandlerKind::$kind)];
-            let mut i = 0;
-            while i < n {
-                if let Some(handler) = out[i] {
-                    table[i] = handler;
-                }
-                i += 1;
-            }
+            assert!(n == table.len());
             table
         };
     };
 }
 
-handler_table!(PURE_FNS, PureFn, Pure, Handler::Pure(f) => f);
-handler_table!(NARROW_FNS, NarrowFn, Narrow, Handler::Narrow(f) => f);
-handler_table!(NAMED_FNS, NamedFn, Named, Handler::Named(f) => f);
-handler_table!(INTERP_FNS, InterpFn, Interp, Handler::Interp(f) => f);
+handler_table!(PURE_FNS, PureFn, Pure, |value, _| Ok(value.clone()),
+    Handler::Pure(f) => f);
+handler_table!(NARROW_FNS, NarrowFn, Narrow, |_, _| None, Handler::Narrow(f) => f);
+handler_table!(NAMED_FNS, NamedFn, Named, |_, _, _| None, Handler::Named(f) => f);
+handler_table!(INTERP_FNS, InterpFn, Interp, |_, _, _, _| None, Handler::Interp(f) => f);
 handler_table!(PURE_FIRST_FNS, (PureFirstFn, InterpFn), InterpPureFirst,
+    (|_, _| None, |_, _, _, _| None),
     Handler::InterpPureFirst(pure, interp) => (pure, interp));
-handler_table!(MUT_FNS, MutFn, Mut, Handler::Mut(f) => f);
+handler_table!(MUT_FNS, MutFn, Mut, |_, _, _, _| None, Handler::Mut(f) => f);
 handler_table!(FRAME_FNS, (FrameFn, InterpFn), Frame,
+    (|_, _, _, _, _| None, |_, _, _, _| None),
     Handler::Frame(frame, interp) => (frame, interp));
 
 const fn count_named_keys() -> usize {
