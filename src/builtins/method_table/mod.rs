@@ -52,6 +52,7 @@ pub(crate) mod collections;
 pub(crate) use collections::capture::value_at as capture_value_at;
 pub(crate) use collections::positional::list as positional_list;
 mod ctors_mop;
+pub(crate) use ctors_mop::value_defined;
 mod dispatch;
 pub(crate) mod distribution_resource;
 mod implicit_named;

@@ -99,7 +99,7 @@ impl Interpreter {
     fn core_postfix_i(&mut self, arg: &Value) -> Result<Value, RuntimeError> {
         if !self.type_matches_value("Numeric", arg) && !self.type_matches_value("Cool", arg) {
             return Err(RuntimeError::typed_msg("X::Multi::NoMatch", format!(
-                "Cannot resolve caller postfix:<i>({}); none of these signatures match",
+                "Cannot resolve caller postfix:<i>({}); none of these signatures matches",
                 crate::value::types::what_type_name(arg)
             )));
         }

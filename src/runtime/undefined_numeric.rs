@@ -152,7 +152,7 @@ pub(crate) fn routine_no_match(name: &str, args: &[Value]) -> RuntimeError {
         .join(", ");
     RuntimeError::typed_msg(
         "X::Multi::NoMatch",
-        format!("Cannot resolve caller {name}({types}); none of these signatures match:"),
+        format!("Cannot resolve caller {name}({types}); none of these signatures matches:"),
     )
 }
 

@@ -62,6 +62,10 @@ pub(crate) enum SupplyOp {
     Categorize,
     Channel,
     Supply,
+    Serial,
+    Flatmap,
+    Values,
+    Slice,
 }
 
 impl SupplyOp {
@@ -120,6 +124,10 @@ impl SupplyOp {
             SupplyOp::Categorize => "categorize",
             SupplyOp::Channel => "Channel",
             SupplyOp::Supply => "Supply",
+            SupplyOp::Serial => "serial",
+            SupplyOp::Flatmap => "flatmap",
+            SupplyOp::Values => "values",
+            SupplyOp::Slice => "slice",
         }
     }
 }
@@ -245,6 +253,36 @@ impl Interpreter {
             }
             _ => return None,
         };
+        match op {
+            SupplyOp::Serial => {
+                let unsanitized = attributes.as_map().contains_key(crate::sym!("unsanitized"));
+                return Some(Ok(Value::truth(!unsanitized)));
+            }
+            // `Any.flatmap` is `self.map(&block).flat`, and both are supplies.
+            SupplyOp::Flatmap => {
+                return match self.supply_call(target, SupplyOp::Map, args)? {
+                    Ok(mapped) => self.supply_call(&mapped, SupplyOp::Flat, Vec::new()),
+                    err => Some(err),
+                };
+            }
+            SupplyOp::Values => return self.supply_materialize(target, false),
+            SupplyOp::Slice => {
+                return match self.supply_materialize(target, false)? {
+                    Ok(values) => Some(self.call_method_with_values(values, "slice", args)),
+                    err => Some(err),
+                };
+            }
+            // These wrap an unsanitized supply in one that is serialized.
+            SupplyOp::Serialize | SupplyOp::Sanitize | SupplyOp::OnClose | SupplyOp::ScheduleOn
+                if attributes.as_map().contains_key(crate::sym!("unsanitized")) =>
+            {
+                let mut attrs = attributes.as_map().clone();
+                attrs.remove(crate::sym!("unsanitized"));
+                let serialized = Value::make_instance(crate::sym!("Supply"), attrs);
+                return self.supply_call(&serialized, op, args);
+            }
+            _ => {}
+        }
         if let Some(answer) = self.supply_head_tail_of_whatever(target, op, &args) {
             return Some(answer);
         }

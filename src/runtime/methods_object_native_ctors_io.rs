@@ -358,6 +358,7 @@ pub(crate) fn build_native_proc_async_value(
     let mut w_flag = false;
     let mut enc = Value::str_from("utf-8");
     let mut pty: Option<crate::runtime::proc_pty::PtySize> = None;
+    let mut translate_nl = Value::TRUE;
     for arg in args {
         match arg.view() {
             ValueView::Pair(key, value) if key == "w" => {
@@ -365,6 +366,9 @@ pub(crate) fn build_native_proc_async_value(
             }
             ValueView::Pair(key, value) if key == "enc" => {
                 enc = Value::str(value.to_string_value());
+            }
+            ValueView::Pair(key, value) if key == "translate-nl" => {
+                translate_nl = value.clone();
             }
             ValueView::Pair(key, value) if key == "pty" => {
                 pty = proc_async_pty_arg(value)?;
@@ -449,6 +453,7 @@ pub(crate) fn build_native_proc_async_value(
     attrs.insert("cmd".to_string(), Value::array(positional));
     attrs.insert("started".to_string(), Value::FALSE);
     attrs.insert("enc".to_string(), enc);
+    attrs.insert("translate-nl".to_string(), translate_nl);
     if let Some(size) = pty {
         attrs.insert(
             crate::runtime::proc_pty::PTY_ROWS.to_string(),
