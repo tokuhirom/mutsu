@@ -17,11 +17,10 @@ The parser may meet `Pkg::name` for a package it has not loaded, where the name
 can be a routine or a constant, so it reads the name as a call only when what
 follows cannot continue a term. A statement prefix is such a start: none of
 those words is an infix operator or a statement modifier. A pointy block
-(`Pkg::each -> $x { ... }`) is one too, except where the enclosing expression
-ends at a block (`for Pkg::list() -> $x { ... }`), which keeps its block.
+(`Pkg::each -> $x { ... }`) is one too, except in a control statement's header
+(`for Pkg::list() -> $x { ... }`), which keeps its block.
 
 Still different from Rakudo after a qualified routine name the parser has not
 seen declared: an argument that opens with `[`, `<`, `!`, `*`, `not` or a
-declarator, and a pointy block inside another call's arguments. Each of those
-can also continue a term, and telling the two apart needs the parser to know
-that the name is a routine.
+declarator. Each of those can also continue a term, and telling the two apart
+needs the parser to know that the name is a routine.

@@ -43,12 +43,12 @@ pub(super) fn starts_with_term_prefix(input: &str) -> bool {
 }
 
 /// Whether `input` opens with a pointy block that the name before it takes
-/// as an argument. Where the expression being parsed ends at a block
-/// (`for Pkg::list -> $x { ... }`), the block is the statement's.
+/// as an argument. In a control statement's header
+/// (`for Pkg::list -> $x { ... }`) the block is the statement's.
 // Cost: O(1).
 pub(super) fn starts_with_pointy_block_arg(input: &str) -> bool {
     (input.starts_with("->") || input.starts_with("<->"))
-        && !crate::parser::expr::precedence::brace_goal::ends_at_brace()
+        && !crate::parser::expr::precedence::brace_goal::block_is_the_statements()
 }
 
 #[cfg(test)]

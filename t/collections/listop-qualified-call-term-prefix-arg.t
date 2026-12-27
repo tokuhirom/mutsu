@@ -18,7 +18,7 @@ module Outer::Inner {
 sub ignore(|) { }
 sub do-it() { 7 }
 
-plan 63;
+plan 65;
 
 my $r;
 my @l;
@@ -254,8 +254,14 @@ is $M::seen, '1/y', 'a rw pointy block, assigned';
 $M::seen = '';
 (M::f -> $x { 1 }, 2);
 is $M::seen, '2/', 'a pointy block in parentheses';
+$M::seen = '';
+ignore M::f -> $x { 1 }, 2;
+is $M::seen, '2/', 'a pointy block in the arguments of another call';
+$M::seen = '';
+@l = 7, M::f -> $x { 1 }, 2;
+is $M::seen, '2/', 'a pointy block after another list element';
 
-# A statement that ends at a block keeps that block.
+# A control statement's header keeps its block.
 my @got;
 for M::items() -> $x { @got.push: $x }
 is @got, [1, 2], 'for keeps its pointy block after a qualified call';
