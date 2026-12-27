@@ -459,12 +459,8 @@ impl Interpreter {
         // this tap registered.
         // Over a live source the stage is a per-tap recipe (ADR-18443),
         // counting from 0 per tap.
-        if Self::stage_is_live_recipe(attributes) {
-            return Ok(Self::make_on_demand_buffer_supply(
-                Self::supply_from_attrs(attributes),
-                "elems",
-                Value::num(interval),
-            ));
+        if let Some(stage) = Self::stage_per_tap(attributes, "elems", Value::num(interval)) {
+            return Ok(stage);
         }
         if let Some(source_sid) = crate::runtime::native_methods::supplier_id_from_attrs(attributes)
         {

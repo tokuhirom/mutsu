@@ -420,13 +420,13 @@ impl Interpreter {
                 }
                 let mode = attributes.get("mode").map(Value::to_string_value);
                 let applied = self.with_catch_marker(|this| match mode.as_deref() {
-                    Some("map") => this.call_supply_callback(callable, vec![arg]).map(Some),
+                    Some("map") => this.call_stage_callable(callable, vec![arg]).map(Some),
                     Some(super::supply_derive_eager::EAGER_STAGE_MODE) => Ok(Some(arg)),
                     Some("do") => this
-                        .call_supply_callback(callable, vec![arg.clone()])
+                        .call_stage_callable(callable, vec![arg.clone()])
                         .map(|_| Some(arg)),
                     _ => this
-                        .try_smart_match(&arg, &callable)
+                        .stage_admits(&arg, &callable)
                         .map(|keep| keep.then_some(arg)),
                 });
                 // A dying callable quits this stage's supply instead of
@@ -543,6 +543,32 @@ impl Interpreter {
         Ok(())
     }
 
+    /// [`Self::call_supply_callback`] for the callable of a stage: the
+    /// unhandled `Failure` it answers is thrown, as in the `supply` block
+    /// rakudo writes the stage as.
+    // Cost: as the call.
+    fn call_stage_callable(
+        &mut self,
+        callable: Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let answer = self.call_supply_callback(callable, args)?;
+        Self::unhandled_failure_error(&answer)?;
+        Ok(answer)
+    }
+
+    /// Whether the matcher of a `grep` stage lets `value` through. A block is
+    /// called with the value itself, so an unhandled `Failure` it answers is
+    /// thrown ([`Self::call_stage_callable`]).
+    // Cost: as the smartmatch.
+    fn stage_admits(&mut self, value: &Value, matcher: &Value) -> Result<bool, RuntimeError> {
+        if matcher.as_sub().is_some_and(|data| data.takes_topic()) {
+            let answer = self.call_stage_callable(matcher.clone(), vec![value.clone()])?;
+            return self.eval_truthy_result(&answer);
+        }
+        self.try_smart_match(value, matcher)
+    }
+
     /// One value through a react-side stage: apply the transform and hand the
     /// result to the next callback (`reduce` only folds; its flush emits).
     fn stage_emit(&mut self, attributes: &AttrMap, arg: Value) -> Result<Value, RuntimeError> {
@@ -557,12 +583,12 @@ impl Interpreter {
             return Ok(Value::NIL);
         }
         let out = match attributes.get("mode").map(Value::to_string_value).as_deref() {
-            Some("map") => Some(self.call_supply_callback(callable, vec![arg])?),
+            Some("map") => Some(self.call_stage_callable(callable, vec![arg])?),
             Some("do") => {
-                self.call_supply_callback(callable, vec![arg.clone()])?;
+                self.call_stage_callable(callable, vec![arg.clone()])?;
                 Some(arg)
             }
-            _ => self.try_smart_match(&arg, &callable)?.then_some(arg),
+            _ => self.stage_admits(&arg, &callable)?.then_some(arg),
         };
         if let Some(value) = out {
             self.call_sub_value(next, vec![value])?;

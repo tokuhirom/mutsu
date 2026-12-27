@@ -111,6 +111,19 @@ impl Interpreter {
         })
     }
 
+    /// `Block.fire_phasers`: run every `name` phaser of the block, in order.
+    // Cost: O(s) over the block's s top-level statements, plus the phasers'.
+    pub(crate) fn fire_block_phasers(
+        &mut self,
+        data: &crate::value::SubData,
+        name: &str,
+    ) -> Result<Value, RuntimeError> {
+        for phaser in Self::block_phasers(data, name) {
+            self.call_sub_value(phaser, Vec::new())?;
+        }
+        Ok(Value::NIL)
+    }
+
     /// `Block.callable_for_phaser`: the block that runs every `name` phaser in
     /// order, or `Nil` when the block has none.
     // Cost: O(s) over the block's s top-level statements.

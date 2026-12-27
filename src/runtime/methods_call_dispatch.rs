@@ -1527,7 +1527,18 @@ impl Interpreter {
             }
         }
 
-        if method == "leave" {
+        // Only code and labels can be left: `1.leave` is a method that `Int` does not have.
+        if method == "leave"
+            && match target.view() {
+                ValueView::Package(class) => matches!(
+                    class.as_str(),
+                    "Code" | "Block" | "Routine" | "Sub" | "Method" | "Submethod" | "WhateverCode"
+                ),
+                ValueView::Routine { .. } => true,
+                ValueView::Instance { class_name, .. } => class_name == crate::sym!("Label"),
+                _ => target.as_sub().is_some(),
+            }
+        {
             return self.builtin_leave_method(target, &args);
         }
 
