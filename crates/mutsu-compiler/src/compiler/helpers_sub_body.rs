@@ -798,6 +798,7 @@ impl Compiler {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: crate::ast::block_phaser_stmts(body),
             // The declaring package, matching the package component of this
             // function's `compiled_fns` key (built from `key_package` above).
             package: key_package,

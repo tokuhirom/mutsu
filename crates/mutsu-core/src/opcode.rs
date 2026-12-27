@@ -19224,6 +19224,10 @@ pub struct CompiledFunction {
     /// a plain constant (`--> $x`, an enum value, an expression), which keep
     /// the general path.
     pub return_definite_const: Option<Value>,
+    /// The `Stmt::Phaser`s a block keeps in its phaser table, as the body
+    /// wrote them; `None` for a routine without one. `Block.phasers` and its
+    /// kin read them: a compiled routine keeps no body AST.
+    pub block_phasers: Option<Arc<Vec<Stmt>>>,
     /// The package this routine was declared in (e.g. `"P"` for a sub in
     /// `package P { ... }`, `"GLOBAL"` for a top-level sub). The dispatch sets
     /// `current_package` from this on entry so package-scoped variable
@@ -20026,6 +20030,7 @@ mod compiled_fns_identity {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: None,
             package: "GLOBAL".to_string(),
             compiled_fns: None,
             memo_cache: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
