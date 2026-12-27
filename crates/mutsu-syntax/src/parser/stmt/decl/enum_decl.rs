@@ -205,13 +205,16 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
     ))
 }
 
+/// The names an enum declares, with the values written for them.
+type Variants = Vec<(String, Option<Expr>)>;
+
 /// The `<< ... >>` or `« ... »` body of an enum: its variants and their form.
 ///
 /// Such a body is an ordinary quote-words term, so a quoted word (`"b c"`) is
 /// one value and an interpolated one (`b$c`) is computed. The words the reader
 /// below takes literally are the plain ones only.
 // Cost: O(n), n = length of the body.
-fn quote_words_body(input: &str) -> PResult<'_, (Vec<(String, Option<Expr>)>, EnumVariantForm)> {
+fn quote_words_body(input: &str) -> PResult<'_, (Variants, EnumVariantForm)> {
     let plain = parse_double_angle_enum_variants(input);
     let is_plain = |(name, value): &(String, Option<Expr>)| {
         value.is_some() || !name.contains(['"', '\'', '$', '@', '%', '&', '{', '\\'])

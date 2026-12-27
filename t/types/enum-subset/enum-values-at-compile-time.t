@@ -10,7 +10,7 @@ sub output(Str:D $code) {
     $out
 }
 
-plan 22;
+plan 23;
 
 is output('say 1; enum E (a => (say 5; 3))'), "5\n1\n", 'a value is computed before the mainline';
 is output('say 1; enum E (a => die "q")'), '', 'a value that dies stops the compilation';
@@ -53,3 +53,4 @@ like $!.gist, /'constant x = 2'/, 'and the message shows the second one';
 is output('BEGIN say 5; say $nope'), "5\n", 'an undeclared variable behind a BEGIN';
 is output('constant x = $nope.foo; say 1'), '', 'an undeclared variable in a constant';
 is output('enum E (a => 1); enum F (a2 => a + 1); say F.enums<a2>'), "2\n", 'a value of an earlier enum';
+is-deeply EVAL('enum Last (la => 1 + 1)'), Map.new((la => 2)), 'an EVAL that ends in an enum has its map';
