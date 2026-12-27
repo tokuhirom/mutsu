@@ -17,3 +17,6 @@ Differences from Rakudo that RakuLaws found (#24491):
   next repository for a module it does not hold, and throws
   `X::CompUnit::UnsatisfiedDependency` when there is none.
 - `EVAL('my package P { }')` answers a package: its `.HOW` said `ClassHOW`.
+- `%h<a>:v` and `@a[0]:v` answer the value and not the element's container:
+  a store there is refused also after a `:kv` had handed the container out,
+  and `my @x = %h<a>:v` takes the elements of an array the hash holds.

@@ -968,7 +968,7 @@ impl Interpreter {
                     "kv" => Value::array(vec![key, value]),
                     "p" => Value::value_pair(key, value),
                     "k" => key,
-                    "v" => value.without_readonly_cell(),
+                    "v" => value.deitemize_for_sigil_bind(),
                     _ => Value::NIL,
                 });
             }
@@ -1384,7 +1384,7 @@ fn format_adverb_rows(
             "kv" => Value::array(vec![key, value]),
             "p" => Value::value_pair(key.descalarize().clone().deitemize_for_sigil_bind(), value),
             "k" => key,
-            "v" => value.without_readonly_cell(),
+            "v" => value.deitemize_for_sigil_bind(),
             _ => Value::NIL,
         };
     }

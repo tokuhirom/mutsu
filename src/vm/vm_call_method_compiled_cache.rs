@@ -1475,10 +1475,10 @@ impl Interpreter {
         if has_rw_params {
             return;
         }
-        let has_invocant_constraint = method_def
-            .param_defs
-            .iter()
-            .any(|pd| pd.is_invocant && pd.type_constraint.is_some());
+        // `::T $:` binds `T` as `::T $x` does (below).
+        let has_invocant_constraint = method_def.param_defs.iter().any(|pd| {
+            pd.is_invocant && (pd.type_constraint.is_some() || pd.captured_type_name().is_some())
+        });
         let has_complex_params = method_def.param_defs.iter().any(|pd| {
             if pd.is_invocant {
                 return false;

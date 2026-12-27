@@ -3,7 +3,7 @@ use Test;
 # `::T` is bound anew by every call of a method, also of one whose earlier
 # calls left it in a cache.
 
-plan 9;
+plan 11;
 
 class A {
     method type-of(::T $x)        { T }
@@ -26,3 +26,11 @@ is-deeply (pointy(1), pointy('a')), (Int, Str), 'a pointy block in a variable';
 is-deeply (1, 'a').map(-> ::T $x { T }).List, (Int, Str), 'a pointy block given to map';
 my $second = -> $y, ::T $x { T };
 is-deeply $second(1, 'a'), Str, 'a capture on a later parameter';
+
+{
+    my class A { method me(::T $:) { T }; method named(::T $s: $x) { T } }
+    is-deeply (^3).map({ A.new.me === A }).List, (True, True, True),
+        'a capture on an unnamed invocant';
+    is-deeply (^3).map({ A.new.named(1) === A }).List, (True, True, True),
+        'and on a named one';
+}
