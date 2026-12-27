@@ -17,8 +17,8 @@ and the release `mutsu`.
 
 ## Where it runs
 
-**At release — authoritative.** A release is cut by a version-bump pull
-request and a `vX.Y.Z` tag pushed on its merge commit (the `cut-release` skill);
+**At release — authoritative.** A release is cut by a `vX.Y.Z` tag on
+the head of its release branch (the `cut-release` skill);
 the tag fires `release.yml`. The `batteries` job there `needs`-gates the
 publish job, so a regression against a shipped library blocks the release.
 
