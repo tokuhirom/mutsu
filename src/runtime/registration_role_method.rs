@@ -317,7 +317,7 @@ impl Interpreter {
         let def = MethodDef {
             value_prototype: decl.value_prototype.map(|site| std::sync::Arc::new(
                 crate::value::RoutinePrototype::new(site, method_cell.clone()))),
-            syms: Default::default(),
+            syms: super::method_def_syms::MethodDefSyms::of_method(&resolved_method_name),
             lexical_package,
             lexical_import_chain: Default::default(),
             params: (effective_params).into(),

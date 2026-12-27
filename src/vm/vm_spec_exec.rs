@@ -98,7 +98,16 @@ impl Interpreter {
         // handle itself, which the match below handles as before.
         #[cfg(feature = "jit")]
         let native = spec.native_entry(run.body);
+        #[cfg(not(feature = "jit"))]
+        let native: Option<usize> = None;
+        // (The stress mode looks at every op, and a `given` clause's ops run
+        // in its own scope.)
+        let quiet =
+            native.is_none() && spec.givens.is_empty() && !super::vm_spec_tier::spec_stress();
         loop {
+            if quiet {
+                pc = self.spec_quiet_run(run, pc, &mut stack, &locals);
+            }
             #[cfg(feature = "jit")]
             let native_step = match native {
                 Some(entry) => match super::vm_spec_native::run_native(

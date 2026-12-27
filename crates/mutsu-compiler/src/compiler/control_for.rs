@@ -1224,19 +1224,22 @@ impl Compiler {
             .iter()
             .map(|p| self.local_map.get(p.as_str()).copied())
             .collect();
-        // When the block parameter has a type constraint other than Mu or
-        // Junction, junction items are autothreaded (expanded into their
-        // eigenstates).
-        let autothread_junctions = match param_def.as_ref() {
-            Some(def) => match def.type_constraint.as_deref() {
-                // `@r` and `%r` ask for a role that no Junction does.
-                None => !def.slurpy && def.name.starts_with(['@', '%']),
-                Some("Mu") | Some("Junction") => false,
-                Some(_) => true,
-            },
-            // No param_def means default (Mu) — no autothreading.
-            None => false,
+        // A parameter with a type other than Mu or Junction takes no Junction:
+        // the loop runs such a turn once for each eigenstate. `@r` and `%r`
+        // ask for a role that no Junction does.
+        let refuses_junction = |def: &crate::ast::ParamDef| match def.type_constraint.as_deref() {
+            _ if def.is_variadic() => false,
+            None => def.name.starts_with(['@', '%']),
+            Some("Mu") | Some("Junction") => false,
+            Some(_) => true,
         };
+        let autothread_params = param_def
+            .iter()
+            .chain(params_def.iter().filter(|_| param_def.is_none()))
+            .take(u32::BITS as usize)
+            .enumerate()
+            .filter(|(_, def)| refuses_junction(def))
+            .fold(0, |mask, (at, _)| mask | 1 << at);
         // A multi-parameter loop's batch reaches its parameter binds (the body
         // prefix built by `build_for_bind_stmts`) through a local slot, not
         // the env (`ForLoopSpec::chunk_local`). A `race`/`hyper` loop runs the
@@ -1289,7 +1292,7 @@ impl Compiler {
                 kv_mode,
                 source_var_names,
                 source_var_locals,
-                autothread_junctions,
+                autothread_params,
                 fatal_items: !collect
                     && self.loop_fatalizes_items(body)
                     && params.is_empty()
