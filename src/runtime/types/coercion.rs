@@ -677,7 +677,9 @@ impl Interpreter {
                 .types.registry()
                 .subsets
                 .get(&*resolved_target)
-                .map(|subset| subset.base.clone());
+                .map(|subset| subset.base.clone())
+                // `UInt`, the subset of the core that is in no registry.
+                .or_else(|| (&*resolved_target == "UInt").then(|| "Int".to_string()));
             if let Some(base) = subset_base
                 && base != *resolved_target
             {

@@ -225,10 +225,10 @@ impl Compiler {
     }
 
     fn compile_assignment_rhs_for_target(&mut self, name: &str, expr: &Expr) {
-        // A native `str` read into a native int: a fresh int, nothing shared.
-        if self.native_str_to_int_coercion(name, expr) {
+        // A native value of another kind: a fresh value, nothing shared.
+        if let Some(coerce) = self.native_store_coercion(name, expr) {
             self.compile_expr(expr);
-            self.emit_native_str_to_int();
+            self.emit_native_coercion(coerce);
             return;
         }
         if self.try_emit_array_share(name, expr) {
@@ -618,6 +618,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
+        if self.is_declared_ahead(stmt) {
+            return;
+        }
         // An exemption a statement records for its condition never outlives
         // it (a rewritten statement compiles a copy of the condition).
         let exempt_mark = self.fatalize_exempt.len();
@@ -2967,12 +2970,15 @@ impl Compiler {
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
                 let routine_scope = self.open_routine_scope(&loop_body);
+                let fresh_state =
+                    !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body);
                 let loop_idx = self.code.emit(OpCode::WhileLoop {
                     cond_end: 0,
                     body_end: 0,
                     label: label.clone(),
                     collect: false,
                     isolate_topic: false,
+                    fresh_state,
                 });
                 // ADR-0048 D4: a `while`/`until` BLOCK is invoked with the
                 // RAW condition value on every pass, so the bind lives in the
@@ -3041,7 +3047,7 @@ impl Compiler {
                 }
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
-                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                if fresh_state {
                     self.scope_once_sites(body_start);
                 }
                 if let Some(outer) = outer_args {

@@ -241,22 +241,20 @@ impl Interpreter {
             }
             other => other,
         };
-        // For @ sigil, the exposed type is Positional[T]; for % it is Associative[T]
         let type_name = match sigil {
-            '@' => {
-                if let Some(ref inner) = raw_type_name {
-                    format!("Positional[{}]", inner)
-                } else {
-                    "Positional".to_string()
-                }
+            '@' | '%' => {
+                let container = self
+                    .types.registry()
+                    .class_attribute_is_types
+                    .get(&(owner.to_string(), attr_name.clone()))
+                    .cloned();
+                aggregate_type_name(sigil, container.as_deref(), raw_type_name.as_deref())
             }
-            '%' => {
-                if let Some(ref inner) = raw_type_name {
-                    format!("Associative[{}]", inner)
-                } else {
-                    "Associative".to_string()
-                }
-            }
+            // A code attribute's type is the `Callable` of what it holds.
+            '&' => raw_type_name.map_or_else(
+                || "Callable".to_string(),
+                |held| format!("Callable[{held}]"),
+            ),
             _ => {
                 // `has Int:D $.x`: the attribute's type is the definite type
                 // object (`Int:D`, a `DefiniteHOW`), not `Int`
@@ -475,12 +473,12 @@ impl Interpreter {
         let type_constraint =
             type_constraint.map(|t| self.resolve_type_name_for_owner(owner, t.to_string()));
         let type_name = match sigil {
-            '@' => type_constraint
-                .map(|t| format!("Positional[{}]", t))
-                .unwrap_or_else(|| "Positional".to_string()),
-            '%' => type_constraint
-                .map(|t| format!("Associative[{}]", t))
-                .unwrap_or_else(|| "Associative".to_string()),
+            '@' | '%' => {
+                aggregate_type_name(sigil, decl.is_type.as_deref(), type_constraint.as_deref())
+            }
+            '&' => type_constraint
+                .map(|t| format!("Callable[{t}]"))
+                .unwrap_or_else(|| "Callable".to_string()),
             // `has Int:D $.x`: the type is the definite type object.
             _ => match (type_constraint, smiley) {
                 (Some(t), Some(sm @ ("D" | "U"))) => format!("{t}:{sm}"),
@@ -988,4 +986,23 @@ fn exception_attribute_objects() -> Vec<Value> {
             crate::runtime::attribute_identity::make_builtin_attribute_object(name, "Mu", "Exception")
         })
         .collect()
+}
+
+/// The type of an `@` or `%` attribute that holds `inner`: the class an
+/// `is Array` trait names as its `container`, or the role of its sigil.
+// Cost: O(n), n = length of the names.
+fn aggregate_type_name(sigil: char, container: Option<&str>, inner: Option<&str>) -> String {
+    let container = match (container, sigil) {
+        (Some(written), _) if written.contains('[') => return written.to_string(),
+        (Some(name), _) => name,
+        (None, '@') => "Positional",
+        (None, _) => "Associative",
+    };
+    let Some(inner) = inner else {
+        return container.to_string();
+    };
+    match crate::ast::keyed_hash::split(inner) {
+        Some((value, key)) => format!("{container}[{value},{key}]"),
+        None => format!("{container}[{inner}]"),
+    }
 }

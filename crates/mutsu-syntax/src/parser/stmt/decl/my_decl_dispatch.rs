@@ -133,6 +133,7 @@ pub(super) fn try_keyword_dispatch(
             let (r, predicate) = if let Some(r2) = keyword("where", r) {
                 let (r2, _) = ws(r2)?;
                 let (r2, pred) = expression(r2)?;
+                crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
                 (r2, Some(pred))
             } else {
                 (r, None)

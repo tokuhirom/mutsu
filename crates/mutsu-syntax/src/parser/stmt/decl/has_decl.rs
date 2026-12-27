@@ -4,9 +4,7 @@ use super::super::super::parse_result::{PError, PResult, opt_char, parse_char, t
 use super::super::assign::{parse_assign_expr_or_comma, parse_compound_assign_op};
 use super::super::{ident, keyword};
 use super::handles::parse_handle_specs;
-use super::helpers::{
-    parse_array_shape_suffix, shaped_array_new_expr, shaped_array_new_with_data_expr,
-};
+use super::helpers::{shaped_array_new_expr, shaped_array_new_with_data_expr};
 use super::method_decl_body;
 use super::parse_decl_type_constraint;
 use super::refused_variable::{refuse_match_variable, refuse_reserved_shape};
@@ -541,8 +539,7 @@ fn attribute<'a>(
 
     // Optional shaped-array declaration suffix: has @.a[3, 3]
     let (rest, shape_dims) = if sigil == b'@' && rest.starts_with('[') {
-        let (r, dims) = parse_array_shape_suffix(rest)?;
-        (r, (!dims.is_empty()).then_some(dims))
+        super::shape_suffix::array_shape(rest)?
     } else {
         (rest, None)
     };
@@ -552,11 +549,8 @@ fn attribute<'a>(
     // lexical `my %h{Str:D}` (see my_decl.rs). Otherwise `Any{Str}` makes the
     // later `of Int` look like a duplicate value type and it is silently lost.
     let rest = if sigil == b'%'
-        && rest.starts_with('{')
-        && !rest.starts_with("{{")
-        && let Some(end) = rest.find('}')
+        && let (after, Some(key_type)) = super::shape_suffix::hash_key_types(declared, rest)?
     {
-        let key_type = rest[1..end].trim().to_string();
         if let Some(subset_source) = key_type.strip_prefix("subset")
             && let Ok((remaining, subset_expr)) = super::inline_subset_term(subset_source)
             && remaining.trim().is_empty()
@@ -564,7 +558,7 @@ fn attribute<'a>(
             hash_key_type_expr = Some(Box::new(subset_expr));
         }
         hash_key_type = Some(key_type);
-        &rest[end + 1..]
+        after
     } else {
         rest
     };
@@ -966,6 +960,7 @@ fn attribute<'a>(
         // constraint expression (`has $.b where *.so = $!a + 1`). Mirrors the
         // signature `where` constraint (`expression_no_assign`).
         let (r, pred) = crate::parser::expr::expression_no_assign(r)?;
+        crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
         let (r, _) = ws(r)?;
         (r, Some(Box::new(pred)))
     } else {

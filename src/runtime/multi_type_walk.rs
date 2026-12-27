@@ -78,7 +78,7 @@ impl Interpreter {
             .map(|(p, arg)| {
                 p.type_constraint
                     .as_deref()
-                    .map(|tc| self.effective_dispatch_constraint(tc, arg.as_ref()))
+                    .map(|tc| self.parameter_dispatch_constraint(p, tc, arg.as_ref()))
             })
             .collect();
         // A parameter is constrained by a `where` clause or by a `subset` type,
@@ -328,7 +328,7 @@ impl Interpreter {
                 continue;
             };
             if let Some(constraint) = &pd.type_constraint {
-                let effective = self.effective_dispatch_constraint(constraint, Some(&arg));
+                let effective = self.parameter_dispatch_constraint(pd, constraint, Some(&arg));
                 let nominal =
                     self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), Some(&arg));
                 // Rakudo ranks such a method while the parameter is still
@@ -474,7 +474,7 @@ impl Interpreter {
     // Cost: O(1) for a known type; one registry probe otherwise.
     fn declared_positional_nominal(&self, pd: &ParamDef, package: Symbol) -> Symbol {
         if let Some(constraint) = &pd.type_constraint {
-            let effective = self.effective_dispatch_constraint(constraint, None);
+            let effective = self.parameter_dispatch_constraint(pd, constraint, None);
             let nominal = self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), None);
             return Symbol::intern(&self.resolve_signature_type_name(nominal.as_ref(), package));
         }

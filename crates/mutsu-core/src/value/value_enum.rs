@@ -62,6 +62,24 @@ impl EnumValue {
         }
     }
 
+    /// The text of a value that is a `Str`, an allomorph (`enum E (A => <1>)`)
+    /// included: the `Str` of the member. `None` for any other value, whose
+    /// member stringifies as its key.
+    // Cost: O(n), n = chars of the text.
+    pub fn stringy_text(&self) -> Option<String> {
+        match self {
+            EnumValue::Int(_) => None,
+            EnumValue::Str(s) => Some(s.clone()),
+            EnumValue::Generic(v) => match v.view() {
+                ValueView::Mixin(inner, mixins) => {
+                    crate::value::types::allomorph_type_name(inner, mixins)?;
+                    crate::value::types::allomorph_text(mixins).map(Value::to_string_value)
+                }
+                _ => None,
+            },
+        }
+    }
+
     /// Convert to a runtime Value.
     pub fn to_value(&self) -> Value {
         match self {
@@ -73,7 +91,8 @@ impl EnumValue {
 
     /// The marker role Rakudo's `EnumHOW` mixes into an enum whose values are
     /// this kind: `NumericEnumeration` for a numeric one, `StringyEnumeration`
-    /// for a stringy one, none for anything else (`my Array enum ...`).
+    /// for a stringy one, `NumericStringyEnumeration` for allomorphs, none for
+    /// anything else (`my Array enum ...`).
     // Cost: O(1).
     pub fn marker_role(&self) -> Option<&'static str> {
         match self {
@@ -86,6 +105,9 @@ impl EnumValue {
             }
             EnumValue::Generic(v) if matches!(v.view(), crate::value::ValueView::Str(_)) => {
                 Some("StringyEnumeration")
+            }
+            EnumValue::Generic(v) if crate::value::types::is_plain_allomorph(v) => {
+                Some("NumericStringyEnumeration")
             }
             EnumValue::Generic(_) => None,
         }

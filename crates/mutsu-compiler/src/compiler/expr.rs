@@ -2497,7 +2497,10 @@ impl Compiler {
                 if !crate::ast::is_blockless_prefix(expr)
                     && self.emit_block_placeholder_die(body) => {}
             Expr::Gather(_) => {
-                if let Expr::Gather(body) = expr {
+                let lifted = crate::ast::is_blockless_prefix(expr)
+                    .then(|| self.lift_thunk_state(expr))
+                    .flatten();
+                if let Some(Expr::Gather(body)) = lifted.as_ref().or(Some(expr)) {
                     let mut body = Self::lower_sunk_list_repeat(body);
                     // The pull runs the statements in order; a nested block
                     // runs its ENTER phasers first.
@@ -2874,94 +2877,23 @@ impl Compiler {
                 // peeking `JumpIfNotNil`.
                 self.compile_peeking_short_circuit(items, OpCode::JumpIfNotNil(0));
             }
-            "andthen" => {
-                // [andthen] a, b, c  =>  a andthen b andthen c
-                // If any element is undefined, return Empty and don't evaluate the rest.
-                // Pattern:
-                //   compile a; dup; CallDefined; JumpIfFalse undef; pop
-                //   compile b; dup; CallDefined; JumpIfFalse undef; pop
-                //   compile last
-                //   Jump done
-                //   undef: pop; LoadEmpty
-                //   done:
-                let mut jump_undefs = Vec::new();
-                let last_idx = items.len() - 1;
-                for (i, item) in items.iter().enumerate() {
-                    self.compile_expr(item);
-                    if i < last_idx {
-                        self.code.emit(OpCode::Dup);
-                        self.code.emit(OpCode::CallDefined);
-                        let ju = self.code.emit(OpCode::JumpIfFalse(0));
-                        jump_undefs.push(ju);
-                        self.code.emit(OpCode::Pop);
-                    }
+            // `$_` is the element before, and a block is called with it, as
+            // between the operators written out.
+            "andthen" | "notandthen" | "orelse" => {
+                let token = match op {
+                    "andthen" => TokenKind::AndThen,
+                    "notandthen" => TokenKind::NotAndThen,
+                    _ => TokenKind::OrElse,
+                };
+                let chain = items.iter().cloned().reduce(|left, right| Expr::Binary {
+                    left: Box::new(left),
+                    op: token.clone(),
+                    right: Box::new(right),
+                    form: crate::ast::BinaryForm::Infix,
+                });
+                if let Some(chain) = chain {
+                    self.compile_expr(&chain);
                 }
-                let jump_done = self.code.emit(OpCode::Jump(0));
-                let undef_pos = self.code.current_pos();
-                // undef: pop acc and push Empty
-                self.code.emit(OpCode::Pop);
-                let empty_idx = self.code.add_constant(Value::slip(vec![]));
-                self.code.emit(OpCode::LoadConst(empty_idx));
-                let done_pos = self.code.current_pos();
-                for ju in jump_undefs {
-                    self.code.patch_jump_to(ju, undef_pos);
-                }
-                self.code.patch_jump_to(jump_done, done_pos);
-            }
-            "notandthen" => {
-                // [notandthen] a, b, c  =>  a notandthen b notandthen c
-                // The mirror of [andthen]: if any (non-last) element is *defined*,
-                // return Empty and don't evaluate the rest; otherwise the last
-                // element is the result. (`Nil notandthen 2` is 2; `1 notandthen 2`
-                // is Empty.)
-                let mut jump_defs = Vec::new();
-                let last_idx = items.len() - 1;
-                for (i, item) in items.iter().enumerate() {
-                    self.compile_expr(item);
-                    if i < last_idx {
-                        self.code.emit(OpCode::Dup);
-                        self.code.emit(OpCode::CallDefined);
-                        let jd = self.code.emit(OpCode::JumpIfTrue(0));
-                        jump_defs.push(jd);
-                        self.code.emit(OpCode::Pop);
-                    }
-                }
-                let jump_done = self.code.emit(OpCode::Jump(0));
-                let def_pos = self.code.current_pos();
-                // defined: pop acc and push Empty
-                self.code.emit(OpCode::Pop);
-                let empty_idx = self.code.add_constant(Value::slip(vec![]));
-                self.code.emit(OpCode::LoadConst(empty_idx));
-                let done_pos = self.code.current_pos();
-                for jd in jump_defs {
-                    self.code.patch_jump_to(jd, def_pos);
-                }
-                self.code.patch_jump_to(jump_done, done_pos);
-            }
-            "orelse" => {
-                // [orelse] a, b, c  =>  a orelse b orelse c
-                // If any element is defined, return it and don't evaluate the rest.
-                // Same pattern as // (defined-or).
-                let mut jump_founds = Vec::new();
-                let last_idx = items.len() - 1;
-                for (i, item) in items.iter().enumerate() {
-                    self.compile_expr(item);
-                    if i < last_idx {
-                        self.code.emit(OpCode::Dup);
-                        let jf = self.code.emit(OpCode::JumpIfNotNil(0));
-                        jump_founds.push(jf);
-                        self.code.emit(OpCode::Pop);
-                        self.code.emit(OpCode::Pop);
-                    }
-                }
-                let jump_done = self.code.emit(OpCode::Jump(0));
-                let found_pos = self.code.current_pos();
-                self.code.emit(OpCode::Pop);
-                let done_pos = self.code.current_pos();
-                for jf in jump_founds {
-                    self.code.patch_jump_to(jf, found_pos);
-                }
-                self.code.patch_jump_to(jump_done, done_pos);
             }
             _ => {
                 // Fallback: compile as normal array and use Reduction opcode

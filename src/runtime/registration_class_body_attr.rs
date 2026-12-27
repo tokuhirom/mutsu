@@ -420,7 +420,7 @@ impl Interpreter {
         } else {
             initial_value
         };
-        if decl.sigil == '$' {
+        if matches!(decl.sigil, '$' | '&') {
             let scalar = ClassLevelScalar {
                 type_constraint: decl
                     .type_constraint
@@ -429,7 +429,7 @@ impl Interpreter {
                 is_default: decl.is_default.clone(),
             };
             let written = decl.default.is_some().then_some(initial_value);
-            self.class_level_scalar(&decl.name, &scalar, written)
+            self.class_level_scalar((decl.sigil, &decl.name), &scalar, written)
         } else if let Some(default) = &decl.is_default {
             let default = self.eval_decl_trait_arg(default)?;
             Ok(self.tag_container_default(initial_value, default))
