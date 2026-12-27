@@ -539,7 +539,7 @@ pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
     format!("{}_{}", crate::value::user_facing_type_name(class_name), id)
 }
 
-/// A typed hash or Array/Hash subclass element of a real array (or its element `Scalar`),
+/// A typed hash, shaped array or Array/Hash subclass element of a real array (or its element `Scalar`),
 /// de-itemized: an array element renders without a hash's `$`, as
 /// `raku_value_as_element` renders an untyped one. Any other item as is.
 // Cost: O(1).
@@ -556,6 +556,9 @@ fn typed_hash_as_element(item: &Value) -> Value {
     }
     if raku_scalar_itemized(&inner) {
         return inner.with_instance_itemized(false);
+    }
+    if let ValueView::Array(data, kind @ crate::value::ArrayKind::ItemShaped) = inner.view() {
+        return Value::array_with_kind(data.clone(), kind.decontainerize());
     }
     item.clone()
 }

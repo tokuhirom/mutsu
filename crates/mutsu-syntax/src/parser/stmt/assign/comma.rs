@@ -22,7 +22,7 @@ pub(in crate::parser) fn parse_comma_or_expr(input: &str) -> PResult<'_, Expr> {
 
 /// A comma list whose elements `element` parses.
 // Cost: O(n), n = length of the list.
-fn comma_list_of(
+pub(in crate::parser) fn comma_list_of(
     input: &str,
     item_context: bool,
     element: fn(&str) -> PResult<'_, Expr>,

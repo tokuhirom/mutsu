@@ -186,6 +186,7 @@ pub(in crate::value) enum Kind {
     ArrayItemList,
     ArrayItemArray,
     ArrayShaped,
+    ArrayItemShaped,
     ArrayLazy,
     /// `Buf`/`Blob` element storage (ADR-0015 P2) — a payload-only node.
     BufStorage,
@@ -571,6 +572,7 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             | Kind::ArrayItemList
             | Kind::ArrayItemArray
             | Kind::ArrayShaped
+            | Kind::ArrayItemShaped
             | Kind::ArrayLazy
             | Kind::VmArray
             | Kind::VmIterBuf => gc_op::<ArrayData>(bits, op),

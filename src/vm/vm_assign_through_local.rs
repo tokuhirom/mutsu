@@ -97,9 +97,7 @@ impl Interpreter {
                 !matches!(Self::binding_chain_readonly_kind(held), Some(Some(_)))
             }
             ValueView::Proxy { .. } | ValueView::HashEntryRef { .. } | ValueView::Hash(_) => true,
-            ValueView::Array(_, kind) => {
-                kind.is_real_array() || kind == crate::value::ArrayKind::Shaped
-            }
+            ValueView::Array(_, kind) => kind.is_real_array() || kind.is_shaped(),
             _ => false,
         }
     }

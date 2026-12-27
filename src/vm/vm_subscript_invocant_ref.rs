@@ -599,7 +599,8 @@ impl Interpreter {
                     items,
                     crate::value::ArrayKind::Array
                     | crate::value::ArrayKind::ItemArray
-                    | crate::value::ArrayKind::Shaped,
+                    | crate::value::ArrayKind::Shaped
+                    | crate::value::ArrayKind::ItemShaped,
                 ) => items.len(),
                 ValueView::Array(items, crate::value::ArrayKind::Lazy) => {
                     match index.view() {

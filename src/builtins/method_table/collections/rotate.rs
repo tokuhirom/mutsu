@@ -67,7 +67,7 @@ pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, Runt
     }
     // Multi-dim shaped arrays cannot be rotated
     if let ValueView::Array(_, kind) = target.view()
-        && kind == crate::value::ArrayKind::Shaped
+        && kind.is_shaped()
         && let Some(shape) = crate::runtime::utils::shaped_array_shape(target)
         && shape.len() > 1
     {

@@ -1113,15 +1113,10 @@ pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
 /// non-Positional is left for the binder's type check to reject.
 pub(crate) fn normalize_positional_param_value(value: Value) -> Value {
     match value.view() {
-        // De-itemize in place: `$[…]` becomes an `Array` and `$(…)` a `List`,
-        // so `.raku` still renders the shape the argument had.
-        ValueView::Array(items, kind @ (ArrayKind::ItemList | ArrayKind::ItemArray)) => {
-            let deitemized = if kind == ArrayKind::ItemArray {
-                ArrayKind::Array
-            } else {
-                ArrayKind::List
-            };
-            Value::array_with_kind(items.clone(), deitemized)
+        // De-itemize in place: `$[…]` becomes an `Array`, `$(…)` a `List` and
+        // an itemized shaped array a shaped one, so `.raku` still renders the shape the argument had.
+        ValueView::Array(items, kind) if kind.is_itemized() => {
+            Value::array_with_kind(items.clone(), kind.decontainerize())
         }
         _ => value,
     }
