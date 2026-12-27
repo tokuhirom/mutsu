@@ -31,7 +31,7 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 if let Some(expr) = name_expr {
                     self.compile_expr(expr);
-                    self.code.emit(OpCode::IndirectTypeLookup);
+                    self.emit_indirect_type_lookup();
                 } else {
                     self.code.emit(OpCode::PushLastRegisteredClass);
                 }

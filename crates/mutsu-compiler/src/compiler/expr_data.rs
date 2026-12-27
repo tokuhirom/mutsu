@@ -1306,7 +1306,7 @@ impl Compiler {
             // ordinary package answers the one key instead of building its whole
             // stash (#9171). A slice or adverbed read never reaches here.
             self.compile_subscript_index(index);
-            let name_idx = self.code.add_constant(Value::str(stash.clone()));
+            let name_idx = self.stash_name_constant(stash);
             self.code.emit(OpCode::GetPseudoStashKeyed(name_idx));
         } else {
             // `@var[...]`: a candidate for `IndexUpvalue` once the variable
@@ -1387,6 +1387,9 @@ impl Compiler {
                 .constant_value(name)
                 .is_none_or(|v| v.package_symbol().is_some())
             && (self.names_imported_term(name)
+                || self
+                    .type_body_constant(name)
+                    .is_some_and(|constant| constant.hides_term)
                 || !self.sigilless_locals.contains(name)
                     && !self.enclosing_sigilless.contains(name))
     }

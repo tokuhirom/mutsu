@@ -738,6 +738,10 @@ impl Interpreter {
         // runs in (ADR-8751): the snippet's bare words read them.
         declared.extend(self.active_lexical_import_hook_terms());
         declared.extend(self.module.eval_unit_hook_terms(stmts));
+        // The types the code of the call declares: a caller's own one of the
+        // same name may be bound while it runs.
+        let scopes = self.eval_scope_names();
+        declared.extend(scopes.iter().flat_map(|scope| &scope.packages).map(|p| p.name.clone()));
         let undeclared = self.undeclared_names(stmts, &declared, false, true);
         // A bareword term is a routine call to rakudo, so it is reported in one
         // "Undeclared routine(s):" list with the snippet's undeclared calls,

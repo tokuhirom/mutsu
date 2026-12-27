@@ -3201,12 +3201,22 @@ impl Compiler {
 
     /// Resolve a constant type alias for compiler decisions that depend on the
     /// representation of the type. Keep an optional definedness smiley on the
-    /// resolved target; runtime checks still receive the original alias.
+    /// resolved target; runtime checks still receive the original alias. `L` of
+    /// `L[Int]` is resolved too.
+    // Cost: O(n + a), n = length of the constraint, a = length of the alias
+    // chain, at most 16.
     pub(super) fn resolve_type_alias_constraint(&self, constraint: &str) -> String {
         let (base, suffix) = [":D", ":U", ":_"]
             .iter()
             .find_map(|smiley| constraint.strip_suffix(smiley).map(|base| (base, *smiley)))
             .unwrap_or((constraint, ""));
+        if let Some((generic, _)) = base.split_once('[') {
+            let target = self.resolve_type_alias_constraint(generic);
+            return match target == generic {
+                true => constraint.to_string(),
+                false => target + &constraint[generic.len()..],
+            };
+        }
         let mut current = base.to_string();
         for _ in 0..16 {
             let Some(target) = self

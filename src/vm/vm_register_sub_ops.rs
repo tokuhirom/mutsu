@@ -509,6 +509,12 @@ impl Interpreter {
                     self.refresh_exported_multi_family(&resolved_name, &[], None);
                 }
                 if !is_hoisted_pass {
+                    if !*multi {
+                        self.reclone_wrapped_registration(crate::qualified::qualified(
+                            self.current_package_sym(),
+                            Symbol::intern(&resolved_name),
+                        ));
+                    }
                     for key in compiled_routine_keys {
                         if let Some(compiled) = compiled_fns.get_lazy(key) {
                             self.capture_eval_caller_in_package(

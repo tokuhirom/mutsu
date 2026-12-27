@@ -333,6 +333,9 @@ impl Interpreter {
                 Ok(crate::runtime::registration_sub::SubRegisterOutcome::Installed { .. })
             );
             self.set_current_package(saved_package);
+            if installed && !multi {
+                self.types.note_routine_ahead(Symbol::intern(&package), name);
+            }
             // A routine nested below the package body's own statement list
             // closes over a block (or routine) that has not run yet, so the
             // in-sequence `RegisterDecl` must still install it, with the
@@ -455,9 +458,9 @@ struct InlinePackageDecl {
 /// runs it in sequence, but `is export` puts the routine into the package's
 /// EXPORT stash at compile time, wherever it sits (#10543).
 ///
-/// An `enum` body is never entered. A `class` body inside a package is
-/// entered for its exported routines only: Rakudo exports them from the class
-/// and from every package enclosing it.
+/// An `enum` body is never entered. A `class` body is entered for its `our`
+/// routines and its exported ones only: Rakudo exports them from the class and
+/// from every package enclosing it.
 #[derive(Default)]
 struct InlinePackageSubCollector {
     /// The enclosing brace-scoped packages, outermost first; empty outside
@@ -469,7 +472,7 @@ struct InlinePackageSubCollector {
     unit_package: Option<String>,
     /// Below the statement list of the unit or of the enclosing package.
     nested: bool,
-    /// Inside a class body: only exported routines are collected.
+    /// Inside a class body: only `our` and exported routines are collected.
     exports_only: bool,
     /// Inside the body of a `sub` or `proto`.
     in_routine: bool,
@@ -607,7 +610,9 @@ impl InlinePackageSubCollector {
             }
             return;
         };
-        if self.exports_only && !is_export {
+        // An `our multi` needs its `our proto`, which is left to the class.
+        let multi = matches!(stmt, Stmt::SubDecl { multi: true, .. });
+        if self.exports_only && !is_export && !(is_our && !multi) {
             return;
         }
         if self.nested && !is_our && !is_export {
@@ -687,8 +692,8 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                 ..
             } => self.in_package(*name, body, false),
             // A named, package-scoped class (at the top of the unit or inside
-            // a package): only its exported routines, which the enclosing
-            // packages export too.
+            // a package): its `our` routines, and its exported ones, which the
+            // enclosing packages export too.
             Stmt::ClassDecl {
                 name,
                 body,

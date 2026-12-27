@@ -292,7 +292,7 @@ impl Interpreter {
     /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
     // otherwise.
-    fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
+    pub(crate) fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
         let Some(current) = self.types.routines().functions.get(&fq_sym).cloned() else {
             return;
         };
@@ -1240,7 +1240,19 @@ impl Interpreter {
                 self.note_declared_callable_id(&self.current_package(), name, pass);
                 // The routine the scope's entry installed may be wrapped or
                 // handed out by now: it stays the one.
-                if !pass.entered {
+                // One that stands for a declaration still to run stays until
+                // that runs in its place.
+                let ahead = self
+                    .types.routines()
+                    .functions
+                    .get(&fq_sym)
+                    .is_some_and(|current| current.routine_cell().is_ahead());
+                let stays = if ahead {
+                    pass.hoisted || crate::runtime::compile_time_begin::is_program_parse()
+                } else {
+                    pass.entered
+                };
+                if !stays {
                     self.reclone_wrapped_registration(fq_sym);
                 }
                 return Ok(SubRegisterOutcome::Unchanged);
@@ -2107,6 +2119,16 @@ impl Interpreter {
             {
                 def.set_routine_cell(entered.routine_cell().clone());
             }
+            // The routine that stood for the declaration until now hands on
+            // the wraps put on it.
+            else if !pass.hoisted
+                && let Some(ahead) = self.types.routines().functions.get(&fq_sym)
+                && ahead.routine_cell().is_ahead()
+                && ahead.routine_cell().has_wrappers()
+                && self.hoisted_twin_of(ahead, &def, multi, restarting_unit).0
+            {
+                def.set_routine_cell(self.dispatch.fresh_clone_cell(ahead.routine_cell()));
+            }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
             // same `RegisterSub` site is recognized as an idempotent no-op. Reuse
@@ -2593,6 +2615,12 @@ impl Interpreter {
             // so an explicit `&name` follows the local declaration too.
             self.env.remove(&format!("&{name}"));
             self.env.remove(&format!("&{package}::{name}"));
+        }
+        if !multi && crate::runtime::compile_time_begin::is_program_parse() {
+            self.types.note_routine_ahead(
+                self.current_package_sym(),
+                Symbol::intern(name),
+            );
         }
         Ok(SubRegisterOutcome::Installed {
             multi_keys: installed_multi_keys,
@@ -3500,6 +3528,16 @@ impl crate::runtime::dispatch_state::DispatchState {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Note that the routine `name` of `package` is installed before its
+    /// declaration runs: the clone that makes takes over the wraps put on it.
+    // Cost: O(1), one table probe.
+    pub(super) fn note_routine_ahead(&self, package: Symbol, name: Symbol) {
+        let own = crate::qualified::qualified(package, name);
+        if let Some(def) = self.routines().functions.get(&own) {
+            def.routine_cell().note_ahead();
+        }
+    }
+
     /// Put back the subsets [`crate::runtime::Interpreter::hide_dynamic_callers_local_subs`] took out,
     /// unless the `EVAL` unit declared one of the same name meanwhile.
     // Cost: O(h), h = hidden subsets.
