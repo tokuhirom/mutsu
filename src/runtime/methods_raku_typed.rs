@@ -28,8 +28,7 @@ impl Interpreter {
                 ValueView::Array(_, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped)
             )
             && let Some(info) = self.types.container_type_metadata(target)
-            && info.value_type != "Any"
-            && info.value_type != "Mu"
+            && !info.value_type.is_empty()
         {
             let type_prefix = if let Some(ref dt) = info.declared_type {
                 crate::value::type_arg_display_name(dt).into_owned()
@@ -83,8 +82,7 @@ impl Interpreter {
         // .raku/.perl on constrained regular Array (e.g. Array[Int])
         if matches!(target.view(), ValueView::Array(_, kind) if !kind.is_shaped())
             && let Some(info) = self.types.container_type_metadata(target)
-            && info.value_type != "Any"
-            && info.value_type != "Mu"
+            && !info.value_type.is_empty()
             && let ValueView::Array(items, kind) = target.view()
         {
             // A hole renders as the container's `is default(...)` value, not
@@ -92,7 +90,7 @@ impl Interpreter {
             let items = items.items_with_default(kind).into_owned();
             let inner = match items
                 .iter()
-                .map(|item| self.raku_element_repr(item))
+                .map(|item| self.raku_argument_repr(item))
                 .collect::<Result<Vec<_>, _>>()
             {
                 Ok(parts) => parts.join(", "),

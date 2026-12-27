@@ -1447,7 +1447,7 @@ impl Interpreter {
                                     crate::value::type_arg_display_name(&info.value_type),
                                     crate::value::type_arg_display_name(key_type)
                                 )));
-                            } else if info.value_type != "Any" && info.value_type != "Mu" {
+                            } else if !info.value_type.is_empty() {
                                 return Ok(Value::str(format!(
                                     "Hash[{}]",
                                     crate::value::type_arg_display_name(&info.value_type)
@@ -1455,9 +1455,7 @@ impl Interpreter {
                             }
                         }
                         ValueView::Array(_, kind)
-                            if kind.is_real_array()
-                                && info.value_type != "Any"
-                                && info.value_type != "Mu" =>
+                            if kind.is_real_array() && !info.value_type.is_empty() =>
                         {
                             return Ok(Value::str(format!(
                                     "Array[{}]",

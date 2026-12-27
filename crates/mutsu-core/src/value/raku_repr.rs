@@ -515,6 +515,9 @@ fn raku_value_as_element(v: &Value) -> String {
         ValueView::Hash(_) if v.hash_is_itemized() => {
             raku_value(&v.clone().with_hash_itemized(false))
         }
+        ValueView::Slip(_) if v.slip_is_itemized() => {
+            raku_value(&v.clone().with_slip_itemized(false))
+        }
         ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Seq(_)) => {
             // The Scalar IS the element's container: a Seq it holds that is
             // itself itemized (`my @f = $seq` stores `Scalar(ItemSeq)`) must
@@ -1226,7 +1229,10 @@ fn raku_value_node(v: &Value) -> String {
                     map.declared_type.as_deref(),
                 );
                 let inner = parts.join(", ");
-                if inner.is_empty() {
+                if map.value_type.as_deref() == Some("Mu") && map.key_type.as_deref() == Some("Any")
+                {
+                    format!(":{{{inner}}}")
+                } else if inner.is_empty() {
                     format!("(my {} %{})", value_type, key_suffix)
                 } else {
                     format!("(my {} %{} = {})", value_type, key_suffix, inner)
@@ -1436,7 +1442,12 @@ fn raku_value_node(v: &Value) -> String {
             } else if let ValueView::Enum { key, .. } = inner.view() {
                 enum_raku_repr(&crate::value::types::what_type_name(v), key.as_str())
             } else {
-                let rendered = raku_value(inner);
+                // `5 but "x"` writes the text its `Str` answers.
+                let text = match mixins.get("Str") {
+                    Some(text) => text.to_string_value(),
+                    None => inner.to_string_value(),
+                };
+                let rendered = raku_of_str(inner, &text).unwrap_or_else(|| raku_value(inner));
                 let is_map = matches!(inner.view(), ValueView::Hash(map)
                     if map.declared_type.as_deref() == Some("Map"));
                 let suffix = crate::value::types::role_mixin_suffix(mixins).filter(|_| is_map);
@@ -1469,6 +1480,23 @@ fn raku_value_node(v: &Value) -> String {
             data.whatever_code_repr().unwrap_or_default()
         }
         _ => v.to_string_value(),
+    }
+}
+
+/// The `.raku` of `value` with something mixed in, when its `Str` answers
+/// `text`: Rakudo's `Int.raku` is `self.Str`, `Complex.raku` puts that in
+/// angle brackets, `Num.raku` adds an exponent, and `Rat.raku` writes a
+/// decimal for a plain `Rat` only (`(1.5 but "x").raku` is `<3/2>`). `None`
+/// for a value that renders as it does without the mixin.
+// Cost: O(n), n = length of `text`.
+pub fn raku_of_str(value: &Value, text: &str) -> Option<String> {
+    match value.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => Some(text.to_string()),
+        ValueView::Complex(..) => Some(format!("<{text}>")),
+        ValueView::Num(n) if n.is_finite() && !text.contains('e') => Some(format!("{text}e0")),
+        ValueView::Num(_) => Some(text.to_string()),
+        ValueView::Rat(n, d) if d > 1 => Some(format!("<{n}/{d}>")),
+        _ => None,
     }
 }
 

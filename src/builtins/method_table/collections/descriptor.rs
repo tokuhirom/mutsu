@@ -43,14 +43,19 @@ pub(super) static ROWS: &[MethodRow] = &[
 ];
 
 /// The descriptor name of a real `Array` or a `Hash`, `element` when no
-/// declaration named the container.
+/// declaration named the container. A shaped array names none either; a native
+/// array and a `Map` have no descriptor.
 // Cost: O(1).
 pub(crate) fn name(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let descriptor = match target.view() {
+        ValueView::Array(..) if super::positional::is_native_array(target) => return None,
+        ValueView::Array(_, ArrayKind::Shaped) => None,
         ValueView::Array(data, kind) if !matches!(kind, ArrayKind::List | ArrayKind::ItemList) => {
             data.descriptor_name.as_deref().map(str::to_string)
         }
-        ValueView::Hash(data) => data.descriptor_name.as_deref().map(str::to_string),
+        ValueView::Hash(data) if !target.is_immutable_map() => {
+            data.descriptor_name.as_deref().map(str::to_string)
+        }
         _ => return None,
     };
     Some(Ok(Value::str(

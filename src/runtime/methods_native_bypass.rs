@@ -571,7 +571,9 @@ impl Interpreter {
         };
         let value_type = crate::value::type_arg_display_name(value_type);
         let inner = parts.join(", ");
-        let result = if inner.is_empty() {
+        let result = if value_type == "Mu" && info.key_type.as_deref() == Some("Any") {
+            format!(":{{{inner}}}")
+        } else if inner.is_empty() {
             format!("(my {} %{})", value_type, key_suffix)
         } else {
             format!("(my {} %{} = {})", value_type, key_suffix, inner)

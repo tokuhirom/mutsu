@@ -341,7 +341,7 @@ impl Interpreter {
             if (native || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc))
                 && let Some(val) = attrs.get(attr_sym).cloned()
             {
-                match self.attr_converted_value(tc, val) {
+                match self.attr_converted_value(&attr.name, tc, val) {
                     Ok(converted) => {
                         attrs.rewrite(attr_sym, converted);
                     }

@@ -9,7 +9,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 /// `replacement` is the only named argument the row binds; `strict` is
 /// accepted and ignored, as the cascade always did.
@@ -21,8 +21,7 @@ const fn row(owner: &'static str, arity: u8) -> MethodRow {
         name: "decode",
         arity,
         handler: Handler::Interp(decode),
-        // The encoding name is a plain `Str`; anything else is the cascade's.
-        flags: RowFlags::NONE,
+        flags: RowFlags::ANY_ARGS,
         named: NAMED,
     }
 }
@@ -38,5 +37,13 @@ fn decode(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    interp.decode_buf(target, args.first(), named.get("replacement"))
+    // `decode(Nil)` binds the default encoding.
+    let encoding = args.first().filter(|arg| !arg.is_nil());
+    // The encoding name is a `Str`; anything else is the cascade's.
+    if encoding.is_some_and(|name| {
+        !name.is_str_value() && !matches!(name.view(), ValueView::Int(_) | ValueView::Mixin(..))
+    }) {
+        return None;
+    }
+    interp.decode_buf(target, encoding, named.get("replacement"))
 }

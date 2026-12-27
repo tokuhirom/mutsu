@@ -1867,10 +1867,10 @@ impl Compiler {
                 self.code
                     .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             }
-            // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
+            // `S.AT-KEY(k)` / `S.AT-POS(i)` on a sigilless binding: the receiver is read
             // through its raw slot so a missing element's deferred token
-            // survives (`compile_expr_method_generic`, #21875). `AT-KEY`
-            // writes nothing back to the binding.
+            // survives (`compile_expr_method_generic`, #21875). They
+            // write nothing back to the binding.
             Expr::MethodCall {
                 target,
                 name,
@@ -1878,7 +1878,7 @@ impl Compiler {
                 modifier: None,
                 quoted,
                 ..
-            } if *name == crate::sym!("AT-KEY")
+            } if crate::sym_in!(*name, "AT-KEY" | "AT-POS")
                 && args.len() == 1
                 && matches!(target.as_ref(), Expr::BareWord(bare) if self.sigilless_locals.contains(bare.as_str())) =>
             {

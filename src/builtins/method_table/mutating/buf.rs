@@ -263,8 +263,9 @@ fn check_arguments(target: &Value, op: BufOp, args: &[Value]) -> Result<(), Runt
 }
 
 /// An element of the wrong type makes `push` and its kin answer a Failure,
-/// with nothing stored; every other error is thrown.
-// Cost: O(1).
+/// with nothing stored, when it is the only argument; every other error is
+/// thrown, that of an element of a list (`element #0`) included.
+// Cost: O(m), m = chars of the message.
 fn fail_type_check(
     interp: &Interpreter,
     op: BufOp,
@@ -272,7 +273,13 @@ fn fail_type_check(
 ) -> Result<Value, RuntimeError> {
     match done {
         Err(error)
-            if op.growing_end().is_some() && error.message.starts_with("Type check failed in ") =>
+            if op.growing_end().is_some()
+                && error.message.starts_with("Type check failed in ")
+                && !error
+                    .message
+                    .split(';')
+                    .next()
+                    .is_some_and(|what| what.contains(" element #")) =>
         {
             Ok(interp.fail_error_to_failure_value(&error))
         }

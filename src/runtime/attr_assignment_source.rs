@@ -157,6 +157,27 @@ impl Interpreter {
         Ok(crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil))
     }
 
+    /// Refuse `value` for the attribute `$!attr` when the coercion type
+    /// `coercion` it is declared with takes no such value: `Int(Str)` takes a
+    /// Str or an Int, nothing else.
+    // Cost: two type matches.
+    fn check_attr_coercion_source(
+        &mut self,
+        attr: &str,
+        constraint: &str,
+        coercion: &str,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let held = value.deref_container();
+        if matches!(held.view(), ValueView::Package(_))
+            || crate::runtime::types::is_failure_value(&held)
+            || self.declared_type_accepts(coercion, &held)?
+        {
+            return Ok(());
+        }
+        Err(self.typecheck_assignment_failure(constraint, &held, Some(&format!("$!{attr}"))))
+    }
+
     /// `value` as a `$` attribute declared with `constraint` stores it: a
     /// coercion type converts it, and a native type unboxes it or refuses what
     /// it cannot hold (#23338). Other types leave it alone, and a `Nil`, which
@@ -164,6 +185,7 @@ impl Interpreter {
     // Cost: O(1) unless the type coerces; else that coercion.
     pub(crate) fn attr_converted_value(
         &mut self,
+        attr: &str,
         constraint: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
@@ -173,6 +195,7 @@ impl Interpreter {
         if !value.is_nil()
             && let Some(coercion) = self.types.coercion_of(constraint)
         {
+            self.check_attr_coercion_source(attr, constraint, &coercion, &value)?;
             return self.try_coerce_value_for_constraint(&coercion, value);
         }
         Ok(value)
@@ -206,7 +229,10 @@ impl Interpreter {
         }
         if let Some(coercion) = self.types.coercion_of(constraint) {
             return match sigil {
-                '$' => self.try_coerce_value_for_constraint(&coercion, value),
+                '$' => {
+                    self.check_attr_coercion_source(attr, constraint, &coercion, &value)?;
+                    self.try_coerce_value_for_constraint(&coercion, value)
+                }
                 _ => Ok(value),
             };
         }
@@ -391,6 +417,12 @@ impl Interpreter {
                 return Ok(item.clone());
             }
             let bare = item.deref_container().into_descalarized();
+            if !crate::runtime::types::is_failure_value(&bare)
+                && !interp.declared_type_accepts(coercion.as_deref().unwrap_or(elem_type), &bare)?
+            {
+                let display = format!("{sigil}!{attr}");
+                return Err(interp.type_check_element_failure(&display, elem_type, item));
+            }
             let converted = interp
                 .try_coerce_value_for_constraint(coercion.as_deref().unwrap_or(elem_type), bare)?;
             if interp.attr_elem_type_matches(owner, attr, target, &converted, &mut memo)? {

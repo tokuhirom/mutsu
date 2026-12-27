@@ -2058,6 +2058,9 @@ pub struct Compiler {
     /// Index.  Set only during scalar `:=` bind VarDecl compilation so that
     /// `my $b := %h<foo><baz>` creates a HashEntryRef.
     scalar_bind_autovivify: bool,
+    /// The last subscript read compiled: its `Index` op, and the op that reads
+    /// the variable it subscripts.
+    subscript_read: Option<(usize, usize)>,
     /// Set while a block-scoped `use` declares an imported variable
     /// (`bind_block_imported_vars`): where its bind source comes from.
     imported_var_source: Option<block_imported_vars::ImportedVarSource>,
@@ -3028,6 +3031,7 @@ impl Compiler {
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,
             scalar_bind_autovivify: false,
+            subscript_read: None,
             imported_var_source: None,
             bind_terminal: false,
             call_result_methods: Default::default(),

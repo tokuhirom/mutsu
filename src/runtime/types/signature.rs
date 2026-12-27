@@ -1078,6 +1078,33 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
     Ok(())
 }
 
+/// Whether `part` of a sub-signature binds the container of the element it
+/// takes: `[$a is rw]`, `[$a is raw]`, `[\a]`.
+// Cost: O(t), t = traits of the parameter.
+fn binds_part_container(part: &ParamDef) -> bool {
+    !part.name.starts_with(['@', '%', '&', '!', '.'])
+        && part.sub_signature.is_none()
+        && (part.sigilless || part.traits.iter().any(|t| t == "rw" || t == "raw"))
+}
+
+/// The container of item `at` of the list `whole` a sub-signature takes apart,
+/// or `item`, its value, when the list holds values.
+// Cost: O(1) amortized, one slot promotion.
+fn part_container(interpreter: &mut Interpreter, whole: &Value, at: usize, item: Value) -> Value {
+    // An element of a native array is a value here.
+    let has_containers =
+        matches!(whole.view(), ValueView::Array(items, _) if !items
+            .value_type
+            .as_deref()
+            .is_some_and(crate::runtime::native_types::is_native_array_element_type));
+    if item.is_container_ref() || !has_containers {
+        return item;
+    }
+    interpreter
+        .held_element_container(whole, &Value::int(at as i64), true)
+        .unwrap_or(item)
+}
+
 /// Bind one destructured sub-parameter into the environment.
 fn bind_sub_param_name(interpreter: &mut Interpreter, name: &str, value: Value) {
     // A sub-parameter spelled `$self` is the reserved lexical, never the
@@ -1156,7 +1183,12 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 || sub_pd.sub_signature.is_some()
             {
                 // Slurpy *@rest or *$rest: collect remaining positional values
-                let remaining: Vec<Value> = positional[nested_positional_idx..].to_vec();
+                let mut remaining: Vec<Value> = positional[nested_positional_idx..].to_vec();
+                if sub_pd.collects_containers() {
+                    for (at, item) in (nested_positional_idx..).zip(remaining.iter_mut()) {
+                        *item = part_container(interpreter, value, at, item.clone());
+                    }
+                }
                 nested_positional_idx = positional.len();
                 // A bare `|c` destructures into a Capture of the leftover
                 // positionals and the named arguments no named sub-param took
@@ -1208,7 +1240,10 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             }
             c
         } else if nested_positional_idx < positional.len() {
-            let v = positional[nested_positional_idx].clone();
+            let mut v = positional[nested_positional_idx].clone();
+            if binds_part_container(sub_pd) {
+                v = part_container(interpreter, value, nested_positional_idx, v);
+            }
             nested_positional_idx += 1;
             Some(v)
         } else {
@@ -1256,14 +1291,37 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
         // the container: once `.pairs` has handed out a Hash's value
         // containers, `%h<props>` reads as one, and `:@props` bound to it
         // iterated as a single item (#22180). So does a `$` part that is no
-        // alias: `(k => $v)` gives `:$value` what `$v` holds at the bind.
+        // alias: `(k => $v)` gives `:$value` what `$v` holds at the bind, and
+        // `[$a, $b]` what the elements hold.
         let aliases = |pd: &ParamDef| pd.traits.iter().any(|t| t == "rw" || t == "raw");
-        if sub_pd.named
+        if (sub_pd.named || candidate.is_container_ref() && !sub_pd.sigilless)
             && (sub_pd.name.starts_with(['@', '%'])
                 || !(aliases(sub_pd)
                     || sub_pd.sub_signature.iter().flatten().any(aliases)))
         {
             candidate = candidate.deref_container();
+        }
+        if sub_pd.named
+            && aliases(sub_pd)
+            && !candidate.is_container_ref()
+            && let Some(cell) = interpreter.held_element_container(
+                value,
+                &Value::str(sub_pd.name.trim_start_matches(':').to_string()),
+                false,
+            )
+        {
+            candidate = cell;
+        }
+        let holds_container = matches!(
+            candidate.view(),
+            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Proxy { .. }
+        );
+        if sub_pd.traits.iter().any(|t| t == "rw") && binds_part_container(sub_pd) && !holds_container
+        {
+            return Err(crate::runtime::utils::parameter_rw_not_container(
+                &super::param_display_name(sub_pd),
+                &candidate,
+            ));
         }
         // Sigil-based type check for a non-slurpy positional sub-param: a `@`
         // parameter requires a Positional, a `%` parameter an Associative. In a
@@ -1406,7 +1464,11 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             // "correct" branch) for the latter -- but a destructure leaf is
             // bound purely at RUNTIME, here, and neither mechanism reaches
             // it, so an assignment silently succeeded where Raku throws.
-            if sub_pd.sigilless {
+            if sub_pd.sigilless && holds_container {
+                interpreter
+                    .env
+                    .remove_sym(sigilless_readonly_key(&sub_pd.storage_name()));
+            } else if sub_pd.sigilless {
                 // Mirror the exact env-key marker `TermMark::Readonly`
                 // compiles to, so `CheckReadOnly` treats this identically to a
                 // top-level sigilless param or a `my \x = 5` bind (X::Assignment::RO,
@@ -1428,7 +1490,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 let has_mutable_trait = sub_pd
                     .traits
                     .iter()
-                    .any(|t| t == "rw" || t == "copy" || t == "raw");
+                    .any(|t| t == "rw" || t == "copy" || t == "raw" && holds_container);
                 if has_mutable_trait {
                     interpreter.lexicals.unmark_readonly(&sub_pd.name);
                 } else {

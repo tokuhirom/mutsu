@@ -135,6 +135,16 @@ fn level_refusal(target: &Value, level: &Value) -> Option<RuntimeError> {
             std::slice::from_ref(level),
         ));
     }
+    if let ValueView::Num(count) = level.view()
+        && !count.is_finite()
+        && (target.is_range()
+            || matches!(
+                target.view(),
+                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
+            ))
+    {
+        return Some(RuntimeError::cannot_convert_number(count, "Int"));
+    }
     level
         .is_str_value()
         .then(|| crate::runtime::utils::check_str_numeric(level).err())

@@ -104,7 +104,14 @@ impl Interpreter {
         } else {
             return Ok(false);
         };
-        let cell_val = Value::container_ref(cell);
+        self.rebind_slot_to_cell(code, idx, Value::container_ref(cell));
+        Ok(true)
+    }
+
+    /// Make local `idx`, bound to an element, stand for that element's
+    /// container `cell_val`.
+    // Cost: O(1), one env store; plus O(c) for a chain of c aliases.
+    pub(super) fn rebind_slot_to_cell(&mut self, code: &CompiledCode, idx: usize, cell_val: Value) {
         self.locals[idx] = cell_val.clone();
         self.flush_local_to_env(code, idx);
         // A `:=` bind also registers a sigilless alias (`__mutsu_sigilless_alias::$x`
@@ -120,7 +127,6 @@ impl Interpreter {
                 self.set_env_with_main_alias(&root, cell_val);
             }
         }
-        Ok(true)
     }
 
     // --- Phase 3 Stage 2: scalar instance attributes as cell-direct (slice 1) ---
