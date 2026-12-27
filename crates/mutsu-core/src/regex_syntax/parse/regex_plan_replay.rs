@@ -22,8 +22,7 @@ impl RegexParser<'_> {
         if pkg.is_empty() {
             return None;
         }
-        let candidates =
-            rt.resolve_token_patterns_static_in_pkg(name, crate::symbol::Symbol::intern(&pkg));
+        let candidates = rt.rule_method_patterns_in_pkg(name, crate::symbol::Symbol::intern(&pkg));
         (!candidates.is_empty()).then_some((pkg, candidates))
     }
 

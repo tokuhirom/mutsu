@@ -130,6 +130,31 @@ pub(crate) fn hide_lexical_tokens(hide: bool) -> LexicalTokensHidden {
     LexicalTokensHidden(LEXICAL_TOKENS_HIDDEN.with(|h| h.replace(hide)))
 }
 
+/// Whether a method call is being resolved, which reaches no lexical rule.
+// Cost: one relaxed load when no lexical rule exists; O(1) otherwise.
+pub(crate) fn lexical_tokens_hidden() -> bool {
+    lexical_tokens_exist() && LEXICAL_TOKENS_HIDDEN.with(|h| h.get())
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a rule registered under `package` is a method of it: `package`
+    /// is a grammar, class or role. A rule of a file or module body is a
+    /// lexical `&name` (or a routine, with `our`).
+    // Cost: O(1).
+    pub(crate) fn is_rule_owner(&self, package: Symbol) -> bool {
+        self.registry().classes.contains_key(package.as_str()) || self.is_role(package.as_str())
+    }
+
+    /// Note a rule about to be registered under `package`: outside a type it
+    /// is a lexical, which arms [`lexical_tokens_exist`].
+    // Cost: O(1).
+    pub(crate) fn note_rule_package(&self, package: &str) {
+        if !lexical_tokens_exist() && !self.is_rule_owner(Symbol::intern(package)) {
+            ANY_LEXICAL_TOKEN.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// The registry key of `scope`'s lexical rule `name`, when one may exist.
 // Cost: O(|name|) when any lexical rule was ever registered (one format and
 // one interner probe), else one relaxed load.

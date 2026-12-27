@@ -239,6 +239,15 @@ impl Interpreter {
                             .cloned()
                             .and_then(|v| value_to_raku_literal(&v))
                         {
+                            // `:$x` names its key after the variable, so the
+                            // value goes behind the key: `:x(1)`.
+                            Some(literal) if chars[..i].ends_with(&[':'])
+                                && !chars[..i].ends_with(&[':', ':']) =>
+                            {
+                                let key = name.trim_start_matches(['@', '%']);
+                                out.push_str(&format!("{key}({literal})"));
+                                i = next;
+                            }
                             Some(literal) => {
                                 out.push_str(&literal);
                                 i = next;
