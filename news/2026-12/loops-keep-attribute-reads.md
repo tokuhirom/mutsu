@@ -15,4 +15,7 @@ also be compiled to machine code.
 
 `val` and `%*ENV` no longer copy a string that spells no number.
 
+`@a.grep(...)` no longer stores back the elements it left alone, which every pass over the same array
+paid for.
+
 Memory use does not change, apart from two short-lived copies less for such an environment variable.
