@@ -15,10 +15,21 @@ impl RegexParser<'_> {
         positive: Vec<ClassItem>,
         rest: Vec<ClassItem>,
     ) -> RegexAtom {
-        let lead = RegexAtom::CharClass(CharClass {
-            items: lead,
-            negated: true,
-        });
+        // A part that calls a rule is matched by the composite class only.
+        let calls_rule = lead
+            .iter()
+            .any(|item| matches!(item, ClassItem::NamedBuiltin(_)));
+        let lead = if calls_rule {
+            RegexAtom::CompositeClass {
+                positive: vec![],
+                negative: lead,
+            }
+        } else {
+            RegexAtom::CharClass(CharClass {
+                items: lead,
+                negated: true,
+            })
+        };
         Self::union_alternation(lead, positive, rest)
     }
 
