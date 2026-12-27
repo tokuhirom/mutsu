@@ -369,7 +369,7 @@ impl Interpreter {
         params: Value,
     ) -> Option<Value> {
         let live = Self::stage_is_live_recipe(attributes);
-        if !live && !attributes.contains_key("on_demand_callback") {
+        if !live && !Self::source_is_tapped_per_tap(attributes) {
             return None;
         }
         let stage = Self::make_on_demand_buffer_supply(Self::supply_from_attrs(attributes), mode, params);

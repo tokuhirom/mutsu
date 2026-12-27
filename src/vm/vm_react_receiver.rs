@@ -107,10 +107,24 @@ impl Interpreter {
                         // Capture values the whenever block `emit`s so a
                         // later `done` resolves the promise with the last one.
                         let callback = sub.callback.clone();
+                        let mut stopped = false;
                         if self.run_promise_policy_callback(promise, last_value, |vm| {
-                            vm.call_react_callback(&callback, vec![value]).map(|_| ())
+                            match vm.call_react_callback(&callback, vec![value.clone()]) {
+                                // `last` ends this `whenever`, not the block.
+                                Err(e) if e.is_own_last() => stopped = true,
+                                other => return other.map(|_| ()),
+                            }
+                            for phaser in sub.last_callbacks.iter().chain(&sub.close_callbacks) {
+                                vm.call_react_callback(phaser, vec![value.clone()])?;
+                            }
+                            Ok(())
                         }) {
                             return Ok(ReceiverFlow::Return);
+                        }
+                        if stopped {
+                            sub.done = true;
+                            sub.close_callbacks.clear();
+                            return Ok(ReceiverFlow::Continue);
                         }
                         // The `.head(N)` of the source ends the `whenever` as
                         // the source's own `done` would.
