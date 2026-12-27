@@ -1,6 +1,6 @@
 # ADR-23780: Builds share one feature set, and CI spends fewer runner minutes before it spends more runners
 
-- **Status**: Accepted (2026-12-25, tokuhirom); amendment of 2026-12-27 (D3) Proposed
+- **Status**: Accepted (2026-12-25, tokuhirom); amendment of 2026-12-27 (D3) Accepted (2026-12-28, tokuhirom)
 - **Issue**: [#23780](https://github.com/tokuhirom/mutsu/issues/23780)
 - **Related**: [ADR-11581](11581-ci-runner-budget.md) (kept: one job builds the release binary and
   runs the suites), [ADR-0075](0075-make-test-runs-tap-on-release-binary.md),
@@ -119,7 +119,7 @@ from a week of it.
 - Whether `lint-configs` (5 minutes, four clippy configurations) could share a runner with
   `test-check` without making it the longest job.
 
-## Amendment (2026-12-27, Proposed): the suites run in three jobs
+## Amendment (2026-12-27, Accepted 2026-12-28): the suites run in three jobs
 
 This replaces D3 and the matching part of ADR-11581's amendment of 2026-10-03.
 
