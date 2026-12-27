@@ -7,7 +7,6 @@ use super::pointy_bind::simple_pointy_bind;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, ParamDef, ReadonlyKind, Stmt, WithBlockKind};
-use crate::token_kind::TokenKind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static IF_BIND_TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -410,11 +409,7 @@ fn expand_unless_clause(
         return lower_if_chain(clauses, Some(else_clause));
     }
     Ok(Stmt::If {
-        cond: Expr::Unary {
-            op: TokenKind::Bang,
-            expr: Box::new(cond),
-            word: false,
-        },
+        cond: cond.negated_condition(),
         then_branch: body,
         else_branch: Vec::new(),
         binding_var: None,

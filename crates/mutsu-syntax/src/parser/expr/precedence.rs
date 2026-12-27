@@ -35,6 +35,7 @@ mod logic2;
 mod logic_worry;
 mod loose_list;
 mod operands;
+mod operator_adverb;
 mod sequential_comma;
 mod structural;
 mod ternary;

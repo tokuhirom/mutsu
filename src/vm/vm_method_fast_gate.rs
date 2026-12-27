@@ -280,6 +280,9 @@ impl Interpreter {
                     }),
                     _ => true,
                 });
+            // `Str() $x` given a `Str` binds it as it is
+            // (`vm_method_identity_coercion`).
+            let coercions_keep_args = self.method_coercions_keep_args(method_def, args);
             let has_complex_params = method_def.param_defs.iter().any(|pd| {
                 if pd.is_invocant {
                     return false;
@@ -331,10 +334,11 @@ impl Interpreter {
                     || pd.sub_signature.is_some()
                     || pd.outer_sub_signature.is_some()
                     || pd.code_signature.is_some()
-                    || pd
-                        .type_constraint
-                        .as_ref()
-                        .is_some_and(|tc| tc.contains('('))
+                    || (!coercions_keep_args
+                        && pd
+                            .type_constraint
+                            .as_ref()
+                            .is_some_and(|tc| tc.contains('(')))
             });
             // If a default expr needs evaluation and args are missing, fall back
             // (named-param defaults are handled by `named_param_fast_eligible`;

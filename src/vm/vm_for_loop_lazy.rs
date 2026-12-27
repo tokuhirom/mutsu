@@ -37,7 +37,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         // The caller holds the `Gc<LazyList>` handle; clone it directly. (Pre-GC
         // this reconstructed an `Arc<LazyList>` from a `&LazyList` via
         // `Arc::from_raw` — unsound now that the value lives inside a `GcBox`.)
@@ -453,7 +454,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         let param_name = spec
             .param_idx
             .map(|idx| match code.constants[idx as usize].view() {

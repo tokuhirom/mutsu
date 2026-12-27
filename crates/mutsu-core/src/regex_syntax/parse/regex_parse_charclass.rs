@@ -259,7 +259,17 @@ impl RegexParser<'_> {
                     }
                     EscResult::Item(item) => {
                         tally.escape_item(&item);
-                        items.push(item);
+                        if matches!(item, ClassItem::VertSpace) {
+                            // `\v` lists its characters here, so the CR LF
+                            // grapheme, which a bare `\v` matches, is none.
+                            items.extend([
+                                ClassItem::Range('\n', '\r'),
+                                ClassItem::Char('\u{85}'),
+                                ClassItem::Range('\u{2028}', '\u{2029}'),
+                            ]);
+                        } else {
+                            items.push(item);
+                        }
                         all_negated_escapes = false;
                         has_items = true;
                     }
