@@ -96,6 +96,14 @@ fn is_c_style_for_header(input: &str) -> bool {
         let Ok((r, _)) = ws(rest) else {
             return false;
         };
+        // `for (L: 1; 2; 3)`: a labeled statement is no expression.
+        if let Ok((after, _)) = ident(r)
+            && after
+                .strip_prefix(':')
+                .is_some_and(|after| after.starts_with(char::is_whitespace))
+        {
+            return false;
+        }
         let r = match expression(r) {
             Ok((r, _)) => r,
             Err(_) => r,
@@ -147,7 +155,7 @@ pub fn lazy_for_body(input: &str) -> PResult<'_, Stmt> {
     for_stmt_with_mode(input, crate::ast::ForMode::Lazy)
 }
 
-fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stmt> {
+pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stmt> {
     let rest = keyword("for", input).ok_or_else(|| PError::expected("for statement"))?;
     let (rest, _) = ws1(rest)?;
     // Perl 5 `for my $x (LIST) { }` foreach syntax.

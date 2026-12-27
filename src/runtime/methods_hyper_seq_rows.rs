@@ -2,13 +2,15 @@
 //! twins that take `:batch`/`:degree` (ADR-11276 §9.137).
 
 use super::*;
+use crate::value::HyperCall;
 
 impl Interpreter {
 
 
     /// `.hyper` / `.race` on a hyper or race sequence: the same elements as
     /// the other flavour, read with its one iterator, or this very sequence.
-    // Cost: O(1) for this flavour; else O(n), n = elements of the sequence.
+    // Cost: O(1) for this flavour, or when nothing has read the sequence; else
+    // O(n), n = its elements.
     pub(crate) fn hyper_seq_rewrap(
         &mut self,
         target: &Value,
@@ -19,11 +21,23 @@ impl Interpreter {
         if hyper == is_hyper {
             return Ok(target.clone());
         }
-        self.reify_map_grep_seq(target)?;
+        let unread = items.is_hyper_stage();
         if !items.read_hyper(crate::value::HyperRead::Iterator) {
             return Err(crate::builtins::method_table::hyper_seq_consumed_error(target));
         }
-        let body = crate::value::SeqBody::reified(items.to_vec());
+        // One nothing has read runs when the new sequence is read.
+        let body = if unread {
+            crate::value::SeqBody::deferred(crate::value::SeqSource::HyperMapGrep(Box::new(
+                crate::value::HyperStage {
+                    source: target.clone(),
+                    call: HyperCall::Batch,
+                    args: Vec::new(),
+                    fatal: false,
+                },
+            )))
+        } else {
+            crate::value::SeqBody::reified(items.to_vec())
+        };
         let (batch, degree) = items.hyper_config().unwrap_or((None, None));
         body.set_hyper_config(batch, degree);
         if let Some(source) = items.hyper_source() {
@@ -78,7 +92,11 @@ impl Interpreter {
         let body = crate::value::SeqBody::deferred(crate::value::SeqSource::HyperMapGrep(
             Box::new(crate::value::HyperStage {
                 source: target.clone(),
-                is_map: method == "map",
+                call: if method == "map" {
+                    HyperCall::Map
+                } else {
+                    HyperCall::Grep
+                },
                 args,
                 fatal: self.module.fatal_mode,
             }),
@@ -113,6 +131,14 @@ impl Interpreter {
         &mut self,
         stage: &crate::value::HyperStage,
     ) -> Result<Vec<Value>, RuntimeError> {
+        let is_map = stage.call == HyperCall::Map;
+        if stage.call == HyperCall::Batch {
+            let Some(body) = stage.source.seq_body_of() else {
+                return Ok(crate::runtime::utils::value_to_list(&stage.source));
+            };
+            self.pull_seq_body(&body)?;
+            return Ok(body.to_vec());
+        }
         let Some((items, is_hyper)) = hyper_seq_body(&stage.source) else {
             // `@a.grep(&f, :k)`.
             self.reify_map_grep_seq(&stage.source)?;
@@ -123,31 +149,31 @@ impl Interpreter {
         let args = stage.args.clone();
         // `:k`, `:kv`, `:p` need the index within the whole sequence, which a
         // batch does not know.
-        let adverbs = !stage.is_map && args.len() > 1;
+        let adverbs = !is_map && args.len() > 1;
         if let Some(source) = items.hyper_source()
             && matches!(source.view(), ValueView::Array(_, kind) if kind.is_real_array())
             && (items.len() >= 1000 || adverbs)
         {
             if !crate::runtime::utils::is_shaped_array(&source) {
                 // The list path writes an Array's elements itself.
-                return self.hyper_list_map_grep(source, stage.is_map, args);
+                return self.hyper_list_map_grep(source, is_map, args);
             }
             if let Some((lent, loans)) = super::element_loans::ElementLoans::lend(&source) {
                 let list = Value::array_with_kind(
                     Value::array_arc(lent),
                     crate::value::ArrayKind::List,
                 );
-                let result = self.hyper_list_map_grep(list, stage.is_map, args);
+                let result = self.hyper_list_map_grep(list, is_map, args);
                 self.settle_element_loans(loans)?;
                 return result;
             }
         }
         if items.len() < 1000 && !adverbs {
             let block = args.first().cloned().unwrap_or(Value::NIL);
-            return self.hyper_source_map_grep(&items, block, stage.is_map, is_hyper);
+            return self.hyper_source_map_grep(&items, block, is_map, is_hyper);
         }
         let list = hyper_seq_as_list(&stage.source).unwrap_or(Value::NIL);
-        self.hyper_list_map_grep(list, stage.is_map, args)
+        self.hyper_list_map_grep(list, is_map, args)
     }
 
     /// The callback over the elements of a small sequence, on the workers. An
@@ -270,13 +296,40 @@ impl Interpreter {
     /// `.hyper(:$batch, :$degree)` / `.race(...)` on a list: the adverbs
     /// validated (a non-positive one is `X::Invalid::Value`) and remembered
     /// for `.configuration`.
-    // Cost: O(n + a), n = elements of the receiver, a = named arguments.
+    // Cost: O(n + a), n = elements of the receiver, a = named arguments;
+    // O(a) for a `Seq` nothing has read.
     pub(crate) fn hyperize_with_config(
         target: &Value,
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (batch, degree) = Self::hyper_adverbs(method, args)?;
+        // A `Seq` nothing has read runs when the sequence is first read
+        // (#24307), and the call spends it. A cached or partly read one stays
+        // readable, and the sequence reads it as it is.
+        if let ValueView::Seq(unread) = target.view()
+            && (unread.is_map_grep_source() || unread.is_gather_source())
+        {
+            let source = crate::vm::vm_gather_seq::gather_stream_source(target)
+                .or_else(|| unread.take_map_grep_as_seq().map(Value::seq_body))
+                .unwrap_or_else(|| target.clone());
+            let body = crate::value::SeqBody::deferred(crate::value::SeqSource::HyperMapGrep(
+                Box::new(crate::value::HyperStage {
+                    source,
+                    call: HyperCall::Batch,
+                    args: Vec::new(),
+                    fatal: false,
+                }),
+            ));
+            if !args.is_empty() {
+                body.set_hyper_config(batch, degree);
+            }
+            return Ok(if method == "hyper" {
+                Value::hyper_seq_body(body)
+            } else {
+                Value::race_seq_body(body)
+            });
+        }
         // The invocant of a method call is its value: `$r.hyper(:4degree)`
         // over `my $r = ^3` batches the range's elements, not one item.
         let source = target.deref_container().deitemize_for_sigil_bind();

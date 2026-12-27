@@ -66,7 +66,7 @@ impl Interpreter {
     /// `.map` / `.grep` whose callback can be seen running, or an iterator of
     /// the program.
     // Cost: O(b), b = bytecode of the callback; O(1) for an object.
-    fn is_read_late(&mut self, value: &Value) -> bool {
+    pub(super) fn is_read_late(&mut self, value: &Value) -> bool {
         match unread_body(value) {
             Some(body) => !self.map_grep_is_silent(&body),
             None => self.pulls_an_iterator(value),
@@ -349,7 +349,7 @@ impl Interpreter {
     /// element at a time, or run to its end when nobody can see it running.
     // Cost: O(a + b), a = arguments, b = bytecode of the callbacks, plus the
     // callbacks that are run.
-    fn streamed_args(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+    pub(super) fn streamed_args(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
         args.iter()
             .map(|arg| {
                 if let Some(pipe) = unread_body(arg).and_then(|body| self.map_grep_stream(&body)) {

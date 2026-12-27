@@ -391,21 +391,28 @@ fn call_arg_item(input: &str) -> PResult<'_, Expr> {
 /// ternary inside the argument (matching Raku) rather than wrapping the whole
 /// call as `(f $cond) ?? $a !! $b`.
 pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
+    use super::operator_adverb::{give_to_operator, reject_in_else, reject_in_then};
     let (rest, cond) = conditional_operand(input, ExprMode::NoSequenceNoFeed)?;
+    let cond = give_to_operator(input, rest, cond)?;
     let (r, _) = ws(rest)?;
     let Ok((r, _)) = ternary_question(r) else {
         return Ok((rest, cond));
     };
     let (r, _) = ws(r)?;
+    let then_src = r;
     let (r, then_expr) = as_ternary_then_branch(|| call_arg_ternary_expr(r)).map_err(|err| {
         enrich_expected_error(err, "expected then-expression after '??'", r.len())
     })?;
+    reject_in_then(then_src, r, &then_expr)?;
+    let then_text = &then_src[..then_src.len() - r.len()];
     let (r, _) = ws(r)?;
     let (r, _) = ternary_bang(r).map_err(|err| missing_second_part(r, err, r.len()))?;
     let (r, _) = ws(r)?;
+    let else_src = r;
     let (r, else_expr) = call_arg_ternary_expr(r).map_err(|err| {
         enrich_expected_error(err, "expected else-expression after '!!'", r.len())
     })?;
+    reject_in_else(then_text, else_src, r, &else_expr)?;
     Ok((
         r,
         Expr::Ternary {
@@ -556,6 +563,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             as_ternary_then_branch(|| ternary_mode(input, mode))?
         };
         let then_end = input;
+        super::operator_adverb::reject_in_then(then_src, then_end, &then_expr)?;
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr
             && !is_complete_term_name(name)
@@ -615,6 +623,8 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             conditional_mode(input, mode)?
         };
+        let then_text = &then_src[..then_src.len() - then_end.len()];
+        super::operator_adverb::reject_in_else(then_text, else_src, input, &else_expr)?;
         // A then-branch assignment is a genuine error (the `=` would sit between
         // `??` and `!!`); raku rejects it too. In non-Full modes the else-branch
         // may still have greedily taken an assignment, which is likewise too loose.

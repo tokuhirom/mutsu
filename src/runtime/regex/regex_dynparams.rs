@@ -40,9 +40,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::super::*;
 use crate::ast::ParamDef;
 use crate::env::is_dynamic_var_name;
+use super::regex_rule_nameds::{accepted_args, is_slurpy_hash, slurpy_hash_binding};
 
 /// Set the first time a `token`/`rule`/`regex` carrying a dynamically-scoped
-/// parameter is registered. Almost no program has one, and every subrule
+/// parameter or a slurpy hash is registered. Almost no program has one, and every subrule
 /// reference would otherwise pay a memo probe, so this gates the whole
 /// mechanism behind a relaxed atomic load.
 pub(crate) static ANY_DYNAMIC_TOKEN_PARAM: AtomicBool = AtomicBool::new(false);
@@ -76,7 +77,9 @@ pub(crate) fn note_token_def_params(param_defs: &[ParamDef]) {
     super::regex_param_defaults::note_computed_defaults(param_defs);
     if param_defs
         .iter()
-        .any(|pd| !pd.named && !pd.slurpy && is_dynamic_var_name(&pd.name))
+        .any(|pd| {
+            !pd.named && !pd.slurpy && is_dynamic_var_name(&pd.name) || is_slurpy_hash(pd)
+        })
     {
         ANY_DYNAMIC_TOKEN_PARAM.store(true, Ordering::Relaxed);
     }
@@ -315,7 +318,7 @@ impl Interpreter {
     /// from `pkg`, following the same scope/MRO walk as
     /// [`Self::has_proto_token_in_pkg`].
     // Cost: O(s * m), s = enclosing scopes of pkg, m = MRO length.
-    fn proto_token_params_in_pkg(&self, name: &str, pkg: Symbol) -> Option<Arc<Vec<ParamDef>>> {
+    pub(super) fn proto_token_params_in_pkg(&self, name: &str, pkg: Symbol) -> Option<Arc<Vec<ParamDef>>> {
         if self.types.routines().proto_token_params.is_empty() {
             return None;
         }
@@ -423,6 +426,14 @@ impl Interpreter {
             return prior;
         }
         let mut saved = prior.unwrap_or_default();
+        if ANY_DYNAMIC_TOKEN_PARAM.load(Ordering::Relaxed) {
+            for def in self.resolve_token_defs_in_pkg(name, pkg) {
+                if let Some((key, value)) = slurpy_hash_binding(&def.param_defs, arg_values) {
+                    saved.push((key.clone(), self.env.get(&key).cloned()));
+                    self.env.insert(key, value);
+                }
+            }
+        }
         // An opaque argument (a closure, an object — see
         // [`regex_param_value_is_opaque`]) must stay *that* value when the
         // callee's code blocks run. A direct Array argument to an `@`
@@ -532,7 +543,11 @@ impl Interpreter {
                 .map(|pd| (pd.name.clone(), self.env.get(&pd.name).cloned()))
                 .collect();
             if self
-                .bind_function_args_values(&def.param_defs, &def.params, args)
+                .bind_function_args_values(
+                    &def.param_defs,
+                    &def.params,
+                    &accepted_args(&def.param_defs, args),
+                )
                 .is_ok()
             {
                 return Some(saved);

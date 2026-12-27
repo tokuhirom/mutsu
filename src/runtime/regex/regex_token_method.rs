@@ -508,13 +508,19 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<super::regex_dynparams::SavedDynParams> {
-        if args.is_empty() {
+        let window = &super::regex_dynparams::ANY_DYNAMIC_TOKEN_PARAM;
+        if args.is_empty() && !window.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
+        let bindings_of = |params: &[ParamDef]| {
+            let mut bindings = super::regex_dynparams::opaque_slurpy_bindings(params, args);
+            bindings.extend(super::regex_rule_nameds::slurpy_hash_binding(params, args));
+            bindings
+        };
         let bindings = match self.resolve_token_defs(name) {
             Some(defs) => defs
                 .first()
-                .map(|def| super::regex_dynparams::opaque_slurpy_bindings(&def.param_defs, args))
+                .map(|def| bindings_of(&def.param_defs))
                 .unwrap_or_default(),
             None => {
                 let local = self.env.get(&format!("&{name}"))?.clone();
@@ -527,7 +533,7 @@ impl Interpreter {
                     return None;
                 };
                 let signature = regex.regex_signature()?;
-                super::regex_dynparams::opaque_slurpy_bindings(&signature, args)
+                bindings_of(&signature)
             }
         };
         if bindings.is_empty() {
