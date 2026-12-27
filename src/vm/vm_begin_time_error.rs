@@ -110,7 +110,12 @@ impl Interpreter {
             return crate::runtime::type_name_place::place_type_name(err, source.as_deref());
         }
         if !class_name.starts_with("X::Role::")
-            && !["X::Comp::AdHoc", "X::Inheritance::Unsupported"].contains(&class_name)
+            && ![
+                "X::Comp::AdHoc",
+                "X::Inheritance::Unsupported",
+                "X::Composition::NotComposable",
+            ]
+            .contains(&class_name)
         {
             return err;
         }
@@ -121,6 +126,7 @@ impl Interpreter {
             err.set_line(Some(line as usize));
         }
         let shown = crate::value::user_facing_type_name(class);
+        let err = crate::runtime::type_name_place::place_type_name(err, source.as_deref());
         let err =
             crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref());
         self.as_compile_error(err, &exception)
@@ -139,6 +145,8 @@ impl Interpreter {
         // The value's own position is not the declaration's.
         err.set_line(self.current_source_line().map(|line| line as usize));
         if let Some(source) = crate::unit_source_text::innermost_source() {
+            // Behind an unknown role's name, or at the declaration.
+            err = crate::runtime::type_name_place::place_type_name(err, Some(&source));
             crate::runtime::type_name_place::place_word(&mut err, &source, &["enum"]);
         }
         self.as_compile_error(err, &exception)

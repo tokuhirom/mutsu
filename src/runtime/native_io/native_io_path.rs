@@ -274,6 +274,19 @@ impl Interpreter {
         ) {
             return result;
         }
+        if args.iter().any(|arg| !arg.is_string_pair_value()) {
+            use crate::runtime::{methods_signature_errors, type_object_refusal};
+            let path = Value::make_instance_without_destroy(
+                Symbol::intern(class_name),
+                attributes.clone(),
+            );
+            let refusal =
+                methods_signature_errors::builtin_multi_arity_mismatch(&path, method, &args)
+                    .or_else(|| type_object_refusal::core_arity_refusal("IO::Path", method, &args));
+            if let Some(refusal) = refusal {
+                return Err(refusal);
+            }
+        }
         match method {
             // `Cool`'s `.Real`/`.Int`/`.Rat`/`.Num`/`.FatRat` fall out of
             // `.Numeric`: coerce to the natural numeric first, then to the

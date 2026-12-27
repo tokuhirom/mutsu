@@ -194,7 +194,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         && spec.rw_param_names.is_empty()
         && !spec.kv_mode
         && spec.source_var_names.is_empty()
-        && !spec.autothread_junctions
+        && spec.autothread_params == 0
         && !spec.zero_positional_params
         && !spec.fatal_items
         && spec.param_type_constraint.is_none()

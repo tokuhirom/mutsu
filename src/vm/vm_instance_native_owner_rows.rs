@@ -157,7 +157,7 @@ impl Interpreter {
             let row = method_table::row(row);
             if row.flags.contains(method_table::RowFlags::EFFECTS)
                 || !matches!(
-                    row.handler,
+                    row.handler(),
                     method_table::Handler::Pure(_)
                         | method_table::Handler::Narrow(_)
                         | method_table::Handler::Named(_)

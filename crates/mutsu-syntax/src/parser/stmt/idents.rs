@@ -178,6 +178,16 @@ pub fn unnameable_variable(input: &str) -> Option<(&str, &'static str)> {
     (!after.starts_with(is_raku_identifier_start)).then_some((after, name))
 }
 
+/// The `@!`, `%/`, `&!`, … at the start of `input`: a variable that a list of
+/// variables or a signature declares though no code can name it.
+// Cost: O(1).
+pub fn error_variable(input: &str) -> Option<&str> {
+    let after = input
+        .strip_prefix(['@', '%', '&'])?
+        .strip_prefix(['!', '/'])?;
+    (!after.starts_with(is_raku_identifier_start)).then(|| &input[..2])
+}
+
 /// [`var_name`] with the reserved-`$self` rename applied (ADR-0061): a scalar
 /// spelled `$self` yields [`crate::env_key_names::LEX_SELF`] instead of the plain key
 /// `self`, which belongs to a method's invocant.

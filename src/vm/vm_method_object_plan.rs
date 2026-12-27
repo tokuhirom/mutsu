@@ -65,6 +65,19 @@ impl Interpreter {
             return None;
         }
         self.refresh_method_caches_for_generation();
+        // A plan's key does not tell a native argument from a boxed one, which
+        // a native candidate depends on.
+        if self
+            .dispatch
+            .call_arg_sources
+            .as_ref()
+            .is_some_and(|sources| !sources.natives().is_empty())
+            && self
+                .method_candidate_shape_split(class_name.as_str(), method_sym.as_str())
+                .multi_native
+        {
+            return None;
+        }
         let mut arg_keys = Vec::with_capacity(args.len());
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return None;

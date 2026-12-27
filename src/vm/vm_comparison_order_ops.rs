@@ -765,6 +765,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        self.refuse_outside_any("leg", &left, &right)?;
         let (left, right) = self.coerce_str_compare_operands(left, right)?;
         self.eval_binary_with_junctions(left, right, |_, l, r| {
             Ok(runtime::make_order(crate::builtins::str_prim::str_order(

@@ -184,8 +184,14 @@ fn flat_named(
 /// `flat(:hammer)`: flatten every level, arrays included.
 // Cost: O(t), t = leaves of the receiver.
 fn flat_hammer(target: &Value) -> Value {
-    // A `Hash` flattens as its pairs (`%h.flat(:hammer)` is `%h.flat`).
-    if let ValueView::Hash(_) = target.view() {
+    // A `Hash` or a quant hash flattens as its pairs (`%h.flat(:hammer)` is
+    // `%h.flat`), and a buffer as its elements.
+    if crate::value::value_buf::buf_hyper_operand(target).is_some()
+        || matches!(
+            target.view(),
+            ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    {
         let pairs = Value::array(crate::runtime::utils::value_to_list_for_receiver(target));
         return crate::builtins::methods_narg::flatten::flatten_target(&pairs, None, true);
     }

@@ -46,7 +46,7 @@ pub(in crate::parser) use array::array_literal;
 pub(in crate::parser) use paren::finalize_paren_sections;
 pub use paren::paren_expr;
 pub(in crate::parser) use paren::{
-    adverb_not_allowed_error, colonpair_run_item, looks_like_colonpair_start,
+    adverb_not_allowed_error, colonpair_run_item, looks_like_colonpair_start, refuse_adverb_of_term,
 };
 pub use sigil_context::{context_statements, context_statements_expr};
 pub(super) use sigil_context::{
