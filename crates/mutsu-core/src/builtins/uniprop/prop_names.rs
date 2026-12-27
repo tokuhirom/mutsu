@@ -174,6 +174,8 @@ static PROPERTY_NAMES: &[&str] = &[
     "GCB",
     "Indic_Conjunct_Break",
     "InCB",
+    "Vertical_Orientation",
+    "vo",
     "Joining_Group",
     "jg",
     "Joining_Type",

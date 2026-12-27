@@ -281,10 +281,11 @@ impl Interpreter {
         let content = match fs::read_to_string(&path_buf) {
             Ok(c) => super::utils::decode_text_content(c),
             Err(err) => {
-                return Err(RuntimeError::new(format!(
-                    "Failed to read '{}': {}",
-                    p, err
-                )));
+                return Err(if path_buf.is_dir() {
+                    super::fs_errors::directory_open_error(&p)
+                } else {
+                    super::fs_errors::open_failed(&path_buf, &err)
+                });
             }
         };
         // Filter out :close (irrelevant for IO::Path) before delegating.

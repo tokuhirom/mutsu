@@ -80,6 +80,15 @@ pub(super) fn same_code_object(a: &crate::value::SubData, b: &crate::value::SubD
         && a.name == b.name
         && a.package == b.package
         && a.name.with_str(|name| !name.is_empty())
+        // `&CORE::abs` beside the program's own `sub abs`.
+        && is_core_routine(a) == is_core_routine(b)
+}
+
+/// Whether `sub` is the setting's routine taken while the program declares one
+/// of its name (`Interpreter::core_routine_sub`).
+// Cost: O(1) hashed probe.
+fn is_core_routine(sub: &crate::value::SubData) -> bool {
+    sub.env.contains_key(crate::meta_ns::CORE_ROUTINE_KEY)
 }
 
 pub fn values_identical(left: &Value, right: &Value) -> bool {

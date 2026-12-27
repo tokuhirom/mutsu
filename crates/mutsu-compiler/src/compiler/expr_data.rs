@@ -576,6 +576,12 @@ impl Compiler {
                 _ => SubscriptKind::Unknown,
             };
             let delete_positional = delete_kind == SubscriptKind::Positional;
+            // `False`, or no answer at all: no element is there to remove, which
+            // no immutable value refuses.
+            let nothing_there = (flags & 3 == 0).then(|| {
+                self.code.emit(OpCode::Dup);
+                self.code.emit(OpCode::JumpIfFalse(0))
+            });
             if let Some(var_name) = self.written_container_name(delete_target) {
                 if Self::index_assign_target_requires_eval(delete_target) {
                     self.compile_expr(delete_target);
@@ -607,6 +613,9 @@ impl Compiler {
             }
             // Keep the :exists result on the stack.
             self.code.emit(OpCode::Pop);
+            if let Some(jump) = nothing_there {
+                self.code.patch_jump(jump);
+            }
         }
     }
 

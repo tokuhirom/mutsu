@@ -11,7 +11,7 @@ use crate::value::types::is_stash_class_name;
 
 use super::builtins_multidim::{
     has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, multidim_delete,
-    multidim_index_with_hole,
+    multidim_delete_leaves, multidim_index_with_hole,
 };
 
 impl Interpreter {
@@ -257,8 +257,7 @@ impl Interpreter {
         adverb: &str,
         indices: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let mut leaves = Vec::new();
-        multidim_collect_leaves(target, indices, &[], &mut leaves);
+        let leaves = multidim_collect_leaves(self, target, indices)?;
 
         let mut out = Vec::new();
         for (path, value, is_hole) in leaves {
@@ -318,10 +317,9 @@ impl Interpreter {
 
         // Multi-result mode for Whatever/list indices
         if has_multi_indices(&indices) {
-            let mut leaves = Vec::new();
-            multidim_collect_leaves(&target_val, &indices, &[], &mut leaves);
+            let leaves = multidim_collect_leaves(self, &target_val, &indices)?;
             if do_delete {
-                multidim_delete(&mut target_val.clone(), &indices);
+                multidim_delete_leaves(&mut target_val.clone(), &indices, &leaves);
             }
             let mut out = Vec::new();
             for (path, value, is_hole) in leaves {

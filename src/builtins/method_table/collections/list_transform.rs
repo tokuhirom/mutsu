@@ -95,6 +95,12 @@ fn flat_levels(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // A `Capture` has `Any.flat` only, which takes no level.
+    if matches!(target.view(), ValueView::Capture { .. }) {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(target, "flat", args),
+        ));
+    }
     let hammer = named.get("hammer").is_some_and(Value::truthy);
     // `Array.flat($levels)` without `:hammer` never reads the level.
     if !hammer
@@ -162,6 +168,12 @@ fn flat_named(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // A `List` or `Hash` type object is the one element of a new `List`.
+    if let ValueView::Package(name) = target.view()
+        && matches!(name.as_str(), "List" | "Hash" | "Map" | "Seq")
+    {
+        return Some(Ok(Value::array(vec![target.clone()])));
+    }
     match named.get("hammer") {
         None => flat(target, args),
         Some(hammer) if hammer.truthy() => Some(Ok(flat_hammer(target))),

@@ -299,6 +299,25 @@ for ^400 { die unless $m.m('xab') eq 'AB' }
     assert!(stops <= 5, "{stops} runs left it early");
 }
 
+#[test]
+#[cfg(feature = "jit")]
+fn a_reduce_step_over_a_list_stays_in_its_compiled_body() {
+    let code = r#"
+sub steps($n) {
+    sub inc($n) { $n + 1 }
+    reduce -> $A, $j {
+        $A[1], inc($A[0]), $A[0] + (BEGIN [* + *, { $^a - $^b }])[$j mod 2](|$A[1..2]) mod 7
+    }, (1, 2, 3), |^$n
+}
+die unless steps(500) eqv (251, 252, 255);
+"#;
+    for code in [code.to_string(), format!("use Test;{code}")] {
+        let (entries, stops) = tier_outcomes(&code);
+        assert!(entries >= 180, "only {entries} of 500 steps ran compiled");
+        assert!(stops <= 5, "{stops} steps left it early");
+    }
+}
+
 /// A finished loop that wrote through the elements of an array must not keep
 /// later loops over it out of the loop kernels (`vm_element_cell.rs`).
 #[test]
@@ -311,6 +330,20 @@ fn elements_nothing_shares_leave_their_containers() {
     let kernel = kernel.expect("the loop kernels' counters");
     assert!(count(kernel, "entries") >= 1, "{kernel}");
     assert_eq!(count(kernel, "bails"), 0, "{kernel}");
+}
+
+/// An omitted named parameter whose default is arithmetic on a variable of the
+/// file is computed ahead of the compiled body, which then runs.
+#[test]
+#[cfg(feature = "jit")]
+fn an_arithmetic_default_does_not_keep_a_sub_out_of_the_tier() {
+    let (entries, unhandled) = tier_outcomes(
+        "my $eps = 0.25e0; my $hits = 0; \
+         sub near($x, :tol(:$tolerance) = 2 * $eps) { $x.abs <= $tolerance } \
+         for ^2000 { $hits++ if near(0.5e0) }; say $hits",
+    );
+    assert!(entries > 1500, "{entries} compiled runs");
+    assert_eq!(unhandled, 0);
 }
 
 /// `.values` and its like hand out element containers on an array, which kept

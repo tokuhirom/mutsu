@@ -117,6 +117,9 @@ impl Interpreter {
             if !data.is_bare_block {
                 next.name = assumed_name(data.name);
             }
+            // The routine it calls checks what it returns; the primed one
+            // declares nothing of its own.
+            next.env.remove("__mutsu_return_type");
             let mut incoming_named = std::collections::HashMap::new();
             let mut given_positionals = 0;
             // The places an earlier `.assuming(*, ...)` left open are filled

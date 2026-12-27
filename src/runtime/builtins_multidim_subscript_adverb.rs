@@ -9,7 +9,7 @@ use crate::value::ArrayKind;
 
 use super::builtins_multidim::{
     has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, negated_adverb_value, negated_adverb_value_in_slice, pair_leaf_value, plain_leaf_value,
-    multidim_delete, multidim_index_with_hole,
+    multidim_delete, multidim_delete_leaves, multidim_index_with_hole,
 };
 use super::builtins_multidim_ops::{multidim_empty_list, multidim_missing_result};
 
@@ -119,8 +119,7 @@ impl Interpreter {
         adverb: &str,
         indices: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let mut leaves = Vec::new();
-        multidim_collect_leaves(target, indices, &[], &mut leaves);
+        let leaves = multidim_collect_leaves(self, target, indices)?;
 
         let mut out = Vec::new();
         for (path, value, is_hole) in leaves {
@@ -196,10 +195,9 @@ impl Interpreter {
         // Multi-result mode for Whatever/list indices
         if has_multi_indices(&indices) {
             // Collect leaves before potentially deleting
-            let mut leaves = Vec::new();
-            multidim_collect_leaves(&target, &indices, &[], &mut leaves);
+            let leaves = multidim_collect_leaves(self, &target, &indices)?;
             if do_delete {
-                multidim_delete(&mut target.clone(), &indices);
+                multidim_delete_leaves(&mut target.clone(), &indices, &leaves);
             }
             let mut out = Vec::new();
             for (path, value, is_hole) in leaves {

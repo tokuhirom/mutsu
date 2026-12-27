@@ -12,8 +12,9 @@
 //! also covers the regions a type body or a routine body holds, and a branch
 //! that does not run.
 //!
-//! A nested block of the expression is not looked into: rakudo compiles it as
-//! a thunk or a closure, whose calls resolve when it runs.
+//! The calls of a nested block of the expression are not looked at: rakudo
+//! compiles it as a thunk or a closure, whose calls resolve when it runs. A
+//! `&name` in a block of a `BEGIN` is looked up with the `BEGIN` itself.
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::require_targets::is_prefix_try_body;
@@ -24,10 +25,11 @@ use super::conditional;
 use super::names::bare_name;
 use super::{no_compile_time_value_error, no_such_operator, operators, undeclared_routine_error};
 use crate::runtime::Interpreter;
-use crate::runtime::type_name_place::place_declared;
+use crate::runtime::type_name_place::{place_begin_time, place_declared};
 use crate::runtime::undeclared_decl_type::comp_group_of;
 use crate::symbol::Symbol;
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, Value};
+use crate::vm::begin_time_exception;
 
 /// The use of a routine before its declaration, or of one the unit does not
 /// declare at all.
@@ -47,8 +49,11 @@ pub(crate) struct EarlyUse {
 /// Where a `BEGIN`-time value is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
-    /// A `BEGIN` or the initializer of a `constant`, which ends the compile.
+    /// A `BEGIN` or the argument of a `use`, which ends the compile.
     Initializer,
+    /// The initializer of a `constant`, which ends it as an exception that
+    /// left a `BEGIN`.
+    Constant,
     /// The argument of a trait or a value of an enum: the compile goes on,
     /// and also reports the undeclared routine.
     Trait,
@@ -57,9 +62,15 @@ enum Place {
 }
 
 impl EarlyUse {
+    /// Whether it is a `&name` in a `BEGIN` or the initializer of a `constant`.
+    // Cost: O(1).
+    pub(crate) fn is_initializer_value(&self) -> bool {
+        self.as_value && matches!(self.place, Place::Initializer | Place::Constant)
+    }
+
     /// The error rakudo's compile reports for it.
-    // Cost: O(n), n = length of the name; with suggestions that of
-    // `static_routine_suggestions`.
+    // Cost: O(n + s), n = length of the name, s = length of `source`; with
+    // suggestions plus that of `static_routine_suggestions`.
     pub(crate) fn error(&self, source: Option<&str>) -> RuntimeError {
         if self.place == Place::Symbol {
             return no_such_operator(&self.name, self.line);
@@ -76,6 +87,15 @@ impl EarlyUse {
                     missing,
                     undeclared_routine_error(&self.name, self.line, suggestions),
                 );
+            }
+            if self.place == Place::Constant {
+                let message = missing.message.to_string();
+                let exception = missing.exception.as_deref().cloned().unwrap_or(Value::NIL);
+                let class = "X::Comp::AdHoc";
+                missing = begin_time_exception(exception, class, "BEGIN", &message, self.line, None);
+            }
+            if let Some(source) = source.filter(|_| self.is_initializer_value()) {
+                place_begin_time(&mut missing, source);
             }
             missing
         } else {
@@ -106,6 +126,8 @@ enum Region {
 struct Walk {
     lists: Vec<List>,
     region: Region,
+    /// In a block inside the region.
+    nested: bool,
     place: Place,
     /// The unit loads a module, whose exports are not all known by name.
     loads_modules: bool,
@@ -125,6 +147,7 @@ pub(super) fn early_uses(stmts: &[Stmt]) -> Vec<EarlyUse> {
     let mut walk = Walk {
         lists: Vec::new(),
         region: Region::None,
+        nested: false,
         place: Place::Initializer,
         loads_modules: false,
         line: 1,
@@ -189,6 +212,16 @@ impl Walk {
         self.region = outer;
     }
 
+    /// The body of a `BEGIN`.
+    fn begin(&mut self, body: &[Stmt]) {
+        // `constant x = BEGIN …`: the `BEGIN` is what fails.
+        let place = match self.place {
+            Place::Constant => Place::Initializer,
+            place => place,
+        };
+        self.at(place, |walk| walk.in_region(Region::Begin, |walk| walk.list(body, true)));
+    }
+
     fn initializers<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
         for expr in exprs {
             self.in_region(Region::Initializer, |walk| walk.visit_expr(expr));
@@ -199,6 +232,7 @@ impl Walk {
         let judged = !name.contains(':') || as_value && operators::is_operator(name);
         if self.region == Region::None
             || !judged
+            || self.nested && !as_value
             || self.lists.iter().any(|list| list.reached.contains(name))
         {
             return;
@@ -253,8 +287,14 @@ fn is_plain_or_operator(name: &str) -> bool {
 
 impl<'ast> Visit<'ast> for Walk {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
-        if self.region == Region::None {
-            self.list(body, false);
+        match self.region {
+            Region::None => self.list(body, false),
+            Region::Begin => {
+                let outer = std::mem::replace(&mut self.nested, true);
+                self.list(body, true);
+                self.nested = outer;
+            }
+            Region::Initializer => {}
         }
     }
 
@@ -280,7 +320,9 @@ impl<'ast> Visit<'ast> for Walk {
             }
             Stmt::VarDecl { expr, constant, custom_traits, .. } => {
                 if constant.is_some() {
-                    self.initializers([expr]);
+                    let begin = self.region == Region::Begin;
+                    let place = if begin { self.place } else { Place::Constant };
+                    self.at(place, |walk| walk.initializers([expr]));
                 }
                 self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
             }
@@ -303,7 +345,7 @@ impl<'ast> Visit<'ast> for Walk {
             }
             Stmt::Import { .. } | Stmt::Need { .. } => self.opaque = true,
             Stmt::Phaser { kind: PhaserKind::Begin, body, .. } => {
-                self.in_region(Region::Begin, |walk| walk.list(body, true));
+                self.begin(body);
                 return;
             }
             crate::ast::sequence!(body) => {
@@ -332,7 +374,7 @@ impl<'ast> Visit<'ast> for Walk {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
             Expr::PhaserExpr { kind: PhaserKind::Begin, body } => {
-                self.in_region(Region::Begin, |walk| walk.list(body, true));
+                self.begin(body);
                 return;
             }
             Expr::Try { body, .. }

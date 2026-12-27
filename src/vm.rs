@@ -138,6 +138,7 @@ pub(crate) use vm_return_check_frame::{
     ReturningRoutine, frame_name, is_own_failed_check, last_line,
 };
 mod vm_begin_time_error;
+pub(crate) use vm_begin_time_error::begin_time_exception;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -220,7 +221,9 @@ pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_routine_reference::RoutineReferences;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
-pub(crate) use vm_var_delete_ops::{delete_unnamed_array_slots, native_delete_refusal};
+pub(crate) use vm_var_delete_ops::{
+    delete_unnamed_array_slots, native_delete_refusal, refuse_list_removal,
+};
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
 mod vm_call_light_prologue;
@@ -525,6 +528,8 @@ mod vm_jit_loop_driver;
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_range_scan;
+#[cfg(feature = "jit")]
+mod vm_jit_range_tier;
 #[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
@@ -955,6 +960,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
+mod vm_spec_list_elem;
 mod vm_spec_loop_run;
 mod vm_spec_loop_source;
 mod vm_spec_map_decl;
@@ -981,6 +987,7 @@ mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_default;
 mod vm_spec_sub_enter;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;
@@ -1020,7 +1027,7 @@ mod vm_type_subscript;
 mod vm_type_term;
 mod vm_typedecl_ops;
 mod vm_undefined_index;
-mod vm_value_binding;
+pub(crate) mod vm_value_binding;
 mod vm_value_helpers;
 mod vm_var_assign_bind_path;
 mod vm_var_assign_coerce;
@@ -1054,7 +1061,7 @@ mod vm_var_get_ops;
 pub(crate) mod vm_var_index_ops;
 mod vm_var_index_tracking;
 pub(crate) mod vm_var_multidim_helpers;
-mod vm_var_multidim_ops;
+pub(crate) mod vm_var_multidim_ops;
 mod vm_var_multidim_typecheck;
 pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;

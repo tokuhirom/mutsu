@@ -67,8 +67,10 @@ impl Interpreter {
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
             | OpCode::Itemize
             | OpCode::ItemizeArg
+            | OpCode::ItemizeContainer
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
             | OpCode::LoadEnterResult
@@ -490,6 +492,7 @@ impl Interpreter {
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::PublishHidingConstant { .. }
             | OpCode::ReactScope { .. }
             | OpCode::RedeclareOurContainer { .. }
             | OpCode::RegisterSubset { .. }

@@ -13,6 +13,21 @@ pub(crate) type MatchWithAllCaptures = (
     RegexCaptures,
 );
 
+/// Which matches a walk over a text collects.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::runtime) enum MatchWalk {
+    /// `:g`: each match from where the one before it ended.
+    Global,
+    /// `.match(…, :ov)`: each match from one past where the search that found
+    /// the one before it started.
+    OverlapStart,
+    /// `m:ov//`: from one past the `.from` of the one before it, which a `<(`
+    /// moves: `"abc" ~~ m:ov/. <( ./` finds `b` alone.
+    OverlapFrom,
+    /// `:ex`: every end at every start.
+    Exhaustive,
+}
+
 impl Interpreter {
 
     /// Match `pattern` anchored at the start of `text` and require it to cover the
@@ -112,19 +127,21 @@ impl Interpreter {
         text: &str,
         from: usize,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_kept(pattern, text, false, false, from)
+        self.regex_match_captures_kept(pattern, text, MatchWalk::Exhaustive, from)
     }
 
     /// The first way `pattern` matches at each position of `text` from the
-    /// char position `from` on (`m:ov//`, `.match(…, :ov)`).
+    /// char position `from` on: `m:ov//` ([`MatchWalk::OverlapFrom`]) and
+    /// `.match(…, :ov)` ([`MatchWalk::OverlapStart`]).
     // Cost: as `regex_match_captures_impl`.
     pub(in crate::runtime) fn regex_match_overlapping_from(
         &mut self,
         pattern: &str,
         text: &str,
         from: usize,
+        walk: MatchWalk,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_kept(pattern, text, true, false, from)
+        self.regex_match_captures_kept(pattern, text, walk, from)
     }
 
     /// The non-overlapping matches of `pattern` in `text`, scanning from the
@@ -153,7 +170,7 @@ impl Interpreter {
         text: &str,
         from: usize,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_kept(pattern, text, true, true, from)
+        self.regex_match_captures_kept(pattern, text, MatchWalk::Global, from)
     }
 
     /// [`Self::regex_match_captures_impl`], after which the variables the
@@ -163,12 +180,11 @@ impl Interpreter {
         &mut self,
         pattern: &str,
         text: &str,
-        canonical_only: bool,
-        skip_covered: bool,
+        walk: MatchWalk,
         min_start: usize,
     ) -> Vec<RegexCaptures> {
         let found =
-            self.regex_match_captures_impl(pattern, text, canonical_only, skip_covered, min_start);
+            self.regex_match_captures_impl(pattern, text, walk, min_start);
         if let Some(last) = found.last() {
             self.persist_embedded_my_decls(last, &HashSet::new());
         }
@@ -204,16 +220,19 @@ impl Interpreter {
         &mut self,
         pattern: &str,
         text: &str,
-        canonical_only: bool,
-        skip_covered: bool,
+        walk: MatchWalk,
         min_start: usize,
     ) -> Vec<RegexCaptures> {
         let Some(parsed) = self.parse_regex_for_match(pattern) else {
             return Vec::new();
         };
-        // `:ov` looks for the next match one past where the last one starts,
-        // which a `<(` moves: `"abc" ~~ m:ov/. <( ./` finds `b` alone.
-        let overlapping = canonical_only && !skip_covered;
+        let canonical_only = walk != MatchWalk::Exhaustive;
+        let skip_covered = walk == MatchWalk::Global;
+        let after_overlap = |start: usize, from: usize| match walk {
+            MatchWalk::OverlapStart => start + 1,
+            MatchWalk::OverlapFrom => from + 1,
+            MatchWalk::Global | MatchWalk::Exhaustive => 0,
+        };
         // `:ex` backtracks into the regex for the next match, the scan for a
         // start included, and one that ends under `:ratchet` has thrown its
         // backtrack points away: it has only the first match.
@@ -275,9 +294,7 @@ impl Interpreter {
                 };
                 for (end, mut caps) in ends {
                     caps.finish_span(start, end);
-                    if overlapping {
-                        next_overlap = caps.from + 1;
-                    }
+                    next_overlap = after_overlap(start, caps.from);
                     super::regex_helpers::remap_caps_spans(
                         &mut caps,
                         stripped.stripped_map(),
@@ -292,7 +309,7 @@ impl Interpreter {
                         if caps.from < last_end {
                             break;
                         }
-                        last_end = caps.to;
+                        last_end = caps.cursor_pos();
                         last_stripped_end = end;
                     }
                     out.push(caps);
@@ -331,9 +348,7 @@ impl Interpreter {
             };
             for (end, mut caps) in ends {
                 caps.finish_span(start, end);
-                if overlapping {
-                    next_overlap = caps.from + 1;
-                }
+                next_overlap = after_overlap(start, caps.from);
                 caps.set_target(Some(target.clone()));
                 // A capture group can report a span starting BEFORE this start
                 // position (`caps.capture_start`), so the barrier is re-tested
@@ -342,7 +357,7 @@ impl Interpreter {
                     if caps.from < last_end {
                         break;
                     }
-                    last_end = caps.to;
+                    last_end = caps.cursor_pos();
                 }
                 out.push(caps);
                 if first_only {
@@ -435,22 +450,15 @@ impl Interpreter {
                     // Remap the capture spans back to original-subject space so
                     // the derived texts keep their combining marks (pre-P4 the
                     // stored text axis returned mark-stripped text here).
+                    caps.finish_span(start, end);
                     super::regex_helpers::remap_caps_spans(
                         &mut caps,
                         stripped.stripped_map(),
                         orig_len,
                     );
                     return Some((
-                        map_pos(
-                            caps.capture_start.unwrap_or(start),
-                            stripped.stripped_map(),
-                            orig_len,
-                        ),
-                        map_pos(
-                            caps.capture_end.unwrap_or(end),
-                            stripped.stripped_map(),
-                            orig_len,
-                        ),
+                        caps.from,
+                        caps.to,
                         super::regex_helpers::pos_slot_texts(&caps.positional, orig_chars),
                         super::regex_helpers::named_slot_texts(&caps.named, orig_chars),
                         caps,
@@ -461,7 +469,7 @@ impl Interpreter {
         }
         let search_start = if parsed.anchor_start { 0 } else { min_pos };
         let starts = regex_scan_positions(self, parsed, orig_chars, search_start, pkg);
-        let (start, end, caps) = self.rx_scan_first(parsed, orig_chars, starts, pkg)?;
+        let (start, end, mut caps) = self.rx_scan_first(parsed, orig_chars, starts, pkg)?;
         self.persist_embedded_my_decls(&caps, &HashSet::new());
         // `<( … )>` narrows the reported match to the marked region even
         // though the pattern consumed more, exactly as the other match
@@ -469,9 +477,10 @@ impl Interpreter {
         // replacement with what this returns, so ignoring the markers
         // would overwrite the context the pattern only looked at
         // (`'xaby'.subst(/a <( b )>/, 'Z')` is `xaZy`, not `xZy`).
+        caps.finish_span(start, end);
         Some((
-            caps.capture_start.unwrap_or(start),
-            caps.capture_end.unwrap_or(end),
+            caps.from,
+            caps.to,
             super::regex_helpers::pos_slot_texts(&caps.positional, orig_chars),
             super::regex_helpers::named_slot_texts(&caps.named, orig_chars),
             caps,

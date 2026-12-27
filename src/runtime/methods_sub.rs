@@ -67,49 +67,11 @@ impl Interpreter {
             return Some(answer);
         }
         match target.view() {
-            ValueView::Routine {
-                name,
-                package,
-                is_regex,
-                ..
-            } => self.dispatch_routine_method(
-                target,
-                name.as_str(),
-                package.as_str(),
-                method,
-                args.to_vec(),
-                is_regex,
-            ),
-            ValueView::Sub(data) => {
-                let data = data.clone();
-                self.dispatch_sub_method(&data, method, args.to_vec())
-            }
             ValueView::WeakSub(weak) => weak.upgrade().map(|strong| {
                 self.call_method_with_values(Value::sub_value(strong), method, args.to_vec())
             }),
             _ => None,
         }
-    }
-
-    /// Dispatch methods on Routine (multi-dispatch handles).
-    /// Returns Some(result) if handled, None to fall through.
-    pub(super) fn dispatch_routine_method(
-        &mut self,
-        target: &Value,
-        name: &str,
-        package: &str,
-        method: &str,
-        args: Vec<Value>,
-        is_regex: bool,
-    ) -> Option<Result<Value, RuntimeError>> {
-        // `readonly` is not Rakudo's; it answers the inverse of the `rw` row.
-        if method == "readonly" && args.is_empty() {
-            return self
-                .routine_handle_rw(target, name, package, super::CodeOp::Rw, args, is_regex)
-                .map(|answer| answer.map(|rw| Value::truth(!rw.truthy())));
-        }
-        // `gist` and `raku` are `Routine`'s rows (`method_table::code_render_rows`).
-        None
     }
 
     /// `Code.arity` and `Code.count` (`which` selects one): the answer for a
@@ -574,22 +536,6 @@ impl Interpreter {
             &format!("{type_name} object coerced to string (please use .gist or .raku to do that)"),
             name,
         ))
-    }
-
-    /// Dispatch methods on Sub.
-    /// Returns Some(result) if handled, None to fall through.
-    pub(super) fn dispatch_sub_method(
-        &mut self,
-        data: &crate::value::SubData,
-        method: &str,
-        args: Vec<Value>,
-    ) -> Option<Result<Value, RuntimeError>> {
-        // `nextwith`, `callwith`, `gist` and `raku` are rows
-        // (`method_table::code_render_rows`, ADR-11276 §9.234).
-        if method == "readonly" && args.is_empty() {
-            return Some(Ok(Value::truth(!data.is_rw)));
-        }
-        None
     }
 
     /// `Code.nextwith(|args)` of a `Sub`: the call runs in the caller's frame,

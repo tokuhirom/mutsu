@@ -346,13 +346,19 @@ impl Interpreter {
         let named_only = match target.view() {
             ValueView::Package(name) => Some(name),
             ValueView::Instance { class_name, .. } => Some(class_name),
-            _ => None,
+            ValueView::Capture { .. } => Some(crate::sym!("Capture")),
+            _ => target.is_match_instance().then(|| crate::sym!("Match")),
         };
         if let Some(name) = named_only
             && crate::sym_in!(name, "Match" | "Capture" | "Signature")
             && args.iter().any(|arg| !arg.is_string_pair_value())
         {
             return Err(constructor_positional_error(name.as_str()));
+        }
+        // A new `Capture` takes nothing from the one it is asked of.
+        if matches!(target.view(), ValueView::Capture { .. }) {
+            let capture = Value::package(crate::sym!("Capture"));
+            return self.dispatch_new_unallocated(capture, args, skip_user_new);
         }
         // A role with defaulted type parameters materialises to its default
         // parameterisation before constructing — but not while it is already

@@ -45,7 +45,7 @@ impl Interpreter {
         if inner.iter().any(is_slice) {
             return Ok(ChainedSliceBind::Refused);
         }
-        let mut container = root;
+        let mut container = root.clone();
         for (level, index) in inner.iter().enumerate() {
             let positional = positional_flags.get(level).copied().unwrap_or(true);
             let key = if positional {
@@ -54,6 +54,9 @@ impl Interpreter {
             } else {
                 index.to_string_value()
             };
+            let _structure = root
+                .as_ref()
+                .and_then(crate::vm::vm_var_deferred_token::chain_read_guard);
             container = container.as_ref().and_then(|c| {
                 crate::vm::vm_var_assign_bind_path::subscript_peek_step(c, &key, positional)
             });

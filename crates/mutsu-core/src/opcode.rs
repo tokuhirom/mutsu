@@ -2389,6 +2389,15 @@ pub enum OpCode {
     /// constant and the local slot (`u32::MAX` for a free name) of the
     /// payload, or a fresh one for a value.
     ItemArgContainer(Option<(u32, u32)>),
+    /// [`Self::ItemArgContainer`] where nothing has to ask for the container:
+    /// the item is what a sigilless declaration binds (`my \x = $(5)`) or a
+    /// loop goes over (`for $(5) -> \x`).
+    ItemContainer(Option<(u32, u32)>),
+    /// Itemize what an expression that may answer a container left
+    /// (`my \x = $(@a[0])`): the container itself stays, but one that holds
+    /// something iterable answers its itemized value, and a plain value gets a
+    /// container of its own.
+    ItemizeContainer,
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.
@@ -6263,6 +6272,12 @@ pub enum OpCode {
     /// declared (unqualified) name. A no-op unless the runtime package is an
     /// export stash.
     PublishExportStashVar { name_idx: u32 },
+    /// Store a constant of the package that hides an outer constant of the
+    /// same name (`constant c = 1; { constant c = 2 }`) in the package alone:
+    /// `OUR::c` is the last one that ran, `c` stays the one of its scope.
+    /// Stack: `[value] → []`. `name_idx` is the constant-pool index of the
+    /// package's store key.
+    PublishHidingConstant { name_idx: u32 },
     /// Make the package symbol `name_idx` of a constant that aliases a
     /// variable (`constant C = my $x = 5`) the container the constant's `slot`
     /// was just bound to. Stack: `[] → []`.
@@ -14744,7 +14759,7 @@ impl CompiledCode {
     /// create closure values (and so snapshot the creating frame's env at that
     /// point). Every op creates at most one, except `WheneverScope`, which
     /// creates its body and each `LAST`/`QUIT` phaser.
-    fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
+    pub fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
         let (first, phasers): (Option<u32>, &[WheneverPhaser]) = match op {
             OpCode::MakeAnonSub(_, cc, _)
             | OpCode::MakeAnonSubParams(_, cc, _, _, _)

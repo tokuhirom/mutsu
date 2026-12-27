@@ -48,9 +48,7 @@ impl SubstCaseTransforms {
     }
 
     fn any(&self) -> bool {
-        // `:sigspace`/`:samespace` imply `:samemark` (see
-        // `apply_subst_case_transforms`), so a bare `:s` still needs the transform.
-        self.samecase || self.samemark || self.samespace || self.sigspace
+        self.samecase || self.samemark || self.samespace
     }
 
     pub(super) fn apply(&self, replacement: &str, matched: &str) -> String {
@@ -126,16 +124,11 @@ impl Interpreter {
             };
             if out.is_empty()
                 && let Some(p) = anchor
-                && caps.from != p
+                && caps.cursor_from() != p
             {
                 return None;
             }
-            let next = if caps.to > caps.from {
-                caps.to
-            } else {
-                caps.from + 1
-            };
-            pos = next.max(pos + 1);
+            pos = caps.resume_pos().max(pos + 1);
             out.push(caps);
         }
         if out.is_empty() && anchor.is_some() {

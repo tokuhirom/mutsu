@@ -371,6 +371,13 @@ impl SpecBody {
                     i += 1;
                     continue;
                 }
+                _ if let Some((s, w)) =
+                    super::vm_spec_list_elem::list_elem_op(body, i, region.running)
+                    && !at_target.iter().any(|(t, _)| *t > i && *t < i + w) =>
+                {
+                    width = w;
+                    s
+                }
                 _ if let Some((s, w)) = super::vm_spec_body_make::make_op(
                     body,
                     i,
@@ -643,6 +650,18 @@ impl SpecBody {
                     }
                     _ => return None,
                 },
+                // The target of a subscript that hands its element on: a
+                // parameter that nothing here stores into is its argument.
+                OpCode::GetLocalDeferred(idx)
+                    if target.closure
+                        && !declared.contains(idx)
+                        && let Some(LocalInit::Param(p)) = plan.locals.get(*idx as usize)
+                        && !def.param_defs.get(*p as usize).is_some_and(|pd| {
+                            pd.named || crate::opcode::FastParamCheck::is_copied_array(pd)
+                        }) =>
+                {
+                    SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
+                }
                 // `$o.children.push: ...`: the accessor's own Hash or Array.
                 OpCode::MarkAccessorRefContext
                     if let Some(
@@ -910,6 +929,7 @@ impl SpecBody {
                 } if let Some(sym) = native_arith(*nop) => SOp::Arith(sym),
                 OpCode::Div => SOp::Divide(DivOp::Div),
                 OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
+                OpCode::IntMod => SOp::Divide(DivOp::IntMod),
                 OpCode::Pow => SOp::Divide(DivOp::Pow),
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),

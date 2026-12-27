@@ -32,7 +32,7 @@ impl Interpreter {
         keys: &mut [String],
     ) -> Result<Vec<Option<Value>>, RuntimeError> {
         let mut objects = vec![None; keys.len()];
-        let mut current = root;
+        let mut current = root.clone();
         for level in 0..keys.len() {
             let Some(container) = current.take().map(|c| c.deref_container()) else {
                 break;
@@ -62,7 +62,12 @@ impl Interpreter {
             let Some(&next_positional) = positional.get(level + 1) else {
                 break;
             };
-            let held = subscript_peek_step(container, &keys[level], positional[level]);
+            let held = {
+                let _structure = root
+                    .as_ref()
+                    .and_then(crate::vm::vm_var_deferred_token::chain_read_guard);
+                subscript_peek_step(container, &keys[level], positional[level])
+            };
             current = Some(match held {
                 Some(held) if held.with_deref(Self::holds_a_level) => held,
                 _ => Self::fresh_element_container(element_type.as_deref(), next_positional),

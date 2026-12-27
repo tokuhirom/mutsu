@@ -24,6 +24,11 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
             let down = x % y != 0 && (x < 0) != (y < 0);
             Some(Value::int(q - i64::from(down)))
         }
+        // (A zero divisor's error is the frame's.)
+        DivOp::IntMod => {
+            let (x, y) = (a.as_int()?, b.as_int()?);
+            (y != 0).then(|| Value::int(crate::builtins::arith::int_mod_i64(x, y)))
+        }
         DivOp::Pow => {
             if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
                 return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));

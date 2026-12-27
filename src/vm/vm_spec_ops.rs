@@ -237,6 +237,7 @@ pub(super) enum KeyFrom {
 pub(super) enum DivOp {
     Div,
     IntDiv,
+    IntMod,
     Pow,
 }
 
@@ -611,4 +612,13 @@ pub(super) enum SOp {
     /// `%!h{key} = v` into the receiver's `%` attribute behind local slot
     /// `idx`: key and value become the stored value (an effect).
     AttrHashStore(u32),
+    /// `$list[$i]` of an immutable List, the element as it is stored
+    /// (`vm_spec_list_elem`, with the next three).
+    ListElem,
+    /// `|$list[from ..^ to]` of an immutable List: a Slip of those elements.
+    SpanSlip { from: u16, to: u16 },
+    /// The code value under the Slip on top, called with its elements.
+    CallSpread(u16),
+    /// The value of the `BEGIN` at this body op, which has run.
+    BeginValue(u16),
 }
