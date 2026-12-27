@@ -144,7 +144,17 @@ impl Interpreter {
         // fixed once (#8899).
         let cur_sym = self.current_package_sym();
         let frame = self.routine_stack().last();
+        // The class of a method declared in `package A { class B { … } }` is
+        // nearer than `A`, which is its `lexical_package` (#25054).
+        let nested_class = frame.and_then(|f| {
+            let around = f.lexical_package?;
+            (f.is_method
+                && f.package != around
+                && crate::qualified::package_ancestors(f.package).any(|p| p == around))
+            .then_some(f.package)
+        });
         let candidates = [
+            nested_class,
             frame.and_then(|f| f.lexical_package),
             self.types.method_class_stack_top_sym(),
             frame
@@ -175,6 +185,10 @@ impl Interpreter {
             // and write paths; no caller-frame names enter this lookup.
             if let Some(key) = crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
             {
+                // Its scope answers for it (#25029).
+                if self.lexicals.our_table().is_repeated_term(key) {
+                    continue;
+                }
                 // The package's code keeps a variable that was deleted from
                 // its stash, whatever the stash holds since.
                 let kept = self.lexicals.our_table().deleted_variable_key(key);
