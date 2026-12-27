@@ -934,7 +934,10 @@ fn illegal_decimal_point_sorrow() -> PError {
     ))
 }
 
-fn illegal_decimal_point_error() -> PError {
+/// The error for a decimal point ahead of `rest` that no digit follows and
+/// that is no method call either.
+// Cost: O(1).
+fn illegal_decimal_point_error(rest: &str) -> PError {
     const MSG: &str = "Decimal point must be followed by digit";
     const PANIC_WHAT: &str = "postfix call";
     let panic_message = format!("Malformed {PANIC_WHAT}");
@@ -959,7 +962,12 @@ fn illegal_decimal_point_error() -> PError {
         ],
     );
     let group_message = format!("{MSG}\n{panic_message}");
-    PError::comp_group_with_panic(sorrow, false, panic, group_message)
+    PError::comp_group_with_panic(
+        sorrow.ahead_of_end(rest.len()),
+        false,
+        panic.ahead_of_end(rest.len()),
+        group_message,
+    )
 }
 
 /// Whether a `{` sitting at the head of the postfix loop's remainder is a
@@ -1311,7 +1319,7 @@ fn postfix_expr_loop_from<'a>(
                     || after_dot_raw.starts_with('=')
                     || colon_leads_nowhere
                 {
-                    return Err(illegal_decimal_point_error().or_at(after_dot_raw));
+                    return Err(illegal_decimal_point_error(after_dot_raw).or_at(after_dot_raw));
                 }
             }
             // `1.2.3`, `$x.5`: a method name starts with no digit. The `_` of
@@ -1330,7 +1338,7 @@ fn postfix_expr_loop_from<'a>(
             }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
                 if dot_target_is_integer_literal && !pending_dotty {
-                    return Err(illegal_decimal_point_error().or_at(after_dot_raw));
+                    return Err(illegal_decimal_point_error(after_dot_raw).or_at(after_dot_raw));
                 }
                 let trimmed = after_dot_raw.trim_start_matches([' ', '\t']);
                 if trimmed.starts_with("++") || trimmed.starts_with("--") {
