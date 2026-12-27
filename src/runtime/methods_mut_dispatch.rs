@@ -252,13 +252,19 @@ impl Interpreter {
             {
                 return Ok(target);
             }
+            // A term of an enclosing scope is what that scope bound: the markers
+            // below may be those of the calling frame's term.
+            let free_term = self.free_term_is_value(target_var);
+            if free_term == Some(true) {
+                return Ok(target);
+            }
             // Probe the live binding before the name-keyed cache (#9346).
             // A sigilless term bound to an unitemized Array has no Scalar (#17707).
             let readonly_key = crate::runtime::sigilless_readonly_key(target_var);
             let alias_key = crate::runtime::sigilless_alias_key(target_var);
             let has_sigilless_meta =
                 self.env.contains_key_sym(readonly_key) || self.env.contains_key_sym(alias_key);
-            if has_sigilless_meta {
+            if has_sigilless_meta && free_term.is_none() {
                 // A sigilless raw parameter aliases an aggregate caller
                 // directly (`sub f(\x) { x.VAR } ; f(@a)`).  Its local value
                 // is still the Array/List/Hash itself, but the parameter name

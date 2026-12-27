@@ -1323,7 +1323,8 @@ impl Interpreter {
             ArgSourcesFrom::Pending => self.dispatch.take_pending_call_arg_sources_shared(),
             ArgSourcesFrom::Site(sources) => sources,
         }
-        .filter(|sources| sources.len() == raw_args_len);
+        .filter(|sources| sources.len() == raw_args_len)
+        .map(|sources| super::readonly_reflection::sources_naming_containers(sources, call_args));
         // §1.4/§1.5: snapshot the compiler-baked arg-source slots NOW (before any
         // default-expression evaluation makes a nested call that would clobber the
         // shared field). Folded into `pending_rw_writeback_slots` at return time for

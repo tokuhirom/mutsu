@@ -224,7 +224,7 @@ impl UndeclaredVars<'_> {
     }
 
     /// Whether the run-time env around the `EVAL` binds `name`. A caller
-    /// cell `Perl6::Compiler.eval` hands its unit only so that a callback the
+    /// cell `Raku::Compiler.eval` hands its unit only so that a callback the
     /// unit runs writes the cell it captured (#16977) is not a declaration the
     /// unit's own code sees: a unit run without an outer context sees the
     /// setting only.

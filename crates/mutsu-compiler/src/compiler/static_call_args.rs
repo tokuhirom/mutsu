@@ -170,7 +170,12 @@ impl Compiler {
             // A constant, a sigilless binding, a type or an enum value, or a
             // call without arguments.
             Expr::BareWord(_) | Expr::Call { .. } | Expr::CallOn { .. } => true,
-            Expr::Index { target, .. } => Self::for_iterable_yields_bare_items(target),
+            // The items of a `%h` loop are bare Pairs, but its elements are
+            // containers.
+            Expr::Index { target, .. } => {
+                !matches!(target.peel_parens(), Expr::HashVar(_))
+                    && Self::for_iterable_yields_bare_items(target)
+            }
             // One without arguments may be the accessor of an `is rw`
             // attribute, which answers the container here
             // (`MarkRwArgRefContext`). The built-in methods listed hand out a

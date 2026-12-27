@@ -15,28 +15,28 @@ sub nomatch(Str $code) {
 my $cands = '|    (\a, \b)|    (\a, **@b is raw)';
 
 is-deeply nomatch('push @a, :x(1)'),
-    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :x(Int)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :x(Int)); none of these signatures match:$cands"),
     'push with a colonpair';
 is-deeply nomatch('unshift @a, :x(1)'),
-    ('X::Multi::NoMatch', "Cannot resolve caller unshift(Array:D, :x(Int)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller unshift(Array:D, :x(Int)); none of these signatures match:$cands"),
     'unshift with a colonpair';
 is-deeply nomatch('prepend @a, f => 7'),
-    ('X::Multi::NoMatch', "Cannot resolve caller prepend(Array:D, :f(Int)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller prepend(Array:D, :f(Int)); none of these signatures match:$cands"),
     'prepend with a fat arrow';
 is-deeply nomatch('push @a, 5, :x(1)'),
-    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, Int:D, :x(Int)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, Int:D, :x(Int)); none of these signatures match:$cands"),
     'a positional before the named argument';
 is-deeply nomatch('append %h, i => (1, 42)'),
-    ('X::Multi::NoMatch', "Cannot resolve caller append(Hash:D, :i(List)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller append(Hash:D, :i(List)); none of these signatures match:$cands"),
     'a Hash target and a List value';
 is-deeply nomatch('push my %hh, f => 7'),
-    ('X::Multi::NoMatch', "Cannot resolve caller push(Hash:D, :f(Int)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller push(Hash:D, :f(Int)); none of these signatures match:$cands"),
     'a declared Hash target';
 is-deeply nomatch('push @a, f => [1, 2]'),
-    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :f(Array)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :f(Array)); none of these signatures match:$cands"),
     'an Array value keeps its name';
 is-deeply nomatch('push @a, f => 1..3'),
-    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :f(Range)); none of these signatures matches:$cands"),
+    ('X::Multi::NoMatch', "Cannot resolve caller push(Array:D, :f(Range)); none of these signatures match:$cands"),
     'a Range value';
 is @a.elems, 2, 'the failed calls pushed nothing';
 

@@ -264,10 +264,16 @@ impl Interpreter {
 
 
     /// Reads `XDG_DATA_HOME` / `HOME` through `%*ENV`, which a program may
-    /// change (writes never reach the process environment, #11241).
+    /// change (writes never reach the process environment, #11241). The XDG
+    /// specification calls a relative path invalid and has it ignored, and so
+    /// does Rakudo.
     pub(super) fn default_repo_dir(&self, kind: &str) -> Option<std::path::PathBuf> {
-        let base = if let Some(xdg) = self.env_var_or_process("XDG_DATA_HOME") {
-            std::path::PathBuf::from(xdg)
+        let xdg = self
+            .env_var_or_process("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute());
+        let base = if let Some(xdg) = xdg {
+            xdg
         } else {
             let home = self.env_var_or_process("HOME")?;
             std::path::PathBuf::from(home).join(".local").join("share")

@@ -13,17 +13,17 @@ sub message(&code) {
 }
 
 my $junction = message { Junction.new(1, 2, 3) };
-ok $junction.starts-with('X::Multi::NoMatch: Cannot resolve caller new(Junction:U: Int:D, Int:D, Int:D); none of these signatures matches:'),
+ok $junction.starts-with('X::Multi::NoMatch: Cannot resolve caller new(Junction:U: Int:D, Int:D, Int:D); none of these signatures match:'),
     'Junction.new header';
 ok $junction.contains('(Junction $:: Str:D \type, \values, *%_)'), 'Junction.new candidates';
 
 my $pair = message { Pair.new(1) };
-ok $pair.contains("Cannot resolve caller new(Pair:U: Int:D); none of these signatures matches:\n    (Pair \$:: Str:D \$key, Mu \\value, *%_)"),
+ok $pair.contains("Cannot resolve caller new(Pair:U: Int:D); none of these signatures match:\n    (Pair \$:: Str:D \$key, Mu \\value, *%_)"),
     'Pair.new lists its candidates';
 
 ok message({ Int.new(1, 2) }).contains('(Int $:: Int:D \value = 0, *%_ --> Int:D)'), 'Int.new lists its candidates';
 
-ok message({ "a".subst }).starts-with('X::Multi::NoMatch: Cannot resolve caller subst(Str:D: ); none of these signatures matches:'),
+ok message({ "a".subst }).starts-with('X::Multi::NoMatch: Cannot resolve caller subst(Str:D: ); none of these signatures match:'),
     '.subst without a matcher';
 
 ok message({ "a".match(Nil) }).starts-with('X::Multi::NoMatch: Cannot resolve caller match(Str:D: Nil:U);'),
@@ -44,14 +44,14 @@ ok message({ (1..4).batch }).starts-with('X::Multi::NoMatch: Cannot resolve call
 {
     class A { multi method m(Int $x) { }; multi method m(Str $x) { } }
     is message({ A.new.+m(1.5) }),
-        "X::Multi::NoMatch: Cannot resolve caller m(A:D: Rat:D); none of these signatures matches:\n    (A \$:: Int \$x, *%_)\n    (A \$:: Str \$x, *%_)",
+        "X::Multi::NoMatch: Cannot resolve caller m(A:D: Rat:D); none of these signatures match:\n    (A \$:: Int \$x, *%_)\n    (A \$:: Str \$x, *%_)",
         '.+ on a user class lists its candidates';
 }
 
 {
     role R { multi method m(Int $x) { }; multi method m(Str $x) { } }
     is message({ (5 but R).m(1.5) }),
-        "X::Multi::NoMatch: Cannot resolve caller m(Int+\{R}:D: Rat:D); none of these signatures matches:\n    (Int+\{R} \$:: Int \$x, *%_)\n    (Int+\{R} \$:: Str \$x, *%_)",
+        "X::Multi::NoMatch: Cannot resolve caller m(Int+\{R}:D: Rat:D); none of these signatures match:\n    (Int+\{R} \$:: Int \$x, *%_)\n    (Int+\{R} \$:: Str \$x, *%_)",
         'a mixin lists the role candidates on the mixin type';
 }
 

@@ -444,11 +444,11 @@ impl Interpreter {
             }
             return self.push_hidden_type_name(name, compiled_fns);
         }
-        // Rakudo's core `REPL` and `Perl6::Compiler` classes are registered
+        // Rakudo's core `REPL` and `Raku::Compiler` classes are registered
         // on first use (runtime::repl_compiler), like `nqp::getcomp` does.
         // A program's own `role REPL` (the REPL distribution declares one) is
         // that name already: registering the core class too would redeclare it.
-        if matches!(name, "REPL" | "Perl6::Compiler")
+        if matches!(name, "REPL" | "Raku::Compiler")
             && !self.types.has_class(name)
             && !self.types.registry().roles.contains_key(name)
         {

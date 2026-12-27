@@ -145,6 +145,24 @@ impl Interpreter {
                 })
     }
 
+    /// `cell` is a fresh one around what the running env binds `sym` to: a
+    /// sigilless term that env marks as bound to a value stays a value in it.
+    // Cost: O(1) for a variable; else one env probe.
+    pub(super) fn mark_boxed_env_term(&self, sym: Symbol, cell: &Value) {
+        if sym.as_str().starts_with(crate::term_names::TERM_PREFIX)
+            && let ValueView::ContainerRef(inner) = cell.view()
+            && matches!(
+                self.env()
+                    .get_sym(crate::meta_ns::MetaNs::SigillessReadonly.key(sym))
+                    .map(Value::view),
+                Some(ValueView::Bool(true))
+            )
+            && !inner.load().is_proxy_value()
+        {
+            inner.set_binding_decision(Some(crate::ast::ReadonlyKind::ImmutableValue));
+        }
+    }
+
     /// Give the variable `sym` of the code that called the running `EVAL`,
     /// which holds the plain `value`, a shared cell in the env.
     // Cost: O(1) expected: one env write, and the probes for its type.
@@ -161,6 +179,7 @@ impl Interpreter {
                 .flatten();
             self.seed_container_cell_constraint(&inner, name, constraint);
         }
+        self.mark_boxed_env_term(sym, &cell);
         self.env_mut().insert_sym(sym, cell.clone());
         // The call site of the `EVAL` moves the cell into the caller's slot
         // (`writeback_carrier_writes`), keeping the env and the slot of one

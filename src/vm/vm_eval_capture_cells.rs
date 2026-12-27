@@ -51,6 +51,7 @@ impl Interpreter {
                 continue;
             }
             let cell = cur.clone().into_container_ref();
+            self.mark_boxed_env_term(*sym, &cell);
             self.env_mut().insert_sym(*sym, cell);
             sym.with_str(|name| self.coherence.note_caller_env_write(name));
         }

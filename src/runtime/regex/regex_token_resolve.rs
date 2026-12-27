@@ -735,6 +735,9 @@ impl Interpreter {
                             .to_string()
                     })
                     .collect();
+                let thunks: Vec<_> =
+                    super::regex_qq_token_scope::body_qq_thunks(&def.body).collect();
+                let pattern = interp.splice_param_qq_results(pattern, &thunks, &param_names);
                 let pattern =
                     interp.bake_bound_params_into_regex_code_blocks(&pattern, &param_names);
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
