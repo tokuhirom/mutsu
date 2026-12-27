@@ -301,6 +301,26 @@ impl Interpreter {
         true
     }
 
+    /// What the `need` of the built-in link `repo` answers for a module it does
+    /// not hold: its `next-repo`'s answer, or without one
+    /// `X::CompUnit::UnsatisfiedDependency`.
+    // Cost: O(c), c = links of the chain, plus the next link's `need`.
+    pub(crate) fn next_repo_need(
+        &mut self,
+        repo: &Value,
+        depspec: Value,
+        short_name: &str,
+    ) -> Result<Value, RuntimeError> {
+        let next = match repo.view() {
+            ValueView::Instance { attributes, .. } => attributes.as_map().get("next-repo").cloned(),
+            _ => None,
+        };
+        match next.filter(Value::truthy) {
+            Some(next) => self.call_method_with_values(next, "need", vec![depspec]),
+            None => Err(self.module_not_found(short_name)),
+        }
+    }
+
     /// A built-in link's `need` reached while the chain is consulted for the
     /// same module (a user link delegating to its `next-repo`): continue the
     /// walk from `repo` and answer a `CompUnit` of it, or throw

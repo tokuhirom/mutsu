@@ -282,11 +282,25 @@ pub fn parse_anon_sub_with_params(input: &str) -> PResult<'_, Expr> {
     crate::parser::stmt::sub::reject_invocant_in_sub(&param_defs)
         .map_err(|error| error.or_at(r))?;
     let params: Vec<String> = param_defs.iter().map(|p| p.name.clone()).collect();
-    parse_anon_sub_rest(
+    let (rest, routine) = parse_anon_sub_rest(
         r,
         params,
         param_defs,
         return_type,
         crate::ast::RoutineDeclarator::Sub,
-    )
+    )?;
+    if let Expr::AnonSubParams {
+        return_type,
+        custom_traits,
+        ..
+    } = &routine
+    {
+        crate::parser::heredoc_timing::check_routine(
+            input,
+            rest,
+            return_type.as_deref(),
+            custom_traits,
+        )?;
+    }
+    Ok((rest, routine))
 }

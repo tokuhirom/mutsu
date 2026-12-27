@@ -1347,7 +1347,11 @@ impl Interpreter {
             // when its declaration runs.)
             // A constant is the unit's (or its scope's) to declare: nothing
             // is left for it.
-            if (!nested && is_unit_own_parse() && unit_names.constant(&name))
+            // One of the unit that a scope's variable does not hide counts in a
+            // nested `BEGIN` too.
+            if ((!nested || program_nested && !unit.inner_names.contains(&name))
+                && is_unit_own_parse()
+                && unit_names.constant(&name))
                 || (program_nested
                     && matches!(scope_var(&name), Some(crate::parser::ScopeVarReach::Constant(_))))
             {

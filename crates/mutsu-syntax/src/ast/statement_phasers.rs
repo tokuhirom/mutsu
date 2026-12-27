@@ -78,8 +78,6 @@ impl Lift {
 
     /// The statement `stmt` of a phaser with its declarations taken out, or
     /// `None` when nothing else is left. `valued`: its value is looked at.
-    // ast-walkers: allow -- rewrites the statement of one phaser through the
-    // groups a declaration is parsed into, not into nested code
     // Cost: O(n * m), n = the statements of the block, m = size of `stmt`.
     fn statement(&mut self, stmt: Stmt, valued: bool) -> Option<Stmt> {
         match stmt {
@@ -148,6 +146,8 @@ impl Lift {
 }
 
 /// Put the declarations of the statement phasers of `block` at its head.
+// ast-walkers: allow -- rewrites the statement of one phaser through the groups
+// a declaration is parsed into, not into nested code
 // Cost: O(n), n = the statements of the block; O(n * m) more with such a
 // phaser, m = size of the phasers.
 pub fn lift(block: &mut Vec<Stmt>) {

@@ -125,6 +125,9 @@ pub fn parse_optional_bracket_suffix(input: &str) -> PResult<'_, &str> {
         }
     }
     let end = end.ok_or_else(|| PError::expected("closing ']'"))?;
+    if let Some((written, rest)) = crate::parser::heredoc_timing::pull_type_arguments(input, end)? {
+        return Ok((rest, written));
+    }
     Ok((&input[end..], &input[..end]))
 }
 
@@ -213,7 +216,7 @@ pub fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>, ()>) 
     if !input.starts_with('(') {
         return (input, Ok(None));
     }
-    let Some((content, after)) = crate::parser::helpers::parenthesized(input) else {
+    let Some((content, after)) = crate::parser::heredoc_timing::parenthesized(input) else {
         return (input, Err(()));
     };
     let content = content.trim();

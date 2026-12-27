@@ -55,6 +55,53 @@ pub fn find_closing_bracket(input: &str) -> Option<usize> {
     None
 }
 
+/// Whether the content `raw` of a double-quoted string interpolates.
+// Cost: O(n), n = length of `raw`.
+fn interpolates(raw: &str) -> bool {
+    use crate::parser::primary::quote_adverbs::{QuoteFlags, process_content_with_flags};
+    let mut value = match process_content_with_flags(raw, &QuoteFlags::qq_double()) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    while let Expr::Spelled(spelled) = value {
+        value = spelled.expr;
+    }
+    !matches!(value, Expr::Literal(_))
+}
+
+/// rakudo's refusal of a name whose colon pair has a value the compiler does
+/// not know: `value` is written at `at`.
+// Cost: O(|value|).
+pub fn too_complex_value(value: &str, at: &str) -> PError {
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let message = format!("Colon pair value '{value}' too complex to use in name");
+    let exception = CompileError::make_exception(
+        "X::Syntax::Extension::TooComplex",
+        &[("message", ErrAttr::str_from(&message))],
+    );
+    PError::fatal_with_exception_at(message, Box::new(exception), at)
+}
+
+/// [`too_complex_value`] of the `:[...]` at the start of `rest`.
+// Cost: O(n), n = length of the value.
+pub fn too_complex_bracket(rest: &str) -> Option<PError> {
+    let after = rest.strip_prefix(":[")?;
+    let end = find_closing_bracket(after)?;
+    Some(too_complex_value(after[..end].trim(), &rest[1..]))
+}
+
+/// The refusal of an operator named by an interpolating string
+/// (`&infix:["a$x"]`), when `rest` starts with one.
+// Cost: O(n), n = length of the value.
+pub fn interpolated_bracket_error(rest: &str) -> Option<PError> {
+    let raw = rest.strip_prefix(":[\"")?;
+    let end = find_closing_bracket(&rest[2..])?.checked_sub(2)?;
+    let raw = raw.get(..end)?;
+    interpolates(raw)
+        .then(|| too_complex_bracket(rest))
+        .flatten()
+}
+
 /// Parse comma-separated parts inside brackets.
 /// Each part can be a double-quoted string, single-quoted string, or bare identifier.
 pub fn parse_bracket_parts(content: &str) -> Option<Vec<String>> {
@@ -86,6 +133,9 @@ pub fn parse_bracket_parts(content: &str) -> Option<Vec<String>> {
                 }
             }
             let raw = &after_quote[..end];
+            if interpolates(raw) {
+                return None;
+            }
             parts.push(unescape_operator_double_quoted(raw));
             rest = after_quote[end + 1..].trim();
         } else if let Some(after_quote) = rest.strip_prefix('\'') {

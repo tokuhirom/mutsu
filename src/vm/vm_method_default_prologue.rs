@@ -60,11 +60,17 @@ impl Interpreter {
             let Some(default_expr) = pd.default.as_ref() else {
                 continue;
             };
+            let aggregate = crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some();
             // A constant the fast binder could not fill (its constraint is
             // not one `const_fill_for_param` checks: `Capture:D $p = \()`)
-            // binds as itself; anything else runs its precompiled chunk.
-            let value = match crate::opcode::CompiledFunction::constant_default_value(default_expr)
-            {
+            // binds as itself; anything else runs its precompiled chunk,
+            // and an `@`/`%` parameter's makes a container for each call.
+            let constant = if aggregate {
+                None
+            } else {
+                crate::opcode::CompiledFunction::constant_default_value(default_expr)
+            };
+            let value = match constant {
                 Some(value) => value,
                 None => {
                     crate::vm::vm_stats::record_param_default_prologue();
@@ -75,7 +81,9 @@ impl Interpreter {
                 }
             };
             let value = self.checked_default_param_value(pd, value)?;
-            let value = if !pd.traits.iter().any(|t| t == "copy") {
+            let value = if aggregate {
+                self.default_aggregate_value(&pd.name, d.sym, value)
+            } else if !pd.traits.iter().any(|t| t == "copy") {
                 value
             } else if pd.name.starts_with(['@', '%']) {
                 self.param_container_copy(&pd.name, value)?

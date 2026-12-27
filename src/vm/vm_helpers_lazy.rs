@@ -725,6 +725,19 @@ impl Interpreter {
         self.reify_map_grep_prefix_seq(value, needed)
     }
 
+    /// The first element of an unread Seq, which decides its truth. A hyper or
+    /// race sequence is true whatever it holds, and stays unread.
+    // Cost: as `reify_map_grep_prefix` for one element.
+    #[inline]
+    pub(crate) fn pull_for_truth(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if !value.holds_seq_body()
+            || matches!(value.view(), ValueView::HyperSeq(_) | ValueView::RaceSeq(_))
+        {
+            return Ok(());
+        }
+        self.reify_map_grep_prefix_seq(value, 1)
+    }
+
     #[inline(never)]
     fn reify_map_grep_prefix_seq(
         &mut self,
@@ -1246,6 +1259,14 @@ impl Interpreter {
             && crate::builtins::method_table::lazy_stream::stream_of(&target, method).is_some()
         {
             return Ok(self.gather_stream(target));
+        }
+        // `.hyper` / `.race` run such a Seq when their sequence is read.
+        // The call spends it, unless it refuses its adverbs
+        // (`hyperize_with_config`).
+        if matches!(method, "hyper" | "race")
+            && (body.is_gather_source() || body.has_map_grep_stream_source())
+        {
+            return Ok(target);
         }
         // On a `.map` / `.grep` nothing has read yet they stage over it as
         // well: the callback runs as the stage is read (#24307).

@@ -478,6 +478,9 @@ impl Interpreter {
             ValueView::Sub(d) if d.compiled_code.is_some() || d.compiled_routine.is_some()
         );
         if has_bytecode {
+            if let Some(result) = self.try_native_call_closure_light_container(callable, &call_args) {
+                return result;
+            }
             self.vm_call_on_value(callable.clone(), call_args, None)
         } else {
             self.call_sub_value(callable.clone(), call_args)
