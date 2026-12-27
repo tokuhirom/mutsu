@@ -922,7 +922,7 @@ impl Interpreter {
         let Some(local) = self.locals.get(slot) else {
             return;
         };
-        let scoped = self.lexicals.scoped_state_key(key);
+        let scoped = self.state_store_key(code, key);
         // The store already holds this very cell (every store after
         // `StateVarInit` boxed the variable): the write went through it, so
         // there is nothing to re-key. Re-inserting it cost a clone, a release
@@ -942,6 +942,22 @@ impl Interpreter {
         }
         let val = local.clone();
         loan_env!(self, set_state_var(scoped, val));
+    }
+
+    /// The key under which the store holds the `state` variable `key` of `code`:
+    /// one for each clone of a closure, one for all of them if the variable is of
+    /// an `ENTER` phaser's block.
+    // Cost: that of `CompiledCode::is_enter_state`, almost always O(1).
+    #[inline]
+    pub(crate) fn state_store_key(
+        &self,
+        code: &CompiledCode,
+        key: Symbol,
+    ) -> crate::state_scope::StateKey {
+        if code.is_enter_state(key) {
+            return (key, None);
+        }
+        self.lexicals.scoped_state_key(key)
     }
 
     // Both loaders/syncers resolve the key through `scoped_state_key`, matching

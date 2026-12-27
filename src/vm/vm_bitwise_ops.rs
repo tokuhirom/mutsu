@@ -60,6 +60,22 @@ impl Interpreter {
         true
     }
 
+    /// `+<` / `+>` on two plain small `Int`s, as [`Self::try_small_int_bitop`].
+    // Cost: O(s) for a result that needs a big integer, s = shift; else O(1).
+    #[inline(always)]
+    fn try_small_int_shift(&mut self, name: &str, op: fn(&Value, &Value) -> Value) -> bool {
+        let [.., left, right] = self.stack.as_slice() else {
+            return false;
+        };
+        if left.as_int().is_none() || right.as_int().is_none() || self.user_infix_override(name) {
+            return false;
+        }
+        let result = op(left, right);
+        self.stack.truncate(self.stack.len() - 2);
+        self.stack.push(result);
+        true
+    }
+
     // Cost: O(b + c), b = operand bits, c = operator dispatch and any user call.
     pub(super) fn exec_bit_and_op(&mut self) -> Result<(), RuntimeError> {
         if self.try_small_int_bitop("infix:<+&>", crate::builtins::BitOp::And) {
@@ -110,6 +126,9 @@ impl Interpreter {
 
     // Cost: O(b + s + c), b = operand bits, s = shift, c = dispatch and any user call.
     pub(super) fn exec_bit_shift_left_op(&mut self) -> Result<(), RuntimeError> {
+        if self.try_small_int_shift("infix:<+<>", crate::builtins::int_shift_left) {
+            return Ok(());
+        }
         if self.thread_infix("infix:<+<>", Self::exec_bit_shift_left_op)? {
             return Ok(());
         }
@@ -123,6 +142,9 @@ impl Interpreter {
 
     // Cost: O(b + c), b = operand bits, c = operator dispatch and any user call.
     pub(super) fn exec_bit_shift_right_op(&mut self) -> Result<(), RuntimeError> {
+        if self.try_small_int_shift("infix:<+>>", crate::builtins::int_shift_right) {
+            return Ok(());
+        }
         if self.thread_infix("infix:<+>>", Self::exec_bit_shift_right_op)? {
             return Ok(());
         }
