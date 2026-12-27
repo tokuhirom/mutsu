@@ -82,7 +82,11 @@ impl Interpreter {
             self.stack.push(value.clone());
             return Some(Ok(()));
         }
-        if !(0..last).any(|at| is_slice(&indices[at], positional[at])) {
+        // A closure (`@a[1..*-1][0] = 9`) may compute a slice.
+        if !(0..last).any(|at| {
+            is_slice(&indices[at], positional[at])
+                || positional[at] && matches!(indices[at].view(), ValueView::Sub(_))
+        }) {
             return None;
         }
         let chain = match self.chain_past_slices(root, indices, positional, value) {
@@ -108,7 +112,16 @@ impl Interpreter {
                 .last()
                 .is_some_and(|(index, kind)| is_slice(index, *kind));
             if !sliced {
-                kept.push((index.clone(), positional[level]));
+                let computed = match index.view() {
+                    ValueView::Sub(_) if positional[level] && level < last => self
+                        .array_after(root, &kept)?
+                        .map(|array| {
+                            self.resolve_whatever_index_for_target(index.clone(), Some(&array))
+                        })
+                        .filter(|computed| is_slice(computed, true)),
+                    _ => None,
+                };
+                kept.push((computed.unwrap_or_else(|| index.clone()), positional[level]));
                 continue;
             }
             if !positional[level] {
@@ -126,26 +139,31 @@ impl Interpreter {
                     None => return Ok(None),
                 },
             };
-            let picked = match index.view() {
-                ValueView::Whatever => key_list(keys),
+            let index = &match index.view() {
                 ValueView::Sub(_) => {
                     let all = key_list(keys.clone());
-                    let at = self.resolve_whatever_index_for_target(index.clone(), Some(&all));
-                    match at.view() {
-                        ValueView::Int(at) => {
-                            match usize::try_from(at).ok().and_then(|at| keys.get(at)) {
-                                Some(key) => key.clone(),
-                                None => return Ok(None),
-                            }
-                        }
-                        _ => return Ok(None),
-                    }
+                    self.resolve_whatever_index_for_target(index.clone(), Some(&all))
                 }
+                _ => index.clone(),
+            };
+            let picked = match index.view() {
+                ValueView::Whatever => key_list(keys),
                 ValueView::Int(at) => {
                     match usize::try_from(at).ok().and_then(|at| keys.get(at)) {
                         Some(key) => key.clone(),
                         // The store of the last subscript has its own error.
-                        None if level == last && level == 1 => return Ok(None),
+                        None if level == last
+                            && level == 1
+                            && (!kind
+                                || matches!(indices[0].view(), ValueView::Array(..))
+                                || finite_int_range_as_list(&indices[0]).is_some()) =>
+                        {
+                            return Ok(None);
+                        }
+                        None if level == last && kind => {
+                            let selected = self.selected_elements(root, &kept, &keys)?;
+                            return Err(RuntimeError::assignment_ro_value(key_list(selected)));
+                        }
                         None => return Err(RuntimeError::assignment_ro_nil()),
                     }
                 }
@@ -171,6 +189,10 @@ impl Interpreter {
             };
             kept.push((picked, kind));
         }
+        // No closure computed a slice.
+        if kept.len() == indices.len() {
+            return Ok(None);
+        }
         let (indices, positional) = kept.into_iter().unzip();
         Ok(Some(ReducedChain {
             indices,
@@ -181,8 +203,9 @@ impl Interpreter {
         }))
     }
 
-    /// What `*` lists in the container that the subscripts `before` it lead
-    /// to; `None` for another subscript or a container of another kind.
+    /// What `*` or an endless range lists in the container that the subscripts
+    /// `before` it lead to; `None` for another subscript or a container of
+    /// another kind.
     // Cost: O(d + e), d = subscripts before it, e = elements.
     fn keys_of_all(
         &mut self,
@@ -190,27 +213,84 @@ impl Interpreter {
         before: &[(Value, bool)],
         index: &Value,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        if !matches!(index.view(), ValueView::Whatever) {
+        let all = matches!(index.view(), ValueView::Whatever);
+        if !all && !index.is_range() {
             return Ok(None);
         }
-        let mut container = root.deref_container().descalarize().clone();
-        for (index, positional) in before {
-            container = match self.chain_step(root, &container, index, *positional)? {
-                Step::Value(value) => value.deref_container().descalarize().clone(),
-                Step::Undefined => return Ok(Some(Vec::new())),
-                Step::Unknown => return Ok(None),
-            };
-        }
+        let container = match self.container_after(root, before)? {
+            Step::Value(container) => container,
+            Step::Undefined => return Ok(Some(Vec::new())),
+            Step::Unknown => return Ok(None),
+        };
         Ok(match container.view() {
-            ValueView::Array(items, _) => {
+            ValueView::Array(items, _) if all => {
                 Some((0..items.items().len() as i64).map(Value::int).collect())
             }
-            ValueView::Hash(map) if map.key_type.is_none() => Some(
+            ValueView::Array(items, _) => {
+                crate::runtime::utils::expand_unbounded_range_dim(index, items.items().len())
+            }
+            ValueView::Hash(map) if all && map.key_type.is_none() => Some(
                 map.keys()
                     .map(|key| Value::str_from(key.as_str()))
                     .collect(),
             ),
             _ => None,
         })
+    }
+
+    /// The container that the subscripts `before` lead to from `root`.
+    // Cost: O(d), d = subscripts.
+    fn container_after(
+        &mut self,
+        root: &Value,
+        before: &[(Value, bool)],
+    ) -> Result<Step, RuntimeError> {
+        let mut container = root.deref_container().descalarize().clone();
+        for (index, positional) in before {
+            container = match self.chain_step(root, &container, index, *positional)? {
+                Step::Value(value) => value.deref_container().descalarize().clone(),
+                other => return Ok(other),
+            };
+        }
+        Ok(Step::Value(container))
+    }
+
+    /// [`Self::container_after`] when it is an Array.
+    // Cost: O(d), d = subscripts.
+    fn array_after(
+        &mut self,
+        root: &Value,
+        before: &[(Value, bool)],
+    ) -> Result<Option<Value>, RuntimeError> {
+        Ok(match self.container_after(root, before)? {
+            Step::Value(array) if matches!(array.view(), ValueView::Array(..)) => Some(array),
+            _ => None,
+        })
+    }
+
+    /// The elements at `positions` of the Array that the subscripts `before`
+    /// lead to, for an error that names them.
+    // Cost: O(d + k), d = subscripts, k = positions.
+    fn selected_elements(
+        &mut self,
+        root: &Value,
+        before: &[(Value, bool)],
+        positions: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let Some(array) = self.array_after(root, before)? else {
+            return Ok(Vec::new());
+        };
+        let ValueView::Array(items, _) = array.view() else {
+            return Ok(Vec::new());
+        };
+        Ok(positions
+            .iter()
+            .map(|at| {
+                at.as_int()
+                    .and_then(|at| usize::try_from(at).ok())
+                    .and_then(|at| items.items().get(at))
+                    .map_or(Value::NIL, Value::deref_container)
+            })
+            .collect())
     }
 }

@@ -415,6 +415,7 @@ impl Interpreter {
         };
         Ok(match typed.view() {
             ValueView::Package(_)
+            | ValueView::Nil
             | ValueView::ParametricRole { .. }
             | ValueView::Pair(..)
             | ValueView::ValuePair(..) => {

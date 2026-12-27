@@ -362,9 +362,10 @@ fn extension_row(
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
     // The new extension is a `Str`, not coerced.
+    use crate::runtime::refused_argument::{has_no_text, is_number_or_list};
     if args
         .first()
-        .is_some_and(crate::runtime::refused_argument::is_number_or_list)
+        .is_some_and(|new| is_number_or_list(new) || has_no_text(&new.deref_container()))
     {
         return Some(Err(
             crate::runtime::methods_signature_errors::builtin_method_no_match(

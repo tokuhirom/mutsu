@@ -78,7 +78,7 @@ pub(crate) use lazy_refusal::sorted_range;
 pub(crate) use scalars::numify::numeric_range_elems;
 pub(crate) mod gist_str;
 pub(crate) mod lazy_stream;
-mod mutating;
+pub(crate) mod mutating;
 pub(crate) mod native_array_result;
 mod owner_pure;
 mod packed_row;

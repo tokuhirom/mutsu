@@ -72,6 +72,14 @@ impl Interpreter {
             && let ValueView::Hash(map) = target.view()
         {
             index = Value::array(map.keys().map(|key| Value::str(key.to_string())).collect());
+        } else if matches!(index.view(), ValueView::Whatever)
+            && matches!(
+                target.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        {
+            let keys = self.try_compiled_method_or_interpret(target, "keys", vec![])?;
+            index = Value::array(crate::runtime::value_to_list(&keys));
         }
         if !super::vm_hyper_method_ops::hyper_subscript_index_is_slice(&index) {
             return Ok((Value::array(vec![index]), None));

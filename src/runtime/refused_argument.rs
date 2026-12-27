@@ -48,6 +48,8 @@ enum Takes {
     Operand,
     /// No positional argument at all.
     Nothing,
+    /// How many levels of a list to flatten, where the type has levels.
+    Levels,
     /// A string, which it hands on as a native one.
     NativeText,
     /// A `Real`, once the invocant is a `Numeric`.
@@ -72,7 +74,7 @@ fn takes(method: Symbol) -> Option<Takes> {
     } else if crate::sym_in!(
         method,
         "contains" | "starts-with" | "ends-with" | "index" | "rindex" | "indices" | "fmt" | "chomp"
-            | "samecase" | "samemark" | "samespace" | "comb" | "parse-base"
+            | "samecase" | "samemark" | "samespace" | "comb" | "parse-base" | "extension"
     ) {
         Some(Text)
     } else if crate::sym_in!(method, "uniprop" | "uniprops" | "unimatch") {
@@ -107,6 +109,12 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Radix)
     } else if crate::sym_in!(method, "clone") {
         Some(Nothing)
+    } else if crate::sym_in!(method, "flat") {
+        Some(Levels)
+    } else if crate::sym_in!(method, "grab" | "grabpairs") {
+        Some(Coerced("Real"))
+    } else if crate::sym_in!(method, "base-repeating") {
+        Some(Coerced("Numeric"))
     } else if crate::sym_in!(method, "unpolar") {
         Some(Angle)
     } else if crate::sym_in!(
@@ -161,7 +169,7 @@ fn has_extra(args: &[Value], most: usize) -> bool {
 /// rows take a number or a string only.
 // Cost: O(1).
 fn list_reader(method: Symbol) -> Option<&'static str> {
-    if crate::sym_in!(method, "chop" | "indent" | "head" | "rotate" | "base") {
+    if crate::sym_in!(method, "chop" | "indent" | "head" | "rotate" | "base" | "base-repeating" | "flat") {
         Some("Int")
     } else if crate::sym_in!(method, "round") {
         Some("Real")
@@ -213,7 +221,7 @@ pub(crate) fn is_list(value: &Value) -> bool {
 /// `Whatever`, a pair, a block or a routine. A `Regex` is what the text
 /// methods look for.
 // Cost: O(1).
-pub(super) fn has_no_text(value: &Value) -> bool {
+pub(crate) fn has_no_text(value: &Value) -> bool {
     match value.view() {
         ValueView::Whatever | ValueView::ValuePair(..) => true,
         // A named regex is a routine here too.
@@ -270,7 +278,7 @@ fn may_be_unreadable(method: Symbol, value: &Value) -> bool {
 
 /// Whether `value` is code, a class of its own aside.
 // Cost: O(1).
-pub(super) fn is_code(value: &Value) -> bool {
+pub(crate) fn is_code(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
@@ -342,10 +350,10 @@ pub(crate) fn regex_with_parameters_called_directly(
 fn reads_as_such(method: Symbol, value: &Value) -> bool {
     match value.view() {
         ValueView::Whatever => {
-            crate::sym_in!(method, "indent" | "head" | "tail" | "skip" | "pick" | "roll")
+            crate::sym_in!(method, "indent" | "head" | "tail" | "skip" | "pick" | "roll" | "flat" | "grab" | "grabpairs")
         }
         ValueView::ValuePair(..) => false,
-        _ => crate::sym_in!(method, "substr" | "head" | "tail" | "skip" | "pick"),
+        _ => crate::sym_in!(method, "substr" | "head" | "tail" | "skip" | "pick" | "grab" | "grabpairs"),
     }
 }
 
@@ -460,6 +468,7 @@ fn name_bits_of(method: Symbol) -> u16 {
                     | Takes::Modulus
                     | Takes::TimeUnits
                     | Takes::Nothing
+                    | Takes::Levels
                     | Takes::NativeText
                     | Takes::Angle
             )
@@ -553,6 +562,7 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
         Some(Takes::Numbers(_)) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Modulus) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
+        Some(Takes::Levels) => true,
         Some(Takes::PropertyName | Takes::NativeText) => {
             !first.is_str_value() || has_extra(args, 1)
         }
@@ -707,6 +717,12 @@ impl Interpreter {
                 _ => (!self.type_matches_value("Positional", &first)).then(no_candidate),
             },
             Takes::Nothing => Some(no_candidate()),
+            Takes::Levels if self.type_matches_value("Blob", target) => Some(no_candidate()),
+            Takes::Levels if crate::vm::vm_shaped_bounds::is_native_array(target) => {
+                use crate::runtime::types::arity_message::too_many_positionals;
+                let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count() + 1;
+                Some(RuntimeError::new(too_many_positionals(1, 1, got)))
+            }
             // `Metamodel::ClassHOW.can` takes the type before the name.
             Takes::NativeText if positional(args, 1).is_some() => None,
             Takes::NativeText => (!self.type_matches_value("Str", &first)).then(|| {
@@ -842,7 +858,7 @@ impl Interpreter {
             Takes::Angle => Some(no_coercion("Numeric")),
             Takes::Text => Some(no_candidate()),
             // An `IO::Path` reads its file first.
-            Takes::TextOf(..) if self.type_matches_value("IO::Path", target) => None,
+            Takes::TextOf("split", _) if self.type_matches_value("IO::Path", target) => None,
             Takes::TextOf(inner, "") => {
                 let text = Value::str_from("");
                 let is_text = self.type_matches_value("Str", target);
@@ -870,14 +886,15 @@ impl Interpreter {
                 Some(no_coercion("Numeric"))
             }
             Takes::Scale
-                if !self.type_matches_value("Numeric", target)
+                if !self.type_matches_value("Cool", target)
                     && !self.type_matches_value("Iterable", target) =>
             {
                 None
             }
-            // `Blob` and `Seq` have a `join` that takes anything.
+            // These have a `join` that takes anything.
             Takes::Parameter("$separator", _)
                 if matches!(target.view(), ValueView::Seq(_))
+                    || crate::vm::vm_shaped_bounds::is_native_array(target)
                     || self.type_matches_value("Blob", target) =>
             {
                 None
@@ -885,6 +902,17 @@ impl Interpreter {
             // Every other value has an `AT-POS` that says what it takes.
             Takes::Coerced(_)
                 if crate::sym_in!(method, "AT-POS") && !is_listed(target) =>
+            {
+                None
+            }
+            Takes::Levels => Some(no_coercion("Numeric")),
+            // An immutable one gives nothing away, whatever the count.
+            Takes::Coerced(_)
+                if crate::sym_in!(method, "grab" | "grabpairs")
+                    && !matches!(
+                        target.view(),
+                        ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+                    ) =>
             {
                 None
             }
@@ -927,7 +955,7 @@ impl Interpreter {
         };
         let list = arg.deref_container().descalarize().clone();
         // A `Set` is no `Cool`, which these take.
-        let cool_only = reader == "Str" || crate::sym_in!(method, "rotate" | "base");
+        let cool_only = reader == "Str" || crate::sym_in!(method, "rotate" | "base" | "base-repeating");
         if !is_list(&list) || cool_only && is_quant_hash(&list) {
             return Ok(None);
         }
