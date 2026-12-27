@@ -1106,6 +1106,7 @@ pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
 mod container_choice;
+mod thunk_state;
 pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]
@@ -1218,7 +1219,7 @@ mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
 mod native_args;
-mod native_str_coercion;
+mod native_store_coercion;
 mod native_views;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -1237,6 +1238,7 @@ mod outer_ref;
 mod outer_types;
 mod outer_words;
 mod outside_scopes;
+mod own_match_var;
 mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
@@ -2323,6 +2325,9 @@ pub struct Compiler {
     late_cells: Vec<*const Expr>,
     /// The operands below a call that a later operand writes ([`late_hoists`]).
     late_hoists: Vec<late_hoists::HoistedOperand>,
+    /// The plain declarations of this body that already stand ahead of its
+    /// `FIRST` phasers, by name and place ([`Self::declare_ahead_of_first`]).
+    declared_ahead: Vec<(String, u32)>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2484,6 +2489,9 @@ pub struct Compiler {
     /// of a loop used as a term, or the statement of a modifier (`return $x if
     /// COND`). Taken by the body's compilation, as `next_body_is_pointy` is.
     next_body_wraps_construct: bool,
+    /// One-shot: the scope entered next is that of a `for` modifier, which uses
+    /// the `$/` around it (`own_match_var.rs`).
+    next_body_shares_match_var: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
     next_body_has_method_hash: bool,
@@ -2793,6 +2801,7 @@ impl Compiler {
     fn new_chunk() -> CompiledCode {
         let mut code = CompiledCode::new();
         code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        code.blocks_own_match_var = Self::blocks_own_match_var_now();
         // A unit's mainline until a sub-compiler names the code it compiles
         // (`nest_static_info`, ADR-21159).
         code.static_info = Some(crate::static_code_info::StaticCodeInfo::unit());
@@ -2805,6 +2814,13 @@ impl Compiler {
     // Cost: O(1).
     fn caller_topic_dynamic_now() -> bool {
         compile_inputs::current_language_version_starts_with("6.c")
+    }
+
+    /// Whether a block has a `$/` of its own under the revision being compiled
+    /// (6.e, `own_match_var`).
+    // Cost: O(1).
+    fn blocks_own_match_var_now() -> bool {
+        compile_inputs::current_language_version_starts_with("6.e")
     }
 
     pub fn new() -> Self {
@@ -3022,6 +3038,7 @@ impl Compiler {
             unit_writes: Default::default(),
             late_cells: Vec::new(),
             late_hoists: Vec::new(),
+            declared_ahead: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3058,6 +3075,7 @@ impl Compiler {
             implicit_named_underscore: false,
             next_body_is_pointy: false,
             next_body_wraps_construct: false,
+            next_body_shares_match_var: false,
             next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
@@ -5680,7 +5698,7 @@ impl Compiler {
 
     /// The native type of the argument `arg` when it is a native value.
     // Cost: O(n), n = operands of the expression.
-    fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
+    pub(super) fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
         self.declared_native_arg_type(arg)
             .or_else(|| self.native_arithmetic_arg_type(arg))
     }
@@ -7080,6 +7098,7 @@ impl Compiler {
         }
         // An `EVAL`'d unit's own `use v6.x` is in force only from here on.
         self.code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        self.code.blocks_own_match_var = Self::blocks_own_match_var_now();
         self.code.unit_mainline = self.is_mainline;
         if self.pure_expression_unit {
             return self.compile_pure_unit(stmts);

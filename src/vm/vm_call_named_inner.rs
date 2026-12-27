@@ -282,6 +282,7 @@ impl Interpreter {
         let rw_bindings = if args.is_empty() && cf.param_defs.is_empty() && cf.params.is_empty() {
             vec![]
         } else {
+            self.preset_function_invocant(&cf.param_defs, &cf.params, &args);
             let bound = crate::env::with_static_links_suppressed(|| {
                 loan_env!(
                     self,

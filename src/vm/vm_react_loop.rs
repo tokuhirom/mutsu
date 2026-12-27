@@ -471,6 +471,7 @@ impl Interpreter {
                                             last_callbacks: Self::marker_phasers(&items, 2),
                                             done: false,
                                             ended: false,
+                                            died: false,
                                             emitters_base,
                                         });
                                     (id, dp, self.async_state.supply_stream_consumers.len() - 1)
@@ -532,14 +533,13 @@ impl Interpreter {
                                 // the react lives on, so an earlier `whenever`'s
                                 // consumer must stay registered. Dying still
                                 // unwinds every consumer this react pushed.
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_idx);
-                                let quit_cbs = items
-                                    .get(3)
-                                    .and_then(crate::runtime::react_whenever::value_array_items)
-                                    .unwrap_or_default();
-                                if self.deliver_supply_body_quit(&quit_cbs, &mut od_err)? {
+                                if self.quit_block_start(
+                                    emitter_supplier_id,
+                                    stream_idx,
+                                    &quit_callbacks,
+                                    &mut od_err,
+                                    Self::extract_supply_on_close_callbacks(&attributes.as_map()),
+                                )? {
                                     continue;
                                 }
                                 self.async_state
@@ -594,10 +594,15 @@ impl Interpreter {
                                 // above is. The body's live subscriptions go with it.
                                 Err(mut quit) => {
                                     react_subs.truncate(subs_before);
-                                    self.async_state
-                                        .supply_stream_consumers
-                                        .truncate(stream_idx);
-                                    if self.deliver_supply_body_quit(&quit_callbacks, &mut quit)? {
+                                    if self.quit_block_start(
+                                        emitter_supplier_id,
+                                        stream_idx,
+                                        &quit_callbacks,
+                                        &mut quit,
+                                        Self::extract_supply_on_close_callbacks(
+                                            &attributes.as_map(),
+                                        ),
+                                    )? {
                                         continue;
                                     }
                                     self.async_state

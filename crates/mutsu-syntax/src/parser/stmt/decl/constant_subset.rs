@@ -501,6 +501,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
         let (r, pred) = expression_no_word_logical(r)?;
+        crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
         (r, Some(pred))
     } else {
         (rest, None)
@@ -643,6 +644,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
         let (r, pred) = expression_no_word_logical(r)?;
+        crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
         (r, Some(pred))
     } else {
         (rest, None)
