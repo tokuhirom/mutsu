@@ -353,7 +353,7 @@ pub(crate) fn name_reads_counts(name: &str) -> bool {
 
 /// Whether `value` is a `Complex`, or a string that is the text of one.
 // Cost: O(1); O(t) for a string of t bytes.
-fn reads_as_complex(value: &Value) -> bool {
+pub(crate) fn reads_as_complex(value: &Value) -> bool {
     let value = value.deref_container();
     let value = value.descalarize();
     match value.view() {
@@ -411,13 +411,6 @@ impl Interpreter {
         let positional = (0..args.len()).filter(|&at| !is_named(&args[at]));
         let counts = positional.skip(positions.start).take(positions.len());
         for (nth, at) in counts.enumerate() {
-            // `Instant.from-posix` reads its `floor` as a native integer,
-            // which that of a `Complex` is not.
-            if nth == 0 && routine == crate::sym!("from-posix") && reads_as_complex(&args[at]) {
-                return Err(RuntimeError::new(
-                    "This type cannot unbox to a native integer: P6opaque, Complex",
-                ));
-            }
             let mut number = self.complex_count(&args[at], "Int")?;
             // Only `.rotor` reads a pair, as a length and a gap.
             let is_pair = matches!(args[at].view(), ValueView::ValuePair(..));

@@ -79,12 +79,18 @@ subtest 'a scale that is no number' => {
 }
 
 subtest 'methods that need a variable or an encoding' => {
-    plan 5;
+    plan 9;
     throws-like { 5.subst-mutate("5", "6") }, X::Parameter::RW, 'subst-mutate of a literal';
     throws-like { (1, 2).subst-mutate("1", "2") }, X::Parameter::RW, 'of a List';
     my $x = 5;
     $x.subst-mutate("5", "6");
     is $x, 6, 'of a variable';
+    $x = (1, 2);
+    is $x.subst-mutate("1", "5"), "1", 'of a List in a variable';
+    is-deeply $x, "5 2", '... stores the string';
+    my @a = 1, 2;
+    throws-like { @a.subst-mutate("1", "5") }, X::Parameter::RW, 'of an array';
+    is-deeply @a, [1, 2], '... keeps it';
     throws-like { Str.encode((1, 2)) }, X::Multi::NoMatch, 'Str.encode by a list';
     throws-like { Str.encode(5) }, X::Multi::NoMatch, 'Str.encode by a number';
 }

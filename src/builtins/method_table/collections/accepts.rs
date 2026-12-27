@@ -102,7 +102,7 @@ fn pair(
                 .and_then(|same_key| Ok(same_key && interp.try_smart_match(&topic_value, &value)?))
         }
         // The type object of a hash is `Associative` too, and has no elements.
-        ValueView::Package(_) if interp.type_matches_value("Map", topic) => {
+        _ if interp.is_hash_type_object(topic) => {
             interp.try_smart_match(&Value::package(crate::sym!("Any")), &value)
         }
         _ => interp

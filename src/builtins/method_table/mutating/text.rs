@@ -113,17 +113,15 @@ fn cool_subst_mutate_row(
         return None;
     }
     let writable = match place.name() {
-        Some(name) => !interp.name_is_readonly_binding(name),
+        // An array or a hash holds no string.
+        Some(name) => !name.starts_with(['@', '%', '&']) && !interp.name_is_readonly_binding(name),
         None => place.receiver_cell().is_some(),
     };
     if !writable {
-        return Some(Err(
-            crate::runtime::methods_signature_errors::builtin_method_needs_mutable(
-                place.value(),
-                "subst-mutate",
-                args,
-            ),
-        ));
+        return Some(Err(crate::runtime::utils::parameter_rw_not_container(
+            "$value-to-subst-mutate",
+            place.value().descalarize(),
+        )));
     }
     let target = Value::str(place.value().to_string_value());
     let mut all = args.to_vec();
