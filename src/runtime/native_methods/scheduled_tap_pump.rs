@@ -130,6 +130,7 @@ fn build_scheduled_cue_run_thunk(thunk_id: u64) -> Value {
         id: crate::value::next_instance_id(),
         is_direct_code: false,
         is_rebuilt: false,
+        loop_label: None,
         empty_sig: false,
         is_bare_block: true,
         compiled_code: None,

@@ -502,7 +502,8 @@ impl Interpreter {
             let mut positional_max_count = 0usize;
             let mut has_variadic_positional = false;
             for pd in &positional_params {
-                let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
+                let is_capture_param =
+                    pd.name == "_capture" || (pd.slurpy && pd.sigilless && !pd.onearg);
                 let is_subsig_capture = pd.is_capture_subsignature();
                 if pd.is_variadic() || is_capture_param || is_subsig_capture {
                     has_variadic_positional = true;
@@ -524,8 +525,16 @@ impl Interpreter {
             // argument is written before a positional).
             let mut p = 0usize;
             for (pd_index, &pd) in positional_params.iter().enumerate() {
+                // The type of `Int +x` and `Int +` constrains nothing.
+                let untyped = (pd.onearg && pd.sigilless && pd.type_constraint.is_some())
+                    .then(|| ParamDef {
+                        type_constraint: None,
+                        ..pd.clone()
+                    });
+                let pd = untyped.as_ref().unwrap_or(pd);
                 let arg_idx = positional_indices.get(p).copied();
-                let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
+                let is_capture_param =
+                    pd.name == "_capture" || (pd.slurpy && pd.sigilless && !pd.onearg);
                 let is_subsig_capture = pd.is_capture_subsignature();
                 let arg_for_checks: Option<Value> = if pd.is_variadic() || is_capture_param {
                     if is_capture_param {

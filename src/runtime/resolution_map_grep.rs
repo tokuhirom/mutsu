@@ -845,7 +845,7 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(func.as_ref());
         if let Some(ValueView::Sub(data)) = func.as_ref().map(Value::view) {
             // A plan in `slot` means an earlier chunk of this same Seq already
             // classified the callback as inline-loop material: the checks

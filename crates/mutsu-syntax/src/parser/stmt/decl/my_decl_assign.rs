@@ -269,6 +269,9 @@ pub(super) fn my_decl_assign_or_default<'a>(
             keyword("but", after_ws).map(|r| ("but", r))
         };
         if let Some((op, r)) = mixin {
+            if op == "does" {
+                super::malformed_declarator::require_role_name(r)?;
+            }
             let (r, _) = ws(r)?;
             // The role operand binds tighter than assignment: parse it at the
             // structural level so `R[Str] = <init>` is not swallowed as an

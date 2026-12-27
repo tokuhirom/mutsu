@@ -246,24 +246,29 @@ fn auto_viv_container(
                 i.seed_attr_value(&owner, &bare, sigil_char, &constraints)
             }
             _ => {
+                let owner = fact_str(meta, "__mutsu_attr_owner").unwrap_or_default();
+                let bare = fact_str(meta, "name")
+                    .unwrap_or_default()
+                    .trim_start_matches(['$', '@', '%', '&', '!', '.'])
+                    .to_string();
                 let default = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
                     Some(ValueView::Package(name)) if name != crate::sym!("Mu") => {
+                        Value::package(name)
+                    }
+                    Some(ValueView::Package(name))
+                        if i.get_attr_type_constraint(&owner, &bare).is_some() =>
+                    {
                         Value::package(name)
                     }
                     // An untyped `&` attribute starts out as the Callable type object.
                     _ if sigil == "&" => Value::package(crate::sym!("Callable")),
                     _ => Value::package(crate::sym!("Any")),
                 };
-                let owner = fact_str(meta, "__mutsu_attr_owner").unwrap_or_default();
-                let bare = fact_str(meta, "name")
-                    .unwrap_or_default()
-                    .trim_start_matches(['$', '@', '%', '&', '!', '.'])
-                    .to_string();
                 // `is default(...)` is what the container starts with; a
                 // definedness smiley is no part of the type object.
                 let default = i
                     .class_attribute_default_with_role_fallback(&owner, &bare)
-                    .unwrap_or_else(|| without_smiley(default));
+                    .unwrap_or_else(|| coercion_target(i, without_smiley(default)));
                 let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default));
                 // The container carries the attribute's type, so a store into
                 // it (`$!val = $value`) type-checks like `$obj.attr = $value`.
@@ -300,6 +305,18 @@ fn auto_viv_container(
             }
         })
     })
+}
+
+/// The type object `Int` for the coercion type `Int(Str)`: what a container
+/// declared with one starts with. Any other value as it is.
+// Cost: O(n), n = length of the type's name.
+fn coercion_target(i: &Interpreter, value: Value) -> Value {
+    match value.view() {
+        ValueView::Package(name) if i.types.coercion_of(name.as_str()).is_some() => {
+            i.nominal_element_type_object(name.as_str())
+        }
+        _ => value,
+    }
 }
 
 /// The type object `Str` for `Str:D`; any other value as it is.

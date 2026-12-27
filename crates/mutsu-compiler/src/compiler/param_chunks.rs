@@ -514,7 +514,25 @@ impl Compiler {
                     sugar: false,
                 }],
             })],
-            Expr::AnonSub { body, .. } => body.clone(),
+            Expr::AnonSub { body, .. } => {
+                let mut body = body.clone();
+                // An assignment statement leaves no value: the clause goes by
+                // what it assigned.
+                if let Some(Stmt::Assign {
+                    name,
+                    target_is_sigilless,
+                    ..
+                }) = body.last()
+                {
+                    let assigned = if *target_is_sigilless {
+                        Expr::BareWord(name.clone())
+                    } else {
+                        crate::ast::signature_decl::declared_var_read(name)
+                    };
+                    body.push(Stmt::Expr(assigned));
+                }
+                body
+            }
             expr => vec![Stmt::Expr(expr.clone())],
         }
     }

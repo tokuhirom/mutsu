@@ -10,6 +10,7 @@ use crate::ast::Expr;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::PError;
 use crate::parser::primary::container::{adverb_not_allowed_error, looks_like_colonpair_start};
+use crate::parser::primary::ident::predicates::balanced_paren_text;
 
 /// Refuses the colonpair at `rest` when `expr`, read from `input` up to there,
 /// is a term that takes none.
@@ -17,6 +18,7 @@ use crate::parser::primary::container::{adverb_not_allowed_error, looks_like_col
 // term and the pair.
 pub(super) fn refuse_behind_term(input: &str, rest: &str, expr: &Expr) -> Result<(), PError> {
     let (pair, _) = ws(rest)?;
+    refuse_signature(input, pair)?;
     if !looks_like_colonpair_start(pair) || !takes_no_adverb(expr) {
         return Ok(());
     }
@@ -30,6 +32,22 @@ pub(super) fn refuse_behind_term(input: &str, rest: &str, expr: &Expr) -> Result
         return Ok(());
     }
     refuse(term, pair)
+}
+
+/// Refuses the signature at `adverb` when one is written there, behind an
+/// expression or a declaration that starts at `place` (`say $x:(3)`,
+/// `my &f:(Int)`): nothing takes one.
+// Cost: O(n), n = length of the signature.
+pub(in crate::parser) fn refuse_signature(place: &str, adverb: &str) -> Result<(), PError> {
+    if !adverb.starts_with(":(") {
+        return Ok(());
+    }
+    let Some(signature) = balanced_paren_text(&adverb[1..]) else {
+        return Ok(());
+    };
+    let mut error = adverb_not_allowed_error(&format!(":{signature}"));
+    error.remaining_len = Some(place.len());
+    Err(error)
 }
 
 /// `error`, met in the last part of a conditional whose middle part is written

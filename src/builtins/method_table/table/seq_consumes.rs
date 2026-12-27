@@ -74,41 +74,29 @@ pub(crate) fn seq_resolved_owner(method: &str) -> Option<&'static str> {
 /// that they agree on each of [`SEQ_FLAGS`]). Every consuming method call on
 /// a `Seq` asks up to three of these, so the answer is one hash probe into
 /// the names that carry a flag rather than a binary search of every name.
-// Cost: O(|method|) to hash the name.
+///
+/// A row that carries one of the flags is one a `Seq` resolves its name to
+/// (`seq_flag_rows_are_reached_by_a_seq`), so the flagged rows alone say it.
+// Cost: O(|method|) to hash the name; the first call is O(r), r = rows.
 fn seq_flags(method: &str) -> RowFlags {
     static FLAGGED: std::sync::OnceLock<rustc_hash::FxHashMap<&'static str, RowFlags>> =
         std::sync::OnceLock::new();
     FLAGGED
         .get_or_init(|| {
-            NAMES
-                .iter()
-                .zip(resolved_flags().iter().copied())
-                .filter(|&(_, flags)| flags != RowFlags::NONE)
-                .collect()
+            let mut flagged = rustc_hash::FxHashMap::default();
+            for row in ALL.iter() {
+                for &flag in SEQ_FLAGS {
+                    if row.flags.contains(flag) {
+                        let flags = flagged.entry(row.name()).or_insert(RowFlags::NONE);
+                        *flags = flags.or(flag);
+                    }
+                }
+            }
+            flagged
         })
         .get(method)
         .copied()
         .unwrap_or(RowFlags::NONE)
-}
-
-/// Per entry of [`NAMES`], the union of the [`SEQ_FLAGS`] bits on the rows a
-/// `Seq` receiver resolves it to. Built on the first lookup (the table is
-/// static).
-// Cost: O(1) after the first call; that call is O(r), r = rows.
-fn resolved_flags() -> &'static [RowFlags] {
-    static RESOLVED: std::sync::OnceLock<Box<[RowFlags]>> = std::sync::OnceLock::new();
-    RESOLVED.get_or_init(|| {
-        (0..NAMES.len())
-            .map(|name| {
-                seq_rows(name).fold(RowFlags::NONE, |acc, row| {
-                    SEQ_FLAGS
-                        .iter()
-                        .filter(|&&flag| row.flags.contains(flag))
-                        .fold(acc, |acc, &flag| acc.or(flag))
-                })
-            })
-            .collect()
-    })
 }
 
 /// The flags that describe what a method does to a `Seq` receiver.

@@ -42,14 +42,10 @@ impl Interpreter {
         if !defers {
             for attr in class_attrs.iter() {
                 let attr_name = &attr.name;
-                if let Some(reason) = &attr.is_required
-                    && !attrs.contains_key(attr_name)
-                {
-                    let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
-                    return Some(Err(RuntimeError::attribute_required(
-                        &attr_full_name,
-                        reason.as_deref(),
-                    )));
+                // The full constructor reports it, after the errors of the
+                // arguments that are there.
+                if attr.is_required.is_some() && !attrs.contains_key(attr_name) {
+                    return None;
                 }
             }
         }
@@ -134,7 +130,7 @@ impl Interpreter {
             let default_literal = default_expr
                 .as_ref()
                 .and_then(|arg| self.module.decl_arg_constant(arg))
-                .filter(|value| super::literal_needs_no_type_check(*sigil, value));
+                .filter(|value| super::literal_needs_no_type_check(*sigil, value, attr_type_constraint.as_deref()));
             match default_literal {
                 // Raku: assigning `Nil` resets a container to its declared
                 // type's default, so `has Str $.n = Nil` holds `Str` — exactly
@@ -144,6 +140,10 @@ impl Interpreter {
                 // A container is assigned the `Nil` as any other value.
                 Some(lit_val)
                     if lit_val.is_nil()
+                        && (attr.default_is_seed
+                            || attr_type_constraint
+                                .as_deref()
+                                .is_none_or(|c| crate::runtime::methods_object::native_scalar_default(c).is_none()))
                         && (attr.default_is_seed || !matches!(sigil, '@' | '%')) =>
                 {
                     let seeded = if *sigil == '$'

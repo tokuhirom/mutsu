@@ -35,6 +35,11 @@ impl Interpreter {
         {
             return false;
         }
+        // A parent's own copy of an attribute is not a slot of the layout
+        // (`ctor_by_layer.rs` builds such a class).
+        if !self.per_class_attrs_shared(cn).is_empty() {
+            return false;
+        }
         if plan.class_attrs.iter().any(|a| {
             a.where_constraint.is_some() || a.default_is_trait || a.declared_shape.is_some()
         }) {

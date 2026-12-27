@@ -1078,6 +1078,11 @@ impl Interpreter {
                     | ValueView::ValuePair(..)
             )
         {
+            // The type object of a hash is an associative without elements.
+            if self.is_hash_type_object(left) {
+                let absent = Value::package(crate::sym!("Any"));
+                return self.vm_smart_match_into(&absent, &val, err);
+            }
             // Route the key-method call through the Interpreter's unified compiled-first
             // dispatch (ledger §1): user-defined methods run as compiled bytecode;
             // only native/reflective methods bottom out at the interpreter.
