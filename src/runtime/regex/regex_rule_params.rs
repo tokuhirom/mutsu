@@ -132,6 +132,12 @@ fn is_rw_param(pd: &ParamDef) -> bool {
     !pd.is_does_target() && matches!(pd.traits.as_slice(), [t] if t == "rw")
 }
 
+/// Whether `pd` is a positional parameter whose only trait is `copy`.
+// Cost: O(1).
+pub(super) fn is_copy_param(pd: &ParamDef) -> bool {
+    !pd.named && !pd.is_does_target() && matches!(pd.traits.as_slice(), [t] if t == "copy")
+}
+
 /// Whether `pd` can be bound by position straight into the call's window:
 /// a required, plain `$` scalar with at most a nominal type, and nothing that
 /// runs code or reshapes the value while binding (a default, a `where`, a
@@ -146,7 +152,9 @@ fn param_binds_positionally(pd: &ParamDef) -> bool {
         && !pd.sigilless
         && !pd.optional_marker
         && !pd.is_invocant
-        && pd.default.is_none()
+        // The call passes the default of an `is copy` parameter
+        // (`regex_param_defaults`).
+        && (pd.default.is_none() || is_copy_param(pd))
         && pd.where_constraint.is_none()
         && pd.sub_signature.is_none()
         && pd.outer_sub_signature.is_none()
@@ -154,7 +162,7 @@ fn param_binds_positionally(pd: &ParamDef) -> bool {
         && pd.literal_value.is_none()
         && pd.type_capture.is_none()
         && pd.shape_constraints.is_none()
-        && (pd.no_traits() || is_rw_param(pd))
+        && (pd.no_traits() || is_rw_param(pd) || is_copy_param(pd))
         && pd
             .type_constraint
             .as_deref()
