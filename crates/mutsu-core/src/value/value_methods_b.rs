@@ -753,6 +753,7 @@ impl Value {
             id: next_instance_id(),
             is_direct_code: false,
             is_rebuilt: true,
+            loop_label: None,
             empty_sig: false,
             is_bare_block: false,
             compiled_code: None,

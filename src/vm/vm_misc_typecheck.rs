@@ -322,6 +322,15 @@ impl Interpreter {
                 *self.stack.last_mut().unwrap() = value.clone();
             }
         }
+        // `my List @a = $(1, 2)`: a list in an item container is one element.
+        if !bind_mode
+            && var_name.is_some_and(|name| name.starts_with('@'))
+            && matches!(value.view(), ValueView::Array(_, kind) if kind.is_itemized() && !kind.is_shaped())
+            && !crate::runtime::native_types::is_native_array_element_type(base_constraint)
+            && self.declared_type_matches(constraint, &value)
+        {
+            return Ok(());
+        }
         if var_name.is_some_and(|name| name.starts_with('@'))
             && matches!(value.view(), ValueView::Array(..) | ValueView::Seq(_))
         {
@@ -423,6 +432,18 @@ impl Interpreter {
             && !has_explicit_initializer
             && matches!(value.view(), ValueView::Package(_))
             && self.is_definite_constraint(constraint)
+        {
+            return Ok(());
+        }
+        // A hash or a set given to an array is its list of Pairs, which are
+        // checked as they are stored (`my Pair @a = {a => 1}`).
+        if !bind_mode
+            && var_name.is_some_and(|name| name.starts_with('@'))
+            && matches!(
+                value.view(),
+                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+            && !crate::runtime::native_types::is_native_array_element_type(base_constraint)
         {
             return Ok(());
         }
@@ -713,11 +734,22 @@ impl Interpreter {
             }
             return Err(self.typecheck_assignment_failure(&reported, &value, var_name));
         }
-        if !value.is_nil() {
+        // The elements of an `@` variable are converted as they are stored.
+        if !value.is_nil() && !var_name.is_some_and(|name| name.starts_with('@')) {
             let coerced = loan_env!(
                 self,
                 try_coerce_value_for_constraint(constraint, value.clone())
             )?;
+            // A coercion built another container: the variable holds that one,
+            // not the one its initializer names (`my Array[Int]() $x = @o`).
+            if self.array_share_source_pending()
+                && !crate::value::identity::same_aggregate_node(
+                    value.deref_container().descalarize(),
+                    coerced.deref_container().descalarize(),
+                )
+            {
+                self.array_share_source().set(None);
+            }
             *self.stack.last_mut().unwrap() = coerced;
         }
         Ok(())

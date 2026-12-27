@@ -17,6 +17,12 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(Value::NIL);
         }
+        // `[$object, 1].match(...)` reads what each element answers for `Str`.
+        let target = if Self::list_str_needs_interpreter(&target) {
+            self.resolve_list_element_stringifiers(&target)?
+        } else {
+            target
+        };
         let text = crate::runtime::MatchTarget::primed_subject(&target);
         let mut overlap = false;
         let mut exhaustive = false;

@@ -124,7 +124,12 @@ impl EntryRoot {
                 .accepts(want)
                 .then(|| Level::Array(arc.clone())),
             EntryRoot::Cell(cell) => {
-                let inner = cell.load();
+                // The cell of a variable bound to a missing element holds
+                // that element's own token.
+                let inner = match cell.load() {
+                    token if token.is_hash_entry_ref_value() => token.hash_entry_read(),
+                    held => held,
+                };
                 Level::of(&inner).filter(|l| l.accepts(want))
             }
         }
@@ -149,12 +154,17 @@ impl EntryRoot {
         match self {
             EntryRoot::Hash(_) | EntryRoot::Array(_) => None,
             EntryRoot::Cell(cell) => {
+                let fresh = fresh_level_for(want);
+                let level = Level::of(&fresh).expect("fresh_level_for builds a container");
+                let held = cell.load();
+                if held.is_missing_element() {
+                    held.hash_entry_write(fresh);
+                    return Some(level);
+                }
                 let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
                 if !is_container_hole(&guard) {
                     return None;
                 }
-                let fresh = fresh_level_for(want);
-                let level = Level::of(&fresh).expect("fresh_level_for builds a container");
                 *guard = fresh;
                 Some(level)
             }
@@ -376,6 +386,21 @@ impl Value {
     #[inline]
     pub fn hash_entry_ref_denotes_container(&self) -> bool {
         self.is_hash_entry_ref_value() && self.missing_element_is_writable()
+    }
+
+    /// Whether this is the token of an element that still holds nothing.
+    // Cost: O(1) for any other value, else O(k), k = path length.
+    pub fn is_missing_element(&self) -> bool {
+        self.is_hash_entry_ref_value()
+            && self.missing_element_is_writable()
+            && is_container_hole(&self.hash_entry_read())
+    }
+
+    /// Whether a container holding this value is one a deferred path may
+    /// fill: it holds nothing, or stands for an element that holds nothing.
+    // Cost: as `is_missing_element`.
+    pub fn is_yet_to_fill(&self) -> bool {
+        is_container_hole(self) || self.is_missing_element()
     }
 
     // Cost: O(1).

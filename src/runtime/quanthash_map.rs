@@ -198,7 +198,8 @@ impl Interpreter {
         target: &Value,
         how: WeightMap,
     ) -> Result<Value, RuntimeError> {
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(Some(block));
         let items = crate::runtime::value_to_list(target);
         let (elems, weights) = split_quanthash_items(kind, &items);
         let mut kept = Vec::with_capacity(elems.len());

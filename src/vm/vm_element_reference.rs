@@ -51,7 +51,7 @@ impl Interpreter {
         is_positional: bool,
     ) -> Option<Value> {
         let (root, path) = match target.view() {
-            ValueView::ContainerRef(cell) if crate::value::is_container_hole(&cell.load()) => {
+            ValueView::ContainerRef(cell) if cell.load().is_yet_to_fill() => {
                 (crate::value::EntryRoot::Cell(cell.clone()), Vec::new())
             }
             ValueView::HashEntryRef { root, path, .. }

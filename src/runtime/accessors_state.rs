@@ -1564,9 +1564,8 @@ impl Interpreter {
     /// ADR-0019 E9a/E9b-2: candidates from the deferral expansion whose
     /// signature matches this call's args. The actual invocant is supplied so
     /// a candidate's `where` clause can use `self` while the dispatch frame is
-    /// being built. Shared first half of [`Self::push_method_dispatch_frame`]'s and
-    /// [`Self::deferral_tail_entries`]'s computation, before either applies
-    /// its own "skip the chosen winner" step.
+    /// being built. First half of [`Self::push_method_dispatch_frame`]'s
+    /// computation, before its "skip the chosen winner" step.
     ///
     /// A non-`multi` candidate is always included regardless of whether its
     /// signature matches `args`: only a `multi` participates in Raku's
@@ -1666,71 +1665,6 @@ impl Interpreter {
         Ok((all_candidates, unmatched))
     }
 
-    /// ADR-0019 E9b-2: the plain MRO-tail deferral entries following an
-    /// ALREADY-KNOWN winning candidate `chosen_def` — shared by the two
-    /// method-wrap entry sites (`class_dispatch.rs`'s
-    /// `run_instance_method_celled`, `vm_call_method_compiled.rs`'s
-    /// `check_method_wrap_chain`), which resolve their own winner
-    /// independently (it is the wrapped candidate) and only need the tail to
-    /// append after their own Wrapper-prefixed `Candidate{wraps_spliced:
-    /// true}` entry. Every entry here is `wraps_spliced: false` — a later
-    /// entry with its OWN wrap chain is spliced lazily at advance time
-    /// (`dispatch_next_candidate`), not here (decision 3 of the E9b design).
-    pub(crate) fn deferral_tail_entries(
-        &mut self,
-        receiver_class: &str,
-        method_name: &str,
-        args: &[Value],
-        chosen_def: &super::MethodDef,
-        invocant: &Value,
-    ) -> Result<Vec<super::DeferralEntry>, RuntimeError> {
-        // Submethod fast path, mirroring `push_method_dispatch_frame`'s own
-        // `<=1` guard: a submethod is never inherited, so a single visible
-        // candidate can never produce a deferral tail.
-        if (chosen_def.is_my || chosen_def.is_submethod)
-            && self.types.count_visible_method_candidates(receiver_class, method_name) <= 1
-        {
-            return Ok(Vec::new());
-        }
-        let chosen_fp = self.caches.method_def_fingerprint(chosen_def);
-        self.deferral_tail_entries_after(receiver_class, method_name, args, chosen_fp, invocant)
-    }
-
-    /// [`Self::deferral_tail_entries`] past the winner whose fingerprint is
-    /// `chosen_fp` (what a lazily built tail keeps of the winner).
-    // Cost: O(c), c = candidates in the deferral expansion (each matched
-    // against `args` once).
-    pub(crate) fn deferral_tail_entries_after(
-        &mut self,
-        receiver_class: &str,
-        method_name: &str,
-        args: &[Value],
-        chosen_fp: u64,
-        invocant: &Value,
-    ) -> Result<Vec<super::DeferralEntry>, RuntimeError> {
-        let (all_candidates, unmatched) =
-            self.matched_deferral_candidates(receiver_class, method_name, args, invocant, None)?;
-        let mut remaining = Vec::new();
-        let mut winner = None;
-        for (owner, def) in all_candidates {
-            let fp = self.caches.method_def_fingerprint(&def);
-            if winner.is_none() && fp == chosen_fp {
-                winner = Some((owner, def));
-                continue;
-            }
-            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
-                continue;
-            }
-            remaining.push(super::DeferralEntry::Candidate {
-                unmatched: def.is_multi && unmatched.contains(&owner),
-                owner,
-                def,
-                wraps_spliced: false,
-            });
-        }
-        Ok(self.put_candidates_behind_protos(winner.as_ref(), method_name, remaining))
-    }
-
     /// ADR-0019 E9b-2: build and push the SINGLE wrap-prefixed
     /// `MethodDispatchFrame` for a method-wrap entry site — the below-
     /// outermost wrappers (in call order), the winner as a `wraps_spliced:
@@ -1773,7 +1707,7 @@ impl Interpreter {
             0,
             Some(winner),
         )?;
-        let (mro_tail, lazy_tail) = (unwrapped.remaining, unwrapped.lazy_tail);
+        let mro_tail = unwrapped.remaining;
         let rw_params =
             super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
         let dispatch_token = self.dispatch.next_dispatch_token();
@@ -1814,7 +1748,6 @@ impl Interpreter {
                 // code (even when `chain.len() == 1` and `remaining` holds no
                 // `Wrapper` entry at all).
                 in_wrapper: true,
-                lazy_tail,
                 exhausted_falls_through: false,
             });
         self.dispatch.capture_handoff = Some(dispatch_token);
@@ -2329,7 +2262,6 @@ impl crate::runtime::dispatch_state::DispatchState {
                 dispatch_token,
                 arg_sources,
                 in_wrapper: true,
-                lazy_tail: None,
                 exhausted_falls_through: false,
             });
         self.capture_handoff = Some(dispatch_token);
@@ -2468,6 +2400,14 @@ impl crate::runtime::type_state::TypeState {
             | crate::value::ValueView::GenericRange { .. }
             | crate::value::ValueView::Seq(_)
                 if !args[0].is_item_seq() =>
+            {
+                crate::runtime::utils::value_to_list(&args[0])
+            }
+            crate::value::ValueView::Hash(_)
+            | crate::value::ValueView::Set(..)
+            | crate::value::ValueView::Bag(..)
+            | crate::value::ValueView::Mix(..)
+                if !args[0].hash_is_itemized() =>
             {
                 crate::runtime::utils::value_to_list(&args[0])
             }

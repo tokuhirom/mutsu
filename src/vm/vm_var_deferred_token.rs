@@ -13,6 +13,28 @@
 
 use super::*;
 
+/// The container of the element that `held`, what a variable's slot holds (a
+/// deferred token, or a captured variable's cell of one), was bound to before
+/// the element existed. `None` for any other value and while there is none.
+// Cost: O(1) for any other value; else O(k), k = length of the token's path.
+fn made_element_container(held: &Value) -> Option<Value> {
+    let inner;
+    let token = match held.view() {
+        ValueView::ContainerRef(cell) => {
+            inner = cell.load();
+            &inner
+        }
+        _ => held,
+    };
+    if !matches!(token.view(), ValueView::HashEntryRef { eager: false, .. }) {
+        return None;
+    }
+    token
+        .hash_entry_locate()?
+        .peek()
+        .filter(Value::is_container_ref)
+}
+
 impl Interpreter {
     /// Element assignment through a variable that still holds a DEFERRED
     /// vivification token: `my %h; my $x := %h<g>; $x[0] = 'x'`.
@@ -51,6 +73,12 @@ impl Interpreter {
         // owned copy it once made; the by-text slot probe re-hashed the name).
         let slot = *code.local_slots_of(code.const_sym(name_idx)).first()? as usize;
         let token = self.locals.get(slot)?.clone();
+        // The element was made since, through another reference to it: the
+        // variable takes the element's container, which the store then finds.
+        if let Some(made) = made_element_container(&token) {
+            self.rebind_slot_to_cell(code, slot, made);
+            return None;
+        }
         let ValueView::HashEntryRef { eager, .. } = token.view() else {
             return None;
         };
@@ -285,20 +313,33 @@ impl Interpreter {
         Ok(())
     }
 
-    /// `.AT-KEY(k)` on a missing element's DEFERRED vivification token
+    /// `.AT-KEY(k)` / `.AT-POS(i)` on a missing element's DEFERRED vivification token
     /// (`SELF.AT-KEY('a').AT-KEY('b')` on an empty hash): Rakudo's
     /// `Any.AT-KEY` on an undefined container answers a container that
     /// vivifies the whole path on its first write, so the token is extended by
     /// one key step rather than read as `Any` (whose `AT-KEY` is a plain
     /// `Any`, losing the write: Rakudo::Slippy::Semilist's `%h{||@path} = v`,
     /// #21875). `None` for every other shape: an eager token or one whose
-    /// entry holds a value now, and a slice/junction key.
+    /// entry holds a value now, a slice/junction key, and what is no position.
+    /// In the cell of a variable bound to the element, the token stays the
+    /// variable's: the new path starts at that cell.
     // Cost: O(p) in the token's path length p (the path is copied once).
-    pub(crate) fn deferred_token_at_key(target: &Value, key: &Value) -> Option<Value> {
-        let ValueView::HashEntryRef { root, path, eager } = target.view() else {
+    pub(crate) fn deferred_token_below(
+        target: &Value,
+        key: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        let (token, cell) = match target.view() {
+            ValueView::ContainerRef(cell) => (cell.load(), Some(cell.clone())),
+            _ => (target.clone(), None),
+        };
+        let ValueView::HashEntryRef { root, path, eager } = token.view() else {
             return None;
         };
-        if eager || !target.hash_entry_read().is_any_type_object() {
+        if eager || !token.hash_entry_read().is_any_type_object() {
+            return None;
+        }
+        if is_positional && positional_step(key, true).is_none() {
             return None;
         }
         if matches!(
@@ -317,9 +358,12 @@ impl Interpreter {
         ) {
             return None;
         }
-        let mut extended_path = path.clone();
-        extended_path.push(deferred_path_step(key, false));
-        Some(Value::hash_entry_ref(root.clone(), extended_path))
+        let (root, mut extended_path) = match cell {
+            Some(cell) => (crate::value::EntryRoot::Cell(cell), Vec::new()),
+            None => (root.clone(), path.clone()),
+        };
+        extended_path.push(deferred_path_step(key, is_positional));
+        Some(Value::hash_entry_ref(root, extended_path))
     }
 }
 
