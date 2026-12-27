@@ -57,22 +57,11 @@ impl Interpreter {
     /// `&name` into the capture `env`: which run of `my sub name` made the
     /// routine is known only while the declaring frame is live, and the
     /// `&name` read later has to be that same object (#24950).
-    // Cost: O(c) name resolutions, c = the names (`code_object_names`); most
-    // chunks have none.
+    // Cost: O(c) env probes, c = the names (`code_object_names`); most chunks
+    // have none.
     pub(super) fn carry_code_object_ids(&self, cc: &CompiledCode, env: &mut Env) {
-        for name in cc.code_object_names() {
-            let frame_lexical = cc
-                .lexical_routine(*name)
-                .and_then(|r| self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref());
-            let declared = match frame_lexical {
-                Some(def) => Some((def.package, def.name)),
-                None => self
-                    .resolve_function(name.as_str())
-                    .map(|def| (def.package, def.name)),
-            };
-            let Some((package, name)) = declared else {
-                continue;
-            };
+        for &(name, package) in cc.code_object_names() {
+            let package = package.unwrap_or_else(|| self.current_package_sym());
             let id_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(package, name);
             if let Some(value) = self.env().get_sym_own_scope_first(id_key) {
                 env.insert_sym(id_key, value.clone());
