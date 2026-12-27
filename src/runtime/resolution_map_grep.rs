@@ -272,10 +272,6 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
         return item.clone();
     }
     let value = item.deref_container();
-    // The common element answers one tag test instead of the five below.
-    if value.as_int().is_some() {
-        return value;
-    }
     if value.is_proxy_value()
         || value.is_container_ref()
         || value.is_lazy_thunk_value()
