@@ -589,6 +589,10 @@ impl Interpreter {
             &data.body,
         );
         compiler.compile_as_block_body();
+        compiler.block_ends_in_loop = matches!(
+            data.body.last(),
+            Some(Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. })
+        );
         // Inline map/grep/first loops consume the callback result from the
         // stack. Keep the unit tail there, including an output statement's
         // True result, instead of replacing the loop's bound topic.

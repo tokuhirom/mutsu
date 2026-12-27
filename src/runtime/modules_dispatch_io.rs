@@ -55,6 +55,7 @@ mod undeclared_labels;
 mod objectless_self;
 mod unresolved_packages;
 pub(crate) mod type_name_place;
+mod unit_worries;
 mod undeclared_decl_type;
 pub(crate) mod regex_traits;
 pub(crate) mod unknown_traits;

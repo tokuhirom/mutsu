@@ -58,7 +58,7 @@ impl Compiler {
             self.compile_stmt(&Stmt::Block(body.to_vec()));
         } else {
             for s in body {
-                self.compile_stmt_sunk(s);
+                self.compile_stmt_of_sunk_block(s);
             }
         }
         self.code.emit(OpCode::CheckPhaserEnd);

@@ -34,7 +34,7 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 | [`debugging`](.agents/skills/debugging/SKILL.md) | Before adding any `eprintln!`: AST dumps, `MUTSU_TRACE`, scripted `rust-gdb` |
 | [`perf-tuning`](.agents/skills/perf-tuning/SKILL.md) | Profiling, A/B-measuring and landing a perf change — a `todo:perf` issue, or before quoting any performance number |
 | [`clippy-clone-sweep`](.agents/skills/clippy-clone-sweep/SKILL.md) | A "clone sweep" / `clippy::nursery` pass for wasted `.clone()` calls |
-| [`cut-release`](.agents/skills/cut-release/SKILL.md) | Releasing: picking the version, the bump PR, pushing the `vX.Y.Z` tag, verifying tarballs/npm/Release |
+| [`cut-release`](.agents/skills/cut-release/SKILL.md) | Releasing: picking the version, the bump on the release branch, the `vX.Y.Z` tag, verifying tarballs/npm/Release |
 | [`install-raku`](.agents/skills/install-raku/SKILL.md) | `raku` is missing and the Rakudo oracle needs installing |
 | [`reclaim-disk`](.agents/skills/reclaim-disk/SKILL.md) | Disk is filling up: stale agent worktrees, `target/` caches |
 | [`security-audit`](.agents/skills/security-audit/SKILL.md) | A security audit, or a change touching a trust boundary (code loading, parse-time execution, `unsafe`/threads, runtime-created files, `site/`, `.github/`) |
@@ -510,7 +510,7 @@ day it is not practical.) So:
   addition must arrive as a new file (the `scripts/interp-fields.d/` pattern), never as an edit to
   one shared count line, which every parallel PR rewrites.
 
-Releases are a version-bump PR plus a `vX.Y.Z` tag pushed on its merge commit — see
+Releases are a `release/vX.Y.Z` branch cut from `main` plus a `vX.Y.Z` tag on its head — see
 [docs/release-process.md](docs/release-process.md) for the cycle around one and the `cut-release`
 skill for the commands; **push a `v*` tag only there, when the user asked for a release**. All four
 release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pass another.

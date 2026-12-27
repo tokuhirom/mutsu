@@ -290,6 +290,7 @@ impl OpCode {
             | OpCode::MarkReadonlyRwTail
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::ForAccessorItem(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext

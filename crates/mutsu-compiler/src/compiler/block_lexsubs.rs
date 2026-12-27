@@ -362,21 +362,21 @@ impl Compiler {
         captures
     }
 
-    /// Those of [`Self::regex_code_routine_captures`] that are a `my regex`.
-    // Cost: O(1) outside the scope of one, else as
+    /// Those of [`Self::regex_code_routine_captures`] that `pattern` calls as
+    /// a rule (`<name>`). A body compiled again at run time (the inline `map`
+    /// path) knows the names of the scopes around it but not which of them is
+    /// a `my regex`: the binding says so when the pattern runs
+    /// (`hold_rule_binding`).
+    // Cost: O(1) for a pattern without a `<`, else as
     // `regex_code_routine_captures`.
     pub(super) fn regex_rule_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
-        if self.lexical_rules.is_empty() && self.enclosing_rules.is_empty() {
+        if !pattern.contains('<') {
             return Vec::new();
         }
         let mut captures = self.regex_code_routine_captures(pattern);
         captures.retain(|(amp, slot)| {
             *slot == crate::opcode::LEXSUB_BINDING
-                && self
-                    .lexical_rules
-                    .iter()
-                    .chain(&self.enclosing_rules)
-                    .any(|rule| crate::symbol::amp_sym(*rule) == *amp)
+                && amp.with_str(|amp| calls_rule(pattern, amp.trim_start_matches('&')))
         });
         captures
     }

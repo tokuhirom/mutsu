@@ -48,6 +48,9 @@ impl Compiler {
         let phasers: Box<[crate::opcode::WheneverPhaser]> = phaser_bodies
             .into_iter()
             .map(|(is_quit, phaser_body)| {
+                // A phaser is sunk as a statement is. The value of the body
+                // itself is sunk by the tap that runs it.
+                let phaser_body = super::sunk_tail::sunk_body(&phaser_body).unwrap_or(phaser_body);
                 let (body_idx, cc_idx) = self.add_whenever_closure(&[], &[], phaser_body, is_quit);
                 crate::opcode::WheneverPhaser {
                     is_quit,

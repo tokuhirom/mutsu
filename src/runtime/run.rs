@@ -651,8 +651,9 @@ impl Interpreter {
         let unit_docs = crate::parser::decl_doc::take_unit_docs();
         crate::parser::set_parser_source_file(saved_source_file);
         crate::parser::clear_parser_lib_paths();
-        // Emit any parse warnings (e.g. duplicate traits)
-        self.emit_parse_warnings(crate::parser::take_parse_warnings());
+        // The parse warnings (e.g. duplicate traits) go out once the unit has
+        // compiled: an error found after the parse is reported with them.
+        let unit_warnings = crate::parser::take_parse_warnings();
         // A `BEGIN` that ran at parse time called `exit` (ADR-17558 §7.16):
         // the parse stopped there, and the program ends as an `exit` in its
         // prologue would end it, running its END phasers.
@@ -664,6 +665,7 @@ impl Interpreter {
             Ok(parsed) => parsed,
             Err(e) => {
                 let e = super::type_name_place::place_type_name(e, Some(&preprocessed));
+                let e = super::unit_worries::join(e, unit_warnings);
                 // A module the parse already loaded registered its END phasers
                 // (ADR-17558), and rakudo runs them when the compile fails
                 // afterwards, under `-c` too: report the error first, then END.
@@ -911,6 +913,7 @@ impl Interpreter {
             });
         let (begin_prologue, head_len) = match checked {
             Ok(guards) => {
+                self.emit_parse_warnings(unit_warnings);
                 if let Some(refutations) = deferred_refutation {
                     crate::unit_diagnostics::defer_refutations(refutations);
                 }
@@ -972,7 +975,7 @@ impl Interpreter {
                         self.current_source_line(),
                     ));
                 }
-                return Err(err);
+                return Err(super::unit_worries::join(err, unit_warnings));
             }
         };
         if compile_only {
@@ -1773,7 +1776,9 @@ impl Interpreter {
                         .insert("?FILE".to_string(), Value::str(phaser.unit.resolve()));
                     prev
                 });
-                let body_result = self.run_block(body);
+                // A phaser is sunk as a statement is.
+                let sunk = crate::compiler::sunk_tail::sunk_body(body);
+                let body_result = self.run_block(sunk.as_deref().unwrap_or(body));
                 if let Some(prev) = saved_file {
                     match prev {
                         Some(f) => {

@@ -405,18 +405,16 @@ impl Compiler {
                     // A named `sub` is its own value.
                     Stmt::SubDecl { .. } => self.compile_expr_do_stmt(stmt),
                     _ => {
+                        self.unsunk_tail = true;
                         self.compile_stmt(stmt);
                         self.emit_nil_value();
                     }
                 }
             } else {
-                self.compile_stmt_sunk(stmt);
                 // A non-final statement `given` nets one stack value that would
-                // shadow the block's real tail value — pop it (the final one is
-                // the block value and is kept, see the `Stmt::Given` arm above).
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                // shadow the block's real tail value: it is popped (the final one
+                // is the block value and is kept, see the `Stmt::Given` arm above).
+                self.compile_stmt_discarding_value(stmt);
             }
         }
         self.pop_dynamic_scope_lexical(saved);
@@ -999,9 +997,12 @@ impl Compiler {
         // Each iteration is its own block entry, so a `use` in the body opens
         // (and closes) its import scope once per iteration.
         let saved = std::mem::replace(&mut self.in_real_loop_body, !is_statement_modifier);
+        let unsunk = self.stmt_unsunk;
+        self.stmt_unsunk &= !super::sunk_tail::ends_in_phaser(source_body);
         self.with_import_scope_region(stmts, |c| {
             c.compile_scope_restored_loop_body_inner(stmts, is_statement_modifier)
         });
+        self.stmt_unsunk = unsunk;
         self.in_real_loop_body = saved;
         self.relax_loop_body_decl_resets(mark, source_body, stmts);
     }
@@ -1236,11 +1237,6 @@ impl Compiler {
         )
     }
 
-    /// Compile `stmt` as one whose value nobody reads -- a statement of a
-    /// `package` / `module` body or of an `INIT` / `ENTER` phaser body. A statement that nets a stack value (see
-    /// [`Self::stmt_nets_a_stack_value`]) is popped, or it parks at the frame's
-    /// stack base and wins over the real tail value of the enclosing unit
-    /// (`EVAL 'package P { enum E <A B> }; 42'` answered the enum's `Map`).
     /// The goto target a statement label marks (`FOO: ...`).
     // Cost: O(1).
     pub(super) fn emit_label_marker(&mut self, name: &str) {
@@ -1258,13 +1254,6 @@ impl Compiler {
             stmt = inner;
         }
         stmt
-    }
-
-    pub(super) fn compile_stmt_discarding_value(&mut self, stmt: &Stmt) {
-        self.compile_stmt_sunk(stmt);
-        if Self::stmt_nets_a_stack_value(stmt) {
-            self.code.emit(OpCode::Pop);
-        }
     }
 
     /// Classify a `when` matcher by how it was *written*, which is what selects
@@ -1373,12 +1362,10 @@ impl Compiler {
             self.compile_body_with_implicit_try(stmts);
             return;
         }
+        let unsunk = self.stmt_unsunk;
         self.with_succeed_barrier(stmts, false, |c| {
-            for stmt in stmts {
-                c.compile_stmt_sunk(stmt);
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    c.code.emit(OpCode::Pop);
-                }
+            for (i, stmt) in stmts.iter().enumerate() {
+                c.compile_stmt_of_dropped_block(stmt, unsunk, i + 1 == stmts.len());
             }
         });
     }
@@ -1397,6 +1384,7 @@ impl Compiler {
     }
 
     fn compile_body_with_implicit_try_inner(&mut self, stmts: &[Stmt], tail_as_value: bool) {
+        let unsunk = self.stmt_unsunk;
         let saved = self.push_body_scope(stmts);
         // A block's `my TYPE $x` is in effect for the WHOLE block, so register
         // the constraints at entry (see `hoist_typed_var_decls`). This is the
@@ -1410,6 +1398,9 @@ impl Compiler {
             // tail is sunk inside the region and its `Nil` popped.
             if tail_as_value {
                 self.compile_implicit_try(stmts);
+            } else if unsunk {
+                self.compile_implicit_try(stmts);
+                self.code.emit(OpCode::Pop);
             } else {
                 self.compile_implicit_try_sunk(stmts);
                 self.code.emit(OpCode::Pop);
@@ -1422,20 +1413,22 @@ impl Compiler {
             // `sub do_tests` inside `if $*KERNEL.name eq 'linux' { ... }`).
             self.hoist_sub_decls(stmts, true);
             let last = stmts.len().wrapping_sub(1);
+            let written_last = super::sunk_tail::written_last(stmts);
             for (i, s) in stmts.iter().enumerate() {
                 if tail_as_value && i == last {
                     self.compile_last_stmt_as_value(s);
                     continue;
                 }
-                self.compile_stmt_sunk(s);
                 // A statement `given` always nets one stack value (see
                 // `exec_given_op`). This body is statement position — its value
-                // is never read — so pop it, or a `with $p { ... }` (lowered to
-                // `if .defined { given ... }`) leaks its block value past the
+                // is never read — so it is popped, or a `with $p { ... }` (lowered
+                // to `if .defined { given ... }`) leaks its block value past the
                 // `if`, shadowing the enclosing block's real tail value on the
                 // `eval_block_value` (stack.last()) call path.
-                if Self::stmt_nets_a_stack_value(s) {
-                    self.code.emit(OpCode::Pop);
+                if tail_as_value {
+                    self.compile_stmt_discarding_value(s);
+                } else {
+                    self.compile_stmt_of_dropped_block(s, unsunk, Some(i) == written_last);
                 }
             }
             if tail_as_value && stmts.is_empty() {
@@ -1828,11 +1821,10 @@ impl Compiler {
                         continue;
                     }
                 }
-                self.compile_stmt_sunk(stmt);
+                // A loop that ends the block does not sink what its body answers.
+                self.unsunk_tail = is_last;
                 // A non-tail one must be popped, or it shadows the real tail.
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                self.compile_stmt_discarding_value(stmt);
             }
         }
         if !main_leaves_value {
@@ -1912,7 +1904,11 @@ impl Compiler {
                 }
             } else {
                 for stmt in catch_body {
-                    self.compile_stmt_sunk(stmt);
+                    if catch_value {
+                        self.compile_stmt(stmt);
+                    } else {
+                        self.compile_stmt_of_sunk_block(stmt);
+                    }
                 }
             }
             if control_stmts.is_some() {
@@ -1929,7 +1925,7 @@ impl Compiler {
         // Compile control block.
         if let Some(ref control_body) = control_stmts {
             for stmt in control_body {
-                self.compile_stmt_sunk(stmt);
+                self.compile_stmt_of_sunk_block(stmt);
             }
             // control result is Nil
             self.code.emit(OpCode::LoadNil);

@@ -1,100 +1,207 @@
-# The release cycle, from 24 hours before to the next cycle
+# The release cycle, from the cut to the next cycle
 
-What happens around a release, in order. The decision behind this flow is the user's (2026-12-24,
-during v2.0). Three neighbours hold the rest, and this file does not repeat them:
+What happens around a release, in order: a release branch is cut from `main` on a chosen day, `main`
+stays open, and the tag goes on the head of the branch. v2.1.0 was the first release done this way,
+and the commands here are the ones it used. Three neighbours hold the rest, and this file does not
+repeat them:
 
 - [PLAN.md](../PLAN.md) "Release cadence and gate": when a release may go out.
 - The [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill: the commands for the version
-  bump, the tag and the checks after it.
-- [`docs/releases/`](releases/): one record per release of what happened, starting with
-  [v2.0](releases/v2.0.md).
+  bump and the tag, and what each job of `release.yml` does.
+- [`docs/releases/`](releases/): one record per release of what happened: [v2.0](releases/v2.0.md),
+  [v2.1](releases/v2.1.md).
 
-| When | What | Where the work goes |
+| Step | Who | Where |
 | --- | --- | --- |
-| T-24h | [Start](#1-t-24h-start-the-release): freeze `main`, open the post branch, rehearse, sweep, review the README | `main`: release work only |
-| until the tag | [Hold the gate](#2-until-the-tag-hold-the-gate); everything else goes on | everything else: `post-vX.Y` |
-| T | [Bump, tag, approve, verify](#3-the-release) | `main` |
-| after | [Merge the post branch back](#4-after-the-release-merge-the-post-branch-back) | `post-vX.Y` into `main` |
-| after | [Survey rakudo, Raku++ and roast](#5-survey-upstream-for-the-next-release) | issues for the next cycle |
+| [Before the cut](#1-before-the-cut): pick the day, rehearse, compare RakuLaws | user picks the day, session does the rest | `main` |
+| [Cut the branch and get it ready](#2-the-release-branch): bump, pick fixes, stop picking, CI and sweeps | session | `release/vX.Y.0` |
+| [Release](#3-the-release): README, merge into `main`, tag, approve, check | user tags and approves | `release/vX.Y.0`, then `main` |
+| [Afterwards](#4-after-the-release): complete the record | session | `main` |
+| [Survey rakudo, Raku++ and roast](#5-survey-upstream-for-the-next-release) | session | issues for the next cycle |
 
 A bug that cannot wait for the next release gets a [hotfix release](#6-a-hotfix-release).
 
-## 1. T-24h: start the release
+The commands below use these two, and work on the local box and in a remote container:
 
-1. **Stop starting regression-prone fixes for `main`.** Fixes already in progress are finished and
-   merged; nothing new is claimed for `main`.
-2. **Create the post branch** from `main`, named `post-vX.Y` after the release being cut, and tell
-   every running session to use it as the base of its pull requests.
-   - The `main` ruleset covers `refs/heads/post-*`, so the branch has the same required checks and
-     auto-merge works there.
-   - `ci.yml` runs only for pull requests into the branches it lists. Its first pull request adds
-     the new branch to `on.pull_request.branches` (and drops the previous one). Until that
-     merges, no check runs there and nothing can merge normally.
+```bash
+V=2.2.0                          # no `v` prefix
+R=repos/tokuhirom/mutsu
+```
+
+v2.0 did it the other way round: `main` was frozen for a day and development went on in a
+`post-v2.0` branch. Open pull requests had to change their base, and the branch had to be brought back
+afterwards ([record](releases/v2.0.md)).
+
+## 1. Before the cut
+
+1. **The user picks the day of the cut.** It does not wait for the last regression to be fixed (user
+   decision, 2026-12-27): with many threads at work there is always another one. `main` is not frozen,
+   and nobody changes the base of a pull request.
+2. **Check that `main` builds and that its last hourly CI is green.**
 3. **Rehearse the release without publishing** (user decision, 2026-12-24: see how the release will
    go before doing it). Read `release.yml` and the skill through as if the tag were being pushed now,
    and ask of each job what it needs and what happens if another one fails. Then run what can be run:
-   - Run `release.yml` by hand on `main` (`workflow_dispatch`): it runs the full CI, the bundled
-     libraries' test suites and all four platform builds. The npm, crates.io and GitHub Release
-     jobs run only for a tag.
+   - `release.yml` by hand on `main`: the full CI, the bundled libraries' test suites and all four
+     platform builds. The npm, crates.io and GitHub Release jobs run only for a tag.
+
+     ```bash
+     gh api -X POST $R/actions/workflows/release.yml/dispatches -f ref=main
+     ```
+
    - Do **not** run `docker.yml` by hand for this: it pushes an image.
-   - Make the version bump of the skill's step 2 in a scratch worktree, up to and including
-     `cargo update`, and run `scripts/publish-crates.sh --dry-run` there. This is what finds a
-     broken pin before release day.
+   - The version bump of the skill's step 2 in a scratch worktree, up to and including
+     `cargo update`, and `scripts/publish-crates.sh --dry-run` there. This is what finds a broken pin
+     before release day.
 
    In v2.0 the dry run found that the bump could not resolve (#23447), and the read-through that npm
    and crates.io could be approved before every platform had built (#23471).
-4. **When the last claimed fix is on `main`, run both full sweeps on that commit**: the zef sweep
-   (`ecosystem-sweep.yml`, `scope=all`, `history=true`) and the REA-only sweep
-   (`rea-ecosystem-sweep.yml`). Each takes 2 to 2.5 hours.
-5. **Review the README from top to bottom** (user decision, 2026-12-24), and the site manual with
-   it. Nothing updates most of it automatically: before v2.0 its figures were a month old and it
-   still described the source tree from before the crate split (#23609). Check:
-   - the roast figures: `scripts/roast-history.sh` re-measures the subtests, and
-     `scripts/roast-compat.py readme` writes the paragraph;
-   - the ecosystem figures, against the latest zef and REA summaries;
-   - the known limitations and the manual's claims, by running the case;
-   - the install commands, the crates and paths named, and the license table against `modules/`.
+4. **Compare RakuLaws with the last release, before any sweep.** It takes about ten minutes per run
+   and lists every law that only the new code breaks. In v2.1 it came after the sweeps, and what it
+   found made them start again.
 
-   These are documentation changes, so they do not invalidate a sweep.
+   ```bash
+   # the tarball of the last release, unpacked in /tmp/rel-old, and a release build of the new code
+   scripts/rakulaws.py run --engine /tmp/rel-old/bin/mutsu --out tmp/rakulaws/old
+   scripts/rakulaws.py run --engine target/release/mutsu --out tmp/rakulaws/new
+   scripts/rakulaws.py report --ours tmp/rakulaws/new --reference tmp/rakulaws/old
+   ```
 
-## 2. Until the tag: hold the gate
+   `broken:` means that only the new code breaks the law. It is no regression when
+   `ci/rakulaws-known-failures.txt` lists it as `both` (Rakudo breaks it too) or as intended.
 
-- **Only a fix for an ecosystem regression lands on `main`**, plus documentation the user asked
-  for. A release never goes out with the ecosystem regressed. Every other fix goes to the post
-  branch, even a small and safe one.
-- **After a regression fix**, re-measure the distributions it was for, then run both full sweeps
-  again. The sweep that counts is the one on the commit that will be released, apart from later
-  changes that cannot affect it, such as documentation.
-- **Merge `main` into the post branch soon after each fix lands on `main`.** Conflicts grow by the
-  hour.
-- **Run the full CI on the final commit** by hand (`ci.yml`, `workflow_dispatch`).
+## 2. The release branch
 
-### Working on the post branch
+### Cut
 
-- **`Closes #N` does nothing** in a pull request into a branch other than the default one. Close
-  the issue by hand once the fix is on `main`.
-- **Two pull requests that pass on their own can fail together** when a check compares one shared
-  number. Keep such limits per file, as `scripts/panic-surface-baseline.txt` does, and merge the branch in again when a check that your change
-  did not touch goes red.
+Branch from the head of `main` and bump the version as the first commit, with step 2 of the
+[`cut-release`](../.agents/skills/cut-release/SKILL.md) skill. The bump also moves the version in the
+install examples: `README.md`, `site/content/manual.en.js`, `site/content/manual.ja.js`,
+`site/content/install.js`, `site/embed-demo.html` and `docs/browser-embedding.md`.
+
+```bash
+git fetch origin main
+git checkout -b "release/v$V" origin/main
+# ... the bump of the skill's step 2 ...
+git push -u origin "release/v$V"
+gh api -X POST $R/actions/workflows/ci.yml/dispatches -f ref="release/v$V"
+```
+
+No ruleset covers `release/*`, and a pull request into the branch starts no CI. So the session that
+runs the release pushes to it directly, nobody else does, and every CI run on it is started by hand.
+
+### Bring fixes over
+
+Every fix goes to `main` first, by an ordinary pull request. Then pick it:
+
+```bash
+git cherry-pick -x -m 1 <merge commit>     # or -x <commits> when the pull request has other changes
+cargo build && scripts/run-t-test.sh <the tests of the fix>
+git push origin "release/v$V"
+```
+
+When a fix does not apply because it builds on something the branch does not have, take only the part
+that matters, as v2.1 did for #24525, and say so in the commit message.
+
+**Agree with the user when the picking ends, before it starts.** Each picked change to the code
+restarts sweeps of two to three hours. In v2.1.0 the user ended it on the evening before the release:
+from then on no bug was picked, whatever was found, except a regression that the zef or REA sweep
+found; something critical would have become a 2.2.0. What is found after the end is fixed on `main`
+and listed under "Known issues" in the record.
+
+### Test the branch
+
+When the fixes are in, run the full CI and both full sweeps on the head of the branch:
+
+```bash
+gh api -X POST $R/actions/workflows/ci.yml/dispatches -f ref="release/v$V"
+gh api -X POST $R/actions/workflows/ecosystem-sweep.yml/dispatches -f ref="release/v$V" \
+  -f 'inputs[scope]=all' -f 'inputs[publish]=branch'
+gh api -X POST $R/actions/workflows/rea-ecosystem-sweep.yml/dispatches -f ref="release/v$V"
+gh api "$R/actions/runs?branch=release/v$V&per_page=10" \
+  --jq '.workflow_runs[]|[.id,.name,.status,.conclusion,.head_sha[:10]]|@tsv'
+```
+
+A sweep measures the commit it started on. The one that counts is on the commit that will be
+released, apart from later changes that cannot affect it, such as documentation. Only one run of each
+sweep goes at a time and only one more can wait, so a scheduled run can hold yours up or push it out
+of the queue.
+
+Read the results:
+
+```bash
+# zef: the run leaves its ledger on a branch ecosystem/hold-<date>-<run id>
+git ls-remote origin "refs/heads/ecosystem/hold-*-$ZEF_RUN"
+git fetch origin "ecosystem/hold-$DATE-$ZEF_RUN"
+git show FETCH_HEAD:ecosystem/summary.md | sed -n 1,45p
+# REA: roll the run's records up against the published ledger (this changes only the worktree)
+gh run download "$REA_RUN" -R tokuhirom/mutsu -n "rea-only-ecosystem-results-$REA_RUN" -D /tmp/rea
+git fetch origin rea-data && git worktree add --detach /tmp/rea-ledger FETCH_HEAD
+python3 scripts/rea-rollup.py --records /tmp/rea --ledger /tmp/rea-ledger
+```
+
+- **The "Regressed" section compares with the previous ledger, which is `main`'s**, not with the last
+  release. Before calling a failure a regression, run it with the tarball of the last release and with
+  rakudo, and repeat it: some tests fail at random in all three (`t/31-min` of ParaSeq).
+- **A distribution that could not be downloaded** (HTTP 503) was not measured. Measure it by hand:
+
+  ```bash
+  scripts/ecosystem-ledger.sh pull
+  scripts/ecosystem-sweep.py --only Some::Dist --sandbox none     # uses target/release/mutsu
+  ```
+
+- **What v2.1.0 did with regressions:** it fixed all seven of the first sweep on `main`, picked them
+  and swept again. It went out at 570/570 for REA and 1364/1365 for zef, the one failure being a test
+  that hangs at random with 2.0.0 and rakudo too.
 
 ## 3. The release
 
-Follow the [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill. Who does what:
+Who does what:
 
-1. **The user** says when to release. Without that, nothing is bumped or tagged, however green the
-   gate is.
-2. **The session** opens the version-bump pull request, sees it merged, and tells the user the
-   merge commit. The bump also moves the version in the install examples: `README.md`,
-   `site/content/manual.en.js`, `site/content/manual.ja.js`, `site/content/install.js`,
-   `site/embed-demo.html` and `docs/browser-embedding.md`.
-3. **The user** pushes the `vX.Y.Z` tag on that commit from their own machine.
-4. **The user** approves the `release` environment about an hour later, once every build has
-   passed. The Docker image does not wait for this approval; it is published from the tag directly.
-5. **The session** [checks what was published](#check-what-was-published), tells the user the result
-   for each place, and completes the record under `docs/releases/`.
-6. **The user** edits the release notes when they need it, for a known issue for example: a session is
-   not permitted to edit a GitHub Release, so it hands over the text. The generated notes stop at
-   125,000 characters, so a cycle with many pull requests loses the end of the list.
+1. **The user** says when to release. Without that, nothing is tagged, however green the branch is.
+2. **The session reviews the README from top to bottom** (user decision, 2026-12-24), and the site
+   manual with it, on the release branch. Nothing updates most of it automatically: before v2.0 its
+   figures were a month old and it still described the source tree from before the crate split
+   (#23609). These are documentation changes, so they do not invalidate a sweep. Check:
+   - the roast figures: `scripts/roast-history.sh` re-measures the subtests, and
+     `scripts/roast-compat.py readme` writes the paragraph;
+   - the ecosystem figures, against the sweeps of the branch;
+   - the known limitations and the manual's claims, by running the case;
+   - the install commands, the crates and paths named, and the license table against `modules/`.
+3. **The session runs the full CI once more** on the final head of the branch.
+4. **The session merges the branch into `main` with a merge commit, before the tag.** `release.yml`
+   refuses a tag on a commit that `main` does not contain.
+
+   ```bash
+   git fetch origin main "release/v$V"
+   git checkout -b "merge-release-v$V" origin/main     # not the release branch itself
+   git merge --no-ff "origin/release/v$V"
+   git diff --stat origin/main                         # after resolving: version and documents only
+   ```
+
+   `main` already has every fix, often in a later form, so in a conflict keep the code of `main` and
+   take only the version, the install examples and the figures from the branch. Look at the `git diff`
+   also when nothing conflicted: a picked fix can be merged in twice. Then build, open the pull
+   request, and let it merge after CI. Do not squash or rebase it, or the tagged commit is not on
+   `main`.
+5. **The session writes the record**, `docs/releases/vX.Y.md`: what changed for users, the known
+   issues, the timeline. The GitHub Release keeps its generated notes (user decision, 2026-12-26), so
+   the known issues are only here.
+6. **The user pushes the tag** from their own machine, on **the head of the release branch**. The
+   merge commit has everything else of `main` in it, which nobody swept. The session gives them the
+   commands with the commit filled in:
+
+   ```bash
+   git fetch origin
+   git tag -a vX.Y.Z <head of release/vX.Y.Z> -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+7. **The user approves the `release` environment** once every build has passed; the session tells them
+   when it waits. That took one hour in v2.0 and 80 minutes in v2.1, when the bug threads kept the
+   runners busy, so keep them free on release day. The Docker image does not wait for this approval;
+   it is published from the tag directly.
+8. **The session** [checks what was published](#check-what-was-published) and tells the user the
+   result for each place.
 
 ### Check what was published
 
@@ -104,7 +211,6 @@ A green `release.yml` is not the end: look at each place a user installs from, a
 name. All of them must serve the new version.
 
 ```bash
-V=2.0.0
 # GitHub Release: published, the latest, four tarballs and the checksums
 gh api "repos/tokuhirom/mutsu/releases/tags/v$V" --jq '.draft, .published_at, .assets[].name'
 gh api repos/tokuhirom/mutsu/releases/latest --jq .tag_name
@@ -128,32 +234,14 @@ a script that uses a bundled library, and `mzef --version`.
 npm can answer with the old version for a few minutes after the job ends. Ask again before calling it
 a failure.
 
-## 4. After the release: merge the post branch back
+## 4. After the release
 
-Merge it back right after the release, **without waiting for the sweeps** (user decision, 2026-12-25).
-Between releases the ecosystem numbers are expected to be below 100%; the gate applies to a release,
-not to `main`.
+1. Complete the record in `docs/releases/`: the times, what was checked, what was learned.
+2. Correct this file where the release went differently.
+3. Tell the user which branches can go: a session is not permitted to delete a remote branch.
 
-1. Merge `main` (with the version bump) into the post branch.
-2. Open one pull request from the head of the post branch into `main`. It needs the usual CI and
-   nothing more. The post branch keeps moving, so take a fixed commit.
-3. As soon as that pull request is open, tell every running session to open its pull requests against
-   `main` again and to change the base of the open ones, so that nothing more lands on the post branch.
-4. **Check that nothing is left only on the post branch** (user decision, 2026-12-25). A pull request
-   with auto-merge can still land there after step 2. Both of these must print nothing:
-
-   ```bash
-   git fetch origin main post-vX.Y
-   git log --oneline origin/main..origin/post-vX.Y
-   gh api 'repos/tokuhirom/mutsu/pulls?state=open&base=post-vX.Y' --jq '.[].number'
-   ```
-
-   Bring over what is left with another pull request, and check again. Then drop the branch from
-   `ci.yml`.
-5. Close the issues whose fixes went into the post branch: `Closes` did not close them.
-6. Run both full ecosystem sweeps and [RakuLaws](rakulaws.md), and file or hand out what regressed.
-   This finds a lot after a busy cycle (36 distributions and 3 laws in v2.0), so do it early rather
-   than in the last days before the next release.
+There is no branch to bring back: step 4 of the release did it. `main` goes on being swept on its
+schedule, and what regresses there is ordinary `bug` work.
 
 ## 5. Survey upstream for the next release
 
@@ -218,14 +306,8 @@ when its result is wrong), a small difference from rakudo, slowness.
    and bring the fix over with `git cherry-pick -x`.
 3. **Bump the version on that branch**, as in step 2 of the
    [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill, including the install examples.
-4. **Test the head of the branch**, by running the workflows by hand on it: `ci.yml` (a pull request
-   into the branch starts no CI), `ecosystem-sweep.yml` (`scope=all`, `publish=branch`) and
-   `rea-ecosystem-sweep.yml`. No distribution may be worse than in the previous release.
-   To rehearse `release.yml`, run it on a second branch at the same commit whose name has no `/`: the
-   packaging step puts the branch name into a file name.
-5. **Merge the branch into `main` with a merge commit, before the tag.** `release.yml` refuses a tag
-   on a commit that `main` does not contain. In a conflict keep the code of `main`; only the version
-   and the install examples change there.
-6. **The user pushes the tag on the head of the release branch**, not on the merge commit, which has
-   everything else of `main` in it.
-7. Approve and check as for [an ordinary release](#3-the-release).
+4. **Test the head of the branch** as in [Test the branch](#test-the-branch). No distribution may be
+   worse than in the previous release. To rehearse `release.yml`, run it on a second branch at the
+   same commit whose name has no `/`: the packaging step puts the branch name into a file name.
+5. **Merge, tag, approve and check** as for [an ordinary release](#3-the-release), from step 3 on.
+   The tag goes on the head of the release branch here too.
