@@ -193,6 +193,13 @@ struct UndeclaredVars<'a> {
 
 impl UndeclaredVars<'_> {
     pub(super) fn declare(&mut self, name: &str) {
+        self.spellings.note_other(name);
+        self.declare_variable(name);
+    }
+
+    /// [`Self::declare`] for a variable declaration, which
+    /// `ScalarSpellings::note_declaration` notes.
+    fn declare_variable(&mut self, name: &str) {
         let scope = self.scopes.last_mut().expect("the unit scope");
         // A sigiled term (`constant term:<$box>`) is used by its whole name.
         if name.starts_with('$') {
@@ -308,8 +315,9 @@ impl UndeclaredVars<'_> {
         if let Some(verdict) = self.undeclared_type_var(name) {
             return verdict;
         }
+        // A term `x` declares no `$x`.
         if is_exempt(name)
-            || self.is_declared(name)
+            || (self.is_declared(name) && !self.spellings.is_only_term(name))
             || self.caller_scope_declares(name)
         {
             return None;
@@ -472,6 +480,13 @@ impl UndeclaredVars<'_> {
         } else {
             Expr::Var(name.trim_start_matches('$').to_string())
         };
+        // `foo .= new` assigns to a type of the unit.
+        if target_is_sigilless
+            && let Some(forward) = &self.forward
+            && forward.type_names.contains(name)
+        {
+            return;
+        }
         let judged_before = self.found.is_some();
         self.check_var(&lhs);
         // No term has the name `f` of `f = 3`, so rakudo reads a call of a
@@ -522,7 +537,10 @@ impl UndeclaredVars<'_> {
                                 v.declare(&attr);
                             }
                         }
-                        Stmt::VarDecl { name, .. } => v.declare(name),
+                        Stmt::VarDecl { name, .. } => {
+                            v.spellings.note_declaration(s);
+                            v.declare_variable(name);
+                        }
                         crate::ast::sequence!(inner) => pending.push(inner),
                         _ => {}
                     }
@@ -564,7 +582,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
                 self.spellings.note_declaration(stmt);
-                self.declare(name);
+                self.declare_variable(name);
                 self.judging(false, |v| walk_stmt(v, stmt));
             }
             Stmt::Assign {
