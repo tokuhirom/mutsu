@@ -318,7 +318,7 @@ impl Interpreter {
     /// from `pkg`, following the same scope/MRO walk as
     /// [`Self::has_proto_token_in_pkg`].
     // Cost: O(s * m), s = enclosing scopes of pkg, m = MRO length.
-    fn proto_token_params_in_pkg(&self, name: &str, pkg: Symbol) -> Option<Arc<Vec<ParamDef>>> {
+    pub(super) fn proto_token_params_in_pkg(&self, name: &str, pkg: Symbol) -> Option<Arc<Vec<ParamDef>>> {
         if self.types.routines().proto_token_params.is_empty() {
             return None;
         }

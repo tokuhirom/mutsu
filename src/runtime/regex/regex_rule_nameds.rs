@@ -65,7 +65,7 @@ pub(in crate::runtime) fn accepted_args<'a>(param_defs: &[ParamDef], args: &'a [
 /// The error of a call that passes more positional `args` than a rule takes.
 /// The invocant counts as an argument.
 // Cost: O(a + p), a = the arguments, p = the parameters.
-pub(in crate::runtime) fn refuse_extra_positionals(
+fn refuse_extra_positionals(
     param_defs: &[ParamDef],
     args: &[Value],
 ) -> Result<(), RuntimeError> {
@@ -88,6 +88,27 @@ pub(in crate::runtime) fn refuse_extra_positionals(
     Err(RuntimeError::new(
         crate::runtime::types::arity_message::too_many_positionals(least + 1, most + 1, passed + 1),
     ))
+}
+
+impl Interpreter {
+    /// Refuse a call that passes more positional `args` than the rule `def`
+    /// takes. A candidate (`p:sym<a>`) is called by its `proto token p`, whose
+    /// signature is the one the arguments are for.
+    // Cost: O(a + p), a = the arguments, p = the parameters; a candidate looks
+    // its proto up along the MRO.
+    pub(in crate::runtime) fn refuse_extra_rule_positionals(
+        &self,
+        def: &FunctionDef,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        if args.is_empty() {
+            return Ok(());
+        }
+        let proto = def.name.as_str().split_once(":sym").and_then(|(name, _)| {
+            self.proto_token_params_in_pkg(name, def.package)
+        });
+        refuse_extra_positionals(proto.as_deref().unwrap_or(&def.param_defs), args)
+    }
 }
 
 /// What the slurpy hash of `param_defs` binds from `args`, if there is one.

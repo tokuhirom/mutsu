@@ -678,7 +678,7 @@ impl Interpreter {
         self.run_regex_sub_eval(env, Some(def.package), |interp| {
             let mut out = Vec::new();
             let accepted = super::regex_rule_nameds::accepted_args(&def.param_defs, arg_values);
-            super::regex_rule_nameds::refuse_extra_positionals(&def.param_defs, &accepted)?;
+            interp.refuse_extra_rule_positionals(def, &accepted)?;
             interp.bind_function_args_values(&def.param_defs, &def.params, &accepted)?;
             let invocation_id = interp.async_state.take_invocation_id();
             let frame = super::super::RoutineFrame {

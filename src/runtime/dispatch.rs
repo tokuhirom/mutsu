@@ -341,10 +341,7 @@ impl Interpreter {
         {
             return Ok(Some(rendered));
         }
-        crate::runtime::regex::regex_rule_nameds::refuse_extra_positionals(
-            &def.param_defs,
-            arg_values,
-        )?;
+        self.refuse_extra_rule_positionals(def, arg_values)?;
         let saved_env = self.env.clone();
         // The rule's body is rendered in the scope it was declared in
         // (`regex_token_closure`), wherever the resolution runs from.
