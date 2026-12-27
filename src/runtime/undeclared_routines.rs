@@ -594,11 +594,28 @@ pub(crate) fn early_begin_time_use(
     })
 }
 
+const NO_COMPILE_TIME_VALUE: &str = "Could not find a compile-time-value for lexical &";
+
+/// The operator that `error`, made by `no_compile_time_value_error`, misses:
+/// one nobody declares, which ends the compile also where code that a `BEGIN`
+/// calls holds it.
+// Cost: O(n), n = length of the message.
+pub(crate) fn missing_operator(error: &RuntimeError) -> Option<&str> {
+    let is_comp = error.exception.as_deref().is_some_and(|exception| {
+        matches!(exception.view(), ValueView::Instance { class_name, .. }
+            if class_name.as_str() == "X::Comp::AdHoc")
+    });
+    error
+        .message
+        .strip_prefix(NO_COMPILE_TIME_VALUE)
+        .filter(|name| is_comp && operators::needs_declaration(name))
+}
+
 /// Rakudo's error for `&name` evaluated before the routine exists.
 // Cost: O(n), n = length of the name.
 pub(crate) fn no_compile_time_value_error(name: &str, line: i64) -> RuntimeError {
     let name = operators::written(name);
-    let message = format!("Could not find a compile-time-value for lexical &{name}");
+    let message = format!("{NO_COMPILE_TIME_VALUE}{name}");
     let mut attrs = ValueMap::default();
     attrs.insert("message".to_string(), Value::str(message.clone()));
     attrs.insert("payload".to_string(), Value::str(message));

@@ -347,7 +347,7 @@ impl<'ast> Visit<'ast> for Walk {
 }
 
 /// The names a unit declares as something callable other than a routine: a
-/// `&f` variable or parameter, a term.
+/// `&f` variable or parameter, a term, a `my token f`.
 #[derive(Default)]
 struct Callables {
     names: HashSet<String>,
@@ -361,6 +361,9 @@ impl<'ast> Visit<'ast> for Callables {
             && (constant.is_some() || marks.sigilless_decl)
         {
             self.names.insert(name.clone());
+        }
+        if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+            self.names.insert(bare_name(name.as_str()).to_string());
         }
         walk_stmt(self, stmt);
     }
