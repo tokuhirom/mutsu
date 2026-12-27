@@ -2107,7 +2107,7 @@ impl Interpreter {
                         // cell-reuse the SetLocal `bind_source` twin already
                         // does (`vm_var_assign_set_local.rs`, both the
                         // whole-container and the scalar branch).
-                        let container = match val.view() {
+                        let source_container = match val.view() {
                             ValueView::ContainerRef(arc) => Value::container_ref(arc.clone()),
                             _ => {
                                 // A `__mutsu_bind_index_ref_N` source (a subscript
@@ -2163,6 +2163,12 @@ impl Interpreter {
                                 }
                             }
                         };
+                        // A source that holds a binding cell is bound through
+                        // to its container, as in the `SetLocal` twin: a later
+                        // `:=` of the source reseats the binding cell and
+                        // leaves this name alone (#25162). The source's own
+                        // stores below keep the binding cell.
+                        let container = Self::bound_container(source_container.clone());
                         // A bound `@`/`%` variable adopts the *source*
                         // container's declared element/key type, not its own
                         // (`my Int %a; my Cool %b := %a` ⇒ `%b.of` is `Int`).
@@ -2220,10 +2226,10 @@ impl Interpreter {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
                         let source_is_unit_lexical =
-                            self.unit_scope_lexical_bind(&resolved_source, &container);
+                            self.unit_scope_lexical_bind(&resolved_source, &source_container);
                         if !source_is_unit_lexical {
                             self.env_mut()
-                                .insert(resolved_source.clone(), container.clone());
+                                .insert(resolved_source.clone(), source_container.clone());
                         }
                         // When rebinding to a new source, the old alias target
                         // keeps its existing value/ContainerRef — we only break
@@ -2239,7 +2245,7 @@ impl Interpreter {
                                 &resolved_source,
                             )
                         {
-                            self.locals[source_idx] = container.clone();
+                            self.locals[source_idx] = source_container.clone();
                             self.flush_local_to_env(code, source_idx);
                         }
                         // Propagate to saved call frame envs so the binding
@@ -2260,7 +2266,7 @@ impl Interpreter {
                             self.propagate_bind_to_ancestor_frames(
                                 &resolved_source,
                                 resolved_source_is_own_lexical,
-                                &container,
+                                &source_container,
                             );
                         }
                         // Persist ContainerRef in our_vars for `our` variables.
