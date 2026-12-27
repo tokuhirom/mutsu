@@ -96,6 +96,8 @@ impl VisitMut for Lift<'_> {
     // A body is a block of its own, unless `visit_stmt_mut` enters it.
     fn visit_stmts_mut(&mut self, _body: &mut Vec<Stmt>) {}
 
+    // ast-walkers: allow -- enters the body of a statement modifier only, which
+    // the visitor cannot tell from the body of a block
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         if is_scope_declaration(stmt) || matches!(stmt, Stmt::Phaser { .. }) {
             return;
