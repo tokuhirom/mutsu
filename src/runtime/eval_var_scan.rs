@@ -831,6 +831,17 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.note_outer_bind(name, false);
                 walk_expr(self, expr);
             }
+            // `say $w = 2`, `if $w = 2 { }`: the target must be declared, as
+            // that of a statement (`assign_target`). A term key (`\t`, or `$t` of
+            // `term:<$t>`) and a code variable are not judged there either.
+            Expr::AssignExpr { name, .. }
+                if self.strict
+                    && !name.starts_with(['&', '$', '\\'])
+                    && !name.contains("__mutsu") =>
+            {
+                self.judging(true, |v| v.assign_target(name, false));
+                self.judging(false, |v| walk_expr(v, expr));
+            }
             // The replacement sees what the pattern declares.
             Expr::Subst {
                 tree: Some(tree), ..
