@@ -709,6 +709,7 @@ impl Interpreter {
             let body = std::sync::Arc::clone(&body);
             let mut items = self.reify_seq_body(&body)?;
             items.reverse();
+            self.caches.native_arm_answered = Some(crate::sym!("reverse"));
             return Ok(Value::seq(items));
         }
         // `gather` produces a finite LazyList whose elements are supplied by

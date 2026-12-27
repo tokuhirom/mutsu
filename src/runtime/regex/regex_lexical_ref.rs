@@ -33,7 +33,7 @@ impl Interpreter {
     /// which wins and keeps every existing `<&rule>` reference on its current
     /// path. The single decision point: both the candidate resolution and the
     /// closure-scope install must agree on whether the lexical is in play.
-    fn resolve_lexical_regex(&mut self, spec: &NamedRegexLookupSpec, pkg: Symbol) -> Option<Value> {
+    pub(super) fn resolve_lexical_regex(&mut self, spec: &NamedRegexLookupSpec, pkg: Symbol) -> Option<Value> {
         // `<y=$x>` is an interpolation, which the engine evaluates where the
         // cursor reaches it.
         if !may_name_lexical_regex(spec) || spec.alias_case.is_some() {

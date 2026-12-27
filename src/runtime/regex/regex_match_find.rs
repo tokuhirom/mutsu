@@ -175,6 +175,29 @@ impl Interpreter {
         found
     }
 
+    /// Whether `:ratchet` is in force where `pattern` ends, as `:!r` and `:r`
+    /// written in it leave it. A last atom that matches nothing carries it.
+    // Cost: O(n), n = the length of the pattern (one parse).
+    fn regex_ends_ratcheted(&mut self, pattern: &str) -> bool {
+        let Some(probe) = self.parse_regex_for_match(&format!("{pattern}\n<?>")) else {
+            return false;
+        };
+        let mut level: &RegexPattern = &probe;
+        while let Some(last) = level.tokens.last() {
+            match &last.atom {
+                RegexAtom::Alternation(branches)
+                | RegexAtom::SequentialAlternation(branches)
+                | RegexAtom::Conjunction(branches)
+                    if !branches.is_empty() =>
+                {
+                    level = &branches[branches.len() - 1];
+                }
+                _ => return last.ratchet,
+            }
+        }
+        false
+    }
+
     // Cost: O(n + r log r) plus engine work, n = chars of `text`, r = matches
     // kept; one MatchTarget shared by every match.
     fn regex_match_captures_impl(
@@ -188,6 +211,13 @@ impl Interpreter {
         let Some(parsed) = self.parse_regex_for_match(pattern) else {
             return Vec::new();
         };
+        // `:ov` looks for the next match one past where the last one starts,
+        // which a `<(` moves: `"abc" ~~ m:ov/. <( ./` finds `b` alone.
+        let overlapping = canonical_only && !skip_covered;
+        // `:ex` backtracks into the regex for the next match, the scan for a
+        // start included, and one that ends under `:ratchet` has thrown its
+        // backtrack points away: it has only the first match.
+        let first_only = !canonical_only && self.regex_ends_ratcheted(pattern);
         let pkg = self.current_package_sym();
         let target = MatchTarget::new(text);
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
@@ -216,8 +246,9 @@ impl Interpreter {
             // the original: the scan resumes where the last match ended in the
             // text it runs over.
             let mut last_stripped_end = 0usize;
+            let mut next_overlap = 0usize;
             for start in starts {
-                if skip_covered && start < last_stripped_end {
+                if (skip_covered && start < last_stripped_end) || start < next_overlap {
                     continue;
                 }
                 // `canonical_only` keeps only the first end anyway, and the
@@ -244,6 +275,9 @@ impl Interpreter {
                 };
                 for (end, mut caps) in ends {
                     caps.finish_span(start, end);
+                    if overlapping {
+                        next_overlap = caps.from + 1;
+                    }
                     super::regex_helpers::remap_caps_spans(
                         &mut caps,
                         stripped.stripped_map(),
@@ -262,6 +296,9 @@ impl Interpreter {
                         last_stripped_end = end;
                     }
                     out.push(caps);
+                    if first_only {
+                        return out;
+                    }
                     if canonical_only {
                         break;
                     }
@@ -278,8 +315,9 @@ impl Interpreter {
             starts.extend(regex_scan_positions(self, &parsed, orig_chars, min_start, pkg));
         }
         let mut last_end = min_start;
+        let mut next_overlap = 0usize;
         for start in starts {
-            if start < min_start || (skip_covered && start < last_end) {
+            if start < min_start || (skip_covered && start < last_end) || start < next_overlap {
                 continue;
             }
             // See the `ignore_mark` twin above: one end is all `canonical_only`
@@ -293,6 +331,9 @@ impl Interpreter {
             };
             for (end, mut caps) in ends {
                 caps.finish_span(start, end);
+                if overlapping {
+                    next_overlap = caps.from + 1;
+                }
                 caps.set_target(Some(target.clone()));
                 // A capture group can report a span starting BEFORE this start
                 // position (`caps.capture_start`), so the barrier is re-tested
@@ -304,6 +345,9 @@ impl Interpreter {
                     last_end = caps.to;
                 }
                 out.push(caps);
+                if first_only {
+                    return out;
+                }
                 if canonical_only {
                     break;
                 }

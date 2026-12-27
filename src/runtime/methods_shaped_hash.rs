@@ -5,6 +5,12 @@
 use super::*;
 use crate::value::shaped_hash::{shaped_hash_dims, storage_key};
 
+/// Whether the subscript `parts` is a lone `*` or `**`.
+// Cost: O(1).
+fn names_every_entry(parts: &[Value]) -> bool {
+    matches!(parts, [only] if matches!(only.view(), ValueView::Whatever | ValueView::HyperWhatever))
+}
+
 /// A key list as the `:k` / `:kv` adverbs report it: one itemized value.
 // Cost: O(1).
 pub(super) fn itemized(list: Value) -> Value {
@@ -94,6 +100,8 @@ impl Interpreter {
         if parts.is_empty() || parts.len() >= dims.len() {
             return Ok(None);
         }
+        // `%h{*}` names every entry.
+        let parts = if names_every_entry(parts) { &[] } else { parts };
         let mut keys = Vec::with_capacity(parts.len());
         for (i, (part, ty)) in parts.iter().zip(&dims).enumerate() {
             let part = part.deref_container();
@@ -103,7 +111,7 @@ impl Interpreter {
             }
             keys.push(part);
         }
-        let prefix = storage_key(&keys);
+        let prefix = if keys.is_empty() { String::new() } else { storage_key(&keys) };
         let mut node = target.deref_container();
         let mut hits: Vec<(Value, Value)> = Vec::new();
         node.with_hash_mut(|hash| {
@@ -162,6 +170,9 @@ impl Interpreter {
         let dims: Vec<String> = spec.split(';').map(|d| d.trim().to_string()).collect();
         let parts = shaped_hash_parts(key);
         if parts.len() < dims.len() {
+            if names_every_entry(&parts) {
+                return Ok(());
+            }
             for (i, (part, ty)) in parts.iter().zip(&dims).enumerate() {
                 let part = part.deref_container();
                 if !self.type_matches_value(ty, &part) {
@@ -315,6 +326,25 @@ impl Interpreter {
         Ok(crate::runtime::utils::set_hash_original_keys(Value::hash(map), keys))
     }
 
+    /// Refuse the pairs `to_store` holds for `.STORE` when a key does not name
+    /// an entry of a shaped hash of dimension types `dims`.
+    // Cost: O(n·d), n = items to store, d = dimensions.
+    pub(crate) fn shaped_store_refusal(
+        &mut self,
+        dims: &[String],
+        to_store: &Value,
+    ) -> Result<(), RuntimeError> {
+        for item in crate::runtime::utils::value_to_list(to_store) {
+            let key = match item.view() {
+                ValueView::Pair(key, _) => Value::str_from(key),
+                ValueView::ValuePair(key, _) => key.clone(),
+                _ => continue,
+            };
+            self.shaped_hash_key(dims, &shaped_hash_parts(&key), "assign to")?;
+        }
+        Ok(())
+    }
+
     /// `%h{a;b}:exists` / `:delete` on the shaped hash `target`: whether the
     /// entry exists, and with `delete` its removed value. `None` when
     /// `target` is not a shaped hash.
@@ -368,7 +398,7 @@ pub(crate) fn shaped_hash_parts(key: &Value) -> Vec<Value> {
 /// rakudo's `X::NotEnoughDimensions` / `X::TooManyDimensions` for a shaped
 /// hash subscript of `got` keys where `needed` are declared.
 // Cost: O(1).
-pub(super) fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
+pub(crate) fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
     let (class, message) = if got < needed {
         (
             "X::NotEnoughDimensions",

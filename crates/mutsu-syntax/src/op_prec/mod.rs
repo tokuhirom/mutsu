@@ -166,6 +166,16 @@ pub fn trait_target_name(arg: &str) -> String {
     format!("infix:<{op}>")
 }
 
+/// The name of the routine that a `&...` argument reads: that of
+/// [`trait_target_name`], or `f` for `&f`, which is no operator.
+// Cost: O(n), n = argument length.
+pub fn trait_target_routine(arg: &str) -> String {
+    match arg.trim().strip_prefix('&') {
+        Some(plain) if !plain.starts_with('[') => plain.to_string(),
+        _ => trait_target_name(arg),
+    }
+}
+
 /// The hash an anonymous routine's [`PREC_TRAIT`] custom trait carries, if it
 /// has one (a named routine reads it from its declaration traits in
 /// `registration_sub.rs`).

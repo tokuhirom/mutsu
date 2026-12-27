@@ -312,9 +312,19 @@ impl Parser {
         self.skip_whitespace();
         let body_start = self.pos;
         let mut nested_assertions = 0usize;
+        let mut open_parens = 0usize;
         while let Some(ch) = self.chars.get(self.pos).copied() {
             if crate::regex_qq_atoms::quote_closer(ch).is_some() {
                 self.pos = crate::regex_qq_atoms::quote_end(&self.chars, self.pos)? + 1;
+                continue;
+            }
+            if let Some(len) = crate::regex_code_nested::angle_metachar_len(
+                ch,
+                self.chars[self.pos + 1..].iter().copied(),
+                nested_assertions + 1,
+                &mut open_parens,
+            ) {
+                self.pos += len;
                 continue;
             }
             match ch {

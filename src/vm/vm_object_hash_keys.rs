@@ -77,6 +77,59 @@ impl Interpreter {
         }
     }
 
+    /// Refuse the step `root{key}` of a chained store (`%h<a><b> = 1`) that
+    /// `root` cannot make: the key is not of the hash's key type, or the hash
+    /// has no such entry and its `is default(...)` value takes no subscript.
+    // Cost: O(1) expected for a plain hash; else as `validate_object_hash_index`.
+    pub(super) fn check_chained_hash_step(
+        &mut self,
+        root: &Value,
+        key: &Value,
+        next: &Value,
+        next_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let root = root.deref_container();
+        let ValueView::Hash(map) = root.descalarize().view() else {
+            return Ok(());
+        };
+        if map.key_type.is_some() {
+            if crate::value::shaped_hash::shaped_hash_dims(root.descalarize()).is_some() {
+                // One key of several names a List of entries.
+                return Err(if next_positional {
+                    RuntimeError::assignment_ro_value(Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(Vec::new())),
+                        crate::value::ArrayKind::List,
+                    ))
+                } else {
+                    RuntimeError::new("Type List does not support associative indexing.")
+                });
+            }
+            return self.validate_object_hash_index(&root, key);
+        }
+        if let Some(default) = map.default.as_deref()
+            && matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
+            && !map.contains_key(&key.to_string_value())
+            && !default.is_nil()
+            && !default.is_package_value()
+            && let Some(refusal) =
+                crate::vm::vm_var_assign_index_named::subscript_descent_refusal_at(
+                    default,
+                    next_positional,
+                    None,
+                )
+        {
+            // The default is a list of one item, which has no second one.
+            if next_positional
+                && let ValueView::Int(at) = next.view()
+                && at > 0
+            {
+                return Err(RuntimeError::out_of_range("Index", Value::int(at), "0..0"));
+            }
+            return Err(refusal);
+        }
+        Ok(())
+    }
+
     /// Validate scalar or slice keys without inspecting unrelated hash values.
     // Cost: O(k + n * T), k = constraint length, n = subscript keys,
     // T = key constraint/diagnostic cost.
