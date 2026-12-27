@@ -1178,6 +1178,7 @@ mod loop_param_slots;
 mod method_body_captures;
 mod my_over_our;
 mod pending_dynamics;
+mod phaser_state;
 pub mod readonly_return_params;
 mod redeclared_variable;
 mod routine_block_return;
@@ -7685,6 +7686,7 @@ impl Compiler {
                 if !bare && self.emit_block_placeholder_die(body) {
                     continue;
                 }
+                let body = &self.mark_phaser_state(body, *bare, false);
                 if last_is_enter && i == last_idx {
                     self.compile_phaser_body_value(body, *bare);
                     self.code.emit(OpCode::PushEnterResult);
