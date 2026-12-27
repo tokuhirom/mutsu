@@ -54,7 +54,7 @@ is A.m(|{ v => 1 }), 9, 'a method with |c';
 }
 
 {
-    class B { method s(*%o) { %o<v> = 9 }; method n(:$v is rw) { $v = 9 } }
+    class B { method s(*%o) { %o<v> = 9 }; method n(:$v! is rw) { $v = 9 } }
     my %h = v => 1;
     B.s(|(%h,).head);
     is %h<v>, 9, 'a method with a slurpy hash';
