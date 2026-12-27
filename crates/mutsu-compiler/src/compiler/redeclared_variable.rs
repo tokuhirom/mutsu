@@ -97,9 +97,36 @@ impl Compiler {
                 || !self.my_vars_current_scope.contains(name))
     }
 
+    /// Makes `name` another name of the placeholder parameter it declares
+    /// again, whose own name has a twigil (`@^a`, `$:a`). A plain `$a` after a
+    /// `$^a` is read as the parameter already (`placeholder_name_for`).
+    // Cost: O(n), n = the length of `name`.
+    fn bind_to_placeholder(&mut self, name: &str) {
+        let (sigil, bare) = match name.strip_prefix(['@', '%', '&']) {
+            Some(bare) => (&name[..1], bare),
+            None => ("", name),
+        };
+        let parameter = ["^", ":"]
+            .into_iter()
+            .filter(|twigil| !(sigil.is_empty() && *twigil == "^"))
+            .map(|twigil| format!("{sigil}{twigil}{bare}"))
+            .find(|parameter| self.local_map.contains_key(parameter));
+        if let Some(parameter) = parameter
+            && !self.local_map.contains_key(name)
+        {
+            self.alloc_local(name);
+            self.compile_stmt(&Stmt::Expr(Expr::AssignExpr {
+                name: name.to_string(),
+                expr: Box::new(crate::ast::temporize::variable_expr(&parameter)),
+                is_bind: true,
+            }));
+        }
+    }
+
     /// Compile the declaration `again` as a statement.
     // Cost: O(n), n = AST nodes of the initializer.
     pub(super) fn compile_redeclaration(&mut self, again: Redeclared) {
+        self.bind_to_placeholder(&again.name);
         self.redeclared_params.insert(again.name.clone());
         if let Some(expr) = again.value {
             if self.may_hold_a_list(&again.name) {
@@ -118,6 +145,7 @@ impl Compiler {
     /// Compile the declaration `again` as a term: the variable.
     // Cost: O(n), n = AST nodes of the initializer.
     pub(super) fn compile_redeclaration_term(&mut self, again: Redeclared) {
+        self.bind_to_placeholder(&again.name);
         self.redeclared_params.insert(again.name.clone());
         match again.value {
             Some(expr) if self.may_hold_a_list(&again.name) => {

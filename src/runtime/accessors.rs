@@ -701,6 +701,13 @@ impl Interpreter {
             return Ok(value);
         }
 
+        // `--> int` takes no type object, whose matcher admits one.
+        if matches!(checked.view(), ValueView::Package(_))
+            && super::native_types::is_native_array_element_type(spec)
+        {
+            return Err(self.throw_type_check_return(spec, &checked));
+        }
+
         // Plain type constraint (e.g., Str, Int:D). An imported short name of
         // a parameterized type (`--> Maybe[Int]` with `Definitely::Maybe`
         // exported) is matched under the name it was declared with, which is
@@ -983,9 +990,8 @@ fn display_gist(value: &Value) -> String {
         ValueView::Str(s) => format!("\"{}\"", *s),
         ValueView::Int(i) => i.to_string(),
         ValueView::BigInt(n) => n.to_string(),
-        ValueView::Num(n) => format!("{}", n),
+        ValueView::Num(_) | ValueView::Rat(..) => crate::value::raku_repr::raku_value(value),
         ValueView::Bool(b) => if b { "True" } else { "False" }.to_string(),
-        ValueView::Rat(n, d) => format!("{}", crate::value::rat_to_f64(n, d)),
         ValueView::Nil => "Nil".to_string(),
         _ => value.to_string_value(),
     }

@@ -614,6 +614,7 @@ impl Interpreter {
         }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_match_var_revision(origin);
             compiler.seed_amp_shadowed_calls_from(origin);
             // The `&`-lexicals the block was written under: a closure nested
             // in the recompiled body must still capture a callee named after
@@ -645,10 +646,11 @@ impl Interpreter {
         // A body that declares a lexical type (`my class Inner`) is compiled
         // as that block too: its scope exit takes the type's name out of
         // scope after each call, where the top-level chunk left it bound
-        // in the enclosing scope (#18178).
+        // in the enclosing scope (#18178). So is one with a `$/` of its own.
         let normalized_body =
             if crate::compiler::Compiler::has_block_leave_worthy_phasers(&normalized_body)
                 || crate::compiler::Compiler::stmts_declare_lexical_types(&normalized_body)
+                || compiler.needs_own_match_var(&normalized_body)
             {
                 let (mut stmts, body): (Vec<_>, Vec<_>) =
                     normalized_body.into_iter().partition(|s| {

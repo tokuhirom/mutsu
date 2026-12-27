@@ -122,7 +122,12 @@ impl Compiler {
     // Cost: O(p + n), p = length of the package's name, n = that of `name`.
     pub(super) fn state_var_key(&self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
         match marks.state_site {
-            None => super::compile_session::state_key(&self.current_package, name, offset),
+            None => super::compile_session::state_key(
+                &self.current_package,
+                name,
+                offset,
+                marks.declared_at,
+            ),
             Some(StateSite { id, per_loop, .. }) => {
                 super::compile_session::phaser_state_key(&self.current_package, name, id, per_loop)
             }

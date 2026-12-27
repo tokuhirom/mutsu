@@ -160,6 +160,10 @@ fn plan_scalar_kind_ok(arg: &Value) -> bool {
             // per call like any instance, and no gate reading looks inside
             // it (AttrX::Mooish's `store-with-cb(..., \( :builder ))`).
             | ValueView::Capture { .. }
+            // A code object is keyed by its type (`Sub`, `Block`,
+            // `WhateverCode`), which is all a parameter's check reads of it;
+            // one with a sub-signature (`&f:(Int)`) keeps the general binder.
+            | ValueView::Sub(_)
     )
 }
 
