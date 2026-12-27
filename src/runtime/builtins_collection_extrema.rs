@@ -102,6 +102,9 @@ impl Interpreter {
         if let Some(adverb) = adverb {
             return self.extremum_places_of_list(&filtered_args, false, &adverb);
         }
+        // (A later call of the site on one plain Array skips the way here:
+        // `vm_plain_builtin_call.rs`.)
+        self.caches.native_arm_answered = Some(crate::sym!("min"));
         self.builtin_min_inner(&filtered_args)
             .map(Self::itemize_value)
     }
@@ -166,6 +169,9 @@ impl Interpreter {
         if let Some(adverb) = adverb {
             return self.extremum_places_of_list(&filtered_args, true, &adverb);
         }
+        // (A later call of the site on one plain Array skips the way here:
+        // `vm_plain_builtin_call.rs`.)
+        self.caches.native_arm_answered = Some(crate::sym!("max"));
         self.builtin_max_inner(&filtered_args)
             .map(Self::itemize_value)
     }
