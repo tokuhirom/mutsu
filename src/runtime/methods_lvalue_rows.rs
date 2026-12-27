@@ -57,14 +57,9 @@ impl Interpreter {
                 attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
             let id = handle_id as usize;
-            let new_seps = match call.value.view() {
-                ValueView::Str(s) => vec![s.as_bytes().to_vec()],
-                ValueView::Array(items, ..) => items
-                    .iter()
-                    .map(|v| v.to_string_value().into_bytes())
-                    .collect(),
-                _ => vec![call.value.to_string_value().into_bytes()],
-            };
+            let new_seps = super::handle_io::normalize_line_separators(
+                super::handle_io::parse_nl_in_value(&call.value),
+            );
             self.io.io_handles()
                 .with_mut(id, |state| {
                     state.line_separators = new_seps;

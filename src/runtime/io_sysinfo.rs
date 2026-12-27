@@ -163,7 +163,9 @@ impl Interpreter {
                 attrs.insert("encoding".to_string(), Value::str(enc.to_string()));
             }
             // Store nl-in
-            if state.line_separators.len() == 1 {
+            if let Some(given) = &state.given_nl_in {
+                attrs.insert("nl-in".to_string(), given.clone());
+            } else if state.line_separators.len() == 1 {
                 attrs.insert(
                     "nl-in".to_string(),
                     Value::str(String::from_utf8_lossy(&state.line_separators[0]).to_string()),

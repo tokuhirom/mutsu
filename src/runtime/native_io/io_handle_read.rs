@@ -436,7 +436,10 @@ impl Interpreter {
             }
         } else {
             // Text mode: the rest of the handle, in chunks of `size` chars.
-            let content = self.read_chars_from_handle_value(target_val, None)?;
+            let content = match self.read_encoded_chars(target_val, None)? {
+                Some(content) => content,
+                None => self.read_chars_from_handle_value(target_val, None)?,
+            };
             values = text_portions(&content, size);
         }
 
