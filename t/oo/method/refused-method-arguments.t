@@ -30,7 +30,7 @@ subtest 'an enum value' => {
 }
 
 subtest 'a type object' => {
-    plan 10;
+    plan 11;
     refused 'Int.combinations("l")', /'Cannot convert string to number'/;
     refused 'Str.combinations("l")', /'Cannot convert string to number'/;
     refused 'Int.combinations(*-1)', /'Cannot resolve caller Int(WhateverCode:D: )'/;
@@ -46,6 +46,8 @@ subtest 'a type object' => {
         Bool.match('o');
     }
     is-deeply ($match.defined, $warned), (False, 1), 'a type object is matched as the empty string';
+    my class Named { method Str { 'abc' } }
+    is Named.match('b'), 'b', 'unless its class has a text for it';
 }
 
 subtest 'dates' => {
