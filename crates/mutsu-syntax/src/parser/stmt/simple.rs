@@ -192,8 +192,8 @@ pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     builtin_infix_level, declare_keywords_snapshot, declared_level, declared_loop_label_value,
     declared_word_level_infix, is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence,
-    lookup_prefix_precedence, lookup_user_infix_assoc, register_loop_label, register_op_prec,
-    register_op_precedence, register_user_infix_assoc, register_user_sub,
+    lookup_prefix_precedence, lookup_user_infix_assoc, own_loop_labels, register_loop_label,
+    register_op_prec, register_op_precedence, register_user_infix_assoc, register_user_sub,
     register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
     restore_declare_keywords, set_eval_language_version_preseed,
 };

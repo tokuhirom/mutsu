@@ -258,6 +258,10 @@ impl Ctx {
         {
             return Redeclares::No;
         }
+        // The name of a label (`ast::scope_labels`), which its statement takes.
+        if marks.sigilless_decl && !marks.declared_at.is_some() && matches!(expr, Expr::Host(_)) {
+            return Redeclares::No;
+        }
         let sigilless = marks.term != TermMark::No
             || marks.sigilless_decl
             || *constant == Some(ConstantSigil::Term);

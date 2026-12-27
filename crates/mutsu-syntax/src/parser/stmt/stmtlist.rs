@@ -472,7 +472,7 @@ fn stmt_list_inner(
                 trace::end_of_list(r);
             }
             refuse_second_handler(input, &stmts)?;
-            return Ok((r, with_merged(merged_lexicals, stmts)));
+            return Ok((r, with_labels(with_merged(merged_lexicals, stmts))));
         }
         // No statement starts with another bracket's closer.
         if r.starts_with([')', ']']) {
@@ -503,7 +503,7 @@ fn stmt_list_inner(
                 body.extend(tail_stmts);
             }
             stmts.push(main_sub);
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((tail_rest, with_labels(with_merged(merged_lexicals, stmts))));
         }
         if allow_mainline_capture
             && let Some(after_multi) = keyword("multi", r)
@@ -688,7 +688,7 @@ fn stmt_list_inner(
                 }
                 None => decl,
             });
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((tail_rest, with_labels(with_merged(merged_lexicals, stmts))));
         }
         // Emit source line info for deprecation tracking and error reporting.
         let line = crate::parser::primary::current_line_number(r);
@@ -1102,6 +1102,24 @@ fn with_merged(mut merged: Vec<Stmt>, stmts: Vec<Stmt>) -> Vec<Stmt> {
     }
     merged.extend(stmts);
     merged
+}
+
+/// `stmts`, a list's statements, with the labels of the list's scope ahead of
+/// them when code of the list looks names up at run time (`EVAL 'L.name'`).
+// Cost: O(1) without labels; else O(t + n), t = the buffer's text, n = size of
+// the statements.
+fn with_labels(mut stmts: Vec<Stmt>) -> Vec<Stmt> {
+    let labels = crate::parser::stmt::simple::own_loop_labels();
+    if !labels.is_empty()
+        && crate::parser::primary::source_mentions(&["EVAL", "::(", "throws-like", "eval-"])
+        && crate::ast::scope_labels::looks_names_up(&stmts)
+    {
+        let records = labels
+            .into_iter()
+            .map(|(name, label)| crate::ast::scope_labels::record(name, label));
+        stmts.splice(0..0, records);
+    }
+    stmts
 }
 
 /// Consume zero or more semicolons.

@@ -660,6 +660,10 @@ impl VisitMut for Finalize<'_> {
         {
             *modified.stmt = inner;
         }
+        if let Some(declared) = crate::ast::scope_labels::declaration(stmt) {
+            *stmt = declared;
+            return;
+        }
         // The traits a routine was written with stay in its body (the runtime
         // reads them); they are compiler-inert.
         if matches!(stmt, Stmt::Ast(node) if !matches!(node.as_ref(), ParsedStmt::RoutineTraits(_)))
