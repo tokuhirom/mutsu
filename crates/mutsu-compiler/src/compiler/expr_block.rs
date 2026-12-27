@@ -1834,6 +1834,18 @@ impl Compiler {
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
+                // `(my $x = $_ for LIST)`: the declaration is the enclosing
+                // scope's, the value is the loop's
+                // (`ast::modifier_decl_hoist::around_loop`).
+                if let [
+                    declaration @ Stmt::VarDecl { .. },
+                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
+                ] = inner.as_slice()
+                {
+                    self.compile_stmt(declaration);
+                    self.compile_expr_do_stmt(run);
+                    return;
+                }
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);

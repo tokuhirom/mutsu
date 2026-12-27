@@ -1124,6 +1124,11 @@ pub const NO_LOCAL_SLOT: u32 = u32::MAX;
 /// anything, #13854).
 pub const LEXICAL_STASH_EXPORT_SLOT: i64 = -3;
 
+/// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a variable
+/// the frame declares after the read: the entry's fifth part is the value its
+/// container starts with (#25198).
+pub const LEXICAL_STASH_LATER_SLOT: i64 = -4;
+
 /// Which jump target of an [`OpCode::LoopExitGuard`] to patch.
 #[derive(Debug, Clone, Copy)]
 pub enum LoopExitGuardField {
