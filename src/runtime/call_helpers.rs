@@ -202,6 +202,58 @@ impl Interpreter {
         (args, callsite_line)
     }
 
+    /// The arguments as the core routine `name` reads them: plain values. A call
+    /// whose name the program declared a routine of keeps the `VarRef` tag of a
+    /// variable for that routine's `is rw` parameters, also where the
+    /// declaration is not in scope and the call is the core routine's
+    /// (`{ sub reduce($a, $b) { } }; reduce(&f, @a)`). `None` when no argument
+    /// carries the tag, or `name` is no core routine that takes values.
+    // Cost: O(n), n = arguments.
+    pub(crate) fn args_of_core_routine(name: &str, args: &[Value]) -> Option<Vec<Value>> {
+        let is_tagged = |arg: &Value| match arg.view() {
+            ValueView::Pair(_, value) => value.as_varref().is_some(),
+            _ => arg.as_varref().is_some(),
+        };
+        if !args.iter().any(is_tagged)
+            || name.starts_with("__mutsu_")
+            || !Self::is_builtin_routine_name(name)
+        {
+            return None;
+        }
+        // These two write through the variable's cell.
+        let keeps_cell = matches!(name, "substr-rw" | "subbuf-rw");
+        let value_of = |tagged: &Value| {
+            let value = tagged.unwrap_varref().clone();
+            if keeps_cell { value } else { value.into_deref() }
+        };
+        Some(
+            args.iter()
+                .map(|arg| match arg.view() {
+                    ValueView::Pair(key, value) if value.as_varref().is_some() => {
+                        Value::pair(key.to_string(), value_of(value))
+                    }
+                    _ if arg.as_varref().is_some() => value_of(arg),
+                    _ => arg.clone(),
+                })
+                .collect(),
+        )
+    }
+
+    /// Whether the call of the core name `name` at `site` runs a routine of the
+    /// program, which the core routine's arms leave to the fallback.
+    // Cost: one routine resolution, cached per name and argument types.
+    pub(crate) fn fallback_answers_with_user_routine(
+        &mut self,
+        name: &str,
+        args: &[Value],
+        site: Option<&crate::runtime::call_site::CallSite>,
+    ) -> Result<bool, RuntimeError> {
+        match site {
+            Some(site) => Ok(self.resolve_function_with_alias(name, args, site)?.is_some()),
+            None => Ok(false),
+        }
+    }
+
     pub(crate) fn sanitize_call_args(&self, args: &[Value]) -> (Vec<Value>, Option<i64>) {
         let mut out = Vec::with_capacity(args.len());
         let mut callsite_line = None;

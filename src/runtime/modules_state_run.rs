@@ -126,6 +126,7 @@ mod slang_role_members;
 mod source_code_text;
 pub(super) mod sprintf;
 mod sprintf_coerce;
+mod sprintf_floats_6e;
 mod sprintf_helpers;
 mod sprintf_hexfloat;
 mod sprintf_validate;

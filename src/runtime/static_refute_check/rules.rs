@@ -213,9 +213,10 @@ impl Interpreter {
         if tried != 0 && tried != of_arity.len() {
             return false;
         }
-        // A literal is no container: it refutes an `is rw` parameter, when each
-        // candidate has one.
-        let all_rw = candidates.iter().all(|params| params.iter().any(is_rw));
+        // A literal is no container: a lone one refutes an `is rw` parameter,
+        // when each candidate of its arity has one.
+        let all_rw =
+            args.len() == 1 && of_arity.iter().all(|params| params.iter().any(is_rw));
         of_arity.iter().all(|params| {
             let mut never = false;
             for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {

@@ -10237,6 +10237,11 @@ pub struct CompiledCode {
     /// path alone -- the "Use of uninitialized value $x of type Any in numeric
     /// context" warning names the variable the way rakudo's does (#9359).
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
+    /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
+    /// two native integers, by op index, sorted: one by zero dies at once
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
+    /// when an op made a Failure.
+    pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
     /// [`Self::ops`] and sorted by it. Recorded only when some part is a plain
@@ -11567,6 +11572,7 @@ impl CompiledCode {
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
             numeric_operand_names: Vec::new(),
+            native_divisions: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
             static_info: None,
