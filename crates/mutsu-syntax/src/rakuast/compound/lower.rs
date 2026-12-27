@@ -461,15 +461,39 @@ pub fn written_set_assignment(target: Expr, spelling: &str, source: Expr) -> Exp
 }
 
 /// `TARGET R OP= SOURCE`, kept in its RakuAST shape for the conversion. `op` is the reversed infix (`-`, or `=`).
+/// The operators associate to the left, so `A R+= B R+= C` with a `source` of
+/// `B R+= C` is `(A R+= B) R+= C`.
 // Cost: O(n), n = size of the target and source.
-pub fn written_reverse_assignment(target: Expr, op: &str, source: Expr) -> Expr {
+pub fn written_reverse_assignment(target: Expr, op: &str, source: Expr) -> Result<Expr, PError> {
+    if op == "," {
+        return Err(PError::fatal(
+            "X::Syntax::CannotMeta: Cannot reverse the args of = because list assignment \
+             operators are too fiddly"
+                .to_string(),
+        ));
+    }
+    let source = match source {
+        Expr::Ast(node) => match *node {
+            ParsedExpr::CompoundAssign(chained) if chained.meta == CompoundMeta::Reverse => {
+                let first = written_reverse_assignment(target, op, chained.target)?;
+                return Ok(Expr::Ast(Box::new(ParsedExpr::CompoundAssign(
+                    CompoundAssign {
+                        target: first,
+                        ..chained
+                    },
+                ))));
+            }
+            other => Expr::Ast(Box::new(other)),
+        },
+        other => other,
+    };
     let node = CompoundAssign {
         target,
         op: op.to_string(),
         meta: CompoundMeta::Reverse,
         source,
     };
-    Expr::Ast(Box::new(ParsedExpr::CompoundAssign(node)))
+    Ok(Expr::Ast(Box::new(ParsedExpr::CompoundAssign(node))))
 }
 
 /// `TARGET OP= SOURCE` in expression position: kept in its RakuAST shape

@@ -360,6 +360,7 @@ pub(super) const X_CLASS_ROWS: &str = concat!(
     "X::Syntax::Regex::SolitaryBacktrackControl\tException\tX::Syntax\n",
     "X::Syntax::Regex::SolitaryQuantifier\tException\tX::Syntax\n",
     "X::Syntax::Regex::SpacesInBareRange\tException\tX::Syntax\n",
+    "X::Syntax::Regex::UnrecognizedBoundary\tException\tX::Syntax\n",
     "X::Syntax::Regex::UnrecognizedMetachar\tException\tX::Syntax\n",
     "X::Syntax::Regex::UnrecognizedModifier\tException\tX::Syntax\n",
     "X::Syntax::Regex::Unspace\tException\tX::Syntax\n",

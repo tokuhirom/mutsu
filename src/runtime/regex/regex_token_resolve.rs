@@ -559,7 +559,11 @@ impl Interpreter {
         let literal_matches: Vec<_> = defs
             .iter()
             .filter(|def| {
-                let positional: Vec<_> = def.param_defs.iter().filter(|pd| !pd.named).collect();
+                let positional: Vec<_> = def
+                    .param_defs
+                    .iter()
+                    .filter(|pd| !pd.named && !super::regex_rule_nameds::is_slurpy_hash(pd))
+                    .collect();
                 positional.len() == arg_values.len()
                     && !positional.is_empty()
                     && positional
@@ -673,7 +677,9 @@ impl Interpreter {
         let env = self.env.clone();
         self.run_regex_sub_eval(env, Some(def.package), |interp| {
             let mut out = Vec::new();
-            interp.bind_function_args_values(&def.param_defs, &def.params, arg_values)?;
+            let accepted = super::regex_rule_nameds::accepted_args(&def.param_defs, arg_values);
+            super::regex_rule_nameds::refuse_extra_positionals(&def.param_defs, &accepted)?;
+            interp.bind_function_args_values(&def.param_defs, &def.params, &accepted)?;
             let invocation_id = interp.async_state.take_invocation_id();
             let frame = super::super::RoutineFrame {
                 package: def.package,
@@ -730,9 +736,12 @@ impl Interpreter {
                 let param_names: Vec<String> = def
                     .param_defs
                     .iter()
-                    // A slurpy `*@x` / `*%h` is baked too: its bound array or
-                    // hash is read as `@x` / `%h` (`param_read_at`, #18670).
-                    .filter(|pd| !pd.name.is_empty())
+                    // A slurpy `*@x` is baked too: its bound array is read as
+                    // `@x` (`param_read_at`, #18670). A slurpy hash is in the
+                    // call's window (`slurpy_hash_binding`).
+                    .filter(|pd| {
+                        !pd.name.is_empty() && !super::regex_rule_nameds::is_slurpy_hash(pd)
+                    })
                     .map(|pd| {
                         pd.name
                             .trim_start_matches([':', '@', '%', '&', '!', '.', '*'])

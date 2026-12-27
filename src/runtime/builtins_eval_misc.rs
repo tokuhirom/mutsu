@@ -686,6 +686,17 @@ impl Interpreter {
                 .enter_eval(depth, unit_sym, package, line, file)
         };
         let saved_unit = std::mem::replace(&mut self.current_unit, unit_sym);
+        // The snippet is written in the revision of the unit its context is of.
+        let context_revision = context_arg
+            .as_ref()
+            .filter(|_| crate::parser::unit_revisions::revisions_mixed())
+            .and_then(crate::runtime::accessors_stash::eval_context_unit)
+            .and_then(crate::parser::unit_revisions::unit_language_revision);
+        let saved_revision = context_revision.map(|revision| {
+            let saved = crate::parser::current_language_version();
+            crate::parser::set_current_language_version(revision.as_str());
+            saved
+        });
         self.env
             .insert("?FILE".to_string(), Value::str(unit_name.clone()));
         // rakudo: a synthesized `EVAL_<N>` is its own `$?FILE`; only an explicit
@@ -848,6 +859,9 @@ impl Interpreter {
         }
         crate::parser::set_parser_source_file(saved_source_file);
         self.current_unit = saved_unit;
+        if let Some(saved) = saved_revision {
+            crate::parser::set_current_language_version(&saved);
+        }
         match saved_env_file {
             Some(prev) => {
                 self.env.insert("?FILE".to_string(), prev);

@@ -295,7 +295,8 @@ impl Interpreter {
             package: Symbol::intern(package),
             name: Symbol::intern(name),
             params: params.to_vec().into(),
-            param_defs: param_defs.to_vec().into(),
+            param_defs: crate::runtime::regex::regex_rule_nameds::with_args_hash(param_defs, body)
+                .into(),
             body: body.to_vec(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,

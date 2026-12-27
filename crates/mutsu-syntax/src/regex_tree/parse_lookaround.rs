@@ -128,23 +128,20 @@ impl Parser {
 
         // `<|w>` is rakudo's spelling of the word boundary `<.wb>`, and the
         // same node in RakuAST.
-        // `<|b>` / `<|c>` / `<|g>` (grapheme and codepoint boundaries) hold
-        // at every position of an NFG string: rakudo models them as
-        // `Assertion::Pass`. `<?|x>` / `<!|x>` wrap either in a lookahead.
-        if (explicit || self.pos == start + 1) && self.chars.get(self.pos) == Some(&'|') {
-            let boundary = match self.chars.get(self.pos + 1) {
-                Some('w') => RegexTree::parse_lookaround_body("<.wb>", self.in_unit_parse)?.body,
-                Some('b' | 'c' | 'g') => RegexNode::AssertionPass,
-                _ => {
+        // `<|c>` (codepoint boundary) holds at every position of an NFG
+        // string, and so does any other name before 6.e: rakudo models them
+        // as `Assertion::Pass`. `<?|x>` / `<!|x>` wrap either in a lookahead.
+        if self.chars.get(self.pos) == Some(&'|') {
+            let name = super::boundary::name_at(&self.chars[self.pos + 1..]);
+            let boundary = match name.map(|end| &self.chars[self.pos + 1..self.pos + 1 + end]) {
+                Some(['w']) => RegexTree::parse_lookaround_body("<.wb>", self.in_unit_parse)?.body,
+                Some(_) => RegexNode::AssertionPass,
+                None => {
                     self.pos = start;
                     return None;
                 }
             };
-            if self.chars.get(self.pos + 2) != Some(&'>') {
-                self.pos = start;
-                return None;
-            }
-            self.pos += 3;
+            self.pos += 2 + name.unwrap_or(0);
             return Some(if explicit {
                 RegexNode::Extension(RegexExtension::Lookahead {
                     negated,

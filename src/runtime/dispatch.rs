@@ -341,11 +341,17 @@ impl Interpreter {
         {
             return Ok(Some(rendered));
         }
+        crate::runtime::regex::regex_rule_nameds::refuse_extra_positionals(
+            &def.param_defs,
+            arg_values,
+        )?;
         let saved_env = self.env.clone();
         // The rule's body is rendered in the scope it was declared in
         // (`regex_token_closure`), wherever the resolution runs from.
         self.install_token_def_capture(def);
         let saved_readonly = self.lexicals.enter_readonly_frame();
+        let arg_values =
+            &*crate::runtime::regex::regex_rule_nameds::accepted_args(&def.param_defs, arg_values);
         let rw_bindings = match self.bind_function_args_values_with_argspec(
             &def.param_defs,
             &def.params,
@@ -403,15 +409,17 @@ impl Interpreter {
         let pending_before = self.coherence.pending_local_updates.len();
         // Apply <sym> instantiation for proto token :sym<> variants
         let instantiate_sym = |pat: &str| -> String { Self::instantiate_token_pattern(def, pat) };
-        // A slurpy `*@x` / `*%h` read by a `{ ... }` or `<?{ ... }>` block of
+        // A slurpy `*@x` read by a `{ ... }` or `<?{ ... }>` block of
         // the body: the block runs in the caller's env at match time, where
         // the binding is gone, so its value is baked in as the subrule-call
         // path does (`resolve_one_token_pattern_with_args`). A wrapped token's
-        // `callsame` renders it here (Regex::FuzzyToken's `*@words`).
+        // `callsame` renders it here (Regex::FuzzyToken's `*@words`). A slurpy
+        // hash is in the call's window instead.
         let slurpy_names: Vec<String> = def
             .param_defs
             .iter()
             .filter(|pd| pd.slurpy && !pd.name.is_empty())
+            .filter(|pd| !crate::runtime::regex::regex_rule_nameds::is_slurpy_hash(pd))
             .map(|pd| {
                 pd.name
                     .trim_start_matches([':', '@', '%', '&', '!', '.', '*'])
