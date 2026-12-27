@@ -108,9 +108,9 @@ mod light_list_items;
 #[doc(hidden)]
 pub mod local_read_names;
 #[doc(hidden)]
-pub mod loop_depth;
-#[doc(hidden)]
 pub mod long_run;
+#[doc(hidden)]
+pub mod loop_depth;
 #[doc(hidden)]
 pub mod map_grep_plan_data;
 #[doc(hidden)]
