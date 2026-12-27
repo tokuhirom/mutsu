@@ -198,7 +198,19 @@ pub(super) fn plain_builtin_answer(
     name: Symbol,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    plain_builtin_takes(name, args).then(|| crate::builtins::native_function(name, args))?
+    if !plain_builtin_takes(name, args) {
+        return None;
+    }
+    // The pure `join` takes one list; plain scalars need no more of
+    // `builtin_join` than its last step.
+    if let [separator, items @ ..] = args
+        && items.len() > 1
+        && name == crate::sym!("join")
+    {
+        let joined = crate::builtins::join_flat(&separator.to_string_value(), items)?;
+        return Some(joined.map(Value::str));
+    }
+    crate::builtins::native_function(name, args)
 }
 
 /// `.defined` of `v` when its kind alone answers it: a code object, a plain
