@@ -282,6 +282,7 @@ pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)
             label: None,
             collect: false,
             isolate_topic: false,
+            ..
         } if body.state_locals.is_empty()
             && *cond_end as usize > at + 1
             && body_end > cond_end

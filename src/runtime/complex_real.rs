@@ -19,6 +19,12 @@ pub(crate) fn not_real_failure(re: f64, im: f64, source: &Value) -> Value {
     failure_of(complex_not_real_exception(re, im, "Real", source))
 }
 
+/// What `<=>` answers for a `Complex` whose imaginary part counts.
+// Cost: O(1).
+pub(crate) fn not_orderable_failure() -> Value {
+    failure_of(crate::builtins::methods_0arg::complex_not_orderable_error().exception_value())
+}
+
 impl Interpreter {
     /// `(re + im·i).METHOD(args)` for a `Complex` receiver `target`, `METHOD`
     /// one of `Int`/`UInt`/`Num`/`Rat`/`FatRat`/`Real`; `args` is empty, or the

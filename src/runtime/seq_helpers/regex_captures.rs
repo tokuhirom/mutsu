@@ -396,6 +396,10 @@ impl Interpreter {
                     )
                 },
             );
+            let value = crate::runtime::regex::regex_rule_nameds::with_empty_slurpy_hash(
+                &def.param_defs,
+                value,
+            );
             // The declaration's parameters ride on the captured value, which
             // a call outliving the declaring scope binds (a module's
             // exported `my token fuzzy(*@words)`).

@@ -783,6 +783,7 @@ impl Compiler {
                             &self.current_package,
                             name,
                             self.code.ops.len(),
+                            marks.declared_at,
                         );
                         let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                         Some((guard_idx, key_sym))
@@ -834,7 +835,12 @@ impl Compiler {
                         self.code.ops[guard_idx] = OpCode::StateVarInitGuard(key_sym, ip as u32);
                         key_sym
                     } else {
-                        super::compile_session::state_key(&self.current_package, name, ip)
+                        super::compile_session::state_key(
+                            &self.current_package,
+                            name,
+                            ip,
+                            marks.declared_at,
+                        )
                     };
                     self.code.state_locals.push((slot as usize, key_sym));
                     self.code.emit(OpCode::StateVarInit(slot, key_sym));
@@ -1658,9 +1664,11 @@ impl Compiler {
                 body,
                 label,
                 is_until,
+                is_statement_modifier,
                 ..
             } => {
-                self.compile_do_while_expr(cond, body, label, *is_until);
+                let modifier = *is_statement_modifier;
+                self.compile_do_while_expr(cond, body, label, *is_until, modifier);
             }
             Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }

@@ -235,6 +235,11 @@ impl Compiler {
             }
         }
         if matches!(op, TokenKind::Ident(name) if name == "xx")
+            && let Some(left) = self.lift_thunk_state(left)
+        {
+            return self.compile_expr_binary(expr, &left, op, right);
+        }
+        if matches!(op, TokenKind::Ident(name) if name == "xx")
             && let Expr::Literal(n_lit) = right
             && let crate::ast::LitView::Int(n) = n_lit.view()
             && let Expr::Call { name, .. } = left
@@ -439,7 +444,7 @@ impl Compiler {
                 return;
             }
             TokenKind::OrElse => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
+                let calls_rhs = Self::andthen_rhs_is_code_literal(right);
                 self.compile_expr(left);
                 self.code.emit(OpCode::SaveTopic);
                 self.code.emit(OpCode::Dup);
@@ -454,7 +459,7 @@ impl Compiler {
                 return;
             }
             TokenKind::AndThen => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
+                let calls_rhs = Self::andthen_rhs_is_code_literal(right);
                 self.compile_expr(left);
                 self.code.emit(OpCode::SaveTopic);
                 self.code.emit(OpCode::Dup);
@@ -659,7 +664,14 @@ impl Compiler {
 
         // Whether the Pair's value is the container `right` names. Not when the
         // reader of the Pair copies the value (`copied_pairs`).
-        let takes_container = matches!(op, TokenKind::FatArrow) && !self.copied_pairs;
+        // An operator call passes a native variable by its value (`7 => $int`);
+        // an identifier key makes a Pair term, which refers to it.
+        let passes_native = !mint_named_pair
+            && !Self::is_literal_angle_key(left)
+            && self.stored_native_kind(right).is_some();
+        let takes_container = matches!(op, TokenKind::FatArrow)
+            && !self.copied_pairs
+            && (!passes_native || matches!(right, Expr::Grouped(_)));
         // `key => ($x)` is `key => $x`.
         let right = if takes_container {
             Self::ungrouped_variable(right)

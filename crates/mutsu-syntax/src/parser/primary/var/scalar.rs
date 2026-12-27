@@ -208,6 +208,9 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     }
     // Handle $(stmt; expr) — statement block in scalar context
     // Try to parse as a statement list first (for cases like `$(let $a = 23; $a)`)
+    if let Some(read) = crate::parser::primary::container::item_of_the_match(input) {
+        return Ok(read);
+    }
     if let Some(inner) = input.strip_prefix('(') {
         // Handle $(;) — semicolons only inside $() produce an empty itemized list
         {

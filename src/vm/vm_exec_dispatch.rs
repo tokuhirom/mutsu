@@ -4811,6 +4811,10 @@ impl Interpreter {
                     _ => val,
                 };
                 let list_val = match val.view() {
+                    // A gather runs at the first read of its List.
+                    ValueView::Seq(body) if body.is_gather_source() => {
+                        self.try_compiled_method_or_interpret(val.clone(), "List", vec![])?
+                    }
                     // Explicit Arrays ([1,2,3]) are preserved as-is.
                     ValueView::Array(_, kind) if kind.is_real_array() => val,
                     // Comma lists and other non-real arrays become Lists.
@@ -6746,6 +6750,7 @@ impl Interpreter {
                 label,
                 collect,
                 isolate_topic,
+                fresh_state,
             } => {
                 self.sync_source_line(code, *ip);
                 let spec = vm_control_ops::WhileLoopSpec {
@@ -6754,6 +6759,7 @@ impl Interpreter {
                     label: label.clone(),
                     collect: *collect,
                     isolate_topic: *isolate_topic,
+                    fresh_state: *fresh_state,
                 };
                 self.exec_while_loop_op(code, &spec, ip, compiled_fns)?;
             }

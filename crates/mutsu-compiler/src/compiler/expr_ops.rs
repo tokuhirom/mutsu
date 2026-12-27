@@ -731,7 +731,7 @@ impl Compiler {
                 (left, right)
             };
 
-            if base == "andthen" && reversed {
+            if base == "andthen" && reversed && !Self::andthen_rhs_is_code_literal(eval_right) {
                 let thunked = Expr::AnonSub {
                     body: vec![Stmt::Expr(eval_right.clone())],
                     is_rw: false,
@@ -1175,6 +1175,7 @@ impl Compiler {
                 &self.current_package,
                 &state_name,
                 self.code.ops.len(),
+                crate::ast::var_marks::DeclSite::default(),
             );
             self.code.state_locals.push((state_slot as usize, key));
             self.code.emit(OpCode::StateVarInit(state_slot, key));

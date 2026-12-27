@@ -1279,7 +1279,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.double_slurpy = double_slurpy;
         p.onearg = onearg;
         p.type_constraint = type_constraint;
-        p.code_signature = Some((sig_params, sig_ret));
+        p.code_signature = (!named).then_some((sig_params, sig_ret));
         p.required = required;
         p.optional_marker = opt_marker;
 
@@ -1424,7 +1424,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, (sig_params, sig_ret)) = super::super::sub::parse_param_list_with_return(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
-        code_sig = Some((sig_params, sig_ret));
+        // As in Rakudo, the signature behind a named parameter constrains
+        // nothing: `:&c:(Int)` is `:&c`.
+        if !named {
+            code_sig = Some((sig_params, sig_ret));
+        }
         r
     } else {
         rest

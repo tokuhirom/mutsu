@@ -42,7 +42,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         let cond_start = *ip + 1;
         let body_start = spec.cond_end as usize;
         let step_begin = spec.step_start as usize;
@@ -93,9 +94,10 @@ impl Interpreter {
             }
         } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
-            // the condition, body or step re-initialize (fresh block clone per
-            // statement execution — see `reset_state_locals_in_range`).
-            self.reset_state_locals_in_range(code, cond_start, loop_end);
+            // the body re-initialize (fresh block clone per statement
+            // execution — see `reset_state_locals_in_range`). Those of the
+            // condition and step belong to the block around the loop.
+            self.reset_state_locals_in_range(code, body_start, step_begin);
         }
 
         // Track loop-body declarations for per-iteration closure capture
@@ -455,7 +457,7 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(label);
         let body_start = *ip + 1;
         let cond_start = cond_end as usize;
         let loop_end = body_end as usize;
@@ -465,7 +467,7 @@ impl Interpreter {
         let stack_base = self.stack.len();
 
         // Fresh entry to the loop statement: state variables declared in the
-        // body or condition re-initialize (fresh block clone per statement
+        // body re-initialize (fresh block clone per statement
         // execution — see `reset_state_locals_in_range`). Skipped while a
         // gather-coroutine resume marker is pending (the re-entry continues
         // the same statement execution).
@@ -506,7 +508,7 @@ impl Interpreter {
                 first = body_entry.is_some();
             }
         } else if code.has_block_state() {
-            self.reset_state_locals_in_range(code, body_start, loop_end);
+            self.reset_state_locals_in_range(code, body_start, cond_start);
         }
 
         // Track loop-body declarations for per-iteration closure capture
