@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 12;
 
 subtest 'an attribute that a class and its parent declare is one of each', {
     class B1 { has $.a = "ba"; submethod BUILD { }; method of-parent { $!a } }
@@ -18,6 +18,22 @@ subtest 'an attribute that a class and its parent declare is one of each', {
     $c = C2.new(a => 5);
     is $c.a, "5?", 'the accessor of the parent reads its own';
     is $c.of-child, 2, 'the private one of the child is left alone';
+}
+
+subtest 'the same through bless and a POPULATE of the class', {
+    class B5 { has $.a = "b"; method of-parent { $!a } }
+    class C5 is B5 { has $.a = "c" }
+    is (.a, .of-parent).join(" "), "c b", 'bless without arguments' given C5.bless;
+    my $same;
+    class D5 is B5 {
+        has $.a = "c";
+        method POPULATE(|) { my $r = callsame; $same = $r === self; $r }
+    }
+    is (.a, .of-parent).join(" "), "c b", 'Mu.POPULATE builds both' given D5.new;
+    ok $same, 'in the object it was called on';
+    class E5 is B5 { has $.a = "c"; method POPULATE(|) { $!a = 7; callsame } }
+    is (.a, .of-parent).join(" "), "7 b", 'a value the object has already stays' given E5.new;
+    is (.a, .of-parent).join(" "), "5 5", 'an argument replaces it' given E5.new(a => 5);
 }
 
 subtest 'the metaobjects of both', {

@@ -29,10 +29,15 @@ impl Interpreter {
             || plan.has_container_defaults
             || plan.boxing_base.is_some()
             || plan.has_subset_attr
-            || plan.user_buildall.is_some()
+            || plan.user_populate
             || !plan.attr_is_types.is_empty()
             || plan.attr_binds.iter().any(|&b| b)
         {
+            return false;
+        }
+        // A parent's own copy of an attribute is not a slot of the layout
+        // (`ctor_by_layer.rs` builds such a class).
+        if !self.per_class_attrs_shared(cn).is_empty() {
             return false;
         }
         if plan.class_attrs.iter().any(|a| {

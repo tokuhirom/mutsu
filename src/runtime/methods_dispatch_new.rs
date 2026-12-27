@@ -230,19 +230,21 @@ impl Interpreter {
         target: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        self.dispatch_bless_with(target, args, true)
+        self.dispatch_bless_with(target, args, None)
     }
 
-    /// [`Self::dispatch_bless`] without running a user `BUILDALL`/`POPULATE`
-    /// on the result: the build `Mu.BUILDALL` itself performs, which a user
-    /// `BUILDALL` reaches through `callsame`.
+    /// The build `Mu.POPULATE` performs: [`Self::dispatch_bless`] into the
+    /// already allocated `object`, whose user `POPULATE` is the caller or
+    /// absent. An attribute the object already holds a value for is left alone
+    /// when `args` do not name it, as `nqp::attrinited` decides in Rakudo.
     // Cost: as `dispatch_bless`.
-    pub(crate) fn dispatch_bless_without_user_buildall(
+    pub(crate) fn populate_object(
         &mut self,
-        target: &Value,
+        class_name: Symbol,
+        object: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        self.dispatch_bless_with(target, args, false)
+        self.dispatch_bless_with(&Value::package(class_name), args, Some(object))
     }
 
     // Cost: as `dispatch_bless`.
@@ -250,7 +252,7 @@ impl Interpreter {
         &mut self,
         target: &Value,
         args: Vec<Value>,
-        user_hook: bool,
+        into: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         // An `is repr<Uninstantiable>` type has no instances.
         if let ValueView::Package(name) = target.view()
@@ -266,7 +268,7 @@ impl Interpreter {
             ));
         }
         let match_args = self.match_class_args(target, &args);
-        let mut instance = self.dispatch_bless_unallocated(target, args, user_hook)?;
+        let mut instance = self.dispatch_bless_unallocated(target, args, into)?;
         // `self.bless` inside a role's method, called on the role's type
         // object: the pun class already exists (the method call made it), so
         // the pun branch below is skipped and the instance is a bare class
@@ -299,7 +301,7 @@ impl Interpreter {
         &mut self,
         target: &Value,
         args: Vec<Value>,
-        user_hook: bool,
+        into: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         crate::alloc_scope!("bless");
         // self.bless(:attr1($val1), :attr2($val2), ...)
@@ -311,7 +313,7 @@ impl Interpreter {
             // object (`(Color but CSS::Units[...]).new(...)`): bless the base
             // class, then compose the mixed-in roles, as `.new` does.
             ValueView::Mixin(inner, mixins) if matches!(inner.view(), ValueView::Package(_)) => {
-                let base_instance = self.dispatch_bless_unallocated(inner.as_ref(), args, user_hook)?;
+                let base_instance = self.dispatch_bless_unallocated(inner.as_ref(), args, into)?;
                 return self.compose_mixin_type_roles(base_instance, mixins);
             }
             // `self.bless` on an object that carries roles (a role pun's
@@ -324,7 +326,7 @@ impl Interpreter {
                     ValueView::Instance { class_name, .. } => Value::package(class_name),
                     _ => inner.as_ref().clone(),
                 };
-                let base_instance = self.dispatch_bless_unallocated(&base_type, args, user_hook)?;
+                let base_instance = self.dispatch_bless_unallocated(&base_type, args, into)?;
                 return self.compose_mixin_type_roles(base_instance, mixins);
             }
             // `self.bless` inside a role's own `method new`, called on a
@@ -340,7 +342,7 @@ impl Interpreter {
                     return self.dispatch_bless_unallocated(
                         &Value::package(Symbol::intern(&punned)),
                         args,
-                        user_hook,
+                        into,
                     );
                 }
                 return Err(RuntimeError::new(
@@ -376,7 +378,7 @@ impl Interpreter {
                     return self.dispatch_bless_unallocated(
                         &Value::package(Symbol::intern(&pun)),
                         args,
-                        user_hook,
+                        into,
                     );
                 }
                 // The pun is withdrawn after the bless and the instance marked
@@ -386,7 +388,7 @@ impl Interpreter {
                 // calling `self.bless` on `Heap` made every later
                 // `Heap[-*].new` run with the default comparator.
                 self.ensure_role_punned_to_class(&cn)?;
-                let constructed = self.dispatch_bless_unallocated(target, args, user_hook);
+                let constructed = self.dispatch_bless_unallocated(target, args, into);
                 self.withdraw_role_pun(&cn);
                 return Ok(self.types.mark_punned_role_instance(
                     class_name,
@@ -400,15 +402,20 @@ impl Interpreter {
         // (shape-only data, invalidated with the dispatch caches) instead of
         // being re-collected on every bless.
         let plan = self.native_ctor_plan(class_name);
+        if into.is_none() && plan.user_populate {
+            return self.build_through_user_populate(class_name, args);
+        }
         // A plain class's construction from these argument keys, planned once
         // (`runtime/ctor_kernel.rs`).
-        if matches!(target.view(), ValueView::Package(_))
+        if into.is_none()
+            && matches!(target.view(), ValueView::Package(_))
             && let Some(result) = self.try_ctor_kernel(class_name, &plan, &args)
         {
             return result;
         }
         if let Some(built) = self.construct_by_layer(
             class_name, &args, super::ctor_phase_plan::ConstructionPhase::BlessBuild,
+            into,
         ) {
             return built;
         }
@@ -419,7 +426,8 @@ impl Interpreter {
             Vec::new();
         // The object under construction, made on the first initializer that can
         // observe `self` (see the default loop below).
-        let mut early_inv: Option<Value> = None;
+        let mut early_inv: Option<Value> = into.cloned();
+        let held = into.and_then(Self::self_instance_attrs).map(|cell| cell.to_map());
         // Resolve every named argument to its declared-attribute index ONCE (a
         // hash lookup each) instead of re-scanning `class_attrs` linearly per
         // argument below, and per `@`/`%` attribute in the seed loop.
@@ -469,13 +477,33 @@ impl Interpreter {
                 attributes.insert(plan.attr_syms[i], value);
             }
         }
-        let user_hook = user_hook && plan.user_buildall.is_some();
+        // What the object to fill holds already, without an argument for it. A
+        // read makes a slot `is_inited` too, so a slot with an initializer
+        // counts only once it differs from its seed.
+        let keeps_held = |i: usize| {
+            held.as_ref().is_some_and(|held| {
+                let sym = plan.attr_syms[i];
+                held.is_inited(sym)
+                    && (plan.class_attrs[i].default.is_none()
+                        || held.get(sym) != plan.create_slots.get(sym))
+            })
+        };
+        for (i, &attr_sym) in plan.attr_syms.iter().enumerate() {
+            if let Some(held) = &held
+                && keeps_held(i)
+                && !attributes.contains_key(attr_sym)
+                && let Some(value) = held.get(attr_sym)
+            {
+                attributes.insert(attr_sym, value.clone());
+            }
+        }
         // Without a BUILD only an argument supplies a required attribute, so the
         // check comes before the initializers and TWEAK, as in `.new`.
-        if !plan.defers_initializers() && !user_hook {
+        if !plan.defers_initializers() {
             for (i, attr) in plan.class_attrs.iter().enumerate() {
                 if let Some(reason) = &attr.is_required
                     && !arg_attr_idx.contains(&Some(i as u32))
+                    && !attributes.contains_key(plan.attr_syms[i])
                 {
                     // An argument that does not fit its attribute comes first.
                     for (arg, idx) in args.iter().zip(&arg_attr_idx) {
@@ -501,7 +529,7 @@ impl Interpreter {
             .zip(plan.attr_syms.iter())
             .enumerate()
         {
-            if provided_attrs[i].is_some() {
+            if provided_attrs[i].is_some() || keeps_held(i) {
                 continue;
             }
             let attr_name = &attr.name;
@@ -997,20 +1025,17 @@ impl Interpreter {
         // Run BUILD/TWEAK submethods in MRO order (base-first). The whole BUILD
         // walk (per-MRO-class registry probes + role-submethod ordering) is
         // skipped when the plan says no class or composed role declares one.
-        let mut build_writes = std::collections::HashSet::new();
         if plan.defers_initializers() {
             crate::alloc_scope!("bless:build-phase");
             self.push_build_write_frame(&inv);
             self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
-            build_writes = self.types.pop_build_write_frame();
+            let build_writes = self.types.pop_build_write_frame();
             // `fail` inside an ancestor's TWEAK: the Failure is the result.
             if let Err(failure) = build_result? {
                 return Ok(failure);
             }
-            if !user_hook {
-                self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
-            }
+            self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
             // Now that BUILD has had its say, apply the initializers it left
             // untouched (raku's order; see runtime/attr_build_defaults.rs).
             if !deferred_defaults.is_empty() {
@@ -1043,14 +1068,6 @@ impl Interpreter {
                 // `fail` inside TWEAK: return the Failure instead of the instance.
                 Err(failure) => return Ok(failure),
             }
-        }
-        // `bless` also runs a user BUILDALL/POPULATE (Rakudo: bless calls
-        // BUILDALL) — see `run_user_buildall_hook` for the semantics.
-        if user_hook {
-            self.run_user_buildall_hook(class_name, &inv, &args)?;
-            // Such a hook may supply a required attribute, so the check waits
-            // for it.
-            self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
         }
         Ok(inv)
     }
@@ -1157,50 +1174,63 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Run a USER-defined `BUILDALL` (or `POPULATE`) method on a freshly
-    /// constructed instance. Rakudo's construction always goes through
-    /// BUILDALL; mutsu builds natively, so a user BUILDALL — most commonly one
-    /// a custom HOW installed via `add_method` (OO::Monitors seeds the monitor
-    /// lock attribute there) — is called after the native build, and its
-    /// `callsame` resolves to the built instance via
-    /// `native_mu_base`.
-    pub(crate) fn run_user_buildall_hook(
+    /// Build an object of `class_sym` through the `POPULATE` its class declares
+    /// (`Mu.bless` is `nqp::create(self).POPULATE(%attrinit)`): the object is
+    /// allocated only, the method gets the named arguments as one hash, and
+    /// what it answers is what the constructor answers. The native build is
+    /// `Mu.POPULATE`, which its `callsame` reaches (`mu_base.rs`).
+    ///
+    /// Positional arguments are what a built-in ancestor's constructor hands
+    /// its own payload in (`class D is Date`); that object is built first, and
+    /// `Mu.POPULATE` answers it as it is.
+    // Cost: O(a + c) excluding the user method, a = arguments and c = class attributes.
+    fn build_through_user_populate(
         &mut self,
-        class_sym: crate::symbol::Symbol,
-        instance: &Value,
-        args: &[Value],
-    ) -> Result<(), RuntimeError> {
-        // The MRO x {BUILDALL, POPULATE} probe this used to run per
-        // construction is pure class shape, so it is precomputed once per class
-        // in the `NativeCtorPlan` (`user_buildall`) next to `has_build` /
-        // `has_tweak`. Answering `None` — the overwhelmingly common case — is
-        // now a cached-plan field read instead of an MRO walk of registry
-        // lookups that interned both the class and the method name at every
-        // level.
-        let Some(method) = self.native_ctor_plan(class_sym).user_buildall
-        else {
-            return Ok(());
-        };
-        // Mark the instance as built, so the hook's `callsame` reaching
-        // `Mu.BUILDALL` hands it back instead of building it again.
-        let cell = Self::self_instance_attrs(instance).map(|c| crate::gc::Gc::as_ptr(&c) as usize);
-        if let Some(addr) = cell {
-            self.types.buildall_hook_cells.push(addr);
+        class_sym: Symbol,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let class = Value::package(class_sym);
+        let object = self.create_instance(class_sym);
+        self.install_cstruct_storage(&object);
+        let mut attrinit = ValueMap::default();
+        for arg in &args {
+            if let ValueView::Pair(key, value) = arg.view() {
+                attrinit.insert(key.to_string(), value.clone());
+            }
         }
-        let result = self.call_method_with_values(instance.clone(), method, args.to_vec());
-        if cell.is_some() {
-            self.types.buildall_hook_cells.pop();
+        let prebuilt = args
+            .iter()
+            .any(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+        if prebuilt {
+            self.dispatch_bless_unallocated(&class, args, Some(&object))?;
+            if let Some(cell) = Self::self_instance_attrs(&object) {
+                self.types
+                    .prebuilt_cells
+                    .push(crate::gc::Gc::as_ptr(&cell) as usize);
+            }
         }
-        result.map(|_| ())
+        // The user method itself, or its proto: `call_method_with_values`
+        // finds `Mu`'s own row first.
+        let init = [Value::hash_bare_values(attrinit)];
+        let answer = self
+            .try_proto_method_body(&object, "POPULATE", &init)
+            .or_else(|| self.try_dispatch_compiled_method_direct(&object, "POPULATE", &init))
+            .unwrap_or_else(|| {
+                self.call_method_with_values(object, "POPULATE", init.to_vec())
+            });
+        if prebuilt {
+            self.types.prebuilt_cells.pop();
+        }
+        answer
     }
 
-    /// Whether `instance` is one whose user `BUILDALL` hook is running after
-    /// the native build (see [`Self::run_user_buildall_hook`]).
-    // Cost: O(d), d = nested user-BUILDALL hooks in flight.
-    pub(crate) fn in_user_buildall_hook(&self, instance: &Value) -> bool {
+    /// Whether `instance` was built before its user `POPULATE` runs (see
+    /// [`Self::build_through_user_populate`]).
+    // Cost: O(d), d = nested user `POPULATE` calls in flight on such objects.
+    pub(crate) fn is_prebuilt(&self, instance: &Value) -> bool {
         Self::self_instance_attrs(instance).is_some_and(|c| {
             let addr = crate::gc::Gc::as_ptr(&c) as usize;
-            self.types.buildall_hook_cells.contains(&addr)
+            self.types.prebuilt_cells.contains(&addr)
         })
     }
 

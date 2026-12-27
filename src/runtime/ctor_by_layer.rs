@@ -34,12 +34,15 @@ struct Construction<'a> {
     args: &'a [Value],
     /// `Build` or `BlessBuild`: how a `fail` in a `BUILD` reaches the caller.
     phase: ConstructionPhase,
+    /// What the object held before, when `Mu.POPULATE` was called on it.
+    held: Option<AttrMap>,
 }
 
 impl Interpreter {
     /// Construct `class` from the named arguments `args` class by class, when
     /// two classes of its MRO declare an attribute of the same name. `phase`
-    /// tells how a `fail` in a `BUILD` reaches the caller. `None` when the class
+    /// tells how a `fail` in a `BUILD` reaches the caller, and `into` is the
+    /// object to fill when it is allocated already. `None` when the class
     /// needs no such care, or has a built-in parent, whose storage the other
     /// constructors set up.
     // Cost: O(1) for a class without such an attribute; otherwise O(m * a) for
@@ -49,6 +52,7 @@ impl Interpreter {
         class: Symbol,
         args: &[Value],
         phase: ConstructionPhase,
+        into: Option<&Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let declared_twice = self.per_class_attrs_shared(class.as_str());
         if declared_twice.is_empty()
@@ -64,7 +68,7 @@ impl Interpreter {
         {
             return None;
         }
-        Some(self.construct_layers(class, args, phase))
+        Some(self.construct_layers(class, args, phase, into))
     }
 
     // Cost: see `construct_by_layer`.
@@ -73,12 +77,13 @@ impl Interpreter {
         class: Symbol,
         args: &[Value],
         phase: ConstructionPhase,
+        into: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
-        let instance = self.create_instance(class);
+        let instance = into.cloned().unwrap_or_else(|| self.create_instance(class));
         let Some(cell) = Self::self_instance_attrs(&instance) else {
             return Ok(instance);
         };
-        let object = Construction { class, instance: instance.clone(), cell, args, phase };
+        let object = Construction { class, instance: instance.clone(), held: into.map(|_| cell.to_map()), cell, args, phase };
         let mro = self.types.class_mro(class.as_str());
         let layers: Vec<Layer> = {
             let registry = self.types.registry();
@@ -103,7 +108,10 @@ impl Interpreter {
                     object.cell.with_map_mut(|map| move_attr(map, bare, own));
                 }
             }
-            if let Err(failure) = self.construct_layer(&object, layer)? {
+            let last = |attr: &ClassAttributeDef| {
+                !layers[i + 1..].iter().any(|l| l.attrs.iter().any(|a| a.name == attr.name))
+            };
+            if let Err(failure) = self.construct_layer(&object, layer, last)? {
                 return Ok(failure);
             }
         }
@@ -124,26 +132,47 @@ impl Interpreter {
                 });
             }
         }
-        self.run_user_buildall_hook(class, &instance, args)?;
         Ok(instance)
     }
 
-    /// Build the attributes that `layer`'s class declares.
+    /// Build the attributes that `layer`'s class declares; `last` tells
+    /// whether no later class declares an attribute's name again.
     // Cost: O(a * n) for a attributes and n named arguments, plus the
     // initializers and submethods.
-    fn construct_layer(&mut self, object: &Construction<'_>, layer: &Layer) -> PhaseResult {
-        let Construction { class, instance, cell, args, .. } = object;
+    fn construct_layer(
+        &mut self,
+        object: &Construction<'_>,
+        layer: &Layer,
+        last: impl Fn(&ClassAttributeDef) -> bool,
+    ) -> PhaseResult {
+        let Construction { class, instance, cell, args, held, .. } = object;
         let name = layer.class.as_str();
         let plan = self.native_ctor_plan(layer.class);
         let constraints = self.attribute_type_constraints_shared(name);
         let mut deferred = Vec::with_capacity(layer.attrs.len());
         let mut container_defaults = Vec::new();
+        let mut kept = Vec::new();
         for attr in &layer.attrs {
             let seed = match &attr.declared_shape {
                 Some(dims) if attr.sigil == '@' => self.shaped_attr_value(name, &attr.name, dims, None)?,
                 _ => self.seed_attr_value(name, &attr.name, attr.sigil, &constraints),
             };
-            cell.insert_seed(super::attribute_storage_key(&layer.attrs, &attr.name, attr.sigil), seed.clone());
+            let key = super::attribute_storage_key(&layer.attrs, &attr.name, attr.sigil);
+            cell.insert_seed(key, seed.clone());
+            // A value the object had already stays. A read makes a slot
+            // `is_inited` too, so one with an initializer counts only once it
+            // differs from its seed.
+            if let Some(held) = held {
+                let own = own_key(layer.class, &attr.name);
+                let from = if held.is_inited(own) || !last(attr) { own } else { key };
+                if held.is_inited(from)
+                    && let Some(value) = held.get(from)
+                    && (attr.default.is_none() || *value != seed)
+                {
+                    cell.with_map_mut(|map| map.insert(key, value.clone()));
+                    kept.push(key);
+                }
+            }
             let mut initializer = DeferredAttrDefault::of(attr, seed, None);
             initializer.build_override = self.types.attribute_build_override(name, &attr.name);
             // An `is default(...)` value belongs to the container: it holds
@@ -164,6 +193,7 @@ impl Interpreter {
             Ok(provided) => written.extend(provided),
             Err(failure) => return Ok(Err(failure)),
         }
+        written.extend(kept);
         for attr in &layer.attrs {
             let key = super::attribute_storage_key(&layer.attrs, &attr.name, attr.sigil);
             if let Some(reason) = &attr.is_required
@@ -219,7 +249,7 @@ impl Interpreter {
         layer: &Layer,
         plan: &NativeCtorPlan,
     ) -> Result<Result<Vec<Symbol>, Value>, RuntimeError> {
-        let Construction { class, instance, cell, args, phase } = object;
+        let Construction { class, instance, cell, args, phase, .. } = object;
         let builds = self.layer_steps(*class, layer.class, *phase);
         if !builds.is_empty() {
             let built = self.run_construction_phase_steps(*class, instance, args, *phase, builds)?;

@@ -26,6 +26,11 @@ impl Interpreter {
         if !matches!(sigil, '@' | '%') {
             return Ok(value);
         }
+        // The rows of a jagged array (`has int @.a[2;*]`) are no elements to
+        // convert; `typed_container_attr` makes them.
+        if crate::value::shaped_array::jagged_array_shape(&value).is_some() {
+            return Ok(value);
+        }
         let converting = self
             .get_attr_type_constraint(class, attr)
             .filter(|constraint| self.types.converts_contents(constraint, sigil))

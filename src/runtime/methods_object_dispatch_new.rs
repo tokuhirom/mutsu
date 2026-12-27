@@ -1606,8 +1606,16 @@ impl Interpreter {
                         *class_name, declared, base, type_args.as_deref(), &args,
                     );
                 }
+                // `Mu.new` is `bless`, which calls the class's own `POPULATE`;
+                // a container's `new` allocates without it.
+                if self.native_ctor_plan(declared).user_populate
+                    && args.iter().all(|a| matches!(a.view(), ValueView::Pair(..)))
+                    && !default_new_accepts_positionals(&self.types.class_mro(class_key))
+                {
+                    return self.dispatch_bless(&Value::package(declared), args);
+                }
                 if let Some(built) = self.construct_by_layer(
-                    declared, &args, super::ctor_phase_plan::ConstructionPhase::Build,
+                    declared, &args, super::ctor_phase_plan::ConstructionPhase::Build, None,
                 ) {
                     return built;
                 }
@@ -2437,16 +2445,6 @@ impl Interpreter {
                 // the live cell and return the SAME instance BUILD/TWEAK saw.
                 inv_cell.commit_attrs(attrs);
                 let instance = inv;
-                // A user BUILDALL/POPULATE (typically installed through a
-                // custom HOW's `add_method` — OO::Monitors seeds the monitor
-                // lock there) runs after the native build; its `callsame`
-                // resolves to the already-built instance as the base
-                // candidate (`native_mu_base`).
-                // TODO: Rakudo's BUILDALL *replaces* the build plan (a user
-                // BUILDALL that never calls back skips attribute
-                // initialization entirely); running it post-build is an
-                // additive approximation.
-                self.run_user_buildall_hook(crate::symbol::Symbol::intern(class_key), &instance, &args)?;
                 return Ok(instance);
             }
         }

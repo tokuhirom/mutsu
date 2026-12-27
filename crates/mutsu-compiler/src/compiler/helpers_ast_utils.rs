@@ -37,6 +37,8 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             // `BindGroup` when it binds a container) with no lexical scope of
             // its own.
             Stmt::TermDeclGroup(inner) => self.visit_stmts(inner),
+            // `my (\a, \b) := (1, 2)`: one step for each name.
+            Stmt::DestructureGroup(inner) => self.visit_stmts(inner),
             Stmt::BindGroup(inner)
                 if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
             {
@@ -618,7 +620,7 @@ impl Compiler {
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
             if let Some(key) = Self::sub_decl_site_key(decl) {
-                self.hoisted_sub_plans.push((name, key, idx));
+                self.hoisted_sub_plans.push((name, key, idx, false));
             }
         }
     }
@@ -1040,7 +1042,7 @@ impl Compiler {
         if let Stmt::SubDecl { name, .. } = stmt
             && let Some(key) = Self::sub_decl_site_key(stmt)
         {
-            self.hoisted_sub_plans.push((*name, key, idx));
+            self.hoisted_sub_plans.push((*name, key, idx, true));
         }
     }
 
