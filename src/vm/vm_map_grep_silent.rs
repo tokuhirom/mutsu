@@ -119,6 +119,7 @@ fn silent_op(op: &OpCode) -> bool {
             | OpCode::ContainerizePair
             | OpCode::WrapVarRef { .. }
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::Decont
             | OpCode::Add
             | OpCode::Sub

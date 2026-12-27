@@ -62,6 +62,7 @@ impl OpCode {
             | OpCode::Pow
             | OpCode::Negate
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemArgContainer(..)
@@ -290,6 +291,7 @@ impl OpCode {
             | OpCode::MarkReadonlyRwTail
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::ForAccessorItem(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext

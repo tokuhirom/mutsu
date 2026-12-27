@@ -66,7 +66,7 @@ impl RegexParseHost for Interpreter {
     }
 
     fn regex_routine_as_regex_value(&self, value: Value) -> Value {
-        Interpreter::interpolated_regex_value(self, value)
+        Interpreter::asserted_regex_value(self, value)
     }
 
     fn listed_regex_value(&self, value: Value) -> Value {

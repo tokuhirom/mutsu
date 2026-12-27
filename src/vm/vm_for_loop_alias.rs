@@ -448,6 +448,7 @@ impl Interpreter {
     /// same container costs nothing after the first pass.
     pub(super) fn for_element_alias(
         &mut self,
+        code: &CompiledCode,
         plan: &ForElementAlias,
         idx: usize,
     ) -> Option<Value> {
@@ -464,7 +465,14 @@ impl Interpreter {
                 Some(name_element_owner(arr.array_slot_ref(idx, true)?, source))
             }
             ForElementAlias::ArrayValue(arr) => Self::for_alias_array_element(arr, idx),
-            ForElementAlias::ScalarVar(source, slot) => self.scalar_var_container(source, *slot),
+            ForElementAlias::ScalarVar(source, slot) => {
+                // The frame's slot of `$!s` is a copy: the attribute's Scalar
+                // is on `self` (#24488).
+                if let Some(attr) = source.strip_prefix('!') {
+                    return self.try_promote_attr_container_named(code, attr);
+                }
+                self.scalar_var_container(source, *slot)
+            }
             ForElementAlias::HashValue(source, keys) => {
                 let key = keys.get(idx)?;
                 let hash = self.get_env_with_main_alias(source)?.deref_container();

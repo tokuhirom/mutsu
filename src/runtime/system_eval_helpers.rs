@@ -227,6 +227,34 @@ impl Interpreter {
         names
     }
 
+    /// What the operators around an `EVAL` declare about their grouping: those
+    /// of the current package or the mainline, and the imported ones.
+    // Cost: O(r + a), r = registered routines, a = declared associativities.
+    pub(crate) fn caller_operators(&mut self) -> crate::parser::CallerOperators {
+        self.materialize_all_pending();
+        let current = self.current_package_sym();
+        let routines = self.types.routines();
+        let mut found = Vec::new();
+        for def in routines.functions.values_all() {
+            let Some(declared) = &def.op_prec else {
+                continue;
+            };
+            let name = def.name.as_str();
+            let own = def.package == current || crate::qualified::is_global_package(def.package);
+            if own || self.module.imported_operator_names.contains(name) {
+                found.push((def.package == current, name, declared));
+            }
+        }
+        // The last one counts: that of the current package.
+        found.sort_by_key(|(is_current, name, _)| (*is_current, *name));
+        crate::parser::CallerOperators {
+            assoc: self.dispatch.collect_operator_assoc_map(),
+            prec: found
+                .into_iter()
+                .map(|(_, name, declared)| (name.to_string(), declared.clone()))
+                .collect(),
+        }
+    }
 }
 
 impl crate::runtime::dispatch_state::DispatchState {

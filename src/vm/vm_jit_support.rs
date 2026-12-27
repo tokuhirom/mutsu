@@ -228,6 +228,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::ForAccessorItem(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
@@ -251,6 +252,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DeitemizeZen
             | OpCode::Decont
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::DecontListElems
             | OpCode::Index { .. }
             | OpCode::TypeNameSubscript { .. }

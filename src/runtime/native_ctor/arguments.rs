@@ -118,7 +118,7 @@ impl Interpreter {
 
 /// `X::Cannot::New`, for a type that has no `new` of its own to offer.
 // Cost: O(n), n = length of the name.
-pub(super) fn cannot_new(class: crate::symbol::Symbol) -> RuntimeError {
+pub(in crate::runtime) fn cannot_new(class: crate::symbol::Symbol) -> RuntimeError {
     let mut attrs = crate::value::ValueMap::default();
     attrs.insert("class".to_string(), Value::package(class));
     attrs.insert(

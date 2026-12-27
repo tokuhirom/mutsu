@@ -433,25 +433,49 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
 fn group_gist(target: &Value, file: Option<&str>) -> Option<String> {
     let mut parts = crate::value::to_list::value_to_list(&attr(target, "sorrows")?);
     parts.push(attr(target, "panic")?);
-    if attr(target, "worries")
-        .is_some_and(|worries| !crate::value::to_list::value_to_list(&worries).is_empty())
-    {
-        return None;
-    }
+    let worries = attr(target, "worries")
+        .map(|worries| crate::value::to_list::value_to_list(&worries))
+        .unwrap_or_default();
     let mut out = "===SORRY!===".to_string();
     for part in &parts {
-        let part = part.deref_container();
-        let part = match part.view() {
-            ValueView::Mixin(inner, _) => inner.as_ref().clone(),
-            _ => part.clone(),
-        };
-        let text = |name: &str| attr(&part, name).map(|v| v.deref_container().to_string_value());
+        out.push_str(&positioned_part(part, file)?);
+    }
+    if !worries.is_empty() {
+        out.push_str("\nOther potential difficulties:");
+        for worry in &worries {
+            for line in positioned_part(worry, file)?.lines().skip(1) {
+                // The message of a worry keeps its own indentation.
+                out.push_str("\n    ");
+                out.push_str(line.strip_prefix("    ").unwrap_or(line));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// One error or worry of a group, on lines of its own: its message, `at
+/// FILE:LINE` and the excerpt. `None` when it has no position.
+// Cost: O(m), m = chars of the message and the excerpt.
+fn positioned_part(part: &Value, file: Option<&str>) -> Option<String> {
+    let part = part.deref_container();
+    let part = match part.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+        _ => part.clone(),
+    };
+    let text = |name: &str| attr(&part, name).map(|v| v.deref_container().to_string_value());
+    let message = text("message")?;
+    // It names the line of each symbol itself.
+    if class_of(&part) == "X::Undeclared::Symbols" {
+        return Some(format!("\n{message}"));
+    }
+    let mut out = format!(
+        "\n{message}\nat {}:{}",
+        text("filename").as_deref().or(file).unwrap_or_default(),
+        text("line")?
+    );
+    if let Some(pre) = text("pre") {
         out.push_str(&format!(
-            "\n{}\nat {}:{}\n------> {}<HERE>{}",
-            text("message")?,
-            text("filename").as_deref().or(file).unwrap_or_default(),
-            text("line")?,
-            text("pre")?,
+            "\n------> {pre}<HERE>{}",
             text("post").unwrap_or_default()
         ));
     }

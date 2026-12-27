@@ -17,7 +17,9 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // `for $seq { print $_ }` binds the itemized Seq (#24074).
         // `my @b := $obj` holds the item `$obj` is.
         ValueView::Scalar(inner)
-            if inner.is_seq_value() || matches!(inner.view(), ValueView::Instance { .. }) =>
+            if inner.is_seq_value()
+                || inner.is_range()
+                || matches!(inner.view(), ValueView::Instance { .. }) =>
         {
             needs_method_dispatch(inner)
         }
@@ -173,7 +175,10 @@ fn element_needs_method_dispatch_seen(
         ValueView::ValuePair(k, val) => probe(k) || probe(val),
         // A Range element gists its endpoints: an object endpoint
         // (`0..^$real-object`) needs dispatch for it.
-        ValueView::GenericRange { start, end, .. } => probe(start) || probe(end),
+        ValueView::GenericRange { start, end, .. } => {
+            let (start, end) = v.range_shown_ends((start, end));
+            probe(start) || probe(end)
+        }
         // A finite lazy list (`$supply.list`) shows what was pulled.
         ValueView::LazyList(list) => list
             .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)

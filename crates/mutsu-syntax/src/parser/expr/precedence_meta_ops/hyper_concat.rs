@@ -2,15 +2,17 @@ use crate::ast::Expr;
 use crate::parser::expr::operators::{
     enrich_expected_error, parse_pure_concat_op, parse_replication_op,
 };
-use crate::parser::expr::precedence::{redeclared_core_infix, try_custom_infix_word};
+use crate::parser::expr::precedence::{
+    redeclared_core_infix, try_custom_infix_word, with_declared_between,
+};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::PResult;
-use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_CONCAT, PREC_REPLICATION, PREC_STRUCTURAL};
+use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_CONCAT, PREC_REPLICATION};
 
 use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
 use super::hyper_spelling::{parse_hyper_op, parse_hyper_routine_op};
 use super::meta_bracket::block_newline_terminates;
-use super::reverse_assoc::{ReverseLevel, Shifted, reversed_infix};
+use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
 
 /// `TARGET »=» VALUE` as written: kept in its RakuAST shape for the conversion
 /// when the target is a literal list of lvalues, lowered at once otherwise
@@ -147,62 +149,23 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
     Ok((rest, left))
 }
 
-/// `operand`, with every application of a declared infix whose level is above
-/// `min_level` and at most `max_level` taken in: the right side of an operator
-/// they are tighter than.
-// Cost: O(n), n = size of the expression.
-fn with_tighter_infixes(
-    input: &str,
-    min_level: i32,
-    max_level: i32,
-    operand: fn(&str) -> PResult<'_, Expr>,
-) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = operand(input)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        if crate::parser::expr::no_tight_infix_at(r)
-            || block_newline_terminates(input, rest, r, &left)
-        {
-            break;
-        }
-        match try_custom_infix_at_level(r, &mut left, min_level, max_level, operand)? {
-            Some(after) => rest = after,
-            None => break,
-        }
-    }
-    Ok((rest, left))
-}
-
 /// The right side of `~`: a replication, or an infix declared between the two.
 // Cost: O(n), n = size of the expression.
 fn concat_operand(input: &str) -> PResult<'_, Expr> {
-    with_tighter_infixes(input, PREC_CONCAT, PREC_REPLICATION - 1, replication_expr)
+    with_declared_between(input, PREC_CONCAT, PREC_REPLICATION, &replication_expr)
 }
 
 /// The right side of `x`: a sum, or an infix declared between the two.
 // Cost: O(n), n = size of the expression.
 fn replication_operand(input: &str) -> PResult<'_, Expr> {
-    with_tighter_infixes(input, PREC_REPLICATION, PREC_ADDITIVE - 1, additive_expr)
+    with_declared_between(input, PREC_REPLICATION, PREC_ADDITIVE, &additive_expr)
 }
 
 /// String concatenation and function composition: ~, o, and the infixes
-/// declared looser than `~` but tighter than the structural ones.
+/// declared at their level.
 // Cost: O(n), n = size of the expression.
 pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
-    concat_from(input, PREC_STRUCTURAL)
-}
-
-/// A concatenation without the declared infixes looser than `~`: the right
-/// side of one of those.
-// Cost: O(n), n = size of the expression.
-fn pure_concat_expr(input: &str) -> PResult<'_, Expr> {
-    concat_from(input, PREC_CONCAT - 1)
-}
-
-/// A concatenation with the declared infixes above `min_level`.
-// Cost: O(n), n = size of the expression.
-fn concat_from(input: &str, min_level: i32) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = replication_expr(input)?;
+    let (mut rest, mut left) = concat_operand(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -276,22 +239,21 @@ fn concat_from(input: &str, min_level: i32) -> PResult<'_, Expr> {
             rest = r;
             continue;
         }
-        // The declared infixes from just above the structural level to just
-        // below `x`, each with the operand of its own level.
-        type OperandParser = fn(&str) -> PResult<'_, Expr>;
-        let declared: [(i32, i32, OperandParser); 3] = [
-            (min_level, PREC_CONCAT - 1, pure_concat_expr),
-            (PREC_CONCAT - 1, PREC_CONCAT, concat_operand),
-            (PREC_CONCAT, PREC_REPLICATION - 1, replication_expr),
-        ];
-        let mut taken = None;
-        for (above, up_to, operand) in declared {
-            taken = try_custom_infix_at_level(r, &mut left, above, up_to, operand)?;
-            if taken.is_some() {
-                break;
-            }
+        // The infixes declared at this level.
+        if let Some(new_rest) = declared_after(
+            r,
+            &mut left,
+            built_here_before,
+            &mut shifted,
+            ReverseLevel::Concatenation,
+            &concat_operand,
+        )? {
+            rest = new_rest;
+            continue;
         }
-        if let Some(new_rest) = taken {
+        if let Some(new_rest) =
+            try_custom_infix_at_level(r, &mut left, PREC_CONCAT - 1, PREC_CONCAT, concat_operand)?
+        {
             rest = new_rest;
             continue;
         }
@@ -301,7 +263,7 @@ fn concat_from(input: &str, min_level: i32) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::Concatenation,
-            &replication_expr,
+            &concat_operand,
         )? {
             rest = new_rest;
             continue;
@@ -350,7 +312,7 @@ fn concat_from(input: &str, min_level: i32) -> PResult<'_, Expr> {
 /// Replication: x, xx
 /// These bind tighter than ~ (concatenation) but looser than + (additive).
 pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = additive_expr(input)?;
+    let (mut rest, mut left) = replication_operand(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -371,7 +333,7 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::Replication,
-            &additive_expr,
+            &replication_operand,
         )? {
             rest = new_rest;
             continue;
@@ -382,30 +344,31 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
                 &mut left,
                 PREC_REPLICATION - 1,
                 PREC_REPLICATION,
-                &additive_expr,
+                &replication_operand,
             )?
         {
             rest = new_rest;
             continue;
         }
-        // The declared infixes from the level of `x` to just below `+`.
-        let mut taken = try_custom_infix_at_level(
+        // The infixes declared at this level.
+        if let Some(new_rest) = declared_after(
+            r,
+            &mut left,
+            built_here_before,
+            &mut shifted,
+            ReverseLevel::Replication,
+            &replication_operand,
+        )? {
+            rest = new_rest;
+            continue;
+        }
+        if let Some(new_rest) = try_custom_infix_at_level(
             r,
             &mut left,
             PREC_REPLICATION - 1,
             PREC_REPLICATION,
             replication_operand,
-        )?;
-        if taken.is_none() {
-            taken = try_custom_infix_at_level(
-                r,
-                &mut left,
-                PREC_REPLICATION,
-                PREC_ADDITIVE - 1,
-                additive_expr,
-            )?;
-        }
-        if let Some(new_rest) = taken {
+        )? {
             rest = new_rest;
             continue;
         }

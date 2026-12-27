@@ -1163,6 +1163,15 @@ impl Value {
                 if cell.is_readonly() || cell.load().is_readonly_cell())
     }
 
+    /// Whether this is the read-only `Scalar` a routine hands out for a plain
+    /// parameter it returns (`OpCode::ReadonlyParamCell`).
+    // Cost: O(1).
+    pub fn is_parameter_scalar(&self) -> bool {
+        self.is_container_ref()
+            && matches!(self.view(), ValueView::ContainerRef(cell)
+                if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias))
+    }
+
     /// Whether this is a `$`-held (item-view) `Seq` handle (ADR-21448 D1).
     // Cost: O(1).
     pub fn is_item_seq(&self) -> bool {

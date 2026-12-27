@@ -169,7 +169,6 @@ const KNOWN_TYPE_NAMES: &[&str] = &[
     "Thread",
     "ThreadPoolScheduler",
     "Scheduler",
-    "Telemetry",
     // Hyper/Parallel
     "HyperConfiguration",
     "HyperSeq",

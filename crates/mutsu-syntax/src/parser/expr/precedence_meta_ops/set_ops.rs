@@ -195,7 +195,12 @@ pub fn redeclared_infix<'a>(
     if !redeclared_core_infix(r, ops) {
         return Ok(None);
     }
-    let level = crate::parser::stmt::simple::PREC_STRUCTURAL;
+    let Some(level) = ops
+        .first()
+        .and_then(|op| crate::parser::stmt::simple::builtin_infix_level(op))
+    else {
+        return Ok(None);
+    };
     try_custom_infix_word(r, left, level - 1, level, operand)
 }
 

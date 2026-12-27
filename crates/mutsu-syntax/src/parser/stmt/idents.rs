@@ -12,6 +12,7 @@ use super::*;
 // Cost: O(1).
 pub fn ends_word(rest: &str) -> bool {
     !is_ident_char(rest.as_bytes().first().copied())
+        && !rest.starts_with(char::is_alphanumeric)
         && !rest
             .strip_prefix('\'')
             .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))

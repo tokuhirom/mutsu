@@ -1,153 +1,179 @@
 //! A regex whose closing delimiter never arrives (`/abc`, `m{abc`), or arrives
-//! inside of an assertion or a quote that is left open (`/<a/`, `/a'b/`).
+//! inside of an assertion, a group or a quote that is left open (`/<a/`,
+//! `/a'b/`).
 
+use super::open_walk::{Missing, Report, Sorrow, report};
 use super::stray_closer::RegexHome;
 use crate::ast::compile_error::{CompileError, ErrAttr};
 use crate::parser::parse_result::PError;
 use crate::parser::primary::container::fail_goal_error;
 use crate::parser::primary::current_line_number;
 
-/// The complaint of the group; `type_name_place.rs` finds the group by it.
-const SORROW: &str = "Regex not terminated.";
-
-/// What a regex leaves open, at the byte it starts at, and the byte where its
-/// end is missed.
-enum Open {
-    Assertion(usize, usize),
-    Quote(char, usize),
-}
-
 /// rakudo's error for the regex `text` (up to the end of the source) that does
-/// not end: an `X::Comp::FailGoal` for what is left open in it, else an
-/// `X::Comp::Group` with `Regex not terminated.` as its sorrow and the missing
-/// delimiter as its panic.
+/// not end: what [`report`] finds, else an `X::Comp::Group` with `Regex not
+/// terminated.` as its sorrow and the missing delimiter as its panic.
 // Cost: O(n), n = length of `text`.
 pub(super) fn error(text: &str, home: RegexHome) -> PError {
-    let (delimiter, message) = match home {
-        RegexHome::Quote(open, close) => (
-            close,
-            format!(
-                "Couldn't find terminator {close} (corresponding {open} was at line {})",
-                current_line_number(text)
-            ),
-        ),
-        RegexHome::Substitution(close) => (close, format!("Couldn't find terminator {close}")),
-        RegexHome::Slashes | RegexHome::Declaration(..) => (
-            '/',
-            "Unable to parse regex; couldn't find final '/'".to_string(),
-        ),
-    };
-    match left_open(text, delimiter) {
-        Some(Open::Assertion(start, at)) => {
-            return fail_goal_error(
-                "metachar:sym<assert>",
-                "'>'",
-                current_line_number(&text[start..]),
-                Some(&text[at..]),
-            );
-        }
-        Some(Open::Quote(quote, start)) => {
-            let (kind, goal) = match quote {
-                '"' => ("double quotes", "'\"'"),
-                _ => ("single quotes", "\"'\""),
-            };
-            let line = current_line_number(&text[start..]);
-            return fail_goal_error(kind, goal, line, Some(&text[text.len()..]));
-        }
-        None => {}
-    }
-    let of = |class: &str, message: &str| {
-        CompileError::make_exception(
-            class,
-            &[
-                ("message", ErrAttr::str_from(message)),
-                ("payload", ErrAttr::str_from(message)),
-                ("goal", ErrAttr::str(delimiter.to_string())),
-            ],
-        )
-    };
-    let sorrow = CompileError::make_exception(
-        "X::Comp::AdHoc",
-        &[
-            ("message", ErrAttr::str_from(SORROW)),
-            ("payload", ErrAttr::str_from(SORROW)),
-        ],
-    );
-    let panic = of("X::Comp::FailGoal", &message);
-    PError::comp_group_with_panic(sorrow, false, panic, SORROW.to_string())
+    let report = report(text, delimiter(home)).unwrap_or_else(|| Report {
+        sorrows: vec![(Sorrow::Unterminated, text.len())],
+        panic: Some((Missing::Delimiter, text.len())),
+    });
+    reported(text, home, report)
 }
 
-/// The first assertion or quote of the regex `text` that its `delimiter`, or
-/// the end of the text, cuts off. `None` for a regex that only misses its
-/// delimiter, and for one with code in it, whose end only the code's parse
-/// knows.
+/// The error for the regex at the start of `text` whose parse failed at a
+/// character that starts nothing; `None` when that is all there is to say.
 // Cost: O(n), n = length of `text`.
-fn left_open(text: &str, delimiter: char) -> Option<Open> {
-    let mut chars = text.char_indices().peekable();
-    // Where the innermost open assertion starts.
-    let mut assertions: Vec<usize> = Vec::new();
-    while let Some((at, c)) = chars.next() {
-        if c == delimiter && !(delimiter == '>' && !assertions.is_empty()) {
-            return assertions.pop().map(|start| Open::Assertion(start, at));
+pub(super) fn after_metachar(text: &str, home: RegexHome) -> Option<PError> {
+    if matches!(home, RegexHome::Declaration(..)) {
+        return None;
+    }
+    let report = report(text, delimiter(home))?;
+    let (Sorrow::Metachar(_), _) = report.sorrows.first()? else {
+        return None;
+    };
+    (report.panic.is_some() || report.sorrows.len() > 1).then(|| reported(text, home, report))
+}
+
+/// The error for the regex at the start of `text` that has a shape rakudo does
+/// not know (`/<>/`); `None` when the walk finds nothing wrong with it.
+// Cost: O(n), n = length of `text`.
+pub(super) fn refused(text: &str, home: RegexHome) -> Option<PError> {
+    report(text, delimiter(home)).map(|report| reported(text, home, report))
+}
+
+/// The character that ends a regex of `home`.
+// Cost: O(1).
+fn delimiter(home: RegexHome) -> char {
+    match home {
+        RegexHome::Quote(_, close) | RegexHome::Substitution(close) => close,
+        RegexHome::Slashes | RegexHome::Declaration(..) => '/',
+    }
+}
+
+/// `report` as the error of the parse.
+// Cost: O(n), n = length of `text`.
+fn reported(text: &str, home: RegexHome, report: Report) -> PError {
+    let panic = match report.panic {
+        None => None,
+        Some((missing, at)) => {
+            let error = missing_error(text, home, missing, at);
+            if report.sorrows.is_empty() {
+                return error;
+            }
+            error
+                .exception
+                .map(|exception| placed(*exception, text, at))
         }
-        match c {
-            '\\' => {
-                chars.next();
-            }
-            '{' | '#' => return None,
-            '\'' | '"' => loop {
-                match chars.next() {
-                    Some((_, '\\')) => {
-                        chars.next();
-                    }
-                    Some((_, end)) if end == c => break,
-                    Some(_) => {}
-                    None => return Some(Open::Quote(c, at)),
+    };
+    let mut sorrows: Vec<CompileError> = report
+        .sorrows
+        .iter()
+        .map(|&(sorrow, at)| placed(sorrow_error(sorrow), text, at))
+        .collect();
+    if panic.is_none() && sorrows.len() == 1 {
+        let at = report.sorrows[0].1;
+        let mut error = PError::from_typed(sorrows.remove(0));
+        error.remaining_len = Some(text.len() - at);
+        return error;
+    }
+    let message = sorrows
+        .iter()
+        .chain(&panic)
+        .filter_map(|error| error.attr_str("message"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let group = CompileError::make_comp_group(message.clone(), panic, sorrows, Vec::new());
+    PError::fatal_with_exception(message, Box::new(group))
+}
+
+/// The error for what is `missing` at byte `at`.
+// Cost: O(n), n = length of `text`.
+fn missing_error(text: &str, home: RegexHome, missing: Missing, at: usize) -> PError {
+    let line = |start: usize| current_line_number(&text[start..]);
+    let ahead = Some(&text[at..]);
+    match missing {
+        Missing::Assertion(start) => {
+            fail_goal_error("metachar:sym<assert>", "'>'", line(start), ahead)
+        }
+        Missing::Group('(', start) => {
+            fail_goal_error("metachar:sym<( )>", "')'", line(start), ahead)
+        }
+        Missing::Group(_, start) => fail_goal_error("metachar:sym<[ ]>", "']'", line(start), ahead),
+        Missing::Quote('"', start) => fail_goal_error("double quotes", "'\"'", line(start), ahead),
+        Missing::Quote(_, start) => fail_goal_error("single quotes", "\"'\"", line(start), ahead),
+        Missing::Block => typed(
+            "X::Syntax::Missing",
+            &[
+                ("what", ErrAttr::str_from("block")),
+                ("message", ErrAttr::str_from("Missing block")),
+            ],
+            &text[at..],
+        ),
+        Missing::Term => ad_hoc("Missing required term after infix", &text[at..]),
+        Missing::Delimiter => {
+            let message = match home {
+                RegexHome::Quote(open, close) => format!(
+                    "Couldn't find terminator {close} (corresponding {open} was at line {})",
+                    line(0)
+                ),
+                RegexHome::Substitution(close) => format!("Couldn't find terminator {close}"),
+                RegexHome::Slashes | RegexHome::Declaration(..) => {
+                    "Unable to parse regex; couldn't find final '/'".to_string()
                 }
-            },
-            '<' => match chars.peek().map(|&(_, next)| next) {
-                Some('<') => {
-                    chars.next();
-                }
-                Some(next) if next.is_alphabetic() || ".?!&$@:_-+".contains(next) => {
-                    assertions.push(at);
-                }
-                _ => return None,
-            },
-            // A character class in an assertion.
-            '[' if !assertions.is_empty() => loop {
-                match chars.next() {
-                    Some((_, '\\')) => {
-                        chars.next();
-                    }
-                    Some((_, ']')) => break,
-                    Some((_, end)) if end == delimiter => return None,
-                    Some(_) => {}
-                    None => return None,
-                }
-            },
-            // The bracket around the assertion ends.
-            ')' | ']' => {
-                if let Some(start) = assertions.pop()
-                    && !text[start..at].contains('(')
-                {
-                    return Some(Open::Assertion(start, at));
-                }
-            }
-            '>' => {
-                assertions.pop();
-            }
-            // A rule's name ends at a dot: `<a.b`.
-            '.' if let Some(&start) = assertions.last()
-                && text[start + 1..at].starts_with(char::is_alphabetic)
-                && text[start + 1..at]
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) =>
-            {
-                return Some(Open::Assertion(start, at));
-            }
-            _ => {}
+            };
+            ad_hoc(&message, &text[at..])
         }
     }
-    None
+}
+
+/// An `X::Comp::AdHoc` ahead of `rest`.
+// Cost: O(m), m = length of `message`.
+fn ad_hoc(message: &str, rest: &str) -> PError {
+    let attrs = [
+        ("message", ErrAttr::str_from(message)),
+        ("payload", ErrAttr::str_from(message)),
+    ];
+    typed("X::Comp::AdHoc", &attrs, rest)
+}
+
+/// An exception of the class `class` ahead of `rest`.
+// Cost: O(a), a = the attributes.
+fn typed(class: &str, attrs: &[(&str, ErrAttr)], rest: &str) -> PError {
+    let mut error = PError::from_typed(CompileError::make_exception(class, attrs));
+    error.remaining_len = Some(rest.len());
+    error
+}
+
+/// The exception for a sorrow of the walk.
+// Cost: O(1).
+fn sorrow_error(sorrow: Sorrow) -> CompileError {
+    let of = |class: &str, message: &str| {
+        CompileError::make_exception(class, &[("message", ErrAttr::str_from(message))])
+    };
+    match sorrow {
+        Sorrow::Metachar(c) => CompileError::make_exception(
+            "X::Syntax::Regex::UnrecognizedMetachar",
+            &[
+                (
+                    "message",
+                    ErrAttr::str(format!(
+                        "Unrecognized regex metacharacter {c} (must be quoted to match literally)"
+                    )),
+                ),
+                ("metachar", ErrAttr::str(c.to_string())),
+            ],
+        ),
+        Sorrow::Null => of(
+            "X::Syntax::Regex::NullRegex",
+            "Null regex not allowed. Please use .comb if you wanted to produce a\nsequence of characters from a string.",
+        ),
+        Sorrow::Unterminated => of("X::Syntax::Regex::Unterminated", "Regex not terminated."),
+    }
+}
+
+/// `error` with the place `at` in `text` it points at.
+// Cost: O(a), a = the attributes of `error`.
+fn placed(error: CompileError, text: &str, at: usize) -> CompileError {
+    error.ahead_of_end(text.len() - at)
 }
