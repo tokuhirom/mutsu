@@ -621,7 +621,7 @@ impl Interpreter {
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             .count();
-        let best_shape = self.candidate_dispatch_shape(&matches[0], positional_args);
+        let best_shape = self.candidate_dispatch_shape(&matches[0], args, positional_args);
         let tied: Vec<Arc<FunctionDef>> = matches.clone();
         // Compare dispatch shapes as sorted multisets so that candidates with
         // the same set of typed parameters in a different order are still
@@ -634,7 +634,7 @@ impl Interpreter {
                 .iter()
                 .all(|def| !self.candidate_uses_order_sensitive_dispatch(def))
             && tied.iter().all(|def| {
-                let mut shape = self.candidate_dispatch_shape(def, positional_args);
+                let mut shape = self.candidate_dispatch_shape(def, args, positional_args);
                 shape.sort();
                 shape == best_shape_sorted
                     || self.shapes_tie_on_incomparable_types(&shape, &best_shape_sorted)
@@ -763,6 +763,10 @@ impl Interpreter {
             return constraint;
         };
         match arg {
+            // `Int:D()` takes a type object only as what it coerces.
+            Some(value) if target.ends_with(":D") && !crate::runtime::types::value_is_defined(value) => {
+                accepted
+            }
             Some(value) if self.type_hierarchy_distance(target, value) < UNRELATED_DISTANCE => {
                 target
             }

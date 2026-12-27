@@ -1213,7 +1213,14 @@ fn attribute<'a>(
     // the container itself defaults to an empty (defined) Array/Hash, so it needs
     // no initializer. Only scalar-like attributes (`$`, `&`) must be initialized.
     let effective_smiley = type_smiley.as_deref().unwrap_or("_");
-    if effective_smiley == "D"
+    // `Int:D(Str:D)` stores an `Int:D`.
+    let coerces_to_definite = type_constraint.as_deref().filter(|tc| {
+        crate::type_smiley::split_coercion(tc).is_some_and(|(target, source)| {
+            // `Int:D()` is not asked for one, unlike `Int:D(Any:D)`.
+            target.ends_with(":D") && !matches!(source, "" | "Any")
+        })
+    });
+    if (effective_smiley == "D" || coerces_to_definite.is_some())
         && sigil != b'@'
         && sigil != b'%'
         && !has_explicit_default
@@ -1230,7 +1237,9 @@ fn attribute<'a>(
             .is_some_and(crate::parser::stmt::class::role_decl::is_role_type_capture)
     {
         // :D attribute without a default or `is required` → X::Syntax::Variable::MissingInitializer
-        let tc_display = if let Some(ref tc) = type_constraint {
+        let tc_display = if let Some(tc) = coerces_to_definite {
+            crate::type_smiley::name_empty_coercions(tc.to_string())
+        } else if let Some(ref tc) = type_constraint {
             format!("{}:D", tc)
         } else {
             "Any:D".to_string()

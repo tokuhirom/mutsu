@@ -64,6 +64,15 @@ fn wrong_answer_hint(method: &str, answer: &Value) -> String {
     format!("method {method} returned {kind} {ty}")
 }
 
+/// The refusal to coerce the type object `source` into an Int, for the types
+/// whose `Int` needs a value.
+// Cost: O(1).
+pub(super) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
+    matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex").then(|| {
+        RuntimeError::new(format!("Cannot create an Int from a '{source}' type object"))
+    })
+}
+
 /// The refusal to call the type `name` without an argument to coerce.
 // Cost: O(|name|).
 fn no_call_me(name: &str) -> RuntimeError {
@@ -273,11 +282,7 @@ impl Interpreter {
         let source = source.as_str();
         match name {
             "Hash" => Some(Ok(Value::hash(ValueMap::default()))),
-            "Int" if matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex") => {
-                Some(Err(RuntimeError::new(format!(
-                    "Cannot create an Int from a '{source}' type object"
-                ))))
-            }
+            "Int" => no_int_of_type_object(source).map(Err),
             "Uni" => Some(Err(RuntimeError::new(format!(
                 "Cannot unbox a type object ({source}) to int."
             )))),
@@ -381,7 +386,7 @@ impl Interpreter {
             if !declared {
                 continue;
             }
-            match self.call_method_with_values(
+            match self.try_compiled_method_or_interpret(
                 Value::package(Symbol::intern(name)),
                 method,
                 vec![coercee.clone()],

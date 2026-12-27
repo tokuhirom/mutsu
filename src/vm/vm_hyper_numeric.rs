@@ -143,38 +143,53 @@ impl Interpreter {
         dwim_left: bool,
         dwim_right: bool,
     ) -> Option<Value> {
-        let numeric = NumericOp::of(op.as_plain()?)?;
+        NumericOp::of(op.as_plain()?)?;
+        let dwim = (dwim_left, dwim_right);
         let results = with_operand!(left, |ls, l_listy| with_operand!(right, |rs, r_listy| {
-            if !(l_listy || r_listy) || ls.is_empty() || rs.is_empty() {
-                return None;
-            }
-            // The fixed side gives the length; a single number that is fixed
-            // cannot meet a longer list, and a dwimmy side cycles.
-            let len = match (dwim_left, dwim_right) {
-                (false, false) if ls.len() == rs.len() => ls.len(),
-                (false, true) if l_listy || rs.len() == 1 => ls.len(),
-                (true, false) if r_listy || ls.len() == 1 => rs.len(),
-                (true, true) => ls.len().max(rs.len()),
-                _ => return None,
-            };
-            let infix = crate::compiled_operator::infix_names(op.canonical()).infix;
-            if self.plain_infix_override(infix.as_str())
-                || crate::value::container_lock::multi_mutator_threads_live()
-            {
-                return None;
-            }
-            let mut results = Vec::with_capacity(len);
-            for (l, r) in ls.iter().cycle().zip(rs.iter().cycle()).take(len) {
-                // An element some Seq shares (`$s = @a.sort`) sits in its cell.
-                results.push(if l.is_container_ref() || r.is_container_ref() {
-                    numeric.apply(&l.deref_container(), &r.deref_container())?
-                } else {
-                    numeric.apply(l, r)?
-                });
-            }
-            Some(results)
+            self.hyper_numeric_elements(op, (ls, l_listy), (rs, r_listy), dwim)
         }))?;
         Some(self.hyper_list_result(left, right, results))
+    }
+
+    /// The results of `left >>op<< right` over the elements of two operands,
+    /// each with whether it is a list; `None` as [`Self::hyper_numeric_lists`].
+    // Cost: O(n) operator applications, n = elements of the result.
+    pub(super) fn hyper_numeric_elements(
+        &mut self,
+        op: InfixRef<'_>,
+        (ls, l_listy): (&[Value], bool),
+        (rs, r_listy): (&[Value], bool),
+        dwim: (bool, bool),
+    ) -> Option<Vec<Value>> {
+        let numeric = NumericOp::of(op.as_plain()?)?;
+        if !(l_listy || r_listy) || ls.is_empty() || rs.is_empty() {
+            return None;
+        }
+        // The fixed side gives the length; a single number that is fixed
+        // cannot meet a longer list, and a dwimmy side cycles.
+        let len = match dwim {
+            (false, false) if ls.len() == rs.len() => ls.len(),
+            (false, true) if l_listy || rs.len() == 1 => ls.len(),
+            (true, false) if r_listy || ls.len() == 1 => rs.len(),
+            (true, true) => ls.len().max(rs.len()),
+            _ => return None,
+        };
+        let infix = crate::compiled_operator::infix_names(op.canonical()).infix;
+        if self.plain_infix_override(infix.as_str())
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        let mut results = Vec::with_capacity(len);
+        for (l, r) in ls.iter().cycle().zip(rs.iter().cycle()).take(len) {
+            // An element some Seq shares (`$s = @a.sort`) sits in its cell.
+            results.push(if l.is_container_ref() || r.is_container_ref() {
+                numeric.apply(&l.deref_container(), &r.deref_container())?
+            } else {
+                numeric.apply(l, r)?
+            });
+        }
+        Some(results)
     }
 
     /// [`Self::hyper_numeric_lists`] when an operand is itemized or read out

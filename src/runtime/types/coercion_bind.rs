@@ -54,8 +54,9 @@ impl Interpreter {
                 ),
             ));
         }
-        // `Failure.Int` throws, whatever the target is.
-        if let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+        // `Failure.Int` throws, whatever the target is, but `Failure.Bool`.
+        if crate::type_smiley::strip_type_smiley(target) != "Bool"
+            && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
             && !self.matches_coercion_target(target, &value)
         {
             return Err(CoercionBindError::Impossible(error));

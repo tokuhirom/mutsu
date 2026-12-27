@@ -355,7 +355,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !matches!(name.as_str(), "where" | "is")
         {
             // Its own `where` reads it too: `sub c(|c where { c.elems == 2 })`.
-            crate::parser::stmt::simple::register_user_term_symbol(&name);
+            crate::parser::stmt::simple::register_sigilless_variable(&name);
             let mut p = super::helpers::make_param(name);
             p.slurpy = true;
             p.sigilless = true;
@@ -1030,7 +1030,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // From here on the name is a term, whatever quote or keyword it spells:
         // `\m where m > 0`.
         if !name.is_empty() {
-            crate::parser::stmt::simple::register_user_term_symbol(&name);
+            crate::parser::stmt::simple::register_sigilless_variable(&name);
         }
         let (r_after_name_ws, _) = ws(r)?;
         let (r, sigilless_sub_signature) = if r_after_name_ws.starts_with('(') {

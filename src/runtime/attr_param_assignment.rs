@@ -114,7 +114,7 @@ impl Interpreter {
             '&' => Ok(value),
             sigil => {
                 let value = match self.get_attr_type_constraint(class, bare) {
-                    Some(tc) => self.attr_converted_value(&tc, value)?,
+                    Some(tc) => self.attr_converted_value(bare, &tc, value)?,
                     None => value,
                 };
                 if value.is_nil() {

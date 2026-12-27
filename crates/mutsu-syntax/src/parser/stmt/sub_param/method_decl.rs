@@ -213,7 +213,7 @@ fn method_decl_body_with_my(
         super::super::simple::mark_current_scope_self_available();
         for pd in &param_defs {
             if pd.sigilless {
-                super::super::simple::register_user_term_symbol(&pd.name);
+                super::super::simple::register_sigilless_variable(&pd.name);
             }
         }
         // A `&done` / `&emit` parameter shadows the keyword of the same name,
