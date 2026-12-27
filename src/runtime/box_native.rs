@@ -52,6 +52,36 @@ pub(crate) fn native_unbox_target(constraint: &str) -> Option<&'static str> {
     }
 }
 
+/// The refusal of `val` by a parameter of the native type `constraint`, which
+/// unboxes what it is given: a type object has nothing in it, and a value of
+/// another kind does not unbox. `None` for no native type, and for a number or
+/// a string of its kind.
+// Cost: O(n), n = length of the type names.
+pub(crate) fn native_param_refusal(constraint: &str, val: &Value) -> Option<RuntimeError> {
+    let target = native_unbox_target(constraint)?;
+    let val = val.deref_container();
+    if let Some(error) = unbox_type_object_error(&val, target) {
+        return Some(error);
+    }
+    let kind = match target {
+        "a num" => "number",
+        "a str" => "string",
+        "int" => "integer",
+        _ => "unsigned integer",
+    };
+    let of_its_kind = match kind {
+        "number" => val.as_num().is_some(),
+        "string" => matches!(val.view(), ValueView::Str(_)),
+        _ => matches!(val.view(), ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)),
+    };
+    (!of_its_kind).then(|| {
+        RuntimeError::new(format!(
+            "This type cannot unbox to a native {kind}: P6opaque, {}",
+            crate::value::type_name::unbox_debug_name(&val)
+        ))
+    })
+}
+
 impl Interpreter {
 
     /// `nqp::box_{i,n,s,u}($value, $type)` when `$type` is a class that boxes

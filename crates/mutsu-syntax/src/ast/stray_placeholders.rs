@@ -547,6 +547,12 @@ impl StrayFinder {
     // only for the statement a parsed `for` wraps.
     // Cost: O(n), n = size of the statement.
     fn visit_body_stmt(&mut self, stmt: &Stmt) {
+        if let Stmt::Ast(node) = stmt
+            && let ParsedStmt::Modified(m) = node.as_ref()
+            && let Some(body) = m.called_block()
+        {
+            self.note_block(key(&*m.stmt), body);
+        }
         if !super::placeholders::has_block_body(stmt)
             || super::placeholder_kind::placeholder_body_kind(stmt)
                 == super::placeholder_kind::PlaceholderBodyKind::Transparent

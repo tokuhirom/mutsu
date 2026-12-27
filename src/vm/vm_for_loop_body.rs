@@ -731,7 +731,8 @@ impl Interpreter {
             })
             .collect();
         for (name, tc) in &saved_multi_param_types {
-            if tc.is_some() {
+            // An `is copy` parameter has a type of its own by now.
+            if tc.is_some() && !spec.copy_param_types.iter().any(|(copy, _)| copy == name) {
                 self.vm_set_var_type_constraint(name, None);
             }
         }

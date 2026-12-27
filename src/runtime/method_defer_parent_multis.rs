@@ -85,9 +85,44 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The candidates of `front` that bind `args`.
-    // Cost: one signature match per candidate.
+    /// The candidates of `front` that bind `args`. The frame does not hold
+    /// which arguments of the call were native values, so when nobody binds
+    /// them as they are, a native parameter takes a value of its kind.
+    // Cost: at most two signature matches per candidate.
     fn takers_of(
+        &mut self,
+        frame_idx: usize,
+        front: &[(Symbol, std::sync::Arc<MethodDef>)],
+        args: &[Value],
+    ) -> Result<RankedCandidates, RuntimeError> {
+        let takers = self.takers_as_told(frame_idx, front, args)?;
+        if !takers.is_empty()
+            || !front.iter().any(|(_, def)| {
+                resolution_method_rank::has_native_positional_param(&self.types, def)
+            })
+        {
+            return Ok(takers);
+        }
+        let sources = crate::opcode::ArgSourceNames::with_natives(
+            vec![None; args.len()],
+            args.iter()
+                .zip(0..)
+                .filter_map(|(arg, at)| Some((at, native_type_of(arg)?)))
+                .collect(),
+        );
+        let told = self
+            .dispatch
+            .call_arg_sources
+            .replace(std::sync::Arc::new(sources));
+        let takers = self.takers_as_told(frame_idx, front, args);
+        self.dispatch.call_arg_sources = told;
+        takers
+    }
+
+    /// The candidates of `front` that bind `args` with the argument sources
+    /// at hand.
+    // Cost: one signature match per candidate.
+    fn takers_as_told(
         &mut self,
         frame_idx: usize,
         front: &[(Symbol, std::sync::Arc<MethodDef>)],
@@ -169,6 +204,17 @@ impl MethodDispatchFrame {
                     unmatched: false,
                 }),
         );
+    }
+}
+
+/// The native type a plain value unboxes to.
+// Cost: O(1).
+fn native_type_of(value: &Value) -> Option<Symbol> {
+    match value.deref_container().view() {
+        ValueView::Int(_) => Some(crate::sym!("int")),
+        ValueView::Num(_) => Some(crate::sym!("num")),
+        ValueView::Str(_) => Some(crate::sym!("str")),
+        _ => None,
     }
 }
 
