@@ -1,7 +1,7 @@
 //! What a REPL session unit does not see of the program running the session
 //! (#17642).
 //!
-//! A `Perl6::Compiler.eval` session started without an outer context gets a
+//! A `Raku::Compiler.eval` session started without an outer context gets a
 //! fresh `GLOBAL` in rakudo: its first unit's outer scope is the setting, and
 //! the types the running program declared are neither in its lexical chain
 //! nor in its `GLOBAL`. A later unit sees what the earlier units of the
@@ -27,7 +27,7 @@
 //! own (ADR-0047), which the session's later units see as they see any lexical
 //! of an earlier unit, and which leaves the program's type untouched.
 //!
-//! A session's units are the ones `Perl6::Compiler.eval` ran with no outer
+//! A session's units are the ones `Raku::Compiler.eval` ran with no outer
 //! context, the units later run in their contexts, and every `EVAL` nested in
 //! one of those ([`crate::runtime::eval_state::EvalState::unit_in_repl_session`]).
 

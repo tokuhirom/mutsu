@@ -161,7 +161,7 @@ fn routine_has_rw_param(routine: &Value) -> bool {
 /// typed `CArray` roles whose `AT-POS` the read intrinsic stands in for.
 /// Like [`PINNED_NATIVECALL_HASH`](crate::runtime::begin_replay::native_trait::PINNED_NATIVECALL_HASH), the pin is a review: a changed file turns
 /// the intrinsic off until the roles' `AT-POS` is re-read and the pin updated.
-pub(crate) const PINNED_NATIVECALL_TYPES_HASH: u64 = 0xf03f_2caa_dbb4_4062;
+pub(crate) const PINNED_NATIVECALL_TYPES_HASH: u64 = 0xf53f_c50f_f01a_46f6;
 
 /// Whether `path` is the pinned `NativeCall/Types.rakumod`. The last path
 /// asked and its answer are remembered: every typed role's `AT-POS` comes

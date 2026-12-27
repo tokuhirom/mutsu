@@ -29,7 +29,7 @@ pub(crate) fn mu_coercion_no_match_error_named(
     RuntimeError::typed_msg(
         "X::Multi::NoMatch",
         format!(
-            "Cannot resolve caller {method}({type_name}:D: {named}); none of these signatures matches:{}",
+            "Cannot resolve caller {method}({type_name}:D: {named}); none of these signatures match:{}",
             crate::runtime::builtin_method_sigs::candidate_lines("Mu", method),
         ),
     )
