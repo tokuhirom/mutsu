@@ -358,7 +358,7 @@ impl Interpreter {
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg
                     .literal()
-                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value))
+                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value, None))
                 {
                     self.attr_initial_value(class_key, &d.name, d.sigil, lit_val.into_owned())?
                 } else {
@@ -418,7 +418,7 @@ impl Interpreter {
                     .and_then(|attr| {
                         super::attribute_type_constraint(&class_attrs, attr, &attr_type_constraints)
                     });
-                self.checked_attr_initial_value(&d.name, d.sigil, constraint.as_deref(), val)?
+                self.checked_attr_initial_value(class_key, &d.name, d.sigil, constraint.as_deref(), val)?
             };
             // Raku: assigning `Nil` resets a container to its declared type's
             // default — the nominal type object (`Any` when untyped). An
@@ -802,6 +802,11 @@ impl Interpreter {
         // native default-constructor fast path and `dispatch_bless` at once.
         // A default that built its own fresh container owns its `Gc` already,
         // so this is free on the common path (#8150).
+        // `fail` leaves the initializer with its Failure, as it leaves a routine.
+        let result = match result {
+            Err(err) if err.is_fail() => Ok(self.fail_error_to_failure_value(&err)),
+            other => other,
+        };
         result.map(Value::detach_shared_container)
     }
 

@@ -980,10 +980,32 @@ pub(crate) fn attribute_accessor_conflicts(
 
 /// Whether an attribute's initializer that is the literal `value` can be
 /// stored as it is. No literal is a Callable, so that of a `&` attribute takes
-/// the path that evaluates and checks it (#23303).
+/// the path that evaluates and checks it (#23303), and so does one for a `$`
+/// attribute declared with a `constraint` that is not the literal's own type. A
+/// native type converts what it is given anyway.
 // Cost: O(1).
-pub(crate) fn literal_needs_no_type_check(sigil: char, value: &Value) -> bool {
-    sigil != '&' || value.is_nil()
+pub(crate) fn literal_needs_no_type_check(
+    sigil: char,
+    value: &Value,
+    constraint: Option<&str>,
+) -> bool {
+    match sigil {
+        _ if value.is_nil() => true,
+        '&' => false,
+        '$' => constraint.is_none_or(|constraint| {
+            let own_type = match value.view() {
+                ValueView::Int(_) => "Int",
+                ValueView::Str(_) => "Str",
+                ValueView::Bool(_) => "Bool",
+                ValueView::Num(_) => "Num",
+                ValueView::Rat(..) => "Rat",
+                _ => return false,
+            };
+            constraint == own_type
+                || crate::runtime::methods_object::native_scalar_default(constraint).is_some()
+        }),
+        _ => true,
+    }
 }
 
 /// Return the type constraint belonging to one declaration. The historical
