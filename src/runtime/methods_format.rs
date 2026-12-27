@@ -117,6 +117,16 @@ impl Interpreter {
             param_defs.push(positional_param(&pname));
             call_args.push(Expr::Var(pname));
         }
+        // A format that names its arguments leaves the rest unread.
+        if super::sprintf::sprintf_names_arguments(fmt) {
+            params.push("@rest".to_string());
+            param_defs.push(ParamDef {
+                slurpy: true,
+                double_slurpy: true,
+                required: false,
+                ..positional_param("@rest")
+            });
+        }
         let body = vec![Stmt::Expr(Expr::Call {
             name: crate::sym!("sprintf"),
             args: call_args, listop: false,
@@ -140,6 +150,20 @@ impl Interpreter {
         Ok(Value::str(super::sprintf::format_sprintf_args(fmt, args)))
     }
 
+
+    /// The values `iterator` yields, rendered by `fmt` and joined with
+    /// `separator` ([`Self::format_handle_iterator`]).
+    // Cost: O(v * n), v = values, n = length of the format.
+    pub(crate) fn format_iterator(
+        &mut self,
+        fmt: &str,
+        iterator: &Value,
+        separator: &str,
+    ) -> Result<Value, RuntimeError> {
+        let items = super::value_to_list(&self.list_from_iterator("List", iterator)?);
+        let count = super::sprintf::sprintf_directive_count(fmt);
+        self.format_handle_iterator(fmt, count, &items, separator)
+    }
 
     /// `Format.handle-iterator`: render a sequence of values, batching by the
     /// format's directive count and joining with `separator`.
