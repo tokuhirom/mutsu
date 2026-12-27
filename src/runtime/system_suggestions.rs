@@ -213,7 +213,7 @@ impl crate::runtime::type_state::TypeState {
             // Rakudo looks for no name in a lexical package (`my class O`).
             .filter(|name| {
                 name.split_once('\u{0}')
-                    .is_none_or(|(_, member)| !member.contains("::"))
+                    .is_none_or(|(_, member)| !crate::qualified::is_qualified_str(member))
             })
             .map(|name| super::lexical_package_keys::written_package_name(name).into_owned())
             .collect();
