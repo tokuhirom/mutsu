@@ -146,7 +146,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name: &str,
-        body: &crate::opcode::CompiledFunction,
+        body: &crate::compiled_lazy::LazyFn,
     ) {
         let (bucket, own) = {
             let Some((key, cells)) = self.active_unit_lexical_entry() else {
@@ -155,6 +155,9 @@ impl Interpreter {
             if !key.starts_with(crate::runtime::CLASS_CAPTURE_PREFIX) {
                 return;
             }
+            // Read only here: a module's routines are registered outside any
+            // class body, and their bodies stay encoded until called.
+            let body = body.get();
             let held: Vec<(Symbol, &Value)> = body
                 .code
                 .free_var_syms
@@ -184,7 +187,7 @@ impl Interpreter {
                 table.entry(bucket.clone()).or_default().extend(own);
             });
         }
-        self.lexicals.note_bucket_owner(name, &bucket, body);
+        self.lexicals.note_bucket_owner(name, &bucket, body.get());
     }
 
     /// [`Self::capture_declared_class_subs`] for the compiled `body` of one sub.

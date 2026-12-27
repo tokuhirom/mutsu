@@ -198,8 +198,12 @@ impl Interpreter {
             }
             return Ok(Value::truth(all));
         }
-        // A `Blob` is no `Iterable`: the reduction has one value, the Blob.
-        let items = if Self::is_buf_value(&target) {
+        // A `Blob` and a `Capture` are no `Iterable`: the reduction has one
+        // value, the receiver.
+        let items = if Self::is_buf_value(&target)
+            || target.is_match_instance()
+            || matches!(target.view(), ValueView::Capture { .. })
+        {
             vec![target]
         } else {
             self.reduced_items(&callable, &target)
@@ -356,7 +360,9 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let args = self.loop_callback(args);
+        let args = crate::runtime::loop_handler_depth::label_of_method_loop(
+            self.loop_callback(args),
+        );
         let target = mixin_iteration_target(target);
         let target = self.settle_regex_comb_seq(target)?;
         self.validate_map_callable(&args, &target)?;

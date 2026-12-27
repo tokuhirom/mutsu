@@ -209,7 +209,7 @@ impl Interpreter {
                     .unwrap_or_default();
                 return Some(ReactSubscription {
                     receiver: Some(rx),
-                    close_callbacks: extract_supply_on_close_cbs(&(attributes).as_map()),
+                    close_callbacks: extract_supply_on_close_cbs(&root_attrs),
                     last_callbacks: last_cbs,
                     quit_callbacks: quit_cbs,
                     is_lines,

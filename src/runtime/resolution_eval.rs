@@ -953,6 +953,16 @@ impl Interpreter {
             Some(self.env.get("_").cloned())
         };
         let mut result = self.run_compiled_block(&code, &compiled_fns);
+        // An assignment statement leaves nothing on the stack; its value is what
+        // it assigned.
+        if let Ok(value) = &mut result
+            && (value.is_nil()
+                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")))
+            && let Some(Stmt::Assign { name, .. }) = body.last()
+            && let Some(assigned) = self.env.get(name).cloned()
+        {
+            *value = assigned;
+        }
         if is_eval_unit
             && self
                 .types
@@ -1208,8 +1218,9 @@ impl Interpreter {
                 self.sync_state_var(scoped_key, val);
             }
         }
-        let value = self.env().get("_").cloned().unwrap_or(Value::NIL);
-        result.map(|last_value| last_value.unwrap_or(value))
+        // Code that ends in a loop or a `use` has no value; the topic around it
+        // is none of its own.
+        result.map(|last_value| last_value.unwrap_or(Value::NIL))
     }
 
 }

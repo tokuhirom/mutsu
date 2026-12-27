@@ -202,7 +202,7 @@ impl Interpreter {
             Ok(listener) => listener,
             Err(err) => {
                 let text = match err {
-                    crate::runtime::tcp_core::TcpBindError::Resolve => "no address".to_string(),
+                    crate::runtime::tcp_core::TcpBindError::Resolve(_) => "no address".to_string(),
                     crate::runtime::tcp_core::TcpBindError::Io(e) => {
                         crate::runtime::native_io::fs_errors::libuv_text(&e)
                     }

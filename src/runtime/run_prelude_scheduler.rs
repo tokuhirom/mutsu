@@ -23,12 +23,13 @@ role GLOBAL::Scheduler {
 }
 "#;
 
-/// Prepend [`SCHEDULER_ROLE_PRELUDE`] to a unit that composes `Scheduler`,
+/// Prepend [`SCHEDULER_ROLE_PRELUDE`] to a unit that composes or puns `Scheduler`,
 /// unless it declares its own `role Scheduler`. Injected for modules too: the
 /// unit that composes the role is usually a module the program only loads.
 // Cost: O(n), n = source bytes (one substring search when absent).
 pub(super) fn inject_scheduler_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-    if !(source.contains("does Scheduler") || source.contains("is Scheduler"))
+    // `Scheduler.new` puns the role, which the required methods refuse.
+    if !(source.contains("does Scheduler") || source.contains("is Scheduler") || source.names("Scheduler.new"))
         || source.contains("role Scheduler")
     {
         return;

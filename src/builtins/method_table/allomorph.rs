@@ -151,6 +151,12 @@ pub(super) fn keep_allomorph<F>(
         {
             Some((Ok(allomorph.clone()), flag))
         }
+        // `Str.indent(0)` returns its invocant.
+        Some((Ok(value), flag))
+            if arity == 1 && method == crate::sym!("indent") && value == *part =>
+        {
+            Some((Ok(allomorph.clone()), flag))
+        }
         other => other,
     }
 }

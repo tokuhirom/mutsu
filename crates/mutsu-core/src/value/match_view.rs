@@ -64,7 +64,8 @@ pub const CURSOR_REGEXSUB_ATTR: &str = "__cursor_regexsub__";
 /// `.list`/`.elems`/`.keys`/`.values`/`.kv`/`.pairs` are `Capture`'s own
 /// rows, `join`/`end`/`serial` are `Any` rows whose handlers read a
 /// `Match`'s captures, and `minpairs`/`maxpairs` read `self.pairs` (named
-/// captures included), so none of them is in this set.
+/// captures included), so none of them is in this set. `reduce` and `produce`
+/// are not either: to them a `Capture`, being no `Iterable`, is one item.
 // Cost: O(1), one string match.
 pub fn is_capture_list_method(method: &str) -> bool {
     matches!(
@@ -102,8 +103,7 @@ pub fn is_capture_list_method(method: &str) -> bool {
             | "sum"
             | "rotor"
             | "batch"
-            | "produce"
-            | "reduce"
+            | "collate"
             | "classify"
             | "categorize"
             | "pairup"

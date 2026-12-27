@@ -116,7 +116,44 @@ impl Interpreter {
                     .collect(),
             );
         }
+        if let Some(value) = self.spelled_role_argument(name) {
+            return value;
+        }
         Value::package(Symbol::intern(trimmed))
+    }
+
+    /// The value a role's argument spelled `name` stands for where it is no
+    /// type: a routine (`R[&code]`), a variable or constant, an enum value, a
+    /// `Bool` or a list of such (`R[(1, 2)]`).
+    // Cost: O(n), n = bytes of the spelling, plus the lookup of each name in
+    // it that is no core type.
+    fn spelled_role_argument(&self, name: &str) -> Option<Value> {
+        if let Some(inner) = name.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+            let elements = split_generic_args(inner);
+            return (elements.len() > 1).then(|| {
+                let of = |element: &&str| self.type_arg_value_from_name(element);
+                Value::array(elements.iter().map(of).collect())
+            });
+        }
+        match name {
+            "True" => return Some(Value::TRUE),
+            "False" => return Some(Value::FALSE),
+            _ => {}
+        }
+        if let Some(routine) = name.strip_prefix('&') {
+            return Some(self.resolve_code_var(routine)).filter(|value| !value.is_nil());
+        }
+        // A scalar is stored under its name without the sigil.
+        if let Some(scalar) = name.strip_prefix('$') {
+            return self.env().get(scalar).map(Value::deref_container);
+        }
+        if name.contains(['\u{0}', '[', '(', ' '])
+            || crate::runtime::utils::is_known_type_constraint(name)
+            || self.has_type_direct(name)
+        {
+            return None;
+        }
+        self.constraint_value(name)
     }
 
     /// Whether the element type `actual` of a container is the type argument
@@ -2940,8 +2977,8 @@ pub(crate) fn split_generic_args(inner: &str) -> Vec<&str> {
     let mut depth: usize = 0;
     for (index, byte) in inner.bytes().enumerate() {
         match byte {
-            b'[' => depth += 1,
-            b']' => depth = depth.saturating_sub(1),
+            b'[' | b'(' => depth += 1,
+            b']' | b')' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
                 args.push(inner[start..index].trim());
                 start = index + 1;

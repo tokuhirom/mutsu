@@ -15,6 +15,15 @@ impl Interpreter {
         }
     }
 
+    /// The hash one eigenstate of a junction makes when it is stored in one.
+    // Cost: O(n), n = items of the eigenstate.
+    fn junction_eigenstate_hash(&mut self, eigenstate: Value) -> Result<Value, RuntimeError> {
+        match crate::builtins::map_hash_coerce::hash_coercion_odd_error(&eigenstate) {
+            Some(odd) => Err(odd),
+            None => self.coerce_object_to_hash(eigenstate),
+        }
+    }
+
     /// Coerce a value bound to a `%`-sigil target (variable or attribute) to a
     /// Hash, list-contextualizing a non-Hash object the way Raku's `Hash.STORE`
     /// does. An object with a custom `.iterator`/`.list` (e.g. delegated via
@@ -33,14 +42,45 @@ impl Interpreter {
         // reaches this helper directly, so do the same here or the empty
         // deferred seed is stored in the hash.
         let _ = self.reify_map_grep_seq(&value);
-        // A role mixed into a Hash is still an associative value. Coercing the
-        // wrapper itself would stringify its raku representation into one
-        // bogus key; assignment to a % variable must see the wrapped Hash's
-        // entries instead.
-        if let ValueView::Mixin(inner, _) = value.view()
-            && matches!(inner.view(), ValueView::Hash(_))
-        {
-            return Ok(crate::runtime::utils::coerce_to_hash(inner.as_ref().clone()));
+        match value.view() {
+            // A role mixed into a value does not change what it holds: the
+            // wrapped hash gives its entries, a list its items, and a plain
+            // value or an allomorph (`<8>`) is one key without a value.
+            ValueView::Mixin(inner, _) => {
+                return match inner.view() {
+                    ValueView::Hash(_) => {
+                        Ok(crate::runtime::utils::coerce_to_hash(inner.as_ref().clone()))
+                    }
+                    ValueView::Array(..)
+                    | ValueView::Seq(_)
+                    | ValueView::Slip(_)
+                    | ValueView::LazyList(_)
+                    | ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. }
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..)
+                    | ValueView::Instance { .. } => self.coerce_object_to_hash(inner.as_ref().clone()),
+                    _ => Err(self.odd_object_error(&value)),
+                };
+            }
+            // Each eigenstate is stored in turn, so the last one stays.
+            ValueView::Junction { values, .. } => {
+                let mut stored = Value::hash(crate::value::ValueMap::default());
+                for eigenstate in values.iter() {
+                    stored = self.junction_eigenstate_hash(eigenstate.clone())?;
+                }
+                return Ok(stored);
+            }
+            ValueView::Whatever | ValueView::HyperWhatever => {
+                return Err(self.odd_object_error(&value));
+            }
+            _ => {}
         }
         // A user class that is `Iterable` through its own `iterator` (and has
         // no `list`) contributes what that iterator yields: `Any.list` would

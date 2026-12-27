@@ -159,6 +159,18 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                     sugar: *sugar,
                 });
             }
+            // `(|@a).flat`: that of the slipped elements' containers.
+            if method == "flat" && slip_operand(target.peel_parens()).is_some() {
+                check_root(target)?;
+                return Some(Expr::MethodCall {
+                    target: Box::new(link_source(target, link.below(method))?),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
                 return None;
             }
@@ -215,6 +227,26 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 cells_of(&call, HeldCells::ListedList)
             } else {
                 call
+            })
+        }
+        // `(|@a).reverse`, `(|$x).List`: a list of the elements' containers.
+        Expr::Unary {
+            op: op @ TokenKind::Pipe,
+            expr,
+            word,
+        } if link.inner => {
+            let operand = expr.peel_parens();
+            let cells = if is_array_itself(operand) {
+                cells_of(array_behind(operand), HeldCells::ListedList)
+            } else if matches!(operand, Expr::Var(_) | Expr::Index { .. }) && !is_slice(operand) {
+                cells_of(operand, HeldCells::ArrayList)
+            } else {
+                link_source(operand, link)?
+            };
+            Some(Expr::Unary {
+                op: op.clone(),
+                expr: Box::new(cells),
+                word: *word,
             })
         }
         Expr::HyperMethodCall {
@@ -991,6 +1023,11 @@ fn check_root(expr: &Expr) -> Option<()> {
             [list] => check_root(slip_operand(list).unwrap_or(list)),
             _ => None,
         },
+        Expr::Unary {
+            op: TokenKind::Pipe,
+            expr: operand,
+            ..
+        } => check_root(operand),
         Expr::DoBlock {
             origin: crate::ast::DoBlockOrigin::SourceBlock,
             ..

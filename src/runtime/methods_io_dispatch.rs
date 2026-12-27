@@ -269,8 +269,11 @@ impl Interpreter {
                 || Self::is_builtin_type(name.as_str())
                     && Self::type_matches("Cool", name.as_str()))
         {
-            // Only `Str` has a candidate for a type object.
-            if self.is_enum_type_object(target) || !Self::type_matches("Str", name.as_str()) {
+            // Only `Str` has a candidate for a type object, and its encoding
+            // is a `Str`.
+            let encoding = super::refused_argument::positional(args, 0);
+            if encoding.is_some_and(|name| !self.type_matches_value("Str", &name))
+                || self.is_enum_type_object(target) || !Self::type_matches("Str", name.as_str()) {
                 return Err(super::methods_signature_errors::builtin_method_no_match(
                     target, "encode", args,
                 ));

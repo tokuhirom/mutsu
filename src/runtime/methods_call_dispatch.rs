@@ -208,6 +208,11 @@ impl Interpreter {
         {
             return self.call_method_with_values(target, method, read);
         }
+        if target.is_package_value()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            return answer;
+        }
         // A name the built-in method does not bind goes to its `*%_`.
         if let Some(bound) = self.without_swallowed_nameds(&target, method, &args) {
             return self.call_method_with_values(target, method, bound);
@@ -1982,7 +1987,8 @@ impl Interpreter {
                 // whose `.Capture` has its own spec — `Match`, `Duration`,
                 // `IO::Path`, `Signature`, `Failure`, …) keeps the pure path.
                 if public.is_empty() {
-                    return None;
+                    let all_own = self.native_ctor_plan(class_name).attrs_fully_known;
+                    return all_own.then(|| Ok(Value::capture(vec![], ValueMap::default())));
                 }
                 // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();

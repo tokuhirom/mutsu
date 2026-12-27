@@ -639,7 +639,12 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let callback = list
+            .lazy_pipe
+            .as_ref()
+            .map(|pipe| pipe.lock().unwrap_or_else(|e| e.into_inner()).func.clone());
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(callback.as_ref());
         loop {
             // Fast path: enough already cached, or the source is exhausted.
             {

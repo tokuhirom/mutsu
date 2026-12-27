@@ -195,6 +195,13 @@ impl Interpreter {
                         Some(stored) => stored.ok()?,
                         None => lit,
                     };
+                    // One its type refuses is the general path's error.
+                    let constraint = plan.attr_constraints[i].as_deref();
+                    if !crate::runtime::literal_needs_no_type_check('$', &lit, constraint)
+                        && !matches!(self.declared_type_accepts(constraint?, &lit), Ok(true))
+                    {
+                        return None;
+                    }
                     let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit, '$');
                     template.insert(sym, Self::itemize_attr_store_value('$', val));
                 }

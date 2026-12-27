@@ -79,12 +79,18 @@ pub fn without_pending_prefix<T>(f: impl FnOnce() -> T) -> T {
     })
 }
 
+/// Whether `r` starts with a colonpair that a call in front of it can take.
+// Cost: O(1).
+fn starts_adverb(r: &str) -> bool {
+    r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":(")
+}
+
 /// Whether `r`, what follows a method's name, starts with a colon that brings
 /// arguments (`.m: 1`, `.m :key`), and not `::` or a bind (`$o.m := 3`, which
-/// names no container).
+/// names no container). A signature (`.m:(3)`) is an adverb, which no call takes.
 // Cost: O(1).
 fn starts_colon_args(r: &str) -> bool {
-    r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":=")
+    r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":=") && !r.starts_with(":(")
 }
 
 /// `lazy(...)`: a parenthesis right after a prefix word makes it a call of a
@@ -427,8 +433,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
             // postfix loop deferred them here via PENDING_PREFIX_LEVEL.
             loop {
                 let (r_ws, _) = ws(rest)?;
-                if r_ws.starts_with(':')
-                    && !r_ws.starts_with("::")
+                if starts_adverb(r_ws)
                     && let Ok((r_next, adverb)) = colonpair_expr(r_ws)
                     && let Expr::Call { args, .. } = &mut result
                 {
@@ -694,6 +699,20 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         crate::parser::primary::ident::lone_keyword::refuse("eager", input, r)?;
         let (r, _) = ws(r)?;
         let operand_start = r;
+        // `eager { 1 } = 3` assigns to what the block answers.
+        if r.starts_with('{')
+            && let Ok((after, body)) = crate::parser::primary::misc::parse_prefix_block(r)
+            && ws(after).is_ok_and(|(next, _)| {
+                next.starts_with('=') && !next.starts_with("==") && !next.starts_with("=>")
+            })
+        {
+            let block = Expr::DoBlock {
+                body,
+                label: None,
+                origin: crate::ast::DoBlockOrigin::SourceBlock,
+            };
+            return Ok((after, Expr::Eager(Box::new(block))));
+        }
         let (r, expr) = parse_prefix_listop_operand(r)?;
         let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         // `eager { 1 }`: the block is the prefix's blorst, which runs (#22962).
@@ -1482,8 +1501,7 @@ fn postfix_expr_loop_from<'a>(
                     let mut r_inner = r3;
                     loop {
                         let (r4, _) = ws(r_inner)?;
-                        if r4.starts_with(':')
-                            && !r4.starts_with("::")
+                        if starts_adverb(r4)
                             && let Ok((r5, next)) = colonpair_expr(r4)
                         {
                             args.push(next);
@@ -1775,8 +1793,7 @@ fn postfix_expr_loop_from<'a>(
                     let mut r_inner = r3;
                     loop {
                         let (r4, _) = ws(r_inner)?;
-                        if r4.starts_with(':')
-                            && !r4.starts_with("::")
+                        if starts_adverb(r4)
                             && let Ok((r5, next)) = colonpair_expr(r4)
                         {
                             args.push(next);
@@ -3225,8 +3242,7 @@ fn postfix_expr_loop_from<'a>(
                     let mut r_inner = r3;
                     loop {
                         let (r4, _) = ws(r_inner)?;
-                        if r4.starts_with(':')
-                            && !r4.starts_with("::")
+                        if starts_adverb(r4)
                             && let Ok((r5, next)) = colonpair_expr(r4)
                         {
                             args.push(next);
@@ -3490,7 +3506,7 @@ fn postfix_expr_loop_from<'a>(
         if PENDING_PREFIX_LEVEL.with(|c| c.get()).is_none() && supports_postfix_call_adverbs(&expr)
         {
             let (r_adv, _) = ws(rest)?;
-            if r_adv.starts_with(':') && !r_adv.starts_with("::") {
+            if starts_adverb(r_adv) {
                 let after_colon = &r_adv[1..];
                 let (after_colon, _) = ws(after_colon)?;
                 if after_colon.starts_with('{') {

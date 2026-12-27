@@ -608,6 +608,8 @@ pub fn validate_signature_params(params: &[ParamDef], signature: &str) -> Result
         if (pd.slurpy || pd.double_slurpy || pd.onearg)
             && pd.type_constraint.is_some()
             && (pd.name.starts_with('@') || pd.name.starts_with('%'))
+            // `Int +`: without a sigil, the type is allowed.
+            && !pd.sigilless
         {
             let kind = if pd.name.starts_with('%') {
                 "named"

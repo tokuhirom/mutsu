@@ -1354,7 +1354,22 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                     .filter(|(name, _)| !declared.contains(name))
                     .cloned()
                     .collect();
-                let replay = super::begin_declares::declared_replay(&begin, &left, &reached);
+                let mut replay = super::begin_declares::declared_replay(&begin, &left, &reached);
+                // A native variable is zero again after the `BEGIN`, whose own
+                // value (an `EVAL`'s that ends in it) is what it stored.
+                if bare
+                    && let [
+                        Stmt::VarDecl {
+                            type_constraint: Some(ty),
+                            expr: stored @ crate::ast::Expr::Literal(_),
+                            ..
+                        },
+                    ] = body
+                    && crate::native_types::is_native_type_name(ty)
+                    && let Stmt::Phaser { body, .. } = &mut replay
+                {
+                    body.push(Stmt::Expr(stored.clone()));
+                }
                 // A module's that a cache hit would not replay keeps its
                 // declaration as written beside this one (ADR-21056 A2).
                 if replay_unsafe && let Stmt::Phaser { body, .. } = replay {

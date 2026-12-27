@@ -1251,6 +1251,14 @@ impl Interpreter {
                 }
             }));
         }
+        // So does a `Capture`, written with its attributes.
+        if method == "raku"
+            && args.is_empty()
+            && let Some(suffix) = crate::value::role_mixin_suffix(mixins)
+            && let Some(rendered) = self.mixed_capture_repr(inner.as_ref(), &suffix)
+        {
+            return Some(rendered);
+        }
         // What `.WHY` answers without documentation.
         if method == "gist"
             && args.is_empty()
