@@ -61,13 +61,43 @@ impl Interpreter {
         else {
             return Ok(false);
         };
-        let order = self.cmp_value(topic.clone(), end_operand(min, f64::NEG_INFINITY))?;
+        let min = end_operand(min, f64::NEG_INFINITY);
+        let max = end_operand(max, f64::INFINITY);
+        let topic = &self.number_of_cool_object(topic, &min, &max)?;
+        let order = self.cmp_value(topic.clone(), min)?;
         let above = crate::runtime::methods_collection_ops::sort::sort_result_to_ordering(&order);
         if above.is_lt() || (above.is_eq() && excludes_min) {
             return Ok(false);
         }
-        let order = self.cmp_value(topic.clone(), end_operand(max, f64::INFINITY))?;
+        let order = self.cmp_value(topic.clone(), max)?;
         let below = crate::runtime::methods_collection_ops::sort::sort_result_to_ordering(&order);
         Ok(below.is_lt() || (below.is_eq() && !excludes_max))
+    }
+
+    /// A `Cool` topic is asked for its number where both ends are numbers: an
+    /// object of an `is Cool` class answers with its own `Numeric`.
+    // Cost: O(d), d = the class's ancestors, plus what the `Numeric` costs.
+    fn number_of_cool_object(
+        &mut self,
+        topic: &Value,
+        min: &Value,
+        max: &Value,
+    ) -> Result<Value, RuntimeError> {
+        use crate::vm::vm_smart_match::is_numericish_matcher;
+        let ValueView::Instance { class_name, .. } = topic.view() else {
+            return Ok(topic.clone());
+        };
+        let is_cool = is_numericish_matcher(min)
+            && is_numericish_matcher(max)
+            && self.has_user_method(class_name.as_str(), "Numeric")
+            && self
+                .types
+                .class_mro(class_name.as_str())
+                .iter()
+                .any(|c| *c == crate::sym!("Cool"));
+        if !is_cool {
+            return Ok(topic.clone());
+        }
+        self.try_compiled_method_or_interpret(topic.clone(), "Numeric", vec![])
     }
 }

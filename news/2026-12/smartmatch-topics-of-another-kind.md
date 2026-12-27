@@ -14,6 +14,9 @@ too:
 
 Also:
 
+- `cmp`, and `.sort` with it, compares an object that has a `Numeric` method but
+  is no `Real` by its string, not by that number. A range of numbers asks a
+  `Cool` object for its number.
 - `.toggle` asks its conditions as its elements are read, not at the call.
 - `push`, `append`, `unshift` and `prepend` on `Mu`, on a class outside `Any`
   and on a role throw instead of making an Array.
