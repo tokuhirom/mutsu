@@ -338,6 +338,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
     }
+    if a.shares_elements_with(b) {
+        return 0;
+    }
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;

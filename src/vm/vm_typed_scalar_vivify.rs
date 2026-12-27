@@ -329,7 +329,8 @@ impl Interpreter {
     /// The receiver of `$s.push(1)` where `$s` holds the type object `target`:
     /// an `Array` type of its own (`my Array[Int] $s`) is constructed and
     /// assigned first. Any other type keeps the method's own vivification.
-    // Cost: O(p), p = the class's ancestors, plus the construction.
+    // Cost: O(s + p), s = the subsets the type stands on, p = the class's
+    // ancestors, plus the construction.
     pub(super) fn vivify_append_receiver(
         &mut self,
         code: &CompiledCode,
@@ -514,10 +515,13 @@ impl Interpreter {
 
     /// Whether the type object serves the element store itself: a type with
     /// its own `ASSIGN-POS`, `ASSIGN-KEY` or `BIND-KEY`, or a mutable quant hash
-    /// indexed by position.
+    /// indexed by position. `Hash::Ordered` is vivified like any other `Hash`.
     // Cost: O(1) amortized (a memoized method lookup).
     pub(super) fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
         let base = type_name.split('[').next().unwrap_or(type_name);
+        if type_name == "Hash::Ordered" {
+            return false;
+        }
         (positional && MUTABLE_QUANT_HASHES.contains(&base))
             || self.has_user_method(type_name, store_protocol(positional))
             || (!positional && self.has_user_method(type_name, "BIND-KEY"))
@@ -532,6 +536,11 @@ impl Interpreter {
         type_name: &str,
         positional: bool,
     ) -> Result<(Value, bool), RuntimeError> {
+        // A subset makes the container of the type it is a subset of
+        // (`subset S of Array[Int]; my S $t; $t[0] = 42`).
+        let written = type_name;
+        let nominal = self.types.resolve_subset_base_type(type_name);
+        let type_name = nominal.as_str();
         let base = type_name.split('[').next().unwrap_or(type_name);
         if has_no_element_place(base, positional) || self.types.is_role(type_name) {
             return Err(RuntimeError::assignment_ro_type_object(type_name));
@@ -539,7 +548,7 @@ impl Interpreter {
         if positional && base == "List" {
             return Err(RuntimeError::parameter_invalid_concreteness(
                 "List",
-                "List",
+                written,
                 store_protocol(positional),
                 "self",
                 true,

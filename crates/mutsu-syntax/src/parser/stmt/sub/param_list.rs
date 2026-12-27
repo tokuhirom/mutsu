@@ -549,7 +549,7 @@ pub fn any_sigilless(params: &[crate::ast::ParamDef]) -> bool {
 pub fn register_sigilless_terms(params: &[crate::ast::ParamDef]) {
     for pd in params {
         if pd.sigilless {
-            super::super::simple::register_user_term_symbol(&pd.name);
+            super::super::simple::register_sigilless_variable(&pd.name);
         }
         if let Some(sub) = &pd.sub_signature {
             register_sigilless_terms(sub);

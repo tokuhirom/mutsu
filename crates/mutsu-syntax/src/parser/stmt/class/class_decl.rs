@@ -1125,13 +1125,13 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
 pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("also", input).ok_or_else(|| PError::expected("also trait statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (mut rest, first) = also_trait(rest)?;
+    let (mut rest, first) = also_trait(input, rest)?;
     let mut traits = vec![first];
     while ["is", "does", "hides"]
         .iter()
         .any(|word| keyword(word, rest).is_some_and(|r| ws1(r).is_ok()))
     {
-        let (r, next) = also_trait(rest)?;
+        let (r, next) = also_trait(input, rest)?;
         rest = r;
         traits.push(next);
     }
@@ -1143,9 +1143,9 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     Ok((rest, stmt))
 }
 
-/// One trait of an `also` statement, and the space after it.
+/// One trait of the `also` statement `statement`, and the space after it.
 // Cost: O(n), n = length of the trait.
-fn also_trait(rest: &str) -> PResult<'_, Stmt> {
+fn also_trait<'a>(statement: &'a str, rest: &'a str) -> PResult<'a, Stmt> {
     // Handle `also does RoleName;`
     if let Some(r) = keyword("does", rest) {
         let (r, _) = ws1(r)?;
@@ -1174,6 +1174,15 @@ fn also_trait(rest: &str) -> PResult<'_, Stmt> {
     // first `::`, taking only the first segment as the parent and leaving the rest
     // as a stray term (Config::TOML / Crane / Node::Ethereum::RLP exception trees).
     let (rest, mut trait_name) = qualified_ident(rest)?;
+    if word == "is"
+        && trait_name == "cached"
+        && crate::parser::stmt::simple::current_scope_is_routine_body()
+        && !crate::parser::stmt::simple::experimental_cached_enabled()
+    {
+        return Err(crate::parser::stmt::sub::experimental_cached_error(
+            statement,
+        ));
+    }
     let (rest, args) = if rest.starts_with('[') {
         let (rest, suffix) = parse_optional_bracket_suffix(rest)?;
         trait_name.push_str(suffix);

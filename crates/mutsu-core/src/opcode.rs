@@ -6201,6 +6201,9 @@ pub enum OpCode {
     /// constant index; optional second u32 is the variable name index.
     TypeCheckBind(u32, Option<u32>),
     /// Check a pointy-block parameter at binding time, reporting its name.
+    /// The type `@` or `%` is the role of the sigil, which the container
+    /// itself has to do (any other type of an `@`/`%` parameter is that of its
+    /// elements).
     TypeCheckParam(u32, Option<u32>),
 
     /// Set a pragma value. Pops the value from the stack.

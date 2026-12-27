@@ -3,6 +3,18 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
+    /// The refusal of a hash made of the one object `value`, which is shown as
+    /// its own `.raku`.
+    // Cost: one `.raku` of `value`.
+    pub(crate) fn odd_object_error(&mut self, value: &Value) -> RuntimeError {
+        match self.call_method_with_values(value.clone(), "raku", Vec::new()) {
+            Ok(shown) if matches!(value.view(), ValueView::Instance { .. }) => {
+                crate::builtins::map_hash_coerce::odd_number_error_showing(1, &shown.to_string_value())
+            }
+            _ => crate::builtins::map_hash_coerce::odd_number_error(1, Some(value)),
+        }
+    }
+
     /// Coerce a value bound to a `%`-sigil target (variable or attribute) to a
     /// Hash, list-contextualizing a non-Hash object the way Raku's `Hash.STORE`
     /// does. An object with a custom `.iterator`/`.list` (e.g. delegated via
@@ -56,9 +68,17 @@ impl Interpreter {
             && !value.is_match_instance()
         {
             return match self.call_method_with_values(value.clone(), "list", Vec::new()) {
+                // Its list is the object itself: a key without a value.
+                Ok(listed)
+                    if matches!(listed.view(), ValueView::Array(items, ..)
+                        if items.len() == 1
+                            && matches!(items[0].deref_container().view(), ValueView::Instance { .. })) =>
+                {
+                    Err(self.odd_object_error(&value))
+                }
                 Ok(listed) => hash_of_items(listed),
                 Err(error) if crate::runtime::types::is_failure_value(&value) => Err(error),
-                Err(_) => Err(crate::builtins::map_hash_coerce::odd_number_error(1, Some(&value))),
+                Err(_) => Err(self.odd_object_error(&value)),
             };
         }
         // A lazy sequence (e.g. `%h = gather { take ... }` or `%h = ....map(...)`)
@@ -81,7 +101,7 @@ impl Interpreter {
                 | ValueView::Enum { .. }
         ) || crate::builtins::map_hash_coerce::is_code_or_regex(&value)
         {
-            return Err(crate::builtins::map_hash_coerce::odd_number_error(1, Some(&value)));
+            return Err(self.odd_object_error(&value));
         }
         hash_of_items(value)
     }

@@ -178,7 +178,10 @@ impl Interpreter {
         if let ValueView::VarRef { name, value, .. } = target.view()
             && method != "VAR"
         {
-            if method == "name" && args.is_empty() {
+            if method == "name"
+                && args.is_empty()
+                && !matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+            {
                 return Ok(Value::str(name.resolve().to_string()));
             }
             let inner = value.clone();
@@ -1890,6 +1893,17 @@ impl Interpreter {
             // the minted type's HOW (`dispatch_instance_and_fallback`).
             if method == "new_type" && matches!(inner.view(), ValueView::Package(_)) {
                 return self.dispatch_instance_and_fallback(target, method, args);
+            }
+            // `<42>.Date(2)`: the class of the allomorph counts the arguments.
+            if !args.is_empty()
+                && crate::value::types::is_plain_allomorph(&target)
+                && let Some(err) = super::type_object_refusal::core_arity_refusal(
+                    &crate::value::types::what_type_name(&target),
+                    method,
+                    &args,
+                )
+            {
+                return Err(err);
             }
             let base = inner.as_ref().clone();
             return self

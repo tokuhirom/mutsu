@@ -71,7 +71,11 @@ pub(super) fn str_segments(
         let inner = arg.descalarize();
         let is_object = matches!(
             inner.view(),
-            ValueView::Instance { .. } | ValueView::Mixin(..)
+            ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Sub(_)
+                | ValueView::WeakSub(_)
+                | ValueView::Routine { .. }
         ) && !Interpreter::is_io_path_value(inner);
         if is_object {
             let answer = interp.call_method_with_values(inner.clone(), "Str", vec![])?;

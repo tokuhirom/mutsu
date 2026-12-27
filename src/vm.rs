@@ -356,7 +356,7 @@ mod vm_operator_values;
 mod vm_pair_new_lane;
 pub(crate) mod vm_phase_step_kernel;
 pub(crate) mod vm_phase_step_lean;
-mod vm_protocol_verdicts;
+pub(crate) mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
 mod vm_range_subscript;
 mod vm_receiver_classify;

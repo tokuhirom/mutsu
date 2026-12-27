@@ -42,6 +42,13 @@ impl Interpreter {
             }
             return self.call_method_with_values(args[0].clone(), name, vec![]);
         }
+        // So is a Hash (`Hash(%h)` is `%h` itself).
+        if let [only] = args
+            && name == "Hash"
+            && self.type_matches_value("Hash", only.descalarize())
+        {
+            return Ok(only.descalarize().clone());
+        }
         // `Hash(...)` consumes its arguments in list context, so an Array or
         // List supplied as the sole argument contributes its elements. This
         // is what makes `Hash(@pairs)` and `Hash(do for ...)` useful for the

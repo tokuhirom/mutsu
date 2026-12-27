@@ -774,6 +774,18 @@ impl Interpreter {
             // `@a[1.5]++` steps `@a[1]`, as `@a[1.5] += 1` does.
             let index =
                 crate::vm::vm_positional_index_key::positional_index_as_int(idx_val.clone());
+            // `@a[*-9]++` of a shorter array names no element.
+            if let ValueView::Int(at) = index.view()
+                && at < 0
+                && container.as_ref().is_some_and(|held| {
+                    matches!(
+                        held.deref_container().descalarize().view(),
+                        ValueView::Array(..)
+                    )
+                })
+            {
+                return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(at));
+            }
             (index.to_string_value(), None)
         } else {
             (idx_val.to_string_value(), None)

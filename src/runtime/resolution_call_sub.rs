@@ -104,13 +104,8 @@ impl Interpreter {
         {
             return None;
         }
-        if data
-            .env
-            .get_sym(crate::symbol::well_known::lookup_candidate_idx())
-            .is_some()
-        {
-            return None;
-        }
+        // (First of the probes: an ordinary block has no callable type, and the
+        // others are not made.)
         match data
             .env
             .get_sym(crate::symbol::well_known::callable_type())
@@ -118,6 +113,13 @@ impl Interpreter {
         {
             Some(ValueView::Str(t)) if t.as_str() == "Method" || t.as_str() == "Submethod" => {}
             _ => return None,
+        }
+        if data
+            .env
+            .get_sym(crate::symbol::well_known::lookup_candidate_idx())
+            .is_some()
+        {
+            return None;
         }
         data.env
             .get_sym(crate::symbol::well_known::lookup_class())?;

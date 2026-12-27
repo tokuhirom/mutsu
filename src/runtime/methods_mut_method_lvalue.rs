@@ -912,8 +912,8 @@ impl Interpreter {
                 // `%h.AT-KEY('a').AT-KEY('b') = v` on a missing `a`: the
                 // invocant is the deferred token, extended rather than read
                 // as `Any` (#21875).
-                if method == "AT-KEY"
-                    && let Some(deeper) = Self::deferred_token_at_key(&target, &method_args[0])
+                if let Some(deeper) =
+                    Self::deferred_token_below(&target, &method_args[0], method == "AT-POS")
                     && let Some(assigned) = self.assign_lvalue_container(&deeper, value.clone())
                 {
                     return assigned;

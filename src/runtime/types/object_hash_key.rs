@@ -44,6 +44,27 @@ impl Interpreter {
         Ok(key)
     }
 
+    /// Refuse `key`, already coerced, when it is none of the type the keys of
+    /// `hash` have. A shaped hash and one with string keys take any key here.
+    // Cost: O(k + T), T = matching cost, k = constraint spelling length.
+    pub(crate) fn require_hash_key_type(
+        &mut self,
+        hash: &crate::value::HashData,
+        key: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(constraint) = hash.key_type.as_deref() else {
+            return Ok(());
+        };
+        if matches!(constraint, "Mu" | "Any") || constraint.contains(';') {
+            return Ok(());
+        }
+        let key = key.deref_container();
+        if constraint.ends_with(')') || self.declared_type_matches(constraint, &key) {
+            return Ok(());
+        }
+        Err(self.typecheck_binding_parameter_failure("key", constraint, &key))
+    }
+
     /// The subscript `index` of the hash `target` with each key made what a
     /// coercion key type wants (`my %h{Str()}; %h{1}` names the entry `"1"`).
     /// Any other subscript is answered as it is.

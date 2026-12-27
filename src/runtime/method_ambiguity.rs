@@ -151,7 +151,7 @@ impl Interpreter {
 pub(super) fn ambiguous_arguments(args: &[Value]) -> String {
     args.iter()
         .filter(|arg| !arg.is_string_pair_value())
-        .map(super::value_type_name)
+        .map(super::types::diagnostic_type_name)
         .collect::<Vec<_>>()
         .join(", ")
 }
