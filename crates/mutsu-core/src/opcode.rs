@@ -18530,6 +18530,17 @@ impl FastParamType {
     pub fn interp_assisted(self) -> bool {
         matches!(self, Self::UInt | Self::Numeric | Self::Real)
     }
+
+    /// Whether this is a native type (`int`, `uint8`, `str`, `num`), whose
+    /// values are unboxed.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_native(self) -> bool {
+        matches!(
+            self,
+            Self::NativeInt | Self::NativeIntSized | Self::NativeStr | Self::NativeNum
+        )
+    }
 }
 
 impl FastParamType {

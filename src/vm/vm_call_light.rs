@@ -1752,6 +1752,13 @@ impl Interpreter {
                 });
             }
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
+            if !fail_bypass
+                && !cf.returns_container()
+                && let Some(unboxed) =
+                    crate::runtime::box_native::native_return_value(rt, check_val)
+            {
+                return unboxed.map(Some);
+            }
         }
         Ok(definite_value)
     }
@@ -1771,6 +1778,7 @@ impl Interpreter {
                     && !val.is_container_ref()
                     && !val.is_proxy_value()
                     && self.light_return_check(val, kind, name_sym)
+                    && (!kind.is_native() || is_unboxed_value(val))
         )
     }
 
@@ -1932,6 +1940,17 @@ pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
         || val.is_instance_view_value()
         || val.is_mixin_value()
         || val.is_vm_array()
+}
+
+/// Whether `val` is a plain integer, number or string, which a native return
+/// type hands back as it is.
+// Cost: O(1).
+#[inline]
+pub(super) fn is_unboxed_value(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
+    )
 }
 
 /// Whether `val` is a value a routine of the native return type `kind` may

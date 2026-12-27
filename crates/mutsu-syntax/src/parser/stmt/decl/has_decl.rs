@@ -112,6 +112,16 @@ fn has_decl_list<'a>(
         }
     }
 
+    let (after, _) = ws(rest)?;
+    let assigns = after.starts_with(".=")
+        || after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>");
+    if assigns && !after.starts_with("=:=") {
+        return Err(PError::comp_adhoc_at(
+            "Cannot assign to a list of 'has' scoped declarations".to_string(),
+            input,
+        ));
+    }
+
     let (rest, _) = opt_char(rest, ';');
     Ok((
         rest,
@@ -1165,6 +1175,8 @@ fn attribute<'a>(
         );
         return Err(PError::fatal_with_exception(message, Box::new(ex)));
     }
+
+    super::refused_variable::refuse_native_hash(declared, type_constraint.as_deref())?;
 
     // Apply `use attributes :D/:U/:_` pragma if no explicit smiley on the type
     let has_type = type_constraint.is_some() || hash_key_type.is_some();

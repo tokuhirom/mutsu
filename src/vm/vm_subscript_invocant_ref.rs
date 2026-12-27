@@ -136,7 +136,11 @@ impl Interpreter {
                     .with_deref(crate::value::shaped_hash::shaped_hash_dims)
                     .is_none()
                 {
+                    let index = self.coerced_hash_index(&target, index)?;
                     self.validate_object_hash_index(&target, &index)?;
+                    if let Some(top) = self.stack.last_mut() {
+                        *top = index;
+                    }
                 }
             }
         }

@@ -514,6 +514,11 @@ impl Interpreter {
             .storage_behind_subscript(&target, is_positional, protocol)
             .unwrap_or(target);
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
+        let index = if is_positional {
+            index
+        } else {
+            self.coerced_hash_index(&target, index)?
+        };
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
         if is_positional {
@@ -1923,6 +1928,7 @@ impl Interpreter {
                 && !matches!(index.view(), ValueView::Whatever)
                 && !(is_positional && matches!(index.view(), ValueView::Sub(..)))
             {
+                let index = self.coerced_hash_index(&hash_val, index)?;
                 // `Any`/`Mu` key types accept every object (including a Junction
                 // key, which `type_matches_value` would otherwise autothread and
                 // reject). Skip the per-key check for them.

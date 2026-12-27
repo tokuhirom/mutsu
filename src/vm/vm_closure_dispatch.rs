@@ -2134,12 +2134,13 @@ impl Interpreter {
                     Some(value) => Err(RuntimeError::return_signal(value)),
                     None => Ok(ret_val),
                 };
+                let kept = Self::kept_by_block(cc, effective_return_spec.as_deref(), &result);
                 let finished = loan_env!(
                     self,
                     finalize_return_with_spec(result, effective_return_spec.as_deref())
                 );
                 if !cc.is_routine {
-                    return finished;
+                    return finished.map(|value| kept.unwrap_or(value));
                 }
                 self.with_returning_frame(finished, || {
                     super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)

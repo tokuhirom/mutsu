@@ -153,6 +153,10 @@ impl Interpreter {
                 }
                 Some(check) => {
                     self.light_check_return_type(&check.spec, check.fast, check.smiley, &v)?;
+                    let v = match crate::runtime::box_native::native_return_value(&check.spec, &v) {
+                        Some(unboxed) => unboxed?,
+                        None => v,
+                    };
                     Ok(TrOutcome::Value(v))
                 }
                 None => Ok(TrOutcome::Value(v)),

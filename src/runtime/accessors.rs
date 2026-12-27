@@ -751,6 +751,12 @@ impl Interpreter {
             }
             return Err(self.throw_type_check_return(spec, &checked));
         }
+        // A returned container stays one, so the caller can write to it.
+        if !value.is_container_ref()
+            && let Some(unboxed) = super::box_native::native_return_value(spec, &value)
+        {
+            return unboxed;
+        }
         Ok(value)
     }
 

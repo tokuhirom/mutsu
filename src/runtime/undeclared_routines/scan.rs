@@ -646,7 +646,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             // Nor is a phaser written without a block (`BEGIN sub foo { 4 }`).
             Stmt::Phaser {
                 body, bare: true, ..
-            } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some() => {
+            } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some()
+                || matches!(
+                    body.as_slice(),
+                    [Stmt::TermDeclGroup(_) | Stmt::BindGroup(_)]
+                ) =>
+            {
                 walk_stmts(self, body)
             }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.

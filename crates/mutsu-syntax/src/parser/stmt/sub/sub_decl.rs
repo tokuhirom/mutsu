@@ -49,9 +49,33 @@ pub fn declared_or_known_name(input: &str) -> PResult<'_, String> {
     }
     let (rest, (name, _)) = parse_indirect_decl_name(input)?;
     if name == INDIRECT_DECL_NAME {
+        refuse_unknown_name(input, rest)?;
         return Err(PError::expected("a name known at compile time"));
     }
     Ok((rest, name))
+}
+
+/// Refuses the type name `::(EXPR)` that stands between `input` and `rest`,
+/// whose value the parse does not know, when `EXPR` reads a variable: only a
+/// constant could be known (`class ::($x)`).
+// Cost: O(l + s), l = the length of the name as written, s = open scopes.
+pub fn refuse_unknown_name(input: &str, rest: &str) -> Result<(), PError> {
+    let written = &input[..input.len() - rest.len()];
+    if !written.contains('$') || crate::parser::stmt::simple::sees_computed_constant() {
+        return Ok(());
+    }
+    let expr = written
+        .strip_prefix("::(")
+        .and_then(|name| name.strip_suffix(')'))
+        .unwrap_or(written);
+    let message = format!("Name {} is not compile-time known", expr.trim());
+    Err(PError::fatal_with_exception(
+        message.clone(),
+        Box::new(crate::ast::compile_error::CompileError::make_exception(
+            "X::AdHoc",
+            &[("payload", crate::ast::compile_error::ErrAttr::str(message))],
+        )),
+    ))
 }
 
 /// The name a declarator carries when its `::(EXPR)` name is not a literal.

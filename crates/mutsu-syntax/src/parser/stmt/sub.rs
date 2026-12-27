@@ -63,7 +63,7 @@ pub use sub_name::{refuse_special_form, validate_categorical_parts};
 
 // Sub declaration parsing (sub_decl.rs).
 pub(super) use sub_decl::{
-    anon_multi_check, declared_or_known_name, parse_indirect_decl_name,
+    anon_multi_check, declared_or_known_name, parse_indirect_decl_name, refuse_unknown_name,
     register_parse_affecting_traits, sub_decl, sub_decl_body, sub_decl_with_semicolon_mode,
     top_level_main_semicolon_decl,
 };

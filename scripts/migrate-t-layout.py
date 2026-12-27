@@ -107,6 +107,7 @@ OVERRIDES: dict[str, str] = {
     # Worries about a curried operator, and packages and binds a parse refuses.
     "worries-of-curried-operators": "exceptions",
     "refused-package-and-bind-forms": "lang/parsing",
+    "rakudo-test-rows-fourth": "lang",
     # Regex tests that name an array or a `.trans` marker.
     "array-tried-in-order": "regex/match",
     "trans-capture-markers": "types/string",

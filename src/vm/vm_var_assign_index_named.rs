@@ -2571,6 +2571,13 @@ impl Interpreter {
                         _ => None,
                     }
                 });
+                let keys = match &key_constraint {
+                    Some(constraint) if constraint.ends_with(')') => keys
+                        .into_iter()
+                        .map(|key| loan_env!(self, coerce_key_for_constraint(constraint, key)))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    _ => keys,
+                };
                 // A slice invokes the key parameter before storing each value.
                 // Validate in that order so a later bad key does not hide an
                 // earlier value failure, or vice versa.
@@ -4185,6 +4192,10 @@ impl Interpreter {
             crate::vm::vm_positional_index_key::positional_index_as_int(outer_idx)
         } else {
             outer_idx
+        };
+        let inner_idx = match self.place_env_get_sym(place, var_sym).cloned() {
+            Some(root) if !inner_positional => self.coerced_hash_index(&root, inner_idx)?,
+            _ => inner_idx,
         };
         // `my %h is default(7); %h<c>[0] = 1`: a value that is no list is its
         // own element 0, so the store is one to the missing element.

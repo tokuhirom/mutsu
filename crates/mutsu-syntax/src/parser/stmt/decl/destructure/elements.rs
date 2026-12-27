@@ -66,6 +66,11 @@ pub(super) fn parse_element_traits<'a>(
             "raw" => ParamTrait::Raw,
             "copy" => ParamTrait::Copy,
             "readonly" => ParamTrait::Readonly,
+            // Says nothing about a variable, which `my $a is required` refuses.
+            "required" => {
+                r = ws(after_name)?.0;
+                continue;
+            }
             // It only tells multi candidates apart.
             "item" if name.starts_with(['@', '%']) => {
                 r = ws(after_name)?.0;
