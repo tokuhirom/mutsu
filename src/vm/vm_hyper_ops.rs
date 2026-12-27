@@ -727,6 +727,19 @@ impl Interpreter {
                     i % right_len
                 }
             };
+            // Numbers out of a `.map` or a range, which only have to be
+            // produced before the loop over plain lists can take them.
+            if !left_ext
+                && !right_ext
+                && let Some(results) = self.hyper_numeric_elements(
+                    op,
+                    (&left_list, is_listy(left)),
+                    (&right_list, is_listy(right)),
+                    (dwim_left, dwim_right),
+                )
+            {
+                return Ok(self.hyper_list_result(left, right, results));
+            }
             // The elements of an Array are in containers of their own.
             let right_holds_items =
                 matches!(right.view(), ValueView::Array(_, k) if k.is_real_array());
