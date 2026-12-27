@@ -45,6 +45,12 @@ impl Interpreter {
         {
             owners.push(crate::sym!("Enumeration"));
         }
+        // A method every object has is no matter of the invocant's class, and
+        // these classes declare no other: `Any.?close` reads no table.
+        let every_object = |owner: &str| matches!(owner, "Any" | "Mu" | "Cool");
+        if owners.iter().all(|owner| every_object(owner.as_str())) {
+            return None;
+        }
         let Some(facts) = owners
             .iter()
             .find_map(|owner| builtin_method_sigs::method_facts(owner.as_str(), method))
@@ -53,12 +59,11 @@ impl Interpreter {
             return owners
                 .iter()
                 .map(|owner| owner.as_str())
-                .take_while(|owner| !matches!(*owner, "Any" | "Mu" | "Cool"))
+                .take_while(|owner| !every_object(owner))
                 .any(|owner| builtin_method_sigs::declares_only_locally(owner, method))
                 .then(|| undefined_numeric::no_attributes(type_name));
         };
-        // A method every object has is no matter of the invocant's class.
-        if matches!(facts.package, "Any" | "Mu" | "Cool") {
+        if every_object(facts.package) {
             return None;
         }
         let instances_only =
@@ -246,6 +251,43 @@ pub(super) fn arity_refusal(signature: &str, args: &[Value]) -> Option<RuntimeEr
     }
     most.filter(|most| given + 1 > *most)
         .map(|most| RuntimeError::new(too_many_positionals(required + 1, most, given + 1)))
+}
+
+/// The error of a method that `Any` declares only to refuse it (`BIND-POS`,
+/// `BIND-KEY`) or to ask the value's list (`combinations`, `permutations`),
+/// for a call on the defined value `target` that no row of its type answered.
+// Cost: O(a), a = arguments, plus the message's length.
+pub(super) fn any_method_refusal(
+    target: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<RuntimeError> {
+    if target.is_nil() || target.is_package_value() {
+        return None;
+    }
+    let given = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
+    let bind_error = |message: String| {
+        let mut attrs = crate::value::ValueMap::default();
+        attrs.insert("message".to_string(), Value::str(message));
+        RuntimeError::typed("X::Bind", attrs)
+    };
+    match method {
+        "BIND-POS" => Some(bind_error(
+            "Cannot use bind operator with this left-hand side".to_string(),
+        )),
+        "BIND-KEY" if given == 2 => Some(bind_error(format!(
+            "Cannot bind to {}",
+            match target.view() {
+                ValueView::Array(..) => crate::runtime::utils::value_type_name(target).to_string(),
+                _ => crate::value::what_type_name(target),
+            }
+        ))),
+        "combinations" | "permutations" if given > usize::from(method == "combinations") => {
+            let list = Value::array(Vec::new());
+            Some(methods_signature_errors::builtin_method_no_match(&list, method, args))
+        }
+        _ => None,
+    }
 }
 
 /// Whether `method` is the accessor of a public attribute of `package`: it has

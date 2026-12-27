@@ -198,8 +198,10 @@ fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
 // Cost: O(n), n = length of the statement.
 fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> {
     let (after, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
-    let Expr::Index { target, .. } = &operand else {
-        return None;
+    let target = match &operand {
+        Expr::Index { target, .. } => target,
+        Expr::MultiDimIndex { .. } => return Some(operand_stmt(input, is_temp)),
+        _ => return None,
     };
     let written = &input[..input.len() - after.len()];
     let dotted = written

@@ -232,8 +232,6 @@ impl Interpreter {
             .class_attribute_is_types
             .retain(|(cn, _), _| cn != name);
 
-        self.types.check_class_role_redeclaration(name, is_lexical, is_stub_body)?;
-
         // If this is a stub registration but the class already exists and is
         // NOT a stub (i.e., it was already filled in by a hoisted real
         // declaration), skip the stub registration to avoid overwriting the

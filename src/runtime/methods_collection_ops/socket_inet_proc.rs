@@ -333,30 +333,6 @@ impl Interpreter {
         &mut self,
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
     ) {
-        let mut stdout_taps = match attributes.as_map().get(crate::sym!("stdout_taps")).map(Value::view) {
-            Some(ValueView::Array(taps, ..)) => taps.to_vec(),
-            _ => Vec::new(),
-        };
-        let mut stderr_taps = match attributes.as_map().get(crate::sym!("stderr_taps")).map(Value::view) {
-            Some(ValueView::Array(taps, ..)) => taps.to_vec(),
-            _ => Vec::new(),
-        };
-        if let Some(ValueView::Int(sid)) =
-            attributes.as_map().get(crate::sym!("stdout_supply_id")).map(Value::view)
-        {
-            let live = super::super::native_methods::get_supply_taps(sid as u64);
-            if !live.is_empty() {
-                stdout_taps = live;
-            }
-        }
-        if let Some(ValueView::Int(sid)) =
-            attributes.as_map().get(crate::sym!("stderr_supply_id")).map(Value::view)
-        {
-            let live = super::super::native_methods::get_supply_taps(sid as u64);
-            if !live.is_empty() {
-                stderr_taps = live;
-            }
-        }
         let collected_stdout = match attributes.as_map().get(crate::sym!("collected_stdout")).map(Value::view) {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => String::new(),
@@ -365,16 +341,6 @@ impl Interpreter {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => String::new(),
         };
-        let mut supply_taps = match attributes.as_map().get(crate::sym!("supply_taps")).map(Value::view) {
-            Some(ValueView::Array(taps, ..)) => taps.to_vec(),
-            _ => Vec::new(),
-        };
-        if let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supply_id")).map(Value::view) {
-            let live = super::super::native_methods::get_supply_taps(sid as u64);
-            if !live.is_empty() {
-                supply_taps = live;
-            }
-        }
         let collected_merged = match attributes.as_map().get(crate::sym!("collected_merged")).map(Value::view) {
             Some(ValueView::Str(s)) => s.to_string(),
             _ => format!("{}{}", collected_stdout, collected_stderr),
@@ -389,8 +355,11 @@ impl Interpreter {
             _ => None,
         };
 
-        self.replay_proc_output(stdout_sid, &stdout_taps, collected_stdout);
-        self.replay_proc_output(stderr_sid, &stderr_taps, collected_stderr);
+        let flag = |key: &str, unset: bool| attributes.as_map().get(key).map_or(unset, Value::truthy);
+        let stdout_mode = (flag("stdout_bin", false), flag("stdout_nl", true));
+        let stderr_mode = (flag("stderr_bin", false), flag("stderr_nl", true));
+        self.replay_proc_output(stdout_sid, collected_stdout, stdout_mode);
+        self.replay_proc_output(stderr_sid, collected_stderr, stderr_mode);
 
         let merged_sid = match attributes.as_map().get(crate::sym!("supply_id")).map(Value::view) {
             Some(ValueView::Int(sid)) => Some(sid as u64),
@@ -418,10 +387,10 @@ impl Interpreter {
         if let Some(sid) = merged_sid {
             super::super::native_methods::discard_supply_channel(sid);
         }
-        if merged_first_replay && !collected_merged.is_empty() && !supply_taps.is_empty() {
-            for tap in &supply_taps {
+        if merged_first_replay && !collected_merged.is_empty() {
+            for tap in merged_sid.map(super::super::native_methods::supply_taps).unwrap_or_default() {
                 let _ = self.call_sub_value(
-                    tap.clone(),
+                    tap.callback,
                     vec![Value::str(collected_merged.clone())]);
             }
         }
@@ -432,10 +401,15 @@ impl Interpreter {
     /// the stream's effective encoding (`get_supply_enc`); on a decode error the
     /// registered `quit =>` handlers fire, matching Rakudo's "Supply quit on
     /// encoding error" behaviour (roast S17-procasync/encoding.t).
-    fn replay_proc_output(&mut self, sid: Option<u64>, value_taps: &[Value], fallback: String) {
+    /// `(bin, translate_nl)` is how the stream was asked for.
+    fn replay_proc_output(
+        &mut self,
+        sid: Option<u64>,
+        fallback: String,
+        (bin, translate_nl): (bool, bool),
+    ) {
         use super::super::native_methods::{
-            get_supply_done_taps, get_supply_enc, get_supply_quit_taps, is_supply_live_tapped, mark_supply_replayed,
-            take_supply_collected_bytes,
+            get_supply_enc, is_supply_live_tapped, mark_supply_replayed, supply_taps, take_supply_collected_bytes,
         };
         // Replay is once-per-stream: a second `await`/`.result` on the same Proc
         // must not deliver the collected output to the taps again.
@@ -455,11 +429,21 @@ impl Interpreter {
             let _ = take_supply_collected_bytes(sid);
             return;
         }
+        let taps = sid.map(supply_taps).unwrap_or_default();
         let (text, quit_reason) = match sid {
             Some(sid) => {
                 let enc = get_supply_enc(sid).unwrap_or_else(|| "utf-8".to_string());
                 match take_supply_collected_bytes(sid) {
-                    Some(raw) => self.decode_proc_stream(&raw, &enc),
+                    Some(raw) if bin => {
+                        if !raw.is_empty() {
+                            let chunk = super::super::native_proc_async_stream::make_buf_value(&raw);
+                            for tap in &taps {
+                                let _ = self.call_sub_value(tap.callback.clone(), vec![chunk.clone()]);
+                            }
+                        }
+                        (String::new(), None)
+                    }
+                    Some(raw) => self.decode_proc_stream(&raw, &enc, translate_nl),
                     // No raw bytes captured (e.g. binary mode): use the string the
                     // reader thread already collected.
                     None => (fallback, None),
@@ -469,69 +453,50 @@ impl Interpreter {
         };
         if !text.is_empty() {
             // A tap on a `.lines` view gets the stream line by line.
-            let line_modes = sid
-                .map(super::super::native_methods::get_supply_tap_line_modes)
-                .filter(|modes| modes.len() == value_taps.len())
-                .unwrap_or_else(|| vec![None; value_taps.len()]);
-            for (tap, line_mode) in value_taps.iter().zip(line_modes) {
-                match line_mode {
+            for tap in &taps {
+                match tap.lines_chomp {
                     Some(chomp) => {
                         for line in super::super::native_methods::split_supply_chunks_into_lines(
                             &[Value::str(text.clone())],
                             chomp,
                         ) {
-                            let _ = self.call_sub_value(tap.clone(), vec![line]);
+                            let _ = self.call_sub_value(tap.callback.clone(), vec![line]);
                         }
                     }
                     None => {
-                        let _ = self.call_sub_value(tap.clone(), vec![Value::str(text.clone())]);
+                        let _ = self.call_sub_value(
+                            tap.callback.clone(),
+                            vec![Value::str(text.clone())],
+                        );
                     }
                 }
             }
         }
-        if let Some(sid) = sid {
-            if let Some(reason) = quit_reason {
-                for quit_tap in get_supply_quit_taps(sid) {
-                    let _ = self.call_supply_quit_handler(quit_tap, reason.clone());
-                }
-            } else {
-                // The stream ended cleanly: now (not at tap time) it is done.
-                for done_tap in get_supply_done_taps(sid) {
-                    if !done_tap.is_nil() {
-                        let _ = self.call_sub_value(done_tap, Vec::new());
-                    }
-                }
+        if let Some(reason) = quit_reason {
+            for quit in taps.into_iter().filter_map(|tap| tap.quit) {
+                let _ = self.call_supply_quit_handler(quit, reason.clone());
+            }
+        } else {
+            // The stream ended cleanly: now (not at tap time) it is done.
+            for done in taps.into_iter().filter_map(|tap| tap.done) {
+                let _ = self.call_sub_value(done, Vec::new());
             }
         }
     }
 
     /// Decode a Proc::Async output stream's raw bytes. Returns the decoded text
-    /// (the valid prefix, if a decode error interrupts it) and an optional quit
-    /// reason when the stream contains bytes that are invalid for its encoding.
-    fn decode_proc_stream(&self, raw: &[u8], enc: &str) -> (String, Option<Value>) {
-        let normalized = enc.to_ascii_lowercase();
-        let is_utf8 = matches!(normalized.as_str(), "utf-8" | "utf8" | "");
-        if is_utf8 {
-            match std::str::from_utf8(raw) {
-                Ok(s) => (s.replace("\r\n", "\n"), None),
-                Err(e) => {
-                    let valid = std::str::from_utf8(&raw[..e.valid_up_to()])
-                        .unwrap_or("")
-                        .replace("\r\n", "\n");
-                    (
-                        valid,
-                        Some(super::super::native_proc_async::malformed_utf8_quit_value()),
-                    )
-                }
-            }
-        } else {
-            match self.decode_with_encoding(raw, enc) {
-                Ok(s) => (s.replace("\r\n", "\n"), None),
-                Err(_) => (
-                    String::new(),
-                    Some(super::super::native_proc_async::malformed_utf8_quit_value()),
-                ),
-            }
+    /// (up to a decode error) and an optional quit reason when the stream
+    /// contains bytes that are invalid for its encoding.
+    // Cost: O(n), n = raw.len().
+    fn decode_proc_stream(&self, raw: &[u8], enc: &str, translate_nl: bool) -> (String, Option<Value>) {
+        use super::super::native_proc_async_stream::{decode_quit_reason, decode_whole};
+        if let Some(codec) = crate::builtins::stream_decoder::Codec::from_label(enc) {
+            return decode_whole(raw, codec, translate_nl);
+        }
+        match self.decode_with_encoding(raw, enc) {
+            Ok(s) if translate_nl => (s.replace("\r\n", "\n"), None),
+            Ok(s) => (s, None),
+            Err(e) => (String::new(), Some(decode_quit_reason(e))),
         }
     }
 

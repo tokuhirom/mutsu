@@ -544,6 +544,11 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
+            // An `EVAL` asks the registry for what a module imports, but the
+            // package `Test` is there only once the `use` has run.
+            Stmt::Use { module, .. } if self.eval && module == "Test" => {
+                self.declare_term(module, false);
+            }
             Stmt::Use {
                 module,
                 tags,
@@ -563,6 +568,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                     // mutsu's own: its routines are known without a `use`
                     // (`is_test_function_name`), but for this one.
                     self.declare_routine("exit-ok");
+                    self.declare_term("Test", false);
                 } else if self.current.is_none() && *site != 0 {
                     // The parse loaded it: the interpreter that did knows
                     // what it imports (#21406).
@@ -599,7 +605,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             Stmt::No { module, .. }
                 if crate::runtime::begin_prologue::is_known_pragma_name(module)
                     || module.starts_with("MONKEY") => {}
-            Stmt::Need { module, .. } if module == "Test" => {}
+            Stmt::Need { module, .. } if module == "Test" => self.declare_term("Test", false),
             // What `need Foo` merges (its `our` routines) is not known here.
             Stmt::Need { .. } if !self.eval => match self.current {
                 Some(frame) => self.frames[frame].opaque_imports = true,

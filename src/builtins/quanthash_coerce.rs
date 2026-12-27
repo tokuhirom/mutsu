@@ -63,7 +63,9 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
     ) {
         // List elements can arrive through a Scalar/ContainerRef after a
         // scalar binding. Read through that cell before applying the
-        // list-context flattening rule.
+        // list-context flattening rule. A hash a variable holds (`($p, $q)`)
+        // is one item, as an itemized one is.
+        let held_hash = item.is_container_ref();
         let deref_item = item.deref_container();
         let own_pair = crate::builtins::map_hash_coerce::subclass_pair(&deref_item);
         let item = own_pair.as_ref().unwrap_or(&deref_item);
@@ -79,7 +81,7 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
                     quanthash_insert_set(elems, original_keys, k);
                 }
             }
-            ValueView::Hash(h) if flatten => {
+            ValueView::Hash(h) if flatten && !held_hash => {
                 // An object hash contributes its key OBJECTS (decoded from the
                 // `.WHICH` store keys); a plain hash its string keys.
                 for (k, v) in h.iter() {
@@ -345,7 +347,10 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
         flatten: bool,
     ) -> Result<(), RuntimeError> {
         if value.is_container_ref() {
-            return flatten_into(counts, original_keys, &value.deref_container(), flatten);
+            let held = value.deref_container();
+            // A hash a variable holds (`($p, $q)`) is one item.
+            let flatten = flatten && !matches!(held.view(), ValueView::Hash(_));
+            return flatten_into(counts, original_keys, &held, flatten);
         }
         match value.view() {
             ValueView::Array(items, kind) if flatten && !kind.is_itemized() => {
@@ -590,7 +595,10 @@ fn mix_add_item_with_keys(
     flatten: bool,
 ) -> Result<(), RuntimeError> {
     if item.is_container_ref() {
-        return mix_add_item_with_keys(weights, original_keys, &item.deref_container(), flatten);
+        let held = item.deref_container();
+        // A hash a variable holds (`($p, $q)`) is one item.
+        let flatten = flatten && !matches!(held.view(), ValueView::Hash(_));
+        return mix_add_item_with_keys(weights, original_keys, &held, flatten);
     }
     let own_pair = crate::builtins::map_hash_coerce::subclass_pair(item);
     let item = own_pair.as_ref().unwrap_or(item);
