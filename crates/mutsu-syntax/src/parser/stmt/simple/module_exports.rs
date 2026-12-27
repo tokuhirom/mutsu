@@ -445,6 +445,7 @@ pub(super) fn register_module_exports_deferring_routines(
     });
     if let Some(scan) = scan {
         installed_names::record(module, scan.installed_names.as_slice().into());
+        super::pragma_preseed::note_used_types(module, import_tags);
         // Slangify is the activation helper, not a slang to activate by
         // itself. Its EXPORT implementation contains the same
         // `$*LANG.define_slang` call that L10N modules use, but running it as

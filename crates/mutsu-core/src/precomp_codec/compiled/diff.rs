@@ -267,6 +267,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         expr_declared_syms,
         outer_code_var_names,
         type_term_names,
+        constants_over_terms,
         eval_scopes,
         block_scope_protected_slots,
     );

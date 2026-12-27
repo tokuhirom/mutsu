@@ -188,6 +188,14 @@ impl Interpreter {
             top.own_routine_imports.insert(alias);
         }
         std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).insert(alias);
+        // The body of a `module K { use M }` sees what it imports; `K` has no
+        // such member. One that `K` declares itself stays its member.
+        if Symbol::intern(package) != crate::symbol::wk::global_package()
+            && !self.types.routines().functions.contains_key_or_pending(alias)
+        {
+            crate::runtime::cow_table_mut(&mut self.module.module_body_import_aliases)
+                .insert(alias);
+        }
     }
 
 
@@ -1352,9 +1360,11 @@ impl crate::runtime::module_state::ModuleState {
     }
 
     pub(crate) fn remove_imported_routine_alias(&mut self, package: &str, name: &str) {
-        std::sync::Arc::make_mut(&mut self.imported_routine_aliases).remove(
-            &Symbol::intern(crate::qualified::qualified_text(package, name).as_str()),
-        );
+        let alias = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
+        std::sync::Arc::make_mut(&mut self.imported_routine_aliases).remove(&alias);
+        if self.module_body_import_aliases.contains(&alias) {
+            crate::runtime::cow_table_mut(&mut self.module_body_import_aliases).remove(&alias);
+        }
     }
 
     pub(crate) fn record_imported_exported_proto(

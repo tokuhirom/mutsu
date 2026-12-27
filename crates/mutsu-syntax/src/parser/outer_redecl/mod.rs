@@ -105,8 +105,9 @@ struct Scope {
     /// The packages that are no types it declares, and the outermost ones of
     /// the qualified names (`x` of `class x::y`).
     packages: HashSet<String>,
-    /// The names a `use` has put in it, and whether each is a role's.
-    imported: std::collections::HashMap<String, bool>,
+    /// The names a `use` has put in it, a routine's and a variable's with the
+    /// sigil.
+    imported: std::collections::HashMap<String, imported_names::Imported>,
     /// Where the statement that holds the scope starts, and the first of its
     /// own.
     within: Option<u32>,
@@ -232,6 +233,8 @@ struct Initializing {
 }
 
 struct Ctx {
+    /// What an `import` of each package of the unit installs.
+    own_exports: std::collections::HashMap<String, std::rc::Rc<[crate::parser::InstalledName]>>,
     scopes: Vec<Scope>,
     line: i64,
     /// The statement the walk is at.
@@ -440,6 +443,7 @@ impl UnitScan {
     // Cost: O(1).
     pub(in crate::parser) fn new() -> Self {
         let mut ctx = Ctx {
+            own_exports: std::collections::HashMap::new(),
             scopes: vec![Scope::new(0)],
             line: 0,
             statement: SrcSpan::NONE,

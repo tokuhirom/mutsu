@@ -4444,11 +4444,13 @@ impl Compiler {
                     let saved_fatalize_calls = self.fatalize_calls;
                     self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
+                    let outer_constants = self.enter_package_body_constants(body);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     self.compile_package_body_stmts(body, has_handler);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
+                    self.type_body_constants = outer_constants;
                     self.package_body_level = outer_level;
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();

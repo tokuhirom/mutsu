@@ -917,6 +917,8 @@ impl Compiler {
             .collect();
         let site = crate::opcode::EvalScope {
             type_terms,
+            types_over_terms: self.words_of_types_over_terms(),
+            constants_over_terms: self.constants_over_terms(),
             own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
@@ -1539,12 +1541,19 @@ impl Compiler {
         let mut shell = self.qualify_decl_name(stmt);
         let (decl_id, idx) = match &mut shell {
             Stmt::ClassDecl {
+                name,
+                name_expr,
                 body,
                 custom_traits,
                 decl_id,
                 ..
             } => {
                 let decl_id = *decl_id;
+                // The methods see an `our \x` that the shell leaves out.
+                let package = name_expr.is_none().then(|| {
+                    self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
+                });
+                let saved_constants = self.enter_type_body_constants(body, package.as_deref());
                 let body_names = crate::opcode::ClassBodyNames::of_body(body);
                 *body = Self::type_decl_shell_body(body, nested);
                 // A nested shell is the compile-time declaration: it applies
@@ -1553,6 +1562,7 @@ impl Compiler {
                     custom_traits.retain(|(t, _)| keep_trait(t));
                 }
                 let idx = self.add_class_decl_plan(&shell, pass);
+                self.type_body_constants = saved_constants;
                 if let Some(plan) = self.code.class_decl_plans.last_mut() {
                     plan.body_names = body_names;
                 }
