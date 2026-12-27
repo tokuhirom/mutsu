@@ -1273,7 +1273,9 @@ impl Value {
                 .map(|v| v.to_str_context())
                 .collect::<Vec<_>>()
                 .join(" "),
-            ValueView::Promise(p) => format!("Promise({})", p.status()),
+            ValueView::Promise(p) => {
+                format!("Promise<{}>", crate::value::which_id::shown(p.which_id()))
+            }
             ValueView::Channel(_) => "Channel".to_string(),
             ValueView::Nil => String::new(),
             ValueView::Whatever => "*".to_string(),
@@ -1445,6 +1447,15 @@ impl Value {
                     spellings.push("_".to_string());
                     is_digit_run = false;
                 }
+                // Each `*` is a part of its own (`1**` is `1.*.*`).
+                '*' => {
+                    if !current.is_empty() {
+                        flush(&mut parts, &mut spellings, &mut current, is_digit_run);
+                    }
+                    parts.push(VersionPart::Whatever);
+                    spellings.push("*".to_string());
+                    is_digit_run = false;
+                }
                 c if c.is_ascii_digit() => {
                     if !current.is_empty() && !is_digit_run {
                         // Transition from alpha to digit
@@ -1476,9 +1487,7 @@ impl Value {
     }
 
     fn make_version_part(s: &str, is_digit: bool) -> VersionPart {
-        if s == "*" {
-            VersionPart::Whatever
-        } else if is_digit {
+        if is_digit {
             VersionPart::Num(s.parse::<i64>().unwrap_or(0))
         } else {
             VersionPart::Str(s.to_string())

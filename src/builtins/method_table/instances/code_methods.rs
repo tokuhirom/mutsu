@@ -258,6 +258,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     MethodRow {
         owner: "Block",
+        name: "fire_phasers",
+        arity: 1,
+        handler: Handler::Interp(block_fire_phasers),
+        flags: ARGS,
+        named: &[],
+    },
+    MethodRow {
+        owner: "Block",
         name: "callable_for_phaser",
         arity: 1,
         handler: Handler::Interp(block_callable_for_phaser),
@@ -326,6 +334,21 @@ fn block_callable_for_phaser(
     };
     let name = args.first()?.to_string_value();
     Some(Ok(Interpreter::block_callable_for_phaser(&data, &name)))
+}
+
+/// `Block.fire_phasers($name)`: run the phasers of that name.
+// Cost: as `Interpreter::fire_block_phasers`.
+fn block_fire_phasers(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let ValueView::Sub(data) = target.view() else {
+        return None;
+    };
+    let name = args.first()?.to_string_value();
+    Some(interp.fire_block_phasers(&data, &name))
 }
 
 /// `Block.has-phaser($name)`: whether the block carries a phaser of that name.
