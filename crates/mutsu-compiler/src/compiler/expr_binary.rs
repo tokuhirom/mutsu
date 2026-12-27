@@ -439,7 +439,7 @@ impl Compiler {
                 return;
             }
             TokenKind::OrElse => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
+                let calls_rhs = Self::andthen_rhs_is_code_literal(right);
                 self.compile_expr(left);
                 self.code.emit(OpCode::SaveTopic);
                 self.code.emit(OpCode::Dup);
@@ -454,7 +454,7 @@ impl Compiler {
                 return;
             }
             TokenKind::AndThen => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
+                let calls_rhs = Self::andthen_rhs_is_code_literal(right);
                 self.compile_expr(left);
                 self.code.emit(OpCode::SaveTopic);
                 self.code.emit(OpCode::Dup);

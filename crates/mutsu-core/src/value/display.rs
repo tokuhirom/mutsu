@@ -162,6 +162,12 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
     if let Some(base) = name.strip_suffix(":_") {
         return std::borrow::Cow::Owned(user_facing_type_name(base).into_owned());
     }
+    // Nor is it kept in the source of a coercion type (`Int(Str:_)`).
+    if name.contains(":_)") {
+        return std::borrow::Cow::Owned(
+            user_facing_type_name(&name.replace(":_)", ")")).into_owned(),
+        );
+    }
     // A mixin class (`C+{R,__ANON_ROLE_0__}`) names its roles inside braces:
     // each is demangled on its own.
     if name.contains("+{") && (name.contains('\u{0}') || name.contains("__ANON_")) {
@@ -233,13 +239,14 @@ fn strip_site_keys(segment: &str) -> String {
     // `parameterized_mixin_role_key`) displays without brackets.
     let short = short.strip_suffix("[]").unwrap_or(short);
     let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.starts_with(['[', ']', '}', ',', '+', '(', ')'])
-        || rest.starts_with(":D(")
-        || rest.starts_with(":U(")
-    {
-        format!("{short}{}", strip_site_keys(rest))
-    } else if matches!(rest, ":D" | ":U") {
-        format!("{short}{rest}")
+    let smiley = match rest.get(..2) {
+        Some(smiley @ (":D" | ":U")) => smiley,
+        _ => "",
+    };
+    let rest = &rest[smiley.len()..];
+    let closes = |c| matches!(c, '[' | ']' | '}' | ',' | '+' | '(' | ')');
+    if rest.starts_with(closes) || (rest.is_empty() && !smiley.is_empty()) {
+        format!("{short}{smiley}{}", strip_site_keys(rest))
     } else {
         short.to_string()
     }

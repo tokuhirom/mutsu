@@ -263,7 +263,12 @@ impl Interpreter {
         if rhs_is_callable {
             let saved_topic = self.env.get("_").cloned();
             self.env.insert("_".to_string(), lhs.clone());
-            let result = self.eval_call_on_value(rhs, vec![lhs]);
+            // A routine without a parameter is called without the value.
+            let takes_none = self
+                .code_arity_count(&rhs, super::methods_arity_count::ArityCount::Count)
+                .is_some_and(|count| matches!(count, Ok(count) if count == Value::int(0)));
+            let args = if takes_none { Vec::new() } else { vec![lhs] };
+            let result = self.eval_call_on_value(rhs, args);
             match saved_topic {
                 Some(value) => {
                     self.env.insert("_".to_string(), value);

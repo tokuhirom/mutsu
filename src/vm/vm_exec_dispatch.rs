@@ -4811,6 +4811,10 @@ impl Interpreter {
                     _ => val,
                 };
                 let list_val = match val.view() {
+                    // A gather runs at the first read of its List.
+                    ValueView::Seq(body) if body.is_gather_source() => {
+                        self.try_compiled_method_or_interpret(val.clone(), "List", vec![])?
+                    }
                     // Explicit Arrays ([1,2,3]) are preserved as-is.
                     ValueView::Array(_, kind) if kind.is_real_array() => val,
                     // Comma lists and other non-real arrays become Lists.

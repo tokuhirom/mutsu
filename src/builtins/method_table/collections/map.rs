@@ -320,6 +320,8 @@ pub(crate) fn default(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             .or_else(|| {
                 h.value_type
                     .as_deref()
+                    // Of a coercion type (`my Int() @a`), its target.
+                    .map(|t| crate::type_smiley::split_coercion(t).map_or(t, |(target, _)| target))
                     .map(|t| Value::package(crate::symbol::Symbol::intern(t)))
             })
             .unwrap_or_else(|| Value::package(crate::symbol::wk::any())))),

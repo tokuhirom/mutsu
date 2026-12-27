@@ -2117,6 +2117,8 @@ impl Interpreter {
                     ValueView::Array(items, _) => {
                         Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
                     }
+                    // The List of a gather, which runs as it is read.
+                    ValueView::Seq(body) if body.is_gather_source() => raw_popped.clone(),
                     ValueView::Seq(body) if body.is_io_lines_source() => {
                         let body = std::sync::Arc::clone(&body);
                         let items = self.reify_seq_body(&body)?;

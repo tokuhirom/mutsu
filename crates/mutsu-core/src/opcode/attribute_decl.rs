@@ -201,6 +201,15 @@ impl CompiledAttrDecl {
             .filter(|_| !default_is_trait && !default_is_seed)
             .and_then(DeclTraitArg::literal)
             .and_then(|value| constant_as_native_str(&value));
+        // `has Int &.x` holds a `Callable[Int]`, as `my Int &x` does.
+        let callable_of = type_constraint
+            .as_deref()
+            .filter(|of| *sigil == '&' && !of.starts_with("::"))
+            .map(|of| {
+                let smiley = type_smiley.as_deref().filter(|smiley| *smiley != "_");
+                let colon = if smiley.is_some() { ":" } else { "" };
+                format!("Callable[{of}{colon}{}]", smiley.unwrap_or(""))
+            });
         CompiledAttrDecl {
             name: name.resolve(),
             is_public: *is_public,
@@ -220,7 +229,7 @@ impl CompiledAttrDecl {
             type_constraint: hash_key_type
                 .as_deref()
                 .map_or_else(
-                    || type_constraint.clone(),
+                    || callable_of.clone().or_else(|| type_constraint.clone()),
                     |key| {
                         Some(crate::ast::keyed_hash::join(
                             type_constraint.as_deref(),
@@ -230,7 +239,7 @@ impl CompiledAttrDecl {
                 )
                 // The type's name spells out what an empty coercion source means.
                 .map(crate::type_smiley::name_empty_coercions),
-            type_smiley: type_smiley.clone(),
+            type_smiley: type_smiley.clone().filter(|_| callable_of.is_none()),
             is_required: is_required.clone(),
             required_reason: chunks.required_reason.or_else(|| {
                 required_reason

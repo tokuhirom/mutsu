@@ -11,33 +11,25 @@
 use super::*;
 
 impl Compiler {
-    /// Whether `rhs` is a block literal the operator calls with the LHS.
+    /// Whether `rhs` is a code literal the operator calls with the LHS: a
+    /// block, or a `sub` or `method` written there.
     /// A Whatever-curried closure (`5 andthen * + 1`, `%h andthen *<key>`) is
     /// called too, as rakudo (RakuAST) does: it is 6, not a WhateverCode. A
     /// bare `*` is not curried and stays the value `*`. The curried RHS
     /// reaches here either as the `WhateverCurry` priming marker (ADR-0033)
     /// or as the closure it expands to.
     // Cost: O(g), g = nesting depth of the parentheses around the RHS.
-    pub(super) fn andthen_rhs_is_block_literal(rhs: &Expr) -> bool {
+    pub(super) fn andthen_rhs_is_code_literal(rhs: &Expr) -> bool {
         let mut rhs = rhs;
         while let Expr::Grouped(inner) = rhs {
             rhs = inner;
         }
         match rhs {
-            Expr::AnonSub { is_block, .. } => *is_block,
-            Expr::Lambda { .. } | Expr::WhateverCurry(..) => true,
-            Expr::AnonSubParams {
-                declarator,
-                is_whatever_code,
-                ..
-            } => {
-                *is_whatever_code
-                    || matches!(
-                        declarator,
-                        crate::ast::RoutineDeclarator::Block
-                            | crate::ast::RoutineDeclarator::PointyBlock
-                    )
-            }
+            Expr::AnonSub { .. }
+            | Expr::AnonSubParams { .. }
+            | Expr::Lambda { .. }
+            | Expr::WhateverCurry(..) => true,
+            Expr::DoStmt(stmt) => matches!(**stmt, Stmt::SubDecl { .. }),
             _ => false,
         }
     }
@@ -73,11 +65,15 @@ impl Compiler {
     /// writable parameter.
     // Cost: O(n), n = nodes of `rhs`.
     fn writes_andthen_topic(rhs: &Expr) -> bool {
-        if !Self::andthen_rhs_is_block_literal(rhs) {
+        if !Self::andthen_rhs_is_code_literal(rhs) {
             return super::body_scans::writes_topic(&[Stmt::Expr(rhs.clone())]);
         }
         match rhs.peel_parens() {
-            Expr::AnonSub { body, .. } => super::body_scans::writes_topic(body),
+            Expr::AnonSub {
+                body,
+                is_block: true,
+                ..
+            } => super::body_scans::writes_topic(body),
             Expr::AnonSubParams { param_defs, .. } => param_defs.first().is_some_and(|param| {
                 param
                     .traits
@@ -111,7 +107,7 @@ impl Compiler {
             form,
         } = first
             && inner == op
-            && !Self::andthen_rhs_is_block_literal(right)
+            && !Self::andthen_rhs_is_code_literal(right)
         {
             rest = Expr::Binary {
                 left: right.clone(),
@@ -154,7 +150,7 @@ impl Compiler {
     /// literal is called with it.
     // Cost: O(n), n = nodes of `rhs`.
     fn compile_on_topic(&mut self, topic: Expr, rhs: &Expr) {
-        if Self::andthen_rhs_is_block_literal(rhs) {
+        if Self::andthen_rhs_is_code_literal(rhs) {
             self.compile_expr(&Expr::CallOn {
                 target: Box::new(rhs.clone()),
                 args: vec![topic],
@@ -211,7 +207,7 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(empty));
             ends.push(self.code.emit(OpCode::Jump(0)));
             self.code.patch_jump(undefined);
-            let calls = Self::andthen_rhs_is_block_literal(operand);
+            let calls = Self::andthen_rhs_is_code_literal(operand);
             self.compile_andthen_rhs(operand, calls);
             self.code.emit(OpCode::RestoreTopic);
         }

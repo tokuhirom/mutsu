@@ -314,7 +314,9 @@ fn parse_list_infix_loop_impl<'a>(
                         )
                     })?;
                     // Resolve plain op to a Binary expr
-                    if let Some(tk) = op_str_to_token_kind(&op) {
+                    if op == "~~" {
+                        *left = super::chain_cmp::bracketed_smartmatch(left.clone(), right);
+                    } else if let Some(tk) = op_str_to_token_kind(&op) {
                         *left = Expr::Binary {
                             left: Box::new(left.clone()),
                             op: tk,

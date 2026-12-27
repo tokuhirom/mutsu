@@ -359,21 +359,29 @@ fn extrema_from_values_generic(
     }
 
     let mut best = filtered.remove(0);
+    if let Some(by_block) = by
+        && by_arity == Some(1)
+    {
+        // A sort key extractor, called once for each value.
+        let mut best_key = interp.call_sub_value(by_block.clone(), vec![best.clone()])?;
+        for value in filtered {
+            let key = interp.call_sub_value(by_block.clone(), vec![value.clone()])?;
+            let cmp = interp.order_by_cmp(&key, &best_key)?;
+            if (want_max && cmp > 0) || (!want_max && cmp < 0) {
+                best = value;
+                best_key = key;
+            }
+        }
+        return Ok(best);
+    }
     for value in filtered {
         let cmp = if let Some(by_block) = by {
-            if by_arity == Some(1) {
-                // Arity-1: use as sort key extractor
-                let key_a = interp.call_sub_value(by_block.clone(), vec![value.clone()])?;
-                let key_b = interp.call_sub_value(by_block.clone(), vec![best.clone()])?;
-                interp.order_by_cmp(&key_a, &key_b)?
-            } else {
-                // Arity-2: use as comparator ($^a, $^b) => Order
-                let result = interp
-                    .call_sub_value(by_block.clone(), vec![value.clone(), best.clone()])?;
-                crate::runtime::builtins_collection_minmax::order_to_int(&result)
-            }
+            // A comparator ($^a, $^b) => Order
+            let result =
+                interp.call_sub_value(by_block.clone(), vec![value.clone(), best.clone()])?;
+            crate::runtime::builtins_collection_minmax::order_to_int(&result)
         } else {
-interp.default_order(&value, &best)?
+            interp.default_order(&value, &best)?
         };
         if (want_max && cmp > 0) || (!want_max && cmp < 0) {
             best = value;
