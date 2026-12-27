@@ -218,7 +218,7 @@ impl Interpreter {
             return def;
         }
         match crate::value::lookup_container_constraint(cell) {
-            Some(tc) if tc != "Mu" && tc != "Nil" => {
+            Some(tc) if tc != "Nil" => {
                 let nominal = loan_env!(self, nominal_type_object_name_for_constraint(&tc));
                 Value::package(Symbol::intern(&nominal))
             }

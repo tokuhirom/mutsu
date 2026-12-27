@@ -380,6 +380,7 @@ impl Interpreter {
             return items.nil_store_default(kind, |t| self.nominal_element_type_object(t));
         }
         if let ValueView::Hash(items) = target.view()
+            && items.default.is_none()
             && let Some(ty) = Self::written_smiley_type(
                 items.declared_type.as_deref(),
                 items.value_type.as_deref(),

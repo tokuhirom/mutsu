@@ -104,7 +104,27 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             if name.starts_with("$.") {
                 return err;
             }
-            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+            // The type may be declared behind another use of the name on the
+            // line: `class A { has $!a }; class B is A { method m { $!a } }`.
+            let own_body = match (text("package-kind"), text("package-name")) {
+                (Some(kind), Some(package)) => {
+                    let declared = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(&package));
+                    find(source, from, declared.as_str(), &Ahead::Word(&[&kind]))
+                }
+                _ => None,
+            };
+            let at = own_body
+                .and_then(|body| find(source, body, &name, &Ahead::Use))
+                .or_else(|| find(source, from, &name, &Ahead::Use));
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Syntax::Variable::Initializer") => {
+            let at = text("name").and_then(|name| {
+                super::self_initializer_place::find_self_initialized(source, from, &name)
+            });
+            if let Some(at) = at {
                 place(&mut err, &exception, source, at);
             }
         }

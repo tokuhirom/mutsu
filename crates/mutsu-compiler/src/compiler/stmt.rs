@@ -1325,6 +1325,7 @@ impl Compiler {
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
                     self.note_constant_decl(&constant_key, expr);
+                    self.note_native_constant(&constant_key, type_constraint.as_deref());
                     self.constant_vars_in_scope.insert(constant_key);
                 } else if !self
                     .local_map
@@ -1579,7 +1580,10 @@ impl Compiler {
                 let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
                 let term =
                     marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
-                self.note_native_view(name, term, is_alias.then_some(expr));
+                // A constant is noted with its own declaration above.
+                if !is_constant_decl {
+                    self.note_native_view(name, term, is_alias.then_some(expr));
+                }
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
@@ -2384,6 +2388,14 @@ impl Compiler {
                             // here, so a second store would assign through the
                             // binding just made (#23620).
                             debug_assert!(our_dup);
+                            self.code.emit(OpCode::Pop);
+                        } else if *is_our
+                            && our_dup
+                            && marks.term != TermMark::No
+                            && self.package_symbol_is_a_type(spelled)
+                        {
+                            // `our \x = 1; class x { }`: the package's symbol `x`
+                            // is the type.
                             self.code.emit(OpCode::Pop);
                         } else if *is_our && !(shadows_outer_constant && *is_export) {
                             let qualified = self.qualify_our_storage_name(spelled, name);
@@ -4465,18 +4477,7 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody {
-                name,
-                body,
-                lexicals,
-                our_names,
-                constants,
-                decl,
-            } => {
-                self.compile_package_runtime_body(
-                    *name, body, lexicals, our_names, constants, *decl,
-                );
-            }
+            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is

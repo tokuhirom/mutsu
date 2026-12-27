@@ -861,13 +861,20 @@ impl Compiler {
                 }
             }
             // A term `\v` under its own key: it declares no `$v`.
-            if let Stmt::VarDecl { is_our, .. } = stmt
+            if let Stmt::VarDecl {
+                is_our,
+                type_constraint,
+                ..
+            } = stmt
                 && let Some(name) = crate::term_names::stmt_decl_storage_name(stmt)
             {
-                match self.pending_scope_frame.as_mut() {
-                    Some(frame) => frame.note_predeclared(&name, *is_our),
-                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
-                        .note_predeclared(&name, *is_our),
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                frame.note_predeclared(&name, *is_our);
+                if let Some(ty) = type_constraint {
+                    frame.note_predeclared_type(&name, ty);
                 }
             }
         }
@@ -916,6 +923,7 @@ impl Compiler {
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
+            hidden_imports: self.hidden_imports_here(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.

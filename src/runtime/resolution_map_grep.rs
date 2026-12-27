@@ -382,8 +382,15 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
     // result holds what the entry reads as (`Any`, the hash's default).
     let val = if val.is_hash_entry_ref_value() {
         val.hash_entry_read()
-    } else if val.is_container_ref() && val.with_deref(|v| matches!(v.view(), ValueView::Slip(_))) {
-        // A block that answers a variable: the Slip it holds is spread.
+    } else if val.is_container_ref()
+        && val.with_deref(|v| match v.view() {
+            ValueView::Slip(_) => true,
+            ValueView::Package(name) => name == crate::sym!("Slip"),
+            _ => false,
+        })
+    {
+        // A block that answers a variable: the Slip it holds is spread, and the
+        // type object `Slip` is taken out of the variable.
         val.deref_container()
     } else {
         val

@@ -1088,6 +1088,7 @@ mod topic_choice;
 mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
+mod type_body_hides_imports;
 mod typed_scalar_container;
 mod undefine_target;
 mod unit_hidden_names;
@@ -1470,6 +1471,12 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines of the type bodies around the code being compiled that hide
+    /// an import (`type_body_hides_imports.rs`).
+    type_body_import_hiders: Vec<Symbol>,
+    /// `(set, name)`: the imports that a routine around the call of an `EVAL`
+    /// or around a regex literal hides from the code compiled here.
+    hidden_imports: std::sync::Arc<Vec<(Symbol, Symbol)>>,
     /// The routines the scopes around this method body or declaration chunk
     /// declare (`own_list_routines.rs`). They only tell what a name means:
     /// calls reach them by name or through `enclosing_lexsubs`.
@@ -2908,6 +2915,8 @@ impl Compiler {
             enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            type_body_import_hiders: Vec::new(),
+            hidden_imports: Default::default(),
             outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
@@ -4419,6 +4428,7 @@ impl Compiler {
         sub.role_type_param_names = self.role_type_param_names.clone();
         sub.lexical_import_chain = self.lexical_import_chain.clone();
         sub.import_region_chain = self.import_region_chain.clone();
+        sub.hidden_imports = std::sync::Arc::clone(&self.hidden_imports);
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
         sub.lexical_set_scope = self.lexical_set_scope.clone();
         sub.unit_set_line = self.unit_set_line.clone();

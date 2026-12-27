@@ -156,6 +156,9 @@ impl Interpreter {
                 ValueView::RakuAst(node) => node.class.printed_name().to_string(),
                 _ => self.mop_receiver_owner(&args[0]),
             };
+            if let Some(table) = self.role_method_table(&args[0], &type_name) {
+                return Ok(Value::hash(table));
+            }
             Ok(Value::hash(self.class_method_table(&type_name)))
     }
 

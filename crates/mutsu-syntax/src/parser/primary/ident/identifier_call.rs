@@ -1946,8 +1946,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("expression"));
     }
 
-    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`
-    if is_loop_label_name(&name) {
+    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`. A
+    // declared type is the invocant of a call there: `f(A: 1, 2)`.
+    if is_loop_label_name(&name) && !crate::parser::stmt::simple::is_user_declared_type(&name) {
         let (r_ws, _) = ws(rest)?;
         if r_ws.starts_with(':')
             && let Ok((r, stmt)) = crate::parser::stmt::labeled_loop_stmt_pub(input)

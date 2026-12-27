@@ -563,7 +563,12 @@ impl Interpreter {
             } else {
                 info.value_type
             };
+            let own_default = info.declared_type.filter(|declared| {
+                crate::ast::hash_type_arguments::HashTypeArguments::of_type(declared)
+                    .is_some_and(|args| args.default.is_some())
+            });
             let pkg = match info.key_type {
+                _ if own_default.is_some() => own_default.unwrap_or_default(),
                 Some(kt) => format!("Hash[{vt},{kt}]"),
                 None => format!("Hash[{vt}]"),
             };

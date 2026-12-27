@@ -350,9 +350,13 @@ impl Interpreter {
         // A role method's custom `is` traits dispatch to a user
         // `trait_mod:<is>` at declaration time, with `$*PACKAGE` the role --
         // exactly when rakudo runs them.
-        self.types.registry_mut()
-            .roles_in_trait_dispatch
-            .push(name.to_string());
+        let in_trait_dispatch = decl.custom_traits.iter().any(|(t, _)| !super::registration_method_traits::is_parser_marker(t));
+        if in_trait_dispatch {
+            let so_far = std::sync::Arc::new(cx.role_def.clone());
+            self.types.registry_mut()
+                .roles_in_trait_dispatch
+                .push((name.to_string(), so_far));
+        }
         let candidate_idx = cx.role_def.methods.get(&resolved_method_name).map_or(0, |defs| {
             if decl.multi { defs.len() } else { defs.iter().filter(|def| def.is_private != decl.is_private).count() }
         });
@@ -370,7 +374,9 @@ impl Interpreter {
             &def.routine_cell,
             candidate_idx,
         );
-        self.types.registry_mut().roles_in_trait_dispatch.pop();
+        if in_trait_dispatch {
+            self.types.registry_mut().roles_in_trait_dispatch.pop();
+        }
         traits_result?;
         self.types.finish_method_value_prototype(def.value_prototype.as_deref(), name, &resolved_method_name, candidate_idx)?;
         self.types.registry_mut()

@@ -767,14 +767,23 @@ pub(crate) fn eval_context_package(ctx: &Value) -> Option<String> {
             // A stash for a real package (`Foo::`) compiles in that package.
             let name = map.get("name")?.to_string_value();
             let name = crate::runtime::Interpreter::normalize_stash_package(&name);
-            (!crate::runtime::Interpreter::is_pseudo_package_name(&name)).then_some(name)
+            package_of_context(name)
         }
         ValueView::Package(sym) => {
-            let name = sym.resolve();
-            (!crate::runtime::Interpreter::is_pseudo_package_name(&name)).then_some(name)
+            package_of_context(sym.resolve())
         }
         _ => None,
     }
+}
+
+/// The package code compiled in the scope of the package `name` stands in: the
+/// setting is outside every package. `None` for another pseudo-package.
+// Cost: O(n), n = length of the name.
+fn package_of_context(name: String) -> Option<String> {
+    if matches!(name.as_str(), "CORE" | "SETTING") {
+        return Some("GLOBAL".to_string());
+    }
+    (!crate::runtime::Interpreter::is_pseudo_package_name(&name)).then_some(name)
 }
 
 /// The `package::name` of the routine an `EVAL ..., context => $ctx`'s
