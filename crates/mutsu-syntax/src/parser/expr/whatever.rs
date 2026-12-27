@@ -369,7 +369,7 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         }
         // A hyper operator is not Whatever-aware: `(1, 2) »+» *` is a
         // WhateverCode like any other infix with a `*` operand (#16402).
-        Expr::HyperOp { left, right, .. } => {
+        Expr::HyperOp { left, right, .. } | Expr::HyperFuncOp { left, right, .. } => {
             (!is_grouped_bare_whatever(left) && contains_whatever(left))
                 || (!is_grouped_bare_whatever(right) && contains_whatever(right))
                 || is_wrapped_whatevercode(left)

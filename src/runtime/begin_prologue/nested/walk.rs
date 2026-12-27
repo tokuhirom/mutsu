@@ -127,9 +127,21 @@ impl Walker<'_> {
         }
         lazy_vivify::detach_assignments(&mut out, &frame.lazy);
         lazy_vivify::insert_refreshes(&mut out, &frame.lazy);
-        head.extend(frame.entry);
+        let stores_routine = frame.entry.iter().any(super::routines::stores_routine);
+        for stmt in frame.entry {
+            // A variable that takes its cell's value at its first touch has
+            // been touched by the store of the routine.
+            let touched = super::routines::stored_routine_name(&stmt)
+                .and_then(|name| frame.lazy.iter().find(|var| var.name == name))
+                .map(|var| super::lazy_vivify::mark_touched(&var.flag));
+            head.push(stmt);
+            head.extend(touched);
+        }
         head.append(&mut out);
         *list = head;
+        if stores_routine {
+            crate::parser::later_vars::declare_ahead_of_routine_uses(list);
+        }
     }
 
     /// Record that the phaser statement at `index` was lifted out: it leaves
@@ -170,6 +182,7 @@ impl Walker<'_> {
                 let lifted = self.lift(body, slot.as_deref(), &PhaserKind::Begin);
                 self.begin_scope = 0;
                 if lifted {
+                    self.keep_routine_store(body);
                     self.edit_lifted(index, slot);
                 }
             }
@@ -509,6 +522,15 @@ impl Walker<'_> {
                 kind: PhaserKind::Begin,
                 body,
             } => {
+                // One whose value is a routine of the scopes around it gives
+                // the scope's own routine, which sees the run-time lexicals:
+                // only what runs ahead of that value is lifted.
+                if let Some((tail, ahead)) = self.scope_routine_tail(body) {
+                    if ahead.is_empty() || self.lift(&ahead, None, &PhaserKind::Begin) {
+                        *expr = tail;
+                    }
+                    return;
+                }
                 let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
                 // A BEGIN whose value is a unit-level scalar is that scalar's
                 // container: the unit's static lexpad entry, which the

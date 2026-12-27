@@ -449,14 +449,15 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             p.onearg = true;
             return Ok((r, p));
         }
-        if tail.is_empty() || tail.starts_with([')', ',', ';', '{']) || tail.starts_with("-->") {
+        if super::helpers::after_bare_plus(rest).is_some() {
             let mut p = super::helpers::make_param("@__ANON_ARRAY__".to_string());
             p.onearg = true;
             // No sigil was written, which tells it from `+@` (`+$` to rakudo).
             p.sigilless = true;
             p.named = named;
             p.type_constraint = type_constraint;
-            return Ok((after_plus, p));
+            let rest = sigilless_param_tail(tail, &mut p)?;
+            return Ok((rest, p));
         }
     }
 
@@ -469,30 +470,13 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let r = &rest[1..];
         if let Ok((r, name)) = super::super::ident(r) {
             let (r, _) = ws(r)?;
-            // Handle traits (is copy, is rw, etc.)
-            let (r, (param_traits, param_trait_args)) = super::helpers::param_traits(r)?;
-            // `+bar where all-items ...` (WhereList): a `where` constraint
-            // may follow, exactly as on a `\bar` parameter.
-            let (r, where_constraint) = super::where_constraint::parse_optional_where(r)?;
-            // Default value
-            let (r, default) = if r.starts_with('=') && !r.starts_with("==") {
-                let r = &r[1..];
-                let (r, _) = ws(r)?;
-                let (r, expr) = super::helpers::parse_param_default_expr(r)?;
-                (r, Some(expr))
-            } else {
-                (r, None)
-            };
             let mut p = super::helpers::make_param(name);
-            p.where_constraint = where_constraint;
             p.slurpy = true;
             p.onearg = true;
             p.sigilless = true;
             p.named = named;
-            p.default = default;
             p.type_constraint = type_constraint;
-            p.traits = param_traits;
-            p.trait_args = param_trait_args;
+            let r = sigilless_param_tail(r, &mut p)?;
             return Ok((r, p));
         }
     }
@@ -841,6 +825,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 .strip_prefix('+')
                 .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
             || r2.starts_with('\\')
+            || super::helpers::after_bare_plus(r2).is_some()
         {
             type_constraint = Some(tc);
             rest = r2;
@@ -935,9 +920,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // (`Int +x`) is accepted and constrains nothing, as in rakudo (#23182).
     if let Some(tc) = &type_constraint
         && !named
-        && rest
-            .strip_prefix('+')
-            .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+        && rest.strip_prefix('+').is_some_and(|r| {
+            r.starts_with(crate::parser::helpers::is_raku_identifier_start)
+                || super::helpers::after_bare_plus(rest).is_some()
+        })
     {
         let (r, mut p) = parse_single_param_inner(rest)?;
         p.type_constraint = Some(tc.clone());
@@ -967,6 +953,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         double_slurpy = true;
         slurpy_sigil = Some(rest.as_bytes()[2] as char);
         rest = &rest[2..];
+    }
+    // `Int +$x`: refused once the program is read, as `+$x` is.
+    else if type_constraint.is_some() && (rest.starts_with("+$") || rest.starts_with("+&")) {
+        onearg = true;
+        rest = &rest[1..];
     }
     // Slurpy marker may appear after a type constraint:
     // e.g. `Code *$block`, `Int *@xs`, `Hash *%h`.
@@ -1692,6 +1683,25 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     p.code_signature = code_sig;
     p.shape_constraints = shape_constraints;
     Ok((rest, p))
+}
+
+/// The traits (`is copy`), the `where` constraint and the default of the
+/// parameter `p`, which has no sigil (`+foo`, a bare `+`). They start at `input`.
+// Cost: O(n), n = length of the three.
+fn sigilless_param_tail<'a>(input: &'a str, p: &mut ParamDef) -> Result<&'a str, PError> {
+    let (rest, (traits, trait_args)) = super::helpers::param_traits(input)?;
+    p.traits = traits;
+    p.trait_args = trait_args;
+    // `+bar where all-items ...` (WhereList).
+    let (rest, constraint) = super::where_constraint::parse_optional_where(rest)?;
+    p.where_constraint = constraint;
+    if !super::helpers::starts_param_default(rest) {
+        return Ok(rest);
+    }
+    let (value, _) = ws(&rest[1..])?;
+    let (rest, default) = super::helpers::parse_param_default_expr(value)?;
+    p.default = Some(default);
+    Ok(rest)
 }
 
 /// `Int ($y, $z) = 1`: the sub-signature `input` starts with, behind the type

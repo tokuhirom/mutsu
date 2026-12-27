@@ -16,7 +16,6 @@ use crate::parse_hooks::SignatureParam as ParamInfo;
 // Cost: O(p + e), p = signature parameters, e = expression nodes in RHS.
 pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
     let params = param_infos(&signature)?;
-    let static_named = static_named_map(&rhs);
     let names: Vec<String> = params
         .iter()
         .filter(|param| !param.sigiled_name.is_empty())
@@ -28,17 +27,7 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
             continue;
         }
         let name = bind_var_name(&param);
-        let static_source = if param.is_named {
-            let key = param
-                .named_keys
-                .first()
-                .cloned()
-                .unwrap_or_else(|| name.clone());
-            static_named.as_ref().and_then(|map| map.get(&key).cloned())
-        } else {
-            None
-        };
-        let value = static_source.unwrap_or_else(|| bound_value(&bound_name, &bound_key(&param)));
+        let value = bound_value(&bound_name, &bound_key(&param));
         statements.push(Stmt::Assign {
             name,
             expr: value,
@@ -200,70 +189,31 @@ fn declared_param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
         return None;
     }
     let (params, _) = run_time_signature_literal(expr)?;
-    let info = |param: &crate::ast::ParamDef| {
+    let mut infos = Vec::new();
+    declared_infos(params, &mut infos);
+    Some(infos)
+}
+
+/// Append what `params` and their sub-signatures bind.
+// Cost: O(p), p = parameters, nested ones included.
+fn declared_infos(params: &[crate::ast::ParamDef], infos: &mut Vec<ParamInfo>) {
+    for param in params {
         // `:foo($f)` binds `$f`.
-        let variable = match param.sub_signature.as_deref() {
-            Some([inner]) if param.named => inner,
-            _ => param,
+        let (variable, nested) = match param.sub_signature.as_deref() {
+            Some([inner]) if param.named => (inner, inner.sub_signature.as_deref()),
+            nested => (param, nested),
         };
         let anonymous = crate::ast::is_anonymous_param_name(&variable.name);
-        ParamInfo {
+        infos.push(ParamInfo {
             sigiled_name: match variable.name.starts_with(['@', '%', '&']) {
                 _ if anonymous => String::new(),
                 true => variable.name.clone(),
                 false if variable.sigilless => variable.name.clone(),
                 false => format!("${}", variable.name),
             },
-            is_named: param.named,
-            named_keys: vec![
-                param
-                    .name
-                    .trim_start_matches(['$', '@', '%', '&'])
-                    .to_string(),
-            ],
-        }
-    };
-    Some(params.iter().map(info).collect())
-}
-
-/// Extract a static key-to-value map from literal named arguments, if present.
-// Cost: O(n), n = RHS expression nodes.
-fn static_named_map(rhs: &Expr) -> Option<std::collections::HashMap<String, Expr>> {
-    use std::collections::HashMap;
-    let items = match rhs {
-        Expr::CaptureLiteral(items, _) | Expr::ArrayLiteral(items) => items,
-        _ => return None,
-    };
-    let mut map = HashMap::new();
-    for item in items {
-        match item {
-            Expr::Binary {
-                left,
-                op: crate::token_kind::TokenKind::FatArrow,
-                right,
-                ..
-            } => {
-                let key = match left.as_ref() {
-                    Expr::Literal(literal) => match literal.view() {
-                        crate::ast::LitView::Str(key) => key.to_string(),
-                        _ => return None,
-                    },
-                    Expr::BareWord(key) => key.clone(),
-                    _ => return None,
-                };
-                map.insert(key, (**right).clone());
-            }
-            Expr::Literal(literal) => {
-                if let crate::ast::LitView::Pair(key) = literal.view() {
-                    map.insert(key.to_string(), Expr::Literal(literal.pair_value()?));
-                } else {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
+        });
+        declared_infos(nested.unwrap_or_default(), infos);
     }
-    Some(map)
 }
 
 /// The binder's key for one variable: scalars omit `$`, other sigils stay.

@@ -525,6 +525,7 @@ impl OpCode {
             | OpCode::ClearPackageStub { .. }
             | OpCode::SeedPackageBodySlots { .. }
             | OpCode::ShadowedBodySlots { .. }
+            | OpCode::BoxCopiedParam(..)
             | OpCode::SetCurrentPackage { .. }
             | OpCode::HyperMethodCall { .. }
             | OpCode::HyperOp { .. }

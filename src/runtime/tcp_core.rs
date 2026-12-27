@@ -11,7 +11,7 @@ use std::time::Duration;
 /// Why a listener could not be bound.
 pub(crate) enum TcpBindError {
     /// The host resolves to no address.
-    Resolve,
+    Resolve(std::io::Error),
     Io(std::io::Error),
 }
 
@@ -57,11 +57,16 @@ impl TcpBindError {
 /// a recently closed listener thread still holds it.
 // Cost: O(1), plus the resolution and up to 10 bind attempts 20ms apart.
 pub(crate) fn bind_tcp_listener(host: &str, port: u16) -> Result<TcpListener, TcpBindError> {
-    let bind_addr = format!("{host}:{port}")
+    // An IPv6 address may come in the brackets of an URL.
+    let name = host.trim_start_matches('[').trim_end_matches(']');
+    let bind_addr = (name, port)
         .to_socket_addrs()
-        .ok()
-        .and_then(|mut addrs| addrs.next())
-        .ok_or(TcpBindError::Resolve)?;
+        .and_then(|mut addrs| {
+            addrs
+                .next()
+                .ok_or_else(|| std::io::Error::other("Name or service not known"))
+        })
+        .map_err(TcpBindError::Resolve)?;
     let mut attempt = 0;
     loop {
         match TcpListener::bind(bind_addr) {

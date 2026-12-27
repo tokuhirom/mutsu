@@ -1001,10 +1001,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             NameKind::BlockParam => {
                 self.block_params.insert(bare_name(name).to_string());
             }
-            NameKind::Decl
-            // A label (`L: for ...`) is a term in its scope (`last L`,
-            // `:label(L)`).
-            | NameKind::Label => self.declare(name),
+            // A loop's label is a term too, but the parser has made the uses
+            // in its scope the label itself: a word left of that name is
+            // another scope's (`{ L: for 1 { } }; say L`).
+            NameKind::Decl => self.declare(name),
             _ => {}
         }
     }

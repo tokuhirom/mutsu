@@ -9,6 +9,5 @@ of its type until the declaration has run. A bare type capture (`my (::T, $x) = 
 value of an assigned list.
 
 `undefine $_` writes to the element a loop or a `given` stands on, or refuses an immutable
-value; `undefine $x` of a scalar that holds an Array or a Hash leaves `Empty`; and a routine
-that does nothing but `undefine` its parameter no longer skips the call. `Nil` assigned through
+value, and `undefine $x` of a scalar that holds an Array or a Hash leaves `Empty`. `Nil` assigned through
 `sub f(\x)` to the caller's `$_` leaves `Any`. (#25198)

@@ -1,5 +1,6 @@
 use crate::runtime::*;
 
+use super::socket_async_args::{closed_socket, positionals};
 use super::state::*;
 use crate::value::AttrMap;
 
@@ -61,16 +62,28 @@ impl Interpreter {
         args: &[Value],
         text: bool,
     ) -> Result<Value, RuntimeError> {
-        let method = if text { "print" } else { "write" };
         if async_socket_is_udp(attributes) {
-            return Err(crate::runtime::did_you_mean::method_not_found(
-                method,
-                "IO::Socket::Async",
+            return Err(RuntimeError::new(
+                "Cannot write bytes asynchronously to this kind of handle",
             ));
         }
-        self.async_socket_write_real_tcp(async_conn_id(attributes), method, args, attributes)
+        let given = positionals(args, 1, 0)?;
+        let bytes = if text {
+            let text = self.render_str_value_checked(&given[0])?;
+            // `.print` encodes with the socket's `:enc`, so a latin-1 socket
+            // puts one byte per codepoint on the wire rather than UTF-8.
+            self.encode_with_encoding(&text, &socket_encoding(args, attributes))?
+        } else {
+            self.async_blob_bytes(&given[0])?
+        };
+        let promise = SharedPromise::new();
+        match write_to_stream(async_conn_id(attributes), &bytes) {
+            // The promise is kept with the number of bytes sent.
+            Ok(()) => promise.keep(Value::int(bytes.len() as i64), String::new(), String::new()),
+            Err(e) => promise.break_with(e.exception_value(), String::new(), String::new()),
+        }
+        Ok(Value::promise(promise))
     }
-
 
     fn async_socket_supply_real_tcp(
         &mut self,
@@ -96,8 +109,13 @@ impl Interpreter {
         if let Ok(mut map) = supply_channel_map().lock() {
             map.insert(supply_id, rx);
         }
-        // Read the connection into the Supply (see `socket_reader`).
-        if let Some(stream) = get_tcp_stream(id) {
+        // Read the connection into the Supply (see `socket_reader`). One that
+        // is closed has nothing to read: its Supply is done.
+        let Some(stream) = get_tcp_stream(id) else {
+            let _ = tx.send(super::SupplyEvent::Done);
+            return Ok(channel_supply(supply_id));
+        };
+        {
             let reader = super::socket_reader::SocketReader::new(stream, tx, is_bin, enc);
             // A refused reader thread (#9401) is a catchable X::AdHoc.
             if let Err(e) = super::socket_reader::start_socket_reader(reader) {
@@ -105,78 +123,36 @@ impl Interpreter {
                 return Err(e);
             }
         }
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(Vec::new()));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert("live".to_string(), Value::TRUE);
-        attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
+        Ok(channel_supply(supply_id))
     }
+}
 
-    fn async_socket_write_real_tcp(
-        &mut self,
-        conn_id: Option<u64>,
-        method: &str,
-        args: &[Value],
-        attributes: &AttrMap,
-    ) -> Result<Value, RuntimeError> {
-        let promise = SharedPromise::new();
-        let result = (|| -> Result<Value, RuntimeError> {
-            let id = conn_id.ok_or_else(|| RuntimeError::new("Missing async conn-id"))?;
-            let stream_arc =
-                get_tcp_stream(id).ok_or_else(|| RuntimeError::new("TCP stream not found"))?;
-            let bytes = if method == "write" {
-                args.last()
-                    .and_then(crate::runtime::native_methods::socket_helpers::extract_bytes)
-                    .unwrap_or_else(|| {
-                        args.last()
-                            .map(Value::to_string_value)
-                            .unwrap_or_default()
-                            .into_bytes()
-                    })
-            } else {
-                let text = args
-                    .last()
-                    .map(|v| self.render_str_value(v))
-                    .unwrap_or_default();
-                // `.print` encodes with the socket's `:enc`, so a latin-1 socket
-                // puts one byte per codepoint on the wire rather than UTF-8.
-                let enc = socket_encoding(args, attributes);
-                if enc == "utf-8" || enc == "utf8" {
-                    text.into_bytes()
-                } else {
-                    self.encode_with_encoding(&text, &enc)?
-                }
-            };
-            // The promise is kept with the number of bytes sent.
-            let sent = crate::runtime::native_methods::socket_async::async_socket_kept(Value::int(
-                bytes.len() as i64,
-            ));
-            if bytes.is_empty() {
-                return Ok(sent);
-            }
-            let mut stream = stream_arc
-                .lock()
-                .map_err(|_| RuntimeError::new("Failed to lock TCP stream"))?;
-            use std::io::Write;
-            stream
-                .write_all(&bytes)
-                .map_err(|e| RuntimeError::new(format!("write failed: {}", e)))?;
-            stream
-                .flush()
-                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(sent)
-        })();
-        match result {
-            Ok(v) => promise.keep(v, String::new(), String::new()),
-            Err(e) => promise.keep(
-                crate::runtime::native_methods::socket_async::async_socket_broken(Value::str(e.message.into_owned())),
-                String::new(),
-                String::new(),
-            ),
-        }
-        Ok(Value::promise(promise))
+/// Send `bytes` over the connection `conn_id`.
+// Cost: O(n), n = bytes.
+fn write_to_stream(conn_id: Option<u64>, bytes: &[u8]) -> Result<(), RuntimeError> {
+    use std::io::Write;
+    let stream = conn_id.and_then(get_tcp_stream).ok_or_else(closed_socket)?;
+    if bytes.is_empty() {
+        return Ok(());
     }
+    let mut stream = stream
+        .lock()
+        .map_err(|_| RuntimeError::new("Failed to lock TCP stream"))?;
+    stream
+        .write_all(bytes)
+        .and_then(|()| stream.flush())
+        .map_err(|e| RuntimeError::new(crate::runtime::native_io::fs_errors::libuv_text(&e)))
+}
+
+/// The live Supply of the event channel `supply_id`.
+// Cost: O(1).
+pub(super) fn channel_supply(supply_id: u64) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("values".to_string(), Value::array(Vec::new()));
+    attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    attrs.insert("live".to_string(), Value::TRUE);
+    attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
+    Value::make_instance(crate::sym!("Supply"), attrs)
 }
 
 /// The id of a TCP connection's stream, `None` for a UDP socket.
@@ -201,6 +177,6 @@ pub(super) fn socket_encoding(args: &[Value], attributes: &AttrMap) -> String {
     crate::runtime::call_helpers::named_value(args, "enc")
         .map(|v| v.to_string_value())
         .or_else(|| attributes.get("enc").map(Value::to_string_value))
-        .unwrap_or_else(|| "utf-8".to_string())
+        .unwrap_or_else(|| "utf8".to_string())
         .to_lowercase()
 }

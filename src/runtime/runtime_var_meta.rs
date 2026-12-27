@@ -124,6 +124,14 @@ impl Interpreter {
         self.env.get(&var_meta_value_key(name)).cloned()
     }
 
+    /// The env key of the type that the variable `name` is declared with;
+    /// `None` when no typed variable has the name.
+    // Cost: O(n), n = length of the name.
+    pub(crate) fn var_type_constraint_record_key(&self, name: &str) -> Option<String> {
+        self.var_type_constraint(name)?;
+        Some(type_meta_key_for_sym(Symbol::intern(name)).resolve())
+    }
+
     pub(crate) fn set_var_type_constraint(&mut self, name: &str, constraint: Option<String>) {
         self.set_var_type_constraint_impl(name, None, constraint.as_deref(), true);
     }

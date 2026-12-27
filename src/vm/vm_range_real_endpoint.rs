@@ -206,8 +206,9 @@ impl Interpreter {
         if !Self::is_object_endpoint_range(&self.stack[receiver_idx]) {
             return Ok(());
         }
-        // `Range.ACCEPTS` compares against the endpoints' numeric values.
-        if method.as_str() == "ACCEPTS" {
+        // `Range.ACCEPTS` and `Range.int-bounds` read the endpoints' numeric
+        // values.
+        if matches!(method.as_str(), "ACCEPTS" | "int-bounds") {
             let range = self.stack[receiver_idx].clone();
             if let Some(bridged) = self.object_endpoint_range_bridged(&range)? {
                 self.stack[receiver_idx] = bridged;

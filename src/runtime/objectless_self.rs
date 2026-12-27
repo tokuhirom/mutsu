@@ -25,6 +25,15 @@ impl<'ast> Visit<'ast> for ObjectlessSelf {
         }
         match stmt {
             Stmt::SetLine(line, _) => self.line = *line,
+            // `self = 3`; the name of `$self = 3` is spelled the same.
+            Stmt::Assign {
+                name,
+                target_is_sigilless: true,
+                ..
+            } if name == "self" => {
+                self.found = Some(self.line);
+                return;
+            }
             _ if crate::ast::method_sub_form::is_sub_form(stmt) => return,
             Stmt::MethodDecl { .. }
             | Stmt::TokenDecl { .. }
@@ -67,7 +76,12 @@ impl<'ast> Visit<'ast> for ObjectlessSelf {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        if matches!(kind, NameKind::Term) && name == "self" && self.found.is_none() {
+        let names_self = match kind {
+            NameKind::Term => name == "self",
+            NameKind::AssignTarget => name == "\\self",
+            _ => false,
+        };
+        if names_self && self.found.is_none() {
             self.found = Some(self.line);
         }
     }

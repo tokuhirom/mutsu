@@ -495,6 +495,7 @@ impl Interpreter {
             };
         }
         walked?;
+        self.types.adopt_methods_added_in_body(name, &mut cx.role_def);
         self.finish_role_registration(
             name,
             type_params,

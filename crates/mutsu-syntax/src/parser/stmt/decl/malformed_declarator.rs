@@ -110,13 +110,38 @@ pub(in crate::parser::stmt) fn require_trait_name(after: &str) -> Result<(), PEr
     Err(PError::comp_adhoc_at("Invalid name".to_string(), after))
 }
 
-/// Refuses a `does` that no role follows; `after` is the text after it.
-// Cost: O(s), s = the white space.
+/// Refuses a `does` that no role follows; `after` is the text after it. The
+/// trait takes the name of a role: a declarator there (`my @a does role { }`)
+/// is read as one, and names no type.
+// Cost: O(s + w), s = the white space, w = length of the word after it.
 pub(in crate::parser::stmt) fn require_role_name(after: &str) -> Result<(), PError> {
-    if names_something(after) {
-        return Ok(());
+    if !names_something(after) {
+        return Err(PError::malformed("trait", after));
     }
-    Err(PError::malformed("trait", after))
+    let name = after.trim_start();
+    let length = name
+        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | ':'))
+        .unwrap_or(name.len());
+    let (word, rest) = name.split_at(length);
+    if matches!(word, "role" | "class" | "grammar" | "module" | "package")
+        && !crate::parser::stmt::simple::is_user_declared_type(word)
+    {
+        let message = format!("Invalid typename '{word}'");
+        let str_value = crate::ast::compile_error::ErrAttr::str;
+        let exception = crate::ast::compile_error::CompileError::make_exception(
+            "X::InvalidType",
+            &[
+                ("message", str_value(message.clone())),
+                ("typename", str_value(word.to_string())),
+            ],
+        );
+        return Err(PError::fatal_with_exception_at(
+            message,
+            Box::new(exception),
+            rest,
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a name may start after the white space or comment `text` opens with.
