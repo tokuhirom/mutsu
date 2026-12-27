@@ -1982,6 +1982,7 @@ impl Interpreter {
                             build_override,
                             seed: seed.clone(),
                             default_is_seed,
+                            default_is_trait,
                             plan_index: None,
                         });
                         attrs.insert_seed(storage_key, seed);

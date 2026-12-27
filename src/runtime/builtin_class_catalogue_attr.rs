@@ -98,6 +98,9 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             ClassAttributeDef {
                 name: name.to_string(),
                 is_public: true,
+                // `has $.exitcode is default(Nil)`: an initializer of `Nil`
+                // would leave the type object.
+                default_is_trait: default.is_some(),
                 default: default.map(|e| crate::opcode::DeclTraitArg::Ast(Box::new(e))),
                 captured_env: None,
                 captured_unit: None,
@@ -112,7 +115,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 source_line: None,
                 source_file: None,
                 default_is_seed: false,
-                default_is_trait: false,
             }
         };
         let nil_default = || Some(Expr::Literal(crate::ast::Literal::NIL));

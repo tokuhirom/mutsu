@@ -721,6 +721,7 @@ impl Interpreter {
                     build_override,
                     seed: val.clone(),
                     default_is_seed: attr.default_is_seed,
+                    default_is_trait: attr.default_is_trait,
                     plan_index: Some(i),
                 });
             }

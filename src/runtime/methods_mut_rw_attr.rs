@@ -352,6 +352,15 @@ impl Interpreter {
         if let Some(def) = self.class_attribute_default_with_role_fallback(class_name, attr) {
             return def;
         }
+        // An attribute of a built-in class (`Proc.pid`) says `is default(Nil)`
+        // in its declaration only.
+        if self
+            .class_attributes_shared(class_name)
+            .iter()
+            .any(|a| a.default_is_trait && a.name == attr && a.sigil == attr_sigil)
+        {
+            return value;
+        }
         // An `@`/`%` attribute's Nil decay is the container's own business
         // (`decay_nil_container_elements`), not a type-object reset.
         if !matches!(attr_sigil, '$' | '&') {
