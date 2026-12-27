@@ -31,6 +31,7 @@ mod traits;
 // --- Re-exports preserving each function's original visibility. ---
 
 pub(in crate::parser) use bodiless::{is_declarator_of, require_routine_block, unit_scoped_sub};
+pub use export_trait::parse_export_trait_tags;
 pub use install_order::{is_operator_routine_name, note_proto_installed};
 
 // Signature/parameter validation (param_validate.rs).
@@ -73,7 +74,7 @@ pub use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 
 // Trait parsing (traits.rs, also_traits.rs).
 pub use also_traits::{anon_routine_with_also, hoist_nested_also};
-pub use traits::SubTraits;
+pub use traits::{SubTraits, does_clause};
 pub use traits::{invocant_not_allowed_error, reject_attr_params_in_sub, reject_invocant_in_sub};
 pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};
 

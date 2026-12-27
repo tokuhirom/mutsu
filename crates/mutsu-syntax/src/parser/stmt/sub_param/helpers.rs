@@ -182,7 +182,7 @@ pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
 // Cost: O(n), n = length of the white space.
 pub fn refuse_after_sub_signature(rest: &str) -> Result<(), PError> {
     let (after, _) = crate::parser::helpers::ws(rest)?;
-    let trait_follows = ["is", "will"]
+    let trait_follows = ["is", "will", "does"]
         .iter()
         .any(|word| super::super::keyword(word, after).is_some());
     if !trait_follows && !after.starts_with(['!', '?']) {
@@ -218,6 +218,11 @@ pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
             traits.push(name.clone());
             args.push((name, block));
             rest = r;
+        } else if let Some((r, name, role)) = super::super::sub::does_clause(rest)? {
+            let (name, role) = crate::ast::routine_trait::does_entry(name, role);
+            traits.push(name.clone());
+            args.extend(role.map(|role| (name, role)));
+            rest = ws(r)?.0;
         } else {
             return Ok((rest, (traits, args)));
         }

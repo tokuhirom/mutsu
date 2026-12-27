@@ -145,7 +145,14 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
     Ok((rest, name))
 }
 
-pub fn parse_raw_braced_regex_body(input: &str) -> PResult<'_, String> {
+///
+/// A body without its `}` is refused as rakudo does it, for the declaration of
+/// a `word` whose name (or body) starts at `name`.
+pub fn parse_raw_braced_regex_body<'a>(
+    input: &'a str,
+    word: &'static str,
+    name: &str,
+) -> PResult<'a, String> {
     let after_open = input
         .strip_prefix('{')
         .ok_or_else(|| PError::expected("regex body"))?;
@@ -159,7 +166,9 @@ pub fn parse_raw_braced_regex_body(input: &str) -> PResult<'_, String> {
         // silently skips a trailing run with no atom after it.
         return Ok((rest, body.trim_start().to_string()));
     }
-    Err(PError::expected("regex closing delimiter"))
+    Err(crate::parser::primary::regex::unclosed_declaration(
+        after_open, word, name,
+    ))
 }
 
 /// Place a `rule`'s sigspace around a `%`/`%%` separated quantifier where the

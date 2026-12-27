@@ -309,7 +309,7 @@ impl Interpreter {
             "Did a * (Whatever) get absorbed by a list?"
         };
         let mut attrs = HashMap::new();
-        let what = super::value_type_name(target);
+        let what = super::methods_signature_errors::invocant_type_name(target);
         let message = format!("Cannot map a {what} using {using}\n{suggestion}");
         attrs.insert("what".to_string(), Value::str(what.to_string()));
         attrs.insert("using".to_string(), Value::str(using.clone()));

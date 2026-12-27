@@ -90,9 +90,9 @@ pub(super) fn call_nqp_bigint_op(op: &str, args: &[Value]) -> Option<Result<Valu
         // Cost: O(d), d = digits of the operand.
         "bitneg_I" => builtins::int_bitneg(&a),
         // Cost: O(d + s), d = digits of the operand, s = the shift count.
-        "bitshiftl_I" => builtins::int_shift_left(&a, &b),
+        "bitshiftl_I" => return Some(builtins::int_shift_left(&a, &b)),
         // Cost: O(d + s), d = digits of the operand, s = the shift count.
-        "bitshiftr_I" => builtins::int_shift_right(&a, &b),
+        "bitshiftr_I" => return Some(builtins::int_shift_right(&a, &b)),
         // Cost: O(d), d = digits of the larger operand.
         "cmp_I" => Value::int(match builtins::int_cmp(&a, &b) {
             std::cmp::Ordering::Less => -1,

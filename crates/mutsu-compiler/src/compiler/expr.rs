@@ -2481,6 +2481,7 @@ impl Compiler {
                 // A block with a `CATCH` is compiled as a `try`.
                 let own_topic =
                     Self::has_catch_or_control(body) && super::body_scans::rebinds_topic(body);
+                self.suppress_loop_block_state_reset |= std::mem::take(&mut self.body_is_do_block);
                 self.in_topic_scope_if(own_topic, |c| {
                     c.compile_do_block_node(body, label, *origin)
                 });
@@ -2919,7 +2920,7 @@ impl Compiler {
     /// `is_scan` controls whether to collect intermediate results (scan/triangle
     /// reduction `[\op]`) or just return the final result (`[op]`).
     fn compile_thunk_reduction(&mut self, op: &str, items: &[Expr], is_scan: bool) {
-        if items.is_empty() {
+        if items.is_empty() && !is_scan {
             // Identity value for empty reduction
             match op {
                 "^^" | "xor" => {

@@ -430,6 +430,7 @@ pub(super) fn parse_enum_decl_body_with_type(
     is_my: bool,
 ) -> PResult<'_, Stmt> {
     let (rest, name_str) = qualified_ident(input)?;
+    crate::parser::stmt::class::refuse_pseudo_package(&name_str, "enum name")?;
     let name = Symbol::intern(&name_str);
     let mut spans = Box::new(crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(input, rest),

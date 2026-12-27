@@ -461,11 +461,7 @@ impl crate::runtime::type_state::TypeState {
         decl: &crate::opcode::CompiledAttrDecl,
         attr_name: &str,
     ) {
-        if decl
-            .unknown_traits
-            .iter()
-            .all(|(kind, _, _)| kind == "does")
-        {
+        if decl.unknown_traits.is_empty() {
             return;
         }
         if !cx.type_params.is_empty() {

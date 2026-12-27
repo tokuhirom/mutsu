@@ -80,6 +80,24 @@ fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {
         ));
     }
 
+    // A word operator ends at the first character that is no letter
+    // (`»notandthen»`).
+    let word = after_left
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(after_left.len());
+    if word > 0
+        && let Some((_, dwim_right, right_len)) = HYPER_RIGHT_MARKERS
+            .iter()
+            .find(|(marker, ..)| after_left[word..].starts_with(*marker))
+    {
+        return Some((
+            after_left[..word].to_string(),
+            dwim_left,
+            *dwim_right,
+            left_len + word + right_len,
+        ));
+    }
+
     // Search for right delimiter within the operator string
     let mut search_limit = after_left.len().min(10);
     // Ensure we don't slice in the middle of a multi-byte UTF-8 character

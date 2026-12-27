@@ -457,6 +457,32 @@ impl Interpreter {
     }
 
 
+    /// `Variable.willdo(&code)`: a block that calls `code` with what the
+    /// `variable` holds when the block runs. It is a composition of `code` with
+    /// the `Variable` itself (`willdo_operand`).
+    // Cost: O(1).
+    pub(crate) fn variable_willdo(variable: &Value, code: Value) -> Value {
+        let mut env = crate::env::Env::new();
+        env.insert("__mutsu_compose_left".to_string(), code);
+        env.insert("__mutsu_compose_right".to_string(), variable.clone());
+        env.insert("__mutsu_callable_type".to_string(), Value::str("Block".to_string()));
+        let none = crate::sym!("");
+        Value::make_sub(none, none, Vec::new(), Vec::new(), Vec::new(), false, env)
+    }
+
+    /// What the variable of a `Variable.willdo` block holds now, for the right
+    /// operand of a composition; `None` for one that is a routine.
+    // Cost: O(1), or the cost of `variable_var`.
+    pub(crate) fn willdo_operand(&mut self, right: &Value) -> Option<Value> {
+        let ValueView::Instance { class_name, .. } = right.view() else {
+            return None;
+        };
+        if class_name != crate::sym!("Variable") {
+            return None;
+        }
+        self.variable_var(right)
+    }
+
     /// `Variable.block.add_phaser(NAME, code)` from a variable trait handler.
     ///
     /// Rakudo applies a variable's traits at compile time, so a phaser added
@@ -508,13 +534,15 @@ impl Interpreter {
     /// added, in the order they were added (reverse for the exit kinds). The
     /// `Variable` they hold reads and writes `name` in the block's frame; the
     /// value a phaser assigns through `Variable.var` is returned for the
-    /// caller to store.
+    /// caller to store. A `Variable.willdo` block gets `held`, the variable
+    /// as the block's frame has it.
     // Cost: O(p) phaser calls, p = phasers added at `site`.
     pub(crate) fn replay_var_trait_phasers(
         &mut self,
         site: &str,
         kind: &str,
         name: &str,
+        held: Option<Value>,
     ) -> Result<Option<Value>, RuntimeError> {
         let Some(all) = self.control.var_trait_phasers.get(site) else {
             return Ok(None);
@@ -533,8 +561,31 @@ impl Interpreter {
         let saved_key = self.types.trait_capture.key.replace(name.to_string());
         let saved_value = self.types.trait_capture.value.take();
         let mut result = Ok(());
+        // A scalar goes in as a container, which the block may assign to.
+        let scalar = !name.starts_with(['@', '%', '&']);
+        let in_cell = held.as_ref().is_some_and(Value::is_container_ref);
+        let held = match held {
+            Some(held) if !held.is_nil() => held,
+            _ if scalar => Value::package(crate::sym!("Any")),
+            _ if name.starts_with('@') => Value::real_array(Vec::new()),
+            _ if name.starts_with('%') => Value::hash(crate::value::HashData::default()),
+            _ => Value::NIL,
+        };
+        let held = if scalar && !in_cell {
+            held.into_container_ref()
+        } else {
+            held
+        };
         for code in phasers {
-            if let Err(e) = self.call_sub_value(code, Vec::new()) {
+            let answer = match willdo_code(&code) {
+                Some(code) => self.call_sub_value(code, vec![held.clone()]).inspect(|_| {
+                    if scalar && !in_cell {
+                        self.types.trait_capture.value = Some(held.deref_container());
+                    }
+                }),
+                None => self.call_sub_value(code, Vec::new()),
+            };
+            if let Err(e) = answer {
                 result = Err(e);
                 break;
             }
@@ -543,6 +594,21 @@ impl Interpreter {
         let written = std::mem::replace(&mut self.types.trait_capture.value, saved_value);
         result.map(|()| written)
     }
+}
+
+/// The code a [`Interpreter::variable_willdo`] block calls; `None` for any
+/// other code object.
+// Cost: O(1).
+fn willdo_code(block: &Value) -> Option<Value> {
+    let ValueView::Sub(data) = block.view() else {
+        return None;
+    };
+    let right = data.env.get_sym(crate::sym!("__mutsu_compose_right"))?;
+    if !matches!(right.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Variable"))
+    {
+        return None;
+    }
+    data.env.get_sym(crate::sym!("__mutsu_compose_left")).cloned()
 }
 
 impl crate::runtime::control_state::ControlState {

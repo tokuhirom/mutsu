@@ -327,8 +327,7 @@ impl Interpreter {
         // assigns (`@a >>+=>> 1`), which must write the live elements.
         let (left, right) = if !crate::value::container_lock::multi_mutator_threads_live() || {
             let name = op.as_str();
-            name.ends_with('=')
-                && !matches!(name, "==" | "!=" | "<=" | ">=" | "===" | "=:=" | "=~=")
+            name == "=" || mutsu_syntax::rakuast::function_meta::is_assignment_op(name)
         } {
             (left, right)
         } else {

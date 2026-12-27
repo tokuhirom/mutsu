@@ -93,7 +93,7 @@ impl Interpreter {
             if key
                 .as_str()
                 .strip_prefix(crate::meta_ns::MetaNs::RegexQq.prefix())
-                .is_some_and(crate::regex_qq_atoms::body_reads_positional_capture)
+                .is_some_and(crate::regex_qq_atoms::body_reads_match_state)
             {
                 let published_match = caps
                     .and_then(|caps| caps.regex_vars().get(super::regex_eval::CODE_RAN_VAR))

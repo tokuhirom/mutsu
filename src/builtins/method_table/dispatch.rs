@@ -105,7 +105,11 @@ fn call(
     // #11217: a renderer (`.Str` / `.gist` / `.raku`) that ran out of native
     // stack truncated its text; raise instead of answering with it.
     answer.map(|(result, rerunnable)| {
-        let result = if facts & name_fact::RETYPES != 0 {
+        let result = if facts & name_fact::RETYPES != 0
+            && super::native_array_result::retypes_call(
+                row.name(),
+                positional.len() + named.pairs().len(),
+            ) {
             result.map(|value| super::native_array_result::retype(target, row.name(), value))
         } else {
             result
@@ -741,6 +745,13 @@ fn type_object_refusal(
     let crate::value::ValueView::Package(name) = target.view() else {
         return None;
     };
+    if let Some(err) = crate::runtime::type_object_refusal::core_arity_refusal(
+        name.as_str(),
+        method.as_str(),
+        args,
+    ) {
+        return Some(err);
+    }
     // Rakudo refuses an undefined number in the name of the role or the inner
     // method that finds it undefined (`Rat.floor` is `Rational`'s).
     if let Some(err) = crate::runtime::undefined_numeric::builtin_type_object_refusal(
@@ -759,6 +770,11 @@ fn type_object_refusal(
     }
     // The invocant binds before the arguments do, so a row of any arity
     // refuses the type object (`IO::Path.split` with no argument).
+    if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_refusal(name.as_str(), method)
+    {
+        return Some(err);
+    }
     let instance = Receiver::instance(receiver.shape);
     let id = std::iter::once(arity)
         .chain(0..=7)

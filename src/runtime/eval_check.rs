@@ -319,6 +319,7 @@ impl Interpreter {
             interp: self,
             unit: stmts,
             declared: std::cell::OnceCell::new(),
+            own: std::cell::OnceCell::new(),
             captures: Captures::default(),
             error: None,
         };

@@ -14,32 +14,51 @@ use crate::parser::primary::current_line_number;
 /// terminated.` as its sorrow and the missing delimiter as its panic.
 // Cost: O(n), n = length of `text`.
 pub(super) fn error(text: &str, home: RegexHome) -> PError {
-    let report = report(text, delimiter(home)).unwrap_or_else(|| Report {
+    let report = walked(text, home).unwrap_or_else(|| Report {
         sorrows: vec![(Sorrow::Unterminated, text.len())],
         panic: Some((Missing::Delimiter, text.len())),
     });
     reported(text, home, report)
 }
 
+/// The error for the body `text` (up to the end of the source) of the `word`
+/// whose name, or body, starts at `name`: its `}` never arrives.
+// Cost: O(n), n = length of `text`.
+pub(in crate::parser) fn unclosed_declaration(
+    text: &str,
+    word: &'static str,
+    name: &str,
+) -> PError {
+    error(text, RegexHome::Declaration(word, name))
+}
+
 /// The error for the regex at the start of `text` whose parse failed at a
-/// character that starts nothing; `None` when that is all there is to say.
+/// character that starts nothing; `None` when the walk does not find it.
 // Cost: O(n), n = length of `text`.
 pub(super) fn after_metachar(text: &str, home: RegexHome) -> Option<PError> {
-    if matches!(home, RegexHome::Declaration(..)) {
-        return None;
-    }
-    let report = report(text, delimiter(home))?;
+    let report = walked(text, home)?;
     let (Sorrow::Metachar(_), _) = report.sorrows.first()? else {
         return None;
     };
-    (report.panic.is_some() || report.sorrows.len() > 1).then(|| reported(text, home, report))
+    Some(reported(text, home, report))
 }
 
 /// The error for the regex at the start of `text` that has a shape rakudo does
 /// not know (`/<>/`); `None` when the walk finds nothing wrong with it.
 // Cost: O(n), n = length of `text`.
 pub(super) fn refused(text: &str, home: RegexHome) -> Option<PError> {
-    report(text, delimiter(home)).map(|report| reported(text, home, report))
+    walked(text, home).map(|report| reported(text, home, report))
+}
+
+/// What the walk over the regex `text` of `home` reports. The blanks ahead of
+/// the body of a declaration do not belong to it.
+// Cost: O(n), n = length of `text`.
+fn walked(text: &str, home: RegexHome) -> Option<Report> {
+    let start = match home {
+        RegexHome::Declaration(..) => text.len() - text.trim_start().len(),
+        _ => 0,
+    };
+    report(text, start, delimiter(home))
 }
 
 /// The character that ends a regex of `home`.
@@ -47,7 +66,8 @@ pub(super) fn refused(text: &str, home: RegexHome) -> Option<PError> {
 fn delimiter(home: RegexHome) -> char {
     match home {
         RegexHome::Quote(_, close) | RegexHome::Substitution(close) => close,
-        RegexHome::Slashes | RegexHome::Declaration(..) => '/',
+        RegexHome::Slashes => '/',
+        RegexHome::Declaration(..) => '}',
     }
 }
 
@@ -61,9 +81,11 @@ fn reported(text: &str, home: RegexHome, report: Report) -> PError {
             if report.sorrows.is_empty() {
                 return error;
             }
+            // The place of a malformed declaration is ahead of `text`.
+            let left = error.remaining_len.unwrap_or(text.len() - at);
             error
                 .exception
-                .map(|exception| placed(*exception, text, at))
+                .map(|exception| exception.ahead_of_end(left))
         }
     };
     let mut sorrows: Vec<CompileError> = report
@@ -110,6 +132,14 @@ fn missing_error(text: &str, home: RegexHome, missing: Missing, at: usize) -> PE
             ],
             &text[at..],
         ),
+        Missing::Quantified => typed(
+            "X::Syntax::Regex::SolitaryQuantifier",
+            &[(
+                "message",
+                ErrAttr::str_from("Quantifier quantifies nothing"),
+            )],
+            &text[at..],
+        ),
         Missing::Term => ad_hoc("Missing required term after infix", &text[at..]),
         Missing::Delimiter => {
             let message = match home {
@@ -118,9 +148,8 @@ fn missing_error(text: &str, home: RegexHome, missing: Missing, at: usize) -> PE
                     line(0)
                 ),
                 RegexHome::Substitution(close) => format!("Couldn't find terminator {close}"),
-                RegexHome::Slashes | RegexHome::Declaration(..) => {
-                    "Unable to parse regex; couldn't find final '/'".to_string()
-                }
+                RegexHome::Declaration(word, name) => return PError::malformed(word, name),
+                RegexHome::Slashes => "Unable to parse regex; couldn't find final '/'".to_string(),
             };
             ad_hoc(&message, &text[at..])
         }
