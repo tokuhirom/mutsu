@@ -291,11 +291,11 @@ impl Interpreter {
             let Some(keys) = hash_keys.filter(|k| !k.is_empty()) else {
                 return ForElementAlias::None;
             };
-            if !self.for_source_is_aliasable_hash(source) {
+            if !self.for_source_is_aliasable_hash(code, source) {
                 return ForElementAlias::None;
             }
             let first = self
-                .get_env_with_main_alias(source)
+                .loop_source_aggregate(code, source)
                 .map(|v| v.deref_container())
                 .and_then(|h| keys.first().and_then(|k| h.hash_get_str(k)));
             if items.len() != keys.len() || !items_are_source_elements(items, first) {
@@ -475,7 +475,7 @@ impl Interpreter {
             }
             ForElementAlias::HashValue(source, keys) => {
                 let key = keys.get(idx)?;
-                let hash = self.get_env_with_main_alias(source)?.deref_container();
+                let hash = self.loop_source_aggregate(code, source)?.deref_container();
                 if !hash_is_aliasable(&hash) {
                     return None;
                 }
@@ -559,13 +559,28 @@ impl Interpreter {
                 .or_else(|| self.get_env_with_main_alias(bare))?;
             return Some(raw.deref_container().into_descalarized());
         }
-        Some(self.get_env_with_main_alias(source)?.deref_container())
+        Some(self.loop_source_aggregate(code, source)?.deref_container())
+    }
+
+    /// The aggregate the `@`/`%` source `name` of a loop stands for. An
+    /// attribute (`@!a`, `%.h`) is on `self`: nothing puts it into the env.
+    // Cost: O(1) for a variable; O(l) for an attribute, l = locals of the frame.
+    pub(super) fn loop_source_aggregate(&self, code: &CompiledCode, name: &str) -> Option<Value> {
+        if crate::value::attr_twigil_base(name).is_some()
+            && let Some(held) = self
+                .find_local_slot(code, name)
+                .and_then(|slot| self.read_self_attr_cell_slot(code, slot))
+                .or_else(|| self.read_self_attr_cell(name))
+        {
+            return Some(held);
+        }
+        self.get_env_with_main_alias(name)
     }
 
     /// Whether a `for` loop's tagged `%`-source is a real mutable `Hash`
     /// whose elements may be promoted.
-    fn for_source_is_aliasable_hash(&self, source: &str) -> bool {
-        self.get_env_with_main_alias(source)
+    fn for_source_is_aliasable_hash(&self, code: &CompiledCode, source: &str) -> bool {
+        self.loop_source_aggregate(code, source)
             .is_some_and(|raw| hash_is_aliasable(&raw.deref_container()))
     }
 

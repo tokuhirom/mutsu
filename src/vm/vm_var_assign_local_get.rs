@@ -914,10 +914,11 @@ impl Interpreter {
     /// does not know. A later readonly mark of the same binding (`constant`, a
     /// trait, an immutable `:=`) re-decides it
     /// ([`Self::record_readonly_on_own_binding`]). A cell that already carries
-    /// a decision (an immutable `:=` binding cell) keeps it.
+    /// a decision (an immutable `:=` binding cell) keeps it. The cell of a
+    /// sigilless term is no container of its own: it stays undecided.
     // Cost: O(1).
     pub(crate) fn decide_declared_binding_writable(&self, code: &CompiledCode, idx: usize) {
-        if code.locals[idx].starts_with(['&', '@', '%']) {
+        if code.locals[idx].starts_with(['&', '@', '%', '\\']) {
             return;
         }
         if let Some(ValueView::ContainerRef(cell)) = self.locals.get(idx).map(Value::view)
@@ -936,12 +937,18 @@ impl Interpreter {
         if crate::runtime::term_names::term_spelling(sym.as_str()).is_none() {
             return false;
         }
-        let held = if slot == u32::MAX {
-            self.env().get_sym(sym)
-        } else {
-            self.locals.get(slot as usize)
-        };
-        held.is_some_and(|v| {
+        if slot == u32::MAX {
+            // Of an enclosing scope: what that scope bound answers, not a
+            // same-named term of the calling frame.
+            return match self.free_term_is_value(sym.as_str()) {
+                Some(true) => true,
+                Some(false) => self
+                    .free_scalar_binding(sym.as_str(), sym)
+                    .is_some_and(|v| Self::bound_value_of_element(&v).is_some()),
+                None => false,
+            };
+        }
+        self.locals.get(slot as usize).is_some_and(|v| {
             v.is_container_ref()
                 && (Self::bound_value_of_element(v).is_some()
                     || (crate::env::sigilless_readonly_keys_possible()
@@ -1058,7 +1065,7 @@ impl Interpreter {
         {
             return;
         }
-        let mut container = cur.into_container_ref();
+        let mut container = self.cell_of_captured_local(code, idx, name, cur.into_container_ref());
         if let Some(code) = code {
             self.register_held_slot_cell_constraint(code, idx, &container, name);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, name);

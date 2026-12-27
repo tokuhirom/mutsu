@@ -16,7 +16,7 @@ use crate::value::ValueView;
 impl Interpreter {
     /// Whether the value on the stack top, the result of a statement call to
     /// the routine named by constant `name_idx`, runs its user `sink` method.
-    /// `false` for a value without one, for a code variable, for a multi with a
+    /// `false` for a value without one, for a multi with a
     /// candidate that hands back a container and for a routine that does.
     // Cost: O(1) when the value has no user `sink` (a tag probe, then one
     // method-table lookup for an instance); otherwise O(d) for the method
@@ -93,7 +93,27 @@ impl Interpreter {
         // sunk when every candidate hands back a fresh value. A mixed set (one
         // `is rw` candidate) stays unsunk, the conservative answer.
         let candidates = self.resolve_all_multi_candidates(&name);
-        !candidates.is_empty() && candidates.iter().all(|def| sinks_declared_result(def))
+        if !candidates.is_empty() {
+            return candidates.iter().all(|def| sinks_declared_result(def));
+        }
+        if name == "await" {
+            return true;
+        }
+        self.code_variable_named(code, name_idx, &name)
+            .is_some_and(|callable| sinks_code_result(&callable))
+    }
+
+    /// The code object in the variable `&name` that a statement call to the
+    /// constant `name_idx` ran, if it ran one.
+    // Cost: one code variable lookup by name.
+    fn code_variable_named(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        name: &str,
+    ) -> Option<crate::value::Value> {
+        self.lexical_amp_override_for_call(code, name_idx)
+            .or_else(|| self.lexical_amp_var_callable(Some(code), name))
     }
 }
 
@@ -108,6 +128,28 @@ fn value_is_itemized_aggregate(value: &crate::value::Value) -> bool {
         ValueView::Instance { .. } => value.instance_is_itemized(),
         _ => false,
     }
+}
+
+/// Whether a call of the code object `callable` hands its caller a fresh value
+/// (not a container) that gets sunk: a block does whose last statement is a call,
+/// a `sub` as a declared routine does.
+// Cost: O(n), n = size of the body.
+fn sinks_code_result(callable: &crate::value::Value) -> bool {
+    let ValueView::Sub(data) = callable.view() else {
+        return false;
+    };
+    if data.is_rw || data.is_raw || crate::opcode::body_uses_return_rw(&data.body) {
+        return false;
+    }
+    if crate::runtime::utils::value_type_name(callable) == "Block" {
+        return matches!(
+            crate::ast::last_value_stmt(&data.body, crate::ast::TailSkip::Markers),
+            Some(crate::ast::Stmt::Expr(
+                crate::ast::Expr::Call { .. } | crate::ast::Expr::MethodCall { .. }
+            ))
+        );
+    }
+    crate::ast::result_decont::result_is_decontainerized(&data.param_defs, &data.body)
 }
 
 /// Whether a call of `def` hands its caller a fresh value (not a
@@ -162,10 +204,7 @@ impl Interpreter {
         name_idx: u32,
     ) -> bool {
         let name = code.constants[name_idx as usize].to_string_value();
-        let Some(callable) = self
-            .lexical_amp_override_for_call(code, name_idx)
-            .or_else(|| self.lexical_amp_var_callable(Some(code), &name))
-        else {
+        let Some(callable) = self.code_variable_named(code, name_idx, &name) else {
             return false;
         };
         let ValueView::Sub(data) = callable.view() else {
