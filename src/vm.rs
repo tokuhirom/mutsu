@@ -270,6 +270,7 @@ mod vm_plain_builtin_call;
 mod vm_qualified_method_lane;
 pub(crate) use vm_qualified_method_lane::QualifiedMethodMemo;
 mod vm_hyper_seq_read;
+mod vm_hyper_source;
 mod vm_seq_consumer_lane;
 mod vm_seq_map_lane;
 mod vm_seq_nested_store;

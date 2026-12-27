@@ -3,7 +3,7 @@ use Test;
 # The items of a list that a loop writes: `.squish` and `.unique(:with)` compare
 # an element as the loop reads it, after the writes to those before it.
 
-plan 30;
+plan 39;
 
 {
     my @a = 2, 2, 3;
@@ -52,6 +52,26 @@ plan 30;
     my $s = @a.squish;
     is $s.elems, 2, 'a stored .squish knows its length';
     is-deeply $s.List, (2, 3), 'and can be read again';
+}
+
+# Postfix hypers also write one element before pulling the next.
+{
+    my @a = 2, 2, 3;
+    is-deeply (@a.squish>>++), (2, 2), 'hyper increment answers the old values';
+    is-deeply @a, [3, 3, 3], 'squish sees each increment before comparing again';
+    my @b = 3, 3, 2;
+    is-deeply (@b.squish>>--), (3, 3), 'hyper decrement answers the old values';
+    is-deeply @b, [2, 2, 2], 'squish sees each decrement';
+    my @c = 1, 2;
+    my @seen;
+    my $s = gather { take-rw @c[0]; @seen.push(@c[0]); take-rw @c[1] };
+    is-deeply ($s>>++), (1, 2), 'hyper steps a gather of writable items';
+    is-deeply @seen, [2], 'the gather resumes after the write';
+    throws-like { $s.list }, X::Seq::Consumed, 'the hyper consumed the Seq';
+    my $cached = gather { take-rw @c[0]; take-rw @c[1] };
+    is $cached[0], 2, 'read one element before stepping the cached Seq';
+    $cached>>++;
+    is-deeply $cached.list, (3, 4), 'a cached Seq stays readable and its prefix is stepped once';
 }
 
 # Assignment to one element of such a list.

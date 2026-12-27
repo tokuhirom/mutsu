@@ -554,7 +554,10 @@ impl Interpreter {
             return Ok(());
         }
         let target = self.hyper_self_list(target)?;
-        self.consume_hyper_seq_target(&target)?;
+        let stream = super::vm_hyper_source::StepSource::take(&target, method_raw);
+        if stream.is_none() {
+            self.consume_hyper_seq_target(&target)?;
+        }
         // A not-yet-forced lazy list (`gather { take 1 }`, a finite `.map` pipe,
         // or an explicitly `lazy`-marked but finite list) carries an EMPTY
         // cache, and `hyper_source_items` below is a static reader that cannot
@@ -635,7 +638,9 @@ impl Interpreter {
             None
         };
         // For Buf/Blob instances, expand to individual byte values for hyper dispatch
-        let mut items = if let Some(keys) = &hash_keys {
+        let mut items = if stream.is_some() {
+            Vec::new()
+        } else if let Some(keys) = &hash_keys {
             if let ValueView::Hash(map) = target.view() {
                 keys.iter()
                     .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
@@ -676,15 +681,8 @@ impl Interpreter {
         } else {
             hyper_source_items(&target)
         };
-        // A slice hands the entry a key does not have yet in a container of its
-        // own; the steps below go by the entry.
         for item in items.iter_mut().filter(|item| item.is_container_ref()) {
-            if let ValueView::ContainerRef(cell) = item.view()
-                && let entry = cell.load()
-                && entry.is_hash_entry_ref_value()
-            {
-                *item = entry;
-            }
+            super::vm_hyper_source::unwrap_slice_entry(item);
         }
         // A missing element of a slice gets its Array first.
         if crate::builtins::method_table::appends_elements(method_raw) {
@@ -745,7 +743,20 @@ impl Interpreter {
             && !method.starts_with("postfix:<")
             && quant_kind.is_none();
         let nodal_name = plain_call && is_nodal_list_method(method.as_str());
-        for (idx, item) in items.iter_mut().enumerate() {
+        for idx in 0.. {
+            let mut pulled;
+            let item = if let Some(source) = &stream {
+                let Some(value) = source.pull(self, idx)? else {
+                    break;
+                };
+                pulled = value;
+                super::vm_hyper_source::unwrap_slice_entry(&mut pulled);
+                &mut pulled
+            } else if let Some(item) = items.get_mut(idx) {
+                item
+            } else {
+                break;
+            };
             if plain_call && let Some(val) = self.hyper_object_step(item, method_sym) {
                 let val = val?;
                 self.reify_map_grep_seq(&val)?;
@@ -1770,22 +1781,6 @@ impl Interpreter {
             answered_elements(results, kind, None),
             kind,
         ))
-    }
-
-    // Cost: O(n), n = elements of a deferred Seq source (reified once).
-    /// Mark a Seq hyper target as consumed (single-use semantics), reifying a
-    /// deferred source first if needed, so the static `hyper_source_items`
-    /// reader sees its elements (ADR-0058: `take` hands a genuinely deferred
-    /// source's elements to the caller instead of storing them, see
-    /// `SeqBody::store_taken_elements`).
-    fn consume_hyper_seq_target(&mut self, target: &Value) -> Result<(), RuntimeError> {
-        if let ValueView::Seq(body) = target.view() {
-            let body = std::sync::Arc::clone(&body);
-            let (items, _) = self.take_seq_body(&body)?;
-            body.store_taken_elements(items);
-            return Ok(());
-        }
-        self.read_hyper_seq(target.descalarize(), crate::value::HyperRead::Iterator)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns
