@@ -323,6 +323,15 @@ fn not_a_parameter(start: &str, error: PError) -> PError {
     if text.ends_with("-->") {
         return PError::malformed("return value", &start[before.len()..]);
     }
+    // A sign alone was read as the start of a number.
+    let at = if text == "-" { 0 } else { before.len() };
+    if starts_two_constraints(&start[at..]) {
+        return PError::raw(
+            "FATAL:X::Parameter::MultipleTypeConstraints: A parameter may only have one prefix type constraint"
+                .to_string(),
+            Some(start.len() - at),
+        );
+    }
     if text.ends_with([',', ';']) {
         return PError::malformed("parameter", &start[text.len() - 1..]);
     }
@@ -332,6 +341,36 @@ fn not_a_parameter(start: &str, error: PError) -> PError {
     // The minus of `->` or `-$x` reads as the sign of a number.
     let at = start.strip_prefix('-').unwrap_or(start);
     PError::fatal_at(crate::parser::parse_result::MISSING_BLOCK.to_string(), at)
+}
+
+/// Whether a literal and another literal or a type are written at `input`
+/// (`5 6`, `"a" Int`), which would both constrain one parameter.
+// Cost: O(n), n = length of the two.
+fn starts_two_constraints(input: &str) -> bool {
+    let literal = |input| {
+        crate::parser::expr::expression(input)
+            .ok()
+            .filter(|(_, value)| super::literal_value_from_expr(value).is_some())
+            .map(|(rest, _)| rest)
+    };
+    literal(input).is_some_and(|rest| {
+        ws(rest).is_ok_and(|(second, _)| {
+            second.len() < rest.len()
+                && (literal(second).is_some()
+                    || super::parse_type_constraint_expr(second).is_some())
+        })
+    })
+}
+
+/// The error for the signature at `input`, of a pointy block or a declared
+/// list, that has a mistake no reader named: what the parameters of a routine
+/// would be refused for. `None` when they would not be.
+// Cost: O(n), n = length of the signature.
+pub(in crate::parser) fn signature_mistake(input: &str) -> Option<PError> {
+    parse_param_list_with_return(input)
+        .err()
+        .map(|error| not_a_parameter(input, error))
+        .filter(PError::is_fatal)
 }
 
 /// The parameter at `input`; an error that names no place is about it.

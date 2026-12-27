@@ -155,10 +155,14 @@ impl Interpreter {
         source: &str,
         check: impl Fn(&Self, &[Stmt]) -> Result<(), RuntimeError>,
     ) -> RuntimeError {
-        let finished = crate::parser::unit_prefix::take();
+        let mut finished = crate::parser::unit_prefix::take();
         let whole_unit = finished.whole_unit;
+        let open = finished.with_open_blocks(source);
         let Err(undeclared) = check(self, &finished.into_checked_form()) else {
-            return failure;
+            return open
+                .and_then(|open| check(self, &open.into_checked_form()).err())
+                .map(|undeclared| place_undeclared_variable(undeclared, Some(source)))
+                .unwrap_or(failure);
         };
         let undeclared = place_undeclared_variable(undeclared, Some(source));
         let char_at = |err: &RuntimeError| {

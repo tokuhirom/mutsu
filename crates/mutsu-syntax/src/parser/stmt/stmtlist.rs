@@ -420,8 +420,8 @@ fn stmt_list_inner(
     if let Some(wrapped) = crate::parser::stmt::simple::statementlist_wrapper(input, suppressed) {
         return wrapped;
     }
-    let mut stmts =
-        crate::parser::unit_prefix::ParsedStatements::new(allow_mainline_capture && emit_setline);
+    let of_unit = allow_mainline_capture && emit_setline;
+    let mut stmts = crate::parser::unit_prefix::ParsedStatements::new(input, of_unit);
     // The lexicals a slang's `statement` action merged into this scope
     // (ADR-21813 §2.3): compile-time lexicals of the whole block, so they
     // open the list (see `with_merged`).
@@ -432,6 +432,7 @@ fn stmt_list_inner(
     // (see `trace::empty_statements`).
     let mut open_terminator = false;
     loop {
+        stmts.next_statement();
         // Use ws_bol (beginning-of-line) so that Pod blocks at the start of
         // the file or after newlines are consumed.  The regular ws() defaults
         // to at_line_start=false, which is correct for mid-line positions.

@@ -185,6 +185,7 @@ pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             expr: inner,
             value: Box::new(value),
         },
+        Expr::ArrayLiteral(items) => assign_to_list(items, value),
         Expr::DoStmt(stmt) => {
             if let Stmt::VarDecl {
                 name,
@@ -225,12 +226,57 @@ pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
     }
 }
 
+/// An assignment to a parenthesized list (`($a, $b) = foo()`): a lone
+/// `*`-slurpy target takes its element by position, any other list assigns
+/// through the list container.
+// Cost: O(n), n = size of the target and source.
+pub fn assign_to_list(items: Vec<Expr>, source: Expr) -> Expr {
+    match crate::parser::single_target_list_lvalue_expr(items.clone(), source.clone()) {
+        Some(expr) => expr,
+        None => super::assign_writeback::callable_lvalue_assign_expr(
+            Expr::ArrayLiteral(items),
+            Vec::new(),
+            source,
+        ),
+    }
+}
+
+/// The variables of a list declared with nothing assigned (`my ($a, @b)`), as
+/// parsed or expanded, which `(my ($a, @b)) = LIST` assigns to.
+// Cost: O(v), v = variables of the list.
+fn declared_list(stmt: &Stmt) -> Option<Expr> {
+    let variable = |name: &str| match name.strip_prefix('&') {
+        Some(code) => Expr::CodeVar(code.to_string()),
+        None => crate::ast::temporize::variable_expr(name),
+    };
+    let items: Option<Vec<Expr>> = match stmt {
+        Stmt::GroupDecl(members) => members
+            .iter()
+            .filter(|member| !matches!(member, Stmt::SetLine(..)))
+            .map(|member| match member {
+                Stmt::VarDecl {
+                    name,
+                    has_initializer: false,
+                    ..
+                } => Some(variable(name)),
+                _ => None,
+            })
+            .collect(),
+        _ => crate::ast::decl_tail::signature_declaration(stmt)
+            .map(|decl| decl.vars.iter().map(|var| variable(&var.name)).collect()),
+    };
+    items
+        .filter(|items| !items.is_empty())
+        .map(Expr::ArrayLiteral)
+}
+
 /// The save and the lvalue of a parenthesized `temp`/`let` with nothing
 /// assigned (`(temp $x)`, `(temp @a)`, `(let %h<k>)`), which answers the
 /// container it saved: the statement to run first, and the variable or
 /// element an assignment to it then writes, as the statement form
 /// `temp $x += 2` lowers. A binding (`(my $c := @b)`, `($c := @b)`) answers the
-/// container it bound in the same way. Any other target comes back unchanged.
+/// container it bound in the same way, and a declared list (`(my ($a, $b))`)
+/// its variables. Any other target comes back unchanged.
 // Cost: O(1).
 pub fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
     if let Some(variable) = bound_variable(&target) {
@@ -271,10 +317,13 @@ fn bound_container(name: &str, source: &Expr) -> Expr {
 
 /// The variable or element a `temp`/`let` statement with nothing assigned
 /// saves, in its parsed (`Temporize`) or lowered (`Stmt::Let`) form, or the
-/// variable a declaration binds.
-// Cost: O(1) besides cloning the element expression.
+/// variable or variables a declaration binds or declares.
+// Cost: O(1), and O(v) for a list of v variables, besides cloning the element expression.
 pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
     use crate::ast::temporize::{Assigned, Target, variable_expr};
+    if let Some(list) = declared_list(stmt) {
+        return Some(list);
+    }
     // `my $c := @b`, as parsed or expanded.
     let bound = match stmt {
         Stmt::Ast(node) => match node.as_ref() {
