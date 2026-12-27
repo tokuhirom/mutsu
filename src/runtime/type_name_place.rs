@@ -30,10 +30,13 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
         return err;
     };
     // A placeholder in a routine with a signature is refused where the routine
-    // starts.
-    let routine = err
-        .parse_pos()
-        .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
+    // starts, and the parser refuses a trait at its statement.
+    let routine = err.parse_pos().filter(|_| {
+        matches!(
+            class_of(&exception).as_deref(),
+            Some("X::Signature::Placeholder" | "X::Comp::Trait::Unknown" | "X::Experimental")
+        )
+    });
     if class_of(&exception).as_deref() == Some("X::Comp::Group") {
         let parts = placed_parts(&exception);
         if !parts.is_empty() {
@@ -107,10 +110,24 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let (Some(name), Some(declaring)) = (text("subtype"), text("declaring")) else {
                 return err;
             };
-            if let Some(at) = find(source, from, &name, &Ahead::Word(&["is"]))
+            let kind = text("type").unwrap_or_else(|| "is".to_string());
+            if let Some(at) = find(source, from, &name, &Ahead::Word(&[&kind]))
                 .and_then(|end| carrier_of(&source[from..end - name.len()], declaring.trim()))
             {
                 place(&mut err, &exception, source, from + at);
+            }
+        }
+        // `sub f is cached`: refused where the routine is named.
+        Some("X::Experimental") if text("use").as_deref() == Some("cached") => {
+            let start = err.parse_pos().map_or(0, |pos| {
+                source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at)
+            });
+            let carrier = ["sub", "method", "submethod"]
+                .into_iter()
+                .filter_map(|word| carrier_of(&source[..start], word))
+                .max();
+            if let Some(at) = carrier {
+                place(&mut err, &exception, source, at);
             }
         }
         Some("X::Attribute::NoPackage" | "X::Attribute::Package") => {
@@ -159,6 +176,15 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             if let Some(bound) = bound {
                 let name_end = source[..bound].trim_end().len();
                 place(&mut err, &exception, source, name_end - name.len());
+            }
+        }
+        Some("X::Composition::NotComposable") => {
+            let (Some(composer), Some(target)) = (text("composer"), text("target-name")) else {
+                return err;
+            };
+            let composer = composer.trim_start_matches('(').trim_end_matches(')');
+            if let Some(at) = refused_composer(source, from, composer, &target) {
+                place(&mut err, &exception, source, at);
             }
         }
         Some("X::Comp::BeginTime") => place_begin_time(&mut err, source),
@@ -370,6 +396,11 @@ fn place_parts(mut err: RuntimeError, parts: Vec<(Value, usize)>, source: &str) 
 // Cost: O(n), n = length of `before`.
 fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
     let behind = |at: usize| before.len() - before[at..].trim_start().len();
+    // `also is NAME` is a statement of its own.
+    let statement = behind(before.rfind([';', '{', '}']).map_or(0, |at| at + 1));
+    if before[statement..].starts_with("also ") {
+        return Some(statement);
+    }
     match declaring {
         "a parameter" => {
             let list = before.rfind(['(', ',']).map(|at| at + 1);
@@ -377,10 +408,33 @@ fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
         }
         "variable" | "an attribute" => before.rfind(['$', '@', '%', '&']),
         _ => {
-            let at = before.rfind(&format!("{declaring} "))?;
-            Some(behind(at + declaring.len()))
+            let declarators: &[&str] = match declaring {
+                // `multi f` and `proto f` declare a sub too.
+                "sub" => &["sub", "multi", "proto", "only"],
+                "regex" => &["regex", "token", "rule"],
+                _ => &[declaring],
+            };
+            declarators
+                .iter()
+                .filter_map(|word| Some(before.rfind(&format!("{word} "))? + word.len()))
+                .max()
+                .map(behind)
         }
     }
+}
+
+/// Where rakudo refuses `composer` as a role of the type `target`, declared
+/// from byte `from` on: at the `also` of `also does`, else at the type's name.
+// Cost: O(s), s = length of `source`.
+fn refused_composer(source: &str, from: usize, composer: &str, target: &str) -> Option<usize> {
+    let declared = find(source, from, target, &Ahead::Word(&["class", "grammar", "role"]))?;
+    let does = find(source, declared, composer, &Ahead::Word(&["does"]))
+        .map(|end| source[..end - composer.len()].trim_end().len() - "does".len());
+    let also = does.and_then(|does| {
+        let lead = source[..does].trim_end();
+        (lead.len() < does && lead.ends_with("also")).then(|| lead.len() - "also".len())
+    });
+    Some(also.unwrap_or(declared - target.len()))
 }
 
 /// `err`, the refused composition of the class `name`, pointing at that name
@@ -488,9 +542,16 @@ pub(crate) fn place_word(err: &mut RuntimeError, source: &str, words: &[&str]) {
     let Some(exception) = err.exception.as_deref().cloned() else {
         return;
     };
-    let Some(line) = err.line().filter(|_| err.column().is_none()) else {
-        return;
-    };
+    if let Some(at) = word_of(err, source, words) {
+        place(err, &exception, source, at);
+    }
+}
+
+/// Where the one of `words` that introduces what raised `err` stands on its
+/// line, when `err` has no position.
+// Cost: O(s), s = length of `source`.
+fn word_of(err: &RuntimeError, source: &str, words: &[&str]) -> Option<usize> {
+    let line = err.line().filter(|_| err.column().is_none())?;
     let start = line_offset(source, line);
     let text = source[start..].lines().next().unwrap_or_default();
     let name_char = |c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c);
@@ -518,9 +579,9 @@ pub(crate) fn place_word(err: &mut RuntimeError, source: &str, words: &[&str]) {
         {
             inner
         }
-        _ => return,
+        _ => return None,
     };
-    place(err, &exception, source, start + at);
+    Some(start + at)
 }
 
 /// Whether `err` is about a variable declared nowhere, written ahead of what
@@ -545,7 +606,9 @@ pub(crate) fn is_undeclared_ahead(
         let at = line.find(&format!("{before}{after}"))?;
         Some(start + at + before.len())
     };
-    let (Some(variable), Some(raised)) = (shown_at(err), shown_at(raised)) else {
+    let raised = shown_at(raised)
+        .or_else(|| word_of(raised, source, &["BEGIN", "CHECK", "constant", "enum", "use"]));
+    let (Some(variable), Some(raised)) = (shown_at(err), raised) else {
         return false;
     };
     variable < raised || !source[raised..variable].contains([';', '\n'])

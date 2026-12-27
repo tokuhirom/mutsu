@@ -160,6 +160,12 @@ impl TrirCompiler<'_> {
                 };
                 mask | (u32::from(native) << i)
             });
+        // As `Compiler::literal_native_args_mask`, which leaves these three out.
+        let native_args = if matches!(name, "floor" | "ceiling" | "ceil") {
+            native_args
+        } else {
+            native_args | written_literals(args)
+        };
         self.calls.push(TrInnerCall {
             callee: site_callee,
             name: sym,
@@ -411,4 +417,31 @@ impl TrirCompiler<'_> {
             _ => false,
         }
     }
+}
+
+/// The positions of `args` written as a number or a string, in the upper half
+/// of a call site's native mask.
+// Cost: O(a), a = arguments.
+fn written_literals(args: &[Expr]) -> u32 {
+    let is_literal = |arg: &Expr| {
+        let written = match arg {
+            Expr::Unary {
+                op: TokenKind::Minus,
+                expr,
+                ..
+            } => expr,
+            _ => arg,
+        };
+        matches!(written, Expr::Literal(value) if matches!(
+            value.view(),
+            crate::ast::LitView::Int(_) | crate::ast::LitView::Num(_) | crate::ast::LitView::Str(_)
+        ))
+    };
+    args.iter()
+        .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
+        .enumerate()
+        .filter(|(_, arg)| is_literal(arg))
+        .fold(0, |mask, (i, _)| {
+            mask | 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT)
+        })
 }

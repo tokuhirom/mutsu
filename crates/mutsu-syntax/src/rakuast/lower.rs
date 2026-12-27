@@ -328,12 +328,28 @@ fn lower_modified(
             other => finish_kept(names, other)?,
         }
     };
-    super::modifier_lower::lower(Modified {
+    let mut modified = crate::ast::parsed::ParsedStmt::Modified(Modified {
         stmt: Box::new(stmt),
         condition,
         loop_,
         body: crate::ast::SrcSpan::NONE,
-    })
+    });
+    // A parsed unit has these blocks' `*%_` written out already.
+    if expression.class == RakuAstClass::Block
+        && super::underscore_bindings::declares_named_only(expression)?
+    {
+        let own = crate::ast::parsed::OuterArgs {
+            hash: true,
+            ..Default::default()
+        };
+        crate::ast::block_slurpies::declare_on_modified(&mut modified, own);
+    }
+    match modified {
+        crate::ast::parsed::ParsedStmt::Modified(modified) => {
+            super::modifier_lower::lower(modified)
+        }
+        other => super::lower_parsed_stmt(names, other),
+    }
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.
@@ -420,6 +436,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     }
     if let Some(restored) = super::stub_package::restore(node) {
         return lower_stmt_kept(names, &restored);
+    }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_stmt_kept(names, &routine);
     }
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
@@ -1230,6 +1249,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
                 is_state,
                 is_our,
                 form: crate::ast::parsed::SigillessForm::CallAssign,
+                declared_at: Default::default(),
             },
             &|name| super::shadowed_terms::is_declared_term(names, name),
         );
@@ -1248,6 +1268,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
             is_state,
             is_our,
             form,
+            declared_at: Default::default(),
         },
         &|name| super::shadowed_terms::is_declared_term(names, name),
     )
@@ -4782,6 +4803,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
     }
     if let Some(expr) = super::deferred_name::lower(names, node) {
         return expr;
+    }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_expr(names, &routine);
     }
     // `1 [+] 2` runs as `1 + 2` (#18504).
     if let Some(peeled) = super::bracketed_infix::peeled(node) {

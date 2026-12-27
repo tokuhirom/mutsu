@@ -167,7 +167,9 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
 fn is_no_moment(value: &Value) -> bool {
     matches!(
         value.view(),
-        ValueView::Whatever | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+        ValueView::Whatever
+            | ValueView::ValuePair(..)
+            | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
     ) || value.is_range()
         || is_code(value)
 }

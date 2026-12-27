@@ -1303,11 +1303,7 @@ pub(crate) fn is_subscriptable_attr_twigil(name: &str) -> bool {
 /// Cheap container identity check: true when both values are the same
 /// Array/Hash Arc (a clone that has not been copy-on-write forked).
 pub(crate) fn same_container_arc(a: &Value, b: &Value) -> bool {
-    match (a.view(), b.view()) {
-        (ValueView::Array(x, _), ValueView::Array(y, _)) => crate::gc::Gc::ptr_eq(&x, &y),
-        (ValueView::Hash(x), ValueView::Hash(y)) => crate::gc::Gc::ptr_eq(&x, &y),
-        _ => false,
-    }
+    a.shares_elements_with(b)
 }
 
 impl crate::runtime::type_state::TypeState {

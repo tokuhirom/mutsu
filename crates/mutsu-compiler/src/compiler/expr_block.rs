@@ -262,6 +262,15 @@ impl Compiler {
                 }) {
                     return;
                 }
+                // A pointy block with no statement answers Nil.
+                if body.last().is_some_and(Self::declares_pointy_param) {
+                    let mut answering = stmt.clone();
+                    if let Stmt::Given { body, .. } = &mut answering {
+                        body.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
+                    }
+                    self.compile_expr_do_stmt(&answering);
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.
@@ -455,6 +464,7 @@ impl Compiler {
                 ..
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
+                self.note_hidden_arg(name, expr);
                 if Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
                 }
@@ -2202,7 +2212,12 @@ impl Compiler {
             // one does, so a variable it hands to a call is a shared cell.
             let escaping = self.escaping_position || Self::is_closure_literal_arg(target);
             self.with_escape(escaping, |c| c.compile_expr(target));
-            let arg_sources_idx = self.add_arg_sources_constant(&source_args);
+            // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
+            // argument behind its invocant as one; any other call keeps its
+            // sources plain, which the closure kernels ask for.
+            let may_pass_invocant = matches!(source_args.as_slice(), [first, _, ..]
+                if !matches!(first, Expr::Literal(_)) && self.native_arg_type(first).is_none());
+            let arg_sources_idx = self.add_arg_sources(&source_args, may_pass_invocant);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
             self.expect_late_writes_in(args);

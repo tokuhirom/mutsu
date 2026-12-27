@@ -1266,6 +1266,29 @@ impl Compiler {
         self.rw_tail_branch = false;
     }
 
+    /// Whether the last statement of a routine declares a named routine or
+    /// regex, which is then what the routine answers. A `sub` in the body of a
+    /// `sub` is left to the call (`Interpreter::trailing_sub_decl_value`).
+    // Cost: O(1).
+    fn tail_is_its_routine(&self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                ..
+            } => self.is_method_body && !name.is_empty(),
+            Stmt::MethodDecl {
+                name,
+                name_expr: None,
+                is_my,
+                is_submethod,
+                ..
+            } => (*is_my || *is_submethod) && !name.is_empty(),
+            Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => !name.is_empty(),
+            _ => false,
+        }
+    }
+
     fn compile_routine_body_stmts(
         sub_compiler: &mut Compiler,
         body: &[Stmt],
@@ -1409,6 +1432,10 @@ impl Compiler {
                     | Stmt::Note(_)
                     | Stmt::Take(..) => {
                         sub_compiler.compile_tail_builtin_value(stmt);
+                        continue;
+                    }
+                    s if sub_compiler.tail_is_its_routine(s) => {
+                        sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(s));
                         continue;
                     }
                     _ => {}
@@ -2016,6 +2043,10 @@ impl Compiler {
                 if is_value && sub_compiler.compile_type_decl_value(stmt) {
                     continue;
                 }
+                if is_value && sub_compiler.tail_is_its_routine(stmt) {
+                    sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(stmt));
+                    continue;
+                }
                 if is_value && let Stmt::Assign { name, .. } = stmt {
                     sub_compiler.compile_stmt(stmt);
                     sub_compiler.emit_tail_var_stmt_value(stmt, name, true);
@@ -2127,6 +2158,10 @@ impl Compiler {
                             continue;
                         }
                         s if sub_compiler.compile_type_decl_value(s) => continue,
+                        s if sub_compiler.tail_is_its_routine(s) => {
+                            sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(s));
+                            continue;
+                        }
                         Stmt::Assign { name, .. } => {
                             sub_compiler.compile_stmt(stmt);
                             sub_compiler.emit_tail_var_stmt_value(stmt, name, true);

@@ -501,6 +501,8 @@ fn written_group<'a>(
     // present `vars.len()` no longer counts the declared positionals.
     let mut has_nested_group = false;
     let mut r = rest;
+    // The `@!` and `&!` so far, which declare no name.
+    let mut unnamed: Vec<&str> = Vec::new();
     loop {
         if r.starts_with(')') {
             break;
@@ -629,6 +631,7 @@ fn written_group<'a>(
         if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
+            crate::parser::stmt::simple::note_run_time_term(&name);
             let (r2, _) = ws(r2)?;
             // Parse optional where constraint
             let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {
@@ -697,6 +700,14 @@ fn written_group<'a>(
                 err
             })?;
             refuse_listed_twigil(r, scope)?;
+            if let Some(symbol) = crate::parser::stmt::error_variable(r) {
+                let after = &r[symbol.len()..];
+                if unnamed.contains(&symbol) {
+                    return Err(crate::parser::stmt::sub::redeclared_variable(symbol, after));
+                }
+                unnamed.push(symbol);
+            }
+            crate::parser::useless_has::note_accessor(r);
             refuse_native_hash(
                 r,
                 per_var_type_constraint
@@ -705,6 +716,9 @@ fn written_group<'a>(
             )?;
             let (r2, n) = match crate::parser::stmt::unnameable_variable(r) {
                 Some((after, name)) => (after, name.to_string()),
+                None if crate::parser::stmt::error_variable(r) == Some("&!") => {
+                    (&r[2..], "__ANON_CODE__".to_string())
+                }
                 None => crate::parser::stmt::lexical_var_name(r)?,
             };
             if r2.starts_with('(') {

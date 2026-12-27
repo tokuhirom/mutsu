@@ -85,7 +85,7 @@ impl Interpreter {
             .iter()
             .copied()
             .find(|&shape| payload_matches(payload, Receiver::instance(shape), 0))?;
-        let Handler::Pure(handler) = method_table::row(payload_row(payload)?).handler else {
+        let Handler::Pure(handler) = method_table::row(payload_row(payload)?).handler() else {
             return None;
         };
         let arm: &'static JitScalarRowArm = Box::leak(Box::new(JitScalarRowArm {

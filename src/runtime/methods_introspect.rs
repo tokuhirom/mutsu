@@ -866,7 +866,7 @@ impl Interpreter {
             && let Some(doc) = sub_data
                 .compiled_code
                 .as_ref()
-                .and_then(|code| code.declarator_doc.clone())
+                .and_then(|code| code.declarator_doc.get().cloned())
         {
             let pod = make_pod_declarator(&doc, target.clone());
             self.declarator_docs

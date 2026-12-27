@@ -45,7 +45,8 @@ impl Compiler {
         if item {
             self.code.emit(OpCode::Itemize);
         }
-        self.code.emit(OpCode::FlattenSlurpy);
+        let bare = self.is_bare_source(source);
+        self.code.emit(OpCode::FlattenSlurpy { bare });
         self.emit_rebind_args();
     }
 
@@ -466,6 +467,7 @@ impl Compiler {
         // binder BINDS the condition, so `if $x -> $t is rw { $t = 5 }` writes
         // `$x` (#20932). A copy would hand the binder a fresh container.
         if crate::rakuast::if_branch::is_if_bind_arg_tmp(&bare_name) {
+            self.note_hidden_arg(&bare_name, cond);
             let bind_decl = crate::ast::bind_decl::expand(Stmt::VarDecl {
                 marks: Default::default(),
                 anonymous: false,
@@ -558,17 +560,15 @@ impl Compiler {
         } else {
             source.clone()
         };
+        let mut decl = Self::plain_var_decl(name.clone(), source);
+        if let Stmt::VarDecl { marks, .. } = &mut decl {
+            marks.pointy_param = true;
+        }
         if name.starts_with('&') {
-            let mut decl = Self::plain_var_decl(name.clone(), source);
-            if let Stmt::VarDecl { marks, .. } = &mut decl {
-                marks.pointy_param = true;
-            }
             self.compile_stmt(&decl);
             return;
         }
-        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(
-            Self::plain_var_decl(name.clone(), source),
-        ));
+        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(decl));
     }
 
     /// A `my NAME = EXPR;` declaration with no traits/constraints.

@@ -323,7 +323,7 @@ impl Compiler {
         } else {
             (params, param_defs)
         };
-        let declarator_doc = self.pending_declarator_doc.take().map(std::sync::Arc::new);
+        let declarator_doc = std::mem::take(&mut self.pending_declarator_doc);
         // The parser synthesizes `*%_` for a signature-less block that reads
         // `%_`. Inside a method, however, an ordinary nested block captures
         // the method's implicit `%_`; it does not shadow it with a new empty
@@ -521,11 +521,7 @@ impl Compiler {
             matches!(stmt, Stmt::Ast(node) if matches!(
                 node.as_ref(),
                 crate::ast::parsed::ParsedStmt::RoutineTraits(traits)
-                    if traits.iter().any(|t| matches!(
-                        t,
-                        crate::ast::routine_trait::RoutineTrait::Is { name, .. }
-                            if name == "hidden-from-backtrace"
-                    ))
+                    if crate::ast::routine_trait::applies(traits, "hidden-from-backtrace")
             ))
         });
         compiled.is_hidden_from_backtrace = compiled_hidden;

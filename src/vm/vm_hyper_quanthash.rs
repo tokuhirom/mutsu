@@ -275,3 +275,58 @@ pub(super) fn hash_to_quanthash(v: Value, kind: QuantKind, mutable: bool) -> Val
         }
     }
 }
+
+/// A weight of the immutable QuantHash `v`, which names what an assignment
+/// to its weights cannot modify. `None` for a mutable or an empty one.
+// Cost: O(1).
+pub(super) fn fixed_weight(v: &Value) -> Option<Value> {
+    match v.view() {
+        ValueView::Set(set, false) => set.elements.iter().next().map(|_| Value::TRUE),
+        ValueView::Bag(bag, false) => bag.counts.values().next().cloned().map(Value::from_bigint),
+        ValueView::Mix(mix, false) => mix.weights.values().next().map(|w| w.to_value()),
+        _ => None,
+    }
+}
+
+/// Give the mutable QuantHash `target` the weights of `result`, a QuantHash
+/// too, where they are stored. An element `result` lacks came out as no weight.
+// Cost: O(t + r), t and r = elements of each.
+pub(super) fn store_all_weights(target: &Value, result: &Value) -> Result<(), RuntimeError> {
+    let weights = keyed_weights(result);
+    let mut gone = keyed_weights(target);
+    gone.retain(|key, _| !weights.contains_key(key));
+    let none = Value::int(0);
+    for key in gone.into_keys() {
+        crate::vm::vm_loop_writeback_quant::store_quanthash_weight(target, key, None, &none)?;
+    }
+    let elements = match result.view() {
+        ValueView::Set(set, _) => set.original_keys.clone(),
+        ValueView::Bag(bag, _) => bag.original_keys.clone(),
+        ValueView::Mix(mix, _) => mix.original_keys.clone(),
+        _ => None,
+    };
+    for (key, weight) in weights {
+        let element = elements.as_ref().and_then(|elements| elements.get(&key));
+        crate::vm::vm_loop_writeback_quant::store_quanthash_weight(target, key, element, &weight)?;
+    }
+    Ok(())
+}
+
+/// The weights of a QuantHash by the keys it stores them under.
+// Cost: O(e), e = elements.
+fn keyed_weights(v: &Value) -> std::collections::HashMap<String, Value> {
+    match v.view() {
+        ValueView::Set(set, _) => {
+            let keys = set.elements.iter();
+            keys.map(|k| (k.clone(), Value::TRUE)).collect()
+        }
+        ValueView::Bag(bag, _) => {
+            let counts = bag.counts.iter();
+            counts
+                .map(|(k, n)| (k.clone(), Value::from_bigint(n.clone())))
+                .collect()
+        }
+        ValueView::Mix(mix, _) => mix.iter().map(|(k, w)| (k.clone(), w.to_value())).collect(),
+        _ => Default::default(),
+    }
+}

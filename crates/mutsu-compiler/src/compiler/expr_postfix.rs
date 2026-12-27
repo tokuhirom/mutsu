@@ -6,8 +6,12 @@ use crate::symbol::Symbol;
 /// (`@a[*]`, `%h<a b>`): a List, which has no container to step.
 // Cost: O(1).
 pub(super) fn is_slice_step(expr: &Expr) -> bool {
-    matches!(expr, Expr::Index { index, .. }
-        if Compiler::index_expr_is_slice(index) || Compiler::for_index_is_slice(index))
+    let Expr::Index { index, .. } = expr else {
+        return false;
+    };
+    // `%h{("a", "b")}++`: the parentheses change nothing.
+    let index = index.peel_parens();
+    Compiler::index_expr_is_slice(index) || Compiler::for_index_is_slice(index)
 }
 
 impl Compiler {

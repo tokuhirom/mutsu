@@ -107,7 +107,7 @@ impl Interpreter {
             None
         } else {
             method_table::shapeless_row(Some(self), &target, method, 0)
-                .filter(|&row| method_table::row(row).handler.is_pure())
+                .filter(|&row| method_table::row(row).is_pure())
         };
         if self.dispatch.native_base_bypass.is_none() {
             self.caches

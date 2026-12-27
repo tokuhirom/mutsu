@@ -1,61 +1,54 @@
-# A compiled method body calls methods that take a `*@args` slurpy
-# (ADR-22989). The callers run often enough to be compiled before the call
-# that is looked at. No `use Test`: it would keep some call forms out of the
-# tier.
+# A call of a method with `*@args` is answered from its call site's memo like
+# any other: the memo must notice every call it does not fit.
+use Test;
 
-my $planned = 0;
-sub is-eq($got, $want, $name) {
-    $planned++;
-    my $ok = $got.raku eq $want.raku;
-    say ($ok ?? "ok" !! "not ok"), " $planned - $name";
-    say "# got $got.raku(), expected $want.raku()" unless $ok;
+plan 20;
+
+class F {
+    has $.last;
+    has @.seen;
+    method count(*@args) { @args.elems }
+    method lead($a, *@rest) { "$a/{@rest.join(',')}" }
+    method named(*@args, :$by = 1) { @args.sum * $by }
+    method keep(*@args) { @!seen = @args; $!last = @args[0]; @args.elems }
+    method change(*@args) { @args[0] = 9; @args.push(1); @args.elems }
+    method raw(*@args) { @args[0].WHAT.^name }
 }
-sub warm(&f) { f() for ^400 }
+class G is F { method count(*@args) { -@args.elems } }
 
-class C {
-    has $.k = 2;
-    has @.kept;
+my $f = F.new;
+my @p = 1, 2;
+my @many = @p, 5, [1, 2, 3], 'x', (1, 2, 3), 1..4, (1, (2, 3)), $@p, {:a}, [];
+is @many.map({ $f.count($_) }).join(' '), '1 1 1 1 1 1 1 1 1 1', 'one call site, items of an array';
 
-    method sum(*@a) { my $t = 0; $t += $_ for @a; $t * $!k }
-    method count(*@a, :$x = 1) { @a.elems * $x }
-    method grows(*@a) { @a.push(9); @a.elems }
-    method keeps(*@a) { @!kept = @a; @a[0] }
-    method bumps(*@a) { $_++ for @a; @a.join('-') }
-    method after($x, *@a, :$y = 3) { $x + @a.elems + $y }
-    method writes(*@a) { (try { @a[0] = 7; 1 }) ?? "written" !! "read-only" }
+sub all(\v) { my $n; for ^30 { $n = $f.count(v) }; $n }
+is all(@p), 2, 'an array';
+is all(5), 1, 'an integer after it';
+is all((1, 2, 3)), 3, 'a list';
+is all(1..4), 4, 'a range';
+is all((1, (2, 3))), 3, 'a nested list';
+is all((1, 2, 3).map(* + 1)), 3, 'a Seq';
+is all([[1, 2], [3, 4]]), 2, 'an array of arrays';
+is all([]), 0, 'an empty array';
 
-    method call-sum($p, @q) { self.sum($p, 3) + self.sum(@q) + self.sum() }
-    method call-count(@q is copy, $n) { my $x = $n; self.count(@q, 1, :$x) + self.count(5) }
-    method call-grows(@q) { self.grows(@q) }
-    method call-keeps($p) { self.keeps($p) }
-    method call-bumps(@q, $n) { self.bumps(@q, $n) }
-    method call-after(@q, $n) { my $y = $n; self.after($n, @q, :$y) ~ self.after($n) }
-    method call-writes($n) { self.writes(1, 2) ~ " " ~ self.writes($n) }
-    method call-tried($p) { my $r; try { $r = self.sum($p, 1) }; $! ?? "failed" !! $r }
-}
+my $n = 0;
+for ^30 { $n += $f.count(@p); @p.push(0) if $_ == 15 }
+is $n, 16 * 2 + 14 * 3, 'an array that grows between the calls';
+@p.pop;
 
-my $c = C.new;
-my @q = 1, 2, 4;
-my $n = 5;
-warm { $c.call-sum(1, @q) };
-is-eq $c.call-sum(1, @q), 22, 'scalars, an array and no arguments';
-warm { $c.call-count(@q, 2) };
-is-eq $c.call-count(@q, 2), 9, 'a slurpy with a named argument';
-warm { $c.call-grows(@q) };
-is-eq $c.call-grows(@q), 4, 'the callee pushes to its slurpy';
-is-eq @q, [1, 2, 4], '... which is not the caller\'s array';
-warm { $c.call-keeps(8) };
-is-eq $c.call-keeps(8), 8, 'the callee stores its slurpy in an attribute';
-is-eq $c.kept, [8], '... and the attribute has the elements';
-warm { $c.call-bumps(@q, $n) };
-is-eq $c.call-bumps(@q, $n), "2-3-5-6", 'the callee writes the elements';
-is-eq (@q, $n).raku, ([1, 2, 4], 5).raku, '... and the caller\'s values stay';
-warm { $c.call-after(@q, 2) };
-is-eq $c.call-after(@q, 2), "75", 'a positional before the slurpy';
-warm { $c.call-writes($n) };
-is-eq $c.call-writes($n), "read-only written", 'bare values make read-only elements';
-warm { $c.call-tried(3) };
-is-eq $c.call-tried(3), 8, 'a call in a try';
-is-eq $c.call-tried("x"), "failed", '... whose callee dies';
-is-eq $c.call-tried(4), 10, '... and the next call';
-say "1..$planned";
+is (F.new, G.new, F.new).map({ $_.count(@p) }).join(' '), '2 -2 2', 'receivers of two classes';
+is (^3).map({ $f.lead(1) }).tail, '1/', 'no surplus argument';
+is (^30).map({ $f.lead(1, @p) }).tail, '1/1,2', 'surplus ones after a parameter';
+is (^30).map({ $f.named(@p, :by($_)) }).tail, 87, 'a named argument';
+is (^30).map({ $f.named(@p) }).tail, 3, 'its default';
+
+for ^30 { $f.change(@p) }
+is-deeply @p, [1, 2], 'the caller keeps its array';
+for ^30 { $f.keep(@p) }
+@p[0] = 7;
+is $f.last, 1, 'a kept element is a copy';
+is $f.seen.join(','), '1,2', 'so is a kept array';
+@p[0] = 1;
+
+is (1, 'a', 2.5, 1e0).map({ $f.raw($_) }).join(' '), 'Int Str Rat Num', 'arguments of other types';
+dies-ok { for 1, 2 { $f.lead() } }, 'a call without the required argument';

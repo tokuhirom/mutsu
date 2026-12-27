@@ -360,7 +360,10 @@ impl Interpreter {
         }) {
             return Some(threaded);
         }
-        let sep = match self.join_separator_text(args.first(), target.is_seq_value()) {
+        let sep = match self.join_separator_text(
+            args.first(),
+            target.is_seq_value() || crate::vm::vm_shaped_bounds::is_native_array(&target),
+        ) {
             Ok(sep) => sep,
             Err(error) => return Some(Err(error)),
         };
@@ -435,7 +438,11 @@ impl Interpreter {
                 // runs it, where `to_str_context` would read the empty seed.
                 || v.seq_body_of().is_some_and(|body| body.awaits_vm_reify())
             {
-                let s = match self.call_method_with_values(v.clone(), "Str", vec![]) {
+                let text = match self.joined_object_str(&v) {
+                    Some(text) => text,
+                    None => self.call_method_with_values(v, "Str", vec![]),
+                };
+                let s = match text {
                     Ok(s) => s,
                     Err(e) => return Some(Err(e)),
                 };
