@@ -542,9 +542,11 @@ impl Compiler {
         stmts: &[Stmt],
     ) -> super::helpers_dynamic::LexicalScopeSnapshot {
         let part_of_block = std::mem::take(&mut self.next_body_wraps_construct);
-        let saved = self.push_dynamic_scope_lexical();
+        let mut saved = self.push_dynamic_scope_lexical();
         if part_of_block || Self::wraps_construct(stmts) {
             self.mark_scope_no_block();
+        } else {
+            self.open_own_match_var(&mut saved, stmts);
         }
         saved
     }

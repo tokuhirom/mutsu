@@ -76,6 +76,7 @@ impl Encode for CompiledCode {
             param_type_cache: _,
             fatalize_calls,
             caller_topic_dynamic,
+            blocks_own_match_var,
             succeed_passes_through,
             reads_topic,
             mentions_native_scalar_type_name,
@@ -315,6 +316,7 @@ impl Encode for CompiledCode {
         param_types_capture_free.encode(encoder)?;
         fatalize_calls.encode(encoder)?;
         caller_topic_dynamic.encode(encoder)?;
+        blocks_own_match_var.encode(encoder)?;
         succeed_passes_through.encode(encoder)?;
         reads_topic.encode(encoder)?;
         mentions_native_scalar_type_name.encode(encoder)?;
@@ -515,6 +517,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             param_type_cache: Default::default(),
             fatalize_calls: Decode::decode(decoder)?,
             caller_topic_dynamic: Decode::decode(decoder)?,
+            blocks_own_match_var: Decode::decode(decoder)?,
             succeed_passes_through: Decode::decode(decoder)?,
             reads_topic: Decode::decode(decoder)?,
             mentions_native_scalar_type_name: Decode::decode(decoder)?,

@@ -26,7 +26,8 @@ impl Compiler {
         if Self::phaser_shares_scope(body, bare) {
             return f(self);
         }
-        let saved = self.push_dynamic_scope_lexical();
+        let mut saved = self.push_dynamic_scope_lexical();
+        self.open_own_match_var(&mut saved, body);
         f(self);
         self.pop_dynamic_scope_lexical(saved);
     }
