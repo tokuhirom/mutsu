@@ -759,6 +759,17 @@ impl Compiler {
         // prefix's block is always a plain `AnonSub` (`make_anon_sub`); a
         // pointy block or `sub` passed as `start(...)` is a routine call.
         if *name == crate::sym!("start")
+            && let [arg] = args
+            && crate::ast::start_block_body(arg).is_some_and(|(_, block)| !block)
+            && let Some(Expr::Call { args, .. }) = self.lift_thunk_state(&Expr::Call {
+                name: *name,
+                args: args.to_vec(),
+                listop: true,
+            })
+        {
+            return self.compile_expr_call_inner(name, &args, suppress_listop_rewrite);
+        }
+        if *name == crate::sym!("start")
             && args.len() == 1
             && matches!(&args[0], Expr::AnonSub { .. })
         {

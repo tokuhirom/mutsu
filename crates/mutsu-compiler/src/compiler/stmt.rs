@@ -1571,6 +1571,7 @@ impl Compiler {
                         &self.current_package,
                         name,
                         self.code.ops.len(),
+                        marks.declared_at,
                     );
                     let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                     Some((guard_idx, key_sym))
@@ -2143,6 +2144,7 @@ impl Compiler {
                             &self.current_package,
                             name,
                             self.code.ops.len(),
+                            marks.declared_at,
                         );
                         self.code.state_locals.push((slot as usize, key_sym));
                         self.code.emit(OpCode::StateVarInit(slot, key_sym));
@@ -2973,12 +2975,15 @@ impl Compiler {
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
                 let routine_scope = self.open_routine_scope(&loop_body);
+                let fresh_state =
+                    !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body);
                 let loop_idx = self.code.emit(OpCode::WhileLoop {
                     cond_end: 0,
                     body_end: 0,
                     label: label.clone(),
                     collect: false,
                     isolate_topic: false,
+                    fresh_state,
                 });
                 // ADR-0048 D4: a `while`/`until` BLOCK is invoked with the
                 // RAW condition value on every pass, so the bind lives in the
@@ -3047,7 +3052,7 @@ impl Compiler {
                 }
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
-                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                if fresh_state {
                     self.scope_once_sites(body_start);
                 }
                 if let Some(outer) = outer_args {

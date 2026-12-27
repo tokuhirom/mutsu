@@ -6739,6 +6739,7 @@ impl Interpreter {
                 label,
                 collect,
                 isolate_topic,
+                fresh_state,
             } => {
                 self.sync_source_line(code, *ip);
                 let spec = vm_control_ops::WhileLoopSpec {
@@ -6747,6 +6748,7 @@ impl Interpreter {
                     label: label.clone(),
                     collect: *collect,
                     isolate_topic: *isolate_topic,
+                    fresh_state: *fresh_state,
                 };
                 self.exec_while_loop_op(code, &spec, ip, compiled_fns)?;
             }

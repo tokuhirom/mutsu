@@ -763,6 +763,7 @@ impl Compiler {
                             &self.current_package,
                             name,
                             self.code.ops.len(),
+                            marks.declared_at,
                         );
                         let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                         Some((guard_idx, key_sym))
@@ -814,7 +815,12 @@ impl Compiler {
                         self.code.ops[guard_idx] = OpCode::StateVarInitGuard(key_sym, ip as u32);
                         key_sym
                     } else {
-                        super::compile_session::state_key(&self.current_package, name, ip)
+                        super::compile_session::state_key(
+                            &self.current_package,
+                            name,
+                            ip,
+                            marks.declared_at,
+                        )
                     };
                     self.code.state_locals.push((slot as usize, key_sym));
                     self.code.emit(OpCode::StateVarInit(slot, key_sym));
