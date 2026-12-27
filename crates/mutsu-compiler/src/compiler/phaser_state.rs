@@ -51,6 +51,7 @@ impl Compiler {
             let mut marker = MarkSites {
                 next: &mut self.tmp_counter,
                 per_loop,
+                guarded: false,
             };
             for stmt in own.iter_mut() {
                 marker.visit_stmt_mut(stmt);
@@ -94,9 +95,11 @@ impl Compiler {
     /// The slot of the variable `name` declared here. That of a marked `state`
     /// variable is its own: a phaser that runs again finds the variable in it,
     /// where a variable of the same name around it must not have been.
+    /// One that a statement modifier guards outlives the modifier's scope and
+    /// takes its slot as any other declaration does.
     // Cost: O(d), d = enclosing scopes.
     pub(super) fn declare_marked_local(&mut self, name: &str, marks: &VarMarks) -> u32 {
-        if marks.state_site.is_none()
+        if marks.state_site.is_none_or(|site| site.guarded)
             || self
                 .local_scopes
                 .iter()
@@ -118,7 +121,7 @@ impl Compiler {
     pub(super) fn state_var_key(&self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
         match marks.state_site {
             None => super::compile_session::state_key(&self.current_package, name, offset),
-            Some(StateSite { id, per_loop }) => {
+            Some(StateSite { id, per_loop, .. }) => {
                 super::compile_session::phaser_state_key(&self.current_package, name, id, per_loop)
             }
         }
@@ -129,6 +132,8 @@ impl Compiler {
 struct MarkSites<'a> {
     next: &'a mut usize,
     per_loop: bool,
+    /// Whether the walk is under a statement modifier.
+    guarded: bool,
 }
 
 impl MarkSites<'_> {
@@ -139,6 +144,7 @@ impl MarkSites<'_> {
         StateSite {
             id,
             per_loop: self.per_loop,
+            guarded: self.guarded,
         }
     }
 }
@@ -155,17 +161,21 @@ impl VisitMut for MarkSites<'_> {
                 ..
             } => marks.state_site = Some(self.site()),
             // Neither opens a scope.
-            Stmt::SyntheticBlock(body)
-            | Stmt::GroupDecl(body)
-            | Stmt::DestructureGroup(body)
-            | Stmt::If {
+            Stmt::SyntheticBlock(body) | Stmt::GroupDecl(body) | Stmt::DestructureGroup(body) => {
+                for stmt in body {
+                    self.visit_stmt_mut(stmt);
+                }
+            }
+            Stmt::If {
                 then_branch: body,
                 is_statement_modifier: true,
                 ..
             } => {
+                let outer = std::mem::replace(&mut self.guarded, true);
                 for stmt in body {
                     self.visit_stmt_mut(stmt);
                 }
+                self.guarded = outer;
             }
             _ => {}
         }

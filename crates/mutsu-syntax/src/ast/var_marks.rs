@@ -142,6 +142,9 @@ pub struct StateSite {
     pub id: u32,
     /// Whether each run of the loop starts it afresh. Nothing does otherwise.
     pub per_loop: bool,
+    /// Whether a statement modifier guards the declaration, whose variable the
+    /// statements after it name too.
+    pub guarded: bool,
 }
 
 /// What a `my` declares again in its own scope.
