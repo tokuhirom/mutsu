@@ -544,7 +544,19 @@ pub(in crate::parser) fn refuse_optional_rw(pd: &ParamDef) -> Result<(), PError>
 pub fn validate_pointy_params(params: &[ParamDef], signature: &str) -> Result<(), PError> {
     super::check_duplicate_params(params)
         .map_err(|err| super::signature_place::place_repeated(err, signature))?;
+    refuse_optional_rw_parts(params)?;
     validate_signature_params(params, signature)
+}
+
+/// [`refuse_optional_rw`] of the parts a pointy block's parameters unpack into
+/// (`-> (:$a is rw)`).
+// Cost: O(p), p = parameters at every depth.
+fn refuse_optional_rw_parts(params: &[ParamDef]) -> Result<(), PError> {
+    for part in params.iter().filter_map(|pd| pd.sub_signature.as_deref()) {
+        part.iter().try_for_each(refuse_optional_rw)?;
+        refuse_optional_rw_parts(part)?;
+    }
+    Ok(())
 }
 
 /// Refuses what no signature may hold. `signature` is the source from the first

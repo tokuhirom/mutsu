@@ -3311,15 +3311,15 @@ impl Compiler {
         }
     }
 
-    /// Whether `my @name := expr` binds `@name` to the value held in a Scalar
+    /// Whether `@name := expr` or `%name := expr` binds the name to the value held in a Scalar
     /// container rather than aliasing that container: the RHS is a `$`
     /// variable or a single array element (`@a[0]`, `@a[*-1]`). The `@` name
     /// then holds the Array itself, so a later `$s = [..]` / `@a[0] = [..]`
     /// replaces the container's content without touching `@name`, and
     /// `@a[0] =:= @name` is False (rakudo). A slice (`@a[1,2]`) and an index
     /// whose arity is only known at run time keep the element-aliasing route.
-    fn array_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
-        if !name.starts_with('@') {
+    fn aggregate_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
+        if !name.starts_with(['@', '%']) {
             return false;
         }
         match expr {

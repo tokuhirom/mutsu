@@ -260,6 +260,9 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         let (r, _) = parse_char(r, '(')?;
         let (r, _) = ws(r)?;
         let (r, mut sub_params) = crate::parser::stmt::parse_param_list_pub(r)?;
+        sub_params
+            .iter()
+            .try_for_each(crate::parser::stmt::sub::param_validate::refuse_optional_rw)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
         let (r, return_type) = skip_pointy_return_type(r)?;
