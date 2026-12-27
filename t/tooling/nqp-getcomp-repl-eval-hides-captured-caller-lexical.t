@@ -1,7 +1,7 @@
 use Test;
 use nqp;
 
-# A unit `Perl6::Compiler.eval` runs without an outer context sees the setting
+# A unit `Raku::Compiler.eval` runs without an outer context sees the setting
 # only, also a caller lexical a closure captured: the shared cell the unit
 # holds for its callbacks (#16977) is not a declaration of the unit's code.
 plan 4;

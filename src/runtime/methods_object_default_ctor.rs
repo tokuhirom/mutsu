@@ -25,8 +25,7 @@ impl Interpreter {
         let class_attrs = &*plan.class_attrs;
         let type_constraints = &*plan.type_constraints;
 
-        let has_build = plan.has_build && !plan.new_skips_phases;
-        let defers = plan.defers_initializers() && !plan.new_skips_phases;
+        let defers = plan.defers_initializers();
         let mut attrs = match self.native_ctor_named_attrs(cn_resolved, args, plan)? {
             Ok(attrs) => attrs,
             Err(error) => return Some(Err(error)),
@@ -39,7 +38,8 @@ impl Interpreter {
         // `is required`, the inner value being the optional reason); field 3 is
         // `is_rw`, which must NOT gate construction (an unprovided `is rw`
         // attribute just gets its normal default, so it stays native).
-        if !has_build {
+        // The TWEAK of an ancestor runs before the check of a class after it.
+        if !defers {
             for attr in class_attrs.iter() {
                 let attr_name = &attr.name;
                 if let Some(reason) = &attr.is_required

@@ -46,6 +46,10 @@ impl Interpreter {
             ValueView::ContainerRef(cell) => Some(cell.clone()),
             _ => None,
         });
+        // A variable that a sub captured and its own scope binds later
+        // (`my $l; sub f { $l[0]++ }; $l := [1, 2]`) sits behind a binding
+        // cell. The container is in the last cell of the chain.
+        let aggregate_cell = cell.clone().map(aggregate_cell_of);
         // ADR-0068: the structural write below mutates an aliased container
         // through `gc_contents_mut`. An attribute hash (`%!h{$k}++` in a method)
         // is aliased by the instance's attribute store and by this frame's env,
@@ -66,6 +70,21 @@ impl Interpreter {
                 .then(|| self.unit_lexical_container_cell(name))
                 .flatten()
         });
-        (gate_slot, cell, key_cell)
+        (gate_slot, aggregate_cell, key_cell)
+    }
+}
+
+/// The last cell of the chain that starts at `cell`: the one that holds the
+/// aggregate an element step changes.
+// Cost: O(c), c = cells chained in front of it (1 in practice).
+fn aggregate_cell_of(
+    mut cell: crate::gc::Gc<crate::value::ContainerCell>,
+) -> crate::gc::Gc<crate::value::ContainerCell> {
+    loop {
+        let held = cell.load();
+        match held.view() {
+            ValueView::ContainerRef(next) => cell = next.clone(),
+            _ => return cell,
+        }
     }
 }

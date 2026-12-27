@@ -335,9 +335,11 @@ impl Interpreter {
         if builtin_ctor && let Some(plan) = self.caches.native_ctor_plan_builtin.get(&class_name) {
             return plan.clone();
         }
-        let eligible = self.is_native_default_constructible(cn_resolved);
+        let boxing_base = self.types.boxing_base(cn_resolved);
+        let eligible =
+            boxing_base.is_none() && self.is_native_default_constructible(cn_resolved);
         let eligible_when_user_new_declines =
-            !eligible && self.is_native_default_constructible_with(cn_resolved, true);
+            boxing_base.is_none() && !eligible && self.is_native_default_constructible_with(cn_resolved, true);
         // The class shape (attribute defs, BUILD/TWEAK/smiley probes) is
         // computed for EVERY registered class, not just natively-constructible
         // ones: `dispatch_bless` consumes it too, and bless has no
@@ -670,23 +672,6 @@ impl Interpreter {
         let has_subset_attr = type_constraints
             .values()
             .any(|tc| self.types.constraint_is_user_subset(tc));
-        let new_skips_phases = (has_build || has_tweak)
-            && self.types.class_mro(cn_resolved).iter().any(|c| {
-                // A program's own `class Set` derives from no built-in one.
-                c.as_str() != cn_resolved && crate::sym_in!(
-                    *c,
-                    "Hash"
-                        | "Map"
-                        | "Array"
-                        | "List"
-                        | "Set"
-                        | "Bag"
-                        | "Mix"
-                        | "SetHash"
-                        | "BagHash"
-                        | "MixHash"
-                )
-            });
         let deferred_seeds = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -708,6 +693,7 @@ impl Interpreter {
             &build_steps,
             &tweak_steps,
             &class_attrs,
+            |package| self.attr_default_own_class(Symbol::intern(cn_resolved), package.as_str()),
             has_build_overrides,
         );
         let is_match_class = self.class_is_grammar(cn_resolved)
@@ -738,7 +724,7 @@ impl Interpreter {
             has_build,
             has_tweak,
             has_build_overrides,
-            new_skips_phases,
+            boxing_base,
             has_smiley,
             has_subset_attr,
             attrs_fully_known,

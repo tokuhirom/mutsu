@@ -1193,6 +1193,9 @@ impl Interpreter {
             self.sigilless_store_context().set(false);
             return true;
         }
+        if let Some(is_value) = self.free_term_is_value(name) {
+            return is_value;
+        }
         // A constant term is marked the same way through the readonly set
         // (`constant term:<$x> = Obj.new`, #9566).
         (crate::env::sigilless_readonly_keys_possible()

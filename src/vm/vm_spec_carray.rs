@@ -158,7 +158,7 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(super) fn spec_plain_list(&mut self, list: &Value) -> Option<()> {
         let method: Symbol = crate::sym!("list");
-        (super::vm_spec_loop_run::is_plain_array(list)
+        (super::vm_spec_loop_source::is_plain_array(list)
             && !self.types.wrap_chains_may_reach(list)
             && !self.native_lever_a_user_override_sym(list, method))
         .then_some(())

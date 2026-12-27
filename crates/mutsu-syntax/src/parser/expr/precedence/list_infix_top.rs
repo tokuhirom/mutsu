@@ -152,7 +152,7 @@ pub fn list_infix_top(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         return assign_not_expr_mode(input, mode);
     }
 
-    let (rest, left) = super::assign::item_assignment_rhs(input, mode)?;
+    let (rest, left) = super::assign::list_infix_operand(input, mode)?;
     list_infix_after(input, rest, left, mode)
 }
 
@@ -165,6 +165,10 @@ pub fn list_infix_after<'a>(
     mut left: Expr,
     mode: ExprMode,
 ) -> PResult<'a, Expr> {
+    // After a conditional or a pair, which no operand parser has read them for.
+    (rest, left) = item_infixes_after(input, rest, left, &|s| {
+        super::assign::item_with_pair(s, mode)
+    })?;
     let operand = ListInfixOperand::Item(mode);
     let mut current_assoc_key: Option<String> = None;
 
@@ -188,7 +192,7 @@ pub fn list_infix_after<'a>(
                 return Err(non_list_associative_error(prev, op_str));
             }
             let (r2, _) = ws(r2)?;
-            let (r2, mut right) = super::assign::item_assignment_rhs(r2, mode).map_err(|err| {
+            let (r2, mut right) = super::assign::list_infix_operand(r2, mode).map_err(|err| {
                 enrich_expected_error(
                     err,
                     format!("expected expression after '{op_str}'"),

@@ -53,6 +53,7 @@ pub(super) struct LexicalScopeSnapshot {
     /// its own (#21605).
     type_aliases: std::collections::HashMap<String, String>,
     my_vars_current_scope: std::collections::HashSet<String>,
+    bound_vars_current_scope: std::collections::HashSet<String>,
     assigned_my_vars: std::collections::HashSet<String>,
     /// The declared types of the enclosing scope's variables
     /// (`Compiler::local_types`), restored on exit so an inner block's
@@ -134,6 +135,7 @@ impl Compiler {
             // The entered block starts with no `my` vars of its own, so a same-named
             // `my` inside it shadows (rather than redeclares) an outer one.
             my_vars_current_scope: std::mem::take(&mut self.my_vars_current_scope),
+            bound_vars_current_scope: std::mem::take(&mut self.bound_vars_current_scope),
             assigned_my_vars: std::mem::take(&mut self.assigned_my_vars),
             local_types: owns_decls.then(|| self.local_types.clone()),
             native_views: self.native_views.clone(),
@@ -206,6 +208,7 @@ impl Compiler {
         self.constant_values = saved.constant_values;
         self.type_aliases = saved.type_aliases;
         self.my_vars_current_scope = saved.my_vars_current_scope;
+        self.bound_vars_current_scope = saved.bound_vars_current_scope;
         self.assigned_my_vars = saved.assigned_my_vars;
         if let Some(local_types) = saved.local_types {
             self.local_types = local_types;

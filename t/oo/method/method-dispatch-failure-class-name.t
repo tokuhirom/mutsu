@@ -10,26 +10,26 @@ plan 6;
 my class M { multi method f(Int) { "i" } }
 try M.new.f("a");
 is $!.^name, 'X::Multi::NoMatch', 'a failing multi method call';
-is $!.message.lines[0], 'Cannot resolve caller f(M:D: Str:D); none of these signatures matches:',
+is $!.message.lines[0], 'Cannot resolve caller f(M:D: Str:D); none of these signatures match:',
     'names the declared class';
 
 try M.f("a");
-is $!.message.lines[0], 'Cannot resolve caller f(M:U: Str:D); none of these signatures matches:',
+is $!.message.lines[0], 'Cannot resolve caller f(M:U: Str:D); none of these signatures match:',
     'a type-object invocant';
 
 my class N is M { multi method g(Int) { "g" } }
 try N.new.g("x");
-is $!.message.lines[0], 'Cannot resolve caller g(N:D: Str:D); none of these signatures matches:',
+is $!.message.lines[0], 'Cannot resolve caller g(N:D: Str:D); none of these signatures match:',
     'a subclass';
 
 {
     my class Inner { multi method h(Int) { "h" } }
     try Inner.new.h("x");
-    is $!.message.lines[0], 'Cannot resolve caller h(Inner:D: Str:D); none of these signatures matches:',
+    is $!.message.lines[0], 'Cannot resolve caller h(Inner:D: Str:D); none of these signatures match:',
         'a class declared inside a block';
 }
 
 class Top { multi method k(Int) { "k" } }
 try Top.new.k("x");
-is $!.message.lines[0], 'Cannot resolve caller k(Top:D: Str:D); none of these signatures matches:',
+is $!.message.lines[0], 'Cannot resolve caller k(Top:D: Str:D); none of these signatures match:',
     'a package class is unchanged';

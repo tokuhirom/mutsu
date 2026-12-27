@@ -22,12 +22,12 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let cn_resolved = class_name.as_str();
         let class_attrs = &*plan.class_attrs;
-        let has_build = plan.defers_initializers() && !plan.new_skips_phases;
+        let has_build = plan.defers_initializers();
         // The gate (`is_native_default_constructible`) allows BUILD/TWEAK-only
         // classes; the instance is assembled (defaults first, initializers of a
         // BUILD class deferred) at this point, so running BUILD then TWEAK here
         // matches the full `.new` path.
-        let has_tweak = plan.has_tweak && !plan.new_skips_phases;
+        let has_tweak = plan.has_tweak;
         // Enforce `where` constraints at attribute-assignment time, i.e. *before*
         // BUILD/TWEAK run (matches the interpreter's pre-BUILD enforcement): a
         // provided/defaulted value that fails its `where` is rejected here, and a
@@ -96,6 +96,12 @@ impl Interpreter {
                 Ok(Err(failure)) => return Some(Ok(failure)),
                 Err(e) => return Some(Err(e)),
             }
+            // BUILD may set a required attribute; an initializer is not asked.
+            if let Err(e) =
+                self.enforce_required_attributes_after_build(class_name, &inv, args, &build_writes)
+            {
+                return Some(Err(e));
+            }
             if !deferred.is_empty()
                 && let Err(e) = self.apply_post_build_attr_defaults(
                     cn_resolved,
@@ -111,24 +117,6 @@ impl Interpreter {
             let attrs = Self::self_instance_attrs(&inv)
                 .map(|c| c.to_map())
                 .unwrap_or_default();
-            // Enforce required attributes after BUILD ran (BUILD may set them),
-            // exactly where the full constructor does its post-BUILD required
-            // check. A still-unset attribute (`None` or `Nil`) raises
-            // `X::Attribute::Required` with the same message and reason.
-            for attr in class_attrs.iter() {
-                let attr_name = &attr.name;
-                if let Some(reason) = &attr.is_required {
-                    let storage_key =
-                        super::attribute_storage_key(class_attrs, attr_name, attr.sigil);
-                    if self.types.required_attr_unset_after_build(cn_resolved, &attrs, attr_name, storage_key, &build_writes) {
-                        let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
-                        return Some(Err(RuntimeError::attribute_required(
-                            &attr_full_name,
-                            reason.as_deref(),
-                        )));
-                    }
-                }
-            }
             // Re-check smileys after BUILD but BEFORE TWEAK, exactly where the full
             // constructor does (its post-BUILD pass) — a BUILD that mutates a
             // `:D`/`:U` attribute into a definedness violation is rejected

@@ -167,6 +167,20 @@ impl Interpreter {
         self.default_instance_repr_with_mixin(target, method, args, None)
     }
 
+    /// The nearest built-in class that the user's `class` derives from; `None`
+    /// for a built-in class itself.
+    // Cost: O(m), m = classes in the MRO.
+    fn built_in_base_of(&mut self, class: crate::symbol::Symbol) -> Option<crate::symbol::Symbol> {
+        let declared = |interp: &Self, name: &crate::symbol::Symbol| {
+            interp.types.user_declared_classes.contains(name.as_str())
+        };
+        if !declared(self, &class) {
+            return None;
+        }
+        let mro = self.types.class_mro(class.as_str());
+        mro.iter().find(|name| !declared(self, name)).copied()
+    }
+
     pub(crate) fn default_instance_repr_with_mixin(
         &mut self,
         target: &Value,
@@ -416,6 +430,56 @@ impl Interpreter {
                 return Some(Ok(Value::str(
                     "Supplier.new(taplist => Supplier::TapList.new)".to_string(),
                 )));
+            }
+            _ if self
+                .types
+                .collect_class_attributes(class_name.as_str())
+                .iter()
+                .all(|attr| !attr.is_public)
+                && self.built_in_base_of(class_name) == Some(crate::sym!("Supplier")) =>
+            {
+                let class = crate::value::user_facing_type_name(class_name.as_str());
+                return Some(Ok(Value::str(format!(
+                    "{class}.new(taplist => Supplier::TapList.new)"
+                ))));
+            }
+            // `Signature.new` makes an empty signature, of a derived class too.
+            _ if self.built_in_base_of(class_name) == Some(crate::sym!("Signature")) => {
+                return Some(Ok(Value::str_from(if method == "gist" {
+                    "()"
+                } else {
+                    ":()"
+                })));
+            }
+            // An object of an `is Capture` class shows the parts it was given.
+            _ if attributes.contains_key(crate::symbol::wk::capture_payload())
+                || self.built_in_base_of(class_name) == Some(crate::sym!("Capture")) =>
+            {
+                let held = crate::builtins::native_base::redirect(target, "elems");
+                let mut parts = Vec::new();
+                if let Some(held) = &held
+                    && let ValueView::Capture { positional, named } = held.view()
+                {
+                    if !positional.is_empty() {
+                        parts.push(("list", Value::array(positional.to_vec())));
+                    }
+                    if !named.is_empty() {
+                        parts.push(("hash", Value::hash(named.clone())));
+                    }
+                }
+                let mut shown = Vec::with_capacity(parts.len());
+                for (name, part) in parts {
+                    match self.call_method_with_values(part, "raku", vec![]) {
+                        Ok(text) => shown.push(format!("{name} => {}", text.to_string_value())),
+                        Err(error) => return Some(Err(error)),
+                    }
+                }
+                let class = crate::value::user_facing_type_name(class_name.as_str());
+                return Some(Ok(Value::str(if shown.is_empty() {
+                    format!("{class}.new")
+                } else {
+                    format!("{class}.new({})", shown.join(", "))
+                })));
             }
             // Rakudo's `Collation` holds one `$!collation-level` attribute,
             // which its default `.raku` lists; mutsu stores the four levels.
