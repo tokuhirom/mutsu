@@ -257,12 +257,36 @@ impl Interpreter {
         // Auto-deref ContainerRef for stack use (ContainerRef axis of the
         // decont family; moves through for the common non-container case).
         let val = val.into_deref();
+        let val = if matches!(
+            code.ops[*ip],
+            OpCode::GetGlobal(_, crate::opcode::ByNameReason::PackageVariable)
+        ) && self.is_qualified_name_of_term(code.const_sym(name_idx), &val)
+        {
+            Value::package(crate::symbol::wk::any())
+        } else {
+            val
+        };
         if matches!(code.ops[*ip], OpCode::GetGlobal(..)) {
             self.lexsub_free_cache_fill(code, name, code.const_sym(name_idx), &val);
         }
         self.stack.push(val);
         *ip += 1;
         Ok(())
+    }
+
+    /// Whether `value`, found under the store name `name` (`P::x`), is that of
+    /// the term or type `P::x`, not of the variable `$P::x`: an enum value or a
+    /// type object, where no `$` variable was ever stored.
+    // Cost: O(1).
+    fn is_qualified_name_of_term(&self, name: crate::symbol::Symbol, value: &Value) -> bool {
+        let named = match value.view() {
+            ValueView::Enum { key, .. } => key,
+            ValueView::Package(ty) => crate::qualified::unqualified_part(ty),
+            _ => return false,
+        };
+        crate::qualified::is_qualified(name)
+            && crate::qualified::unqualified_part(name) == named
+            && !self.lexicals.our_table().is_scalar_key(name)
     }
 
     /// Whether no store consulted ahead of `env` can hold the topic `_`, so

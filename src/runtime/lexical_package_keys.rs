@@ -116,6 +116,15 @@ impl Interpreter {
         if let Some(term) = table.term_beside_scalar(own.unwrap_or(name)) {
             return Some(term.clone().into_deref());
         }
+        // `$E::a = 4` left the enum value `E::a` as it was.
+        if table.is_scalar_key(name)
+            && let Some((package, key)) = crate::qualified::split_qualified(name)
+            && let Some(value) = self
+                .types
+                .enum_variant_value(package.as_str(), key.as_str())
+        {
+            return Some(value);
+        }
         let key = own?;
         (!table.is_scalar_key(key))
             .then(|| table.get(key.as_str()).cloned())
