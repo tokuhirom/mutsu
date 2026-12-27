@@ -45,19 +45,19 @@ plan 9;
         '.subst with :samecase and :samemark applies both';
 }
 
-# In Raku, `:sigspace` (and therefore `:samespace` / the `ss///` operator) also
-# implies `:samemark` — the matched text's combining marks are copied onto the
-# replacement even without an explicit `:mm` (roast S05-substitution/subst.t #102).
+# Neither `:sigspace` nor `:samespace` (the `ss///` operator) implies
+# `:samemark`: only an explicit `:mm` copies the matched text's combining marks
+# onto the replacement (#25059).
 {
     $_ = "ḇ";
     s:s/ḇ/x/;
-    is $_, "x̱", ':s (sigspace) implies samemark on a literal mark match';
+    is $_, "x", ':s (sigspace) does not imply samemark on a literal mark match';
 }
 
 {
     $_ = "a\nḇ\tĆ d";
     ss:i:m/Å b C d/w x y z/;
-    is $_, "w\nx̱\tý z", 'ss:i:m preserves whitespace and copies marks';
+    is $_, "w\nx\ty z", 'ss:i:m preserves whitespace and copies no marks';
 }
 
 {

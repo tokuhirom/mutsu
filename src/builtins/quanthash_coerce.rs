@@ -224,6 +224,18 @@ fn elems_weight(v: &Value) -> Option<usize> {
     }
 }
 
+/// The refusal of a Pair as a weight: it has no `method` (`Int`, `Real`).
+// Cost: O(c), c = candidates the message lists.
+fn pair_as_weight(method: &str) -> RuntimeError {
+    RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        format!(
+            "Cannot resolve caller {method}(Pair:D: ); none of these signatures matches:{}",
+            crate::runtime::builtin_method_sigs::candidate_lines("Pair", method),
+        ),
+    )
+}
+
 /// Bag weight of a pair value: a non-positive weight drops the key, a fractional
 /// or string weight is coerced to an `Int`. `what` only affects which lazy error
 /// is raised by the caller.
@@ -255,6 +267,7 @@ fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
             "X::Numeric::CannotConvert: Cannot convert Complex to Int".to_string(),
         )),
         ValueView::Str(s) => pair_weight(&str_weight(&s)?),
+        ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Int")),
         _ if let Some(elems) = elems_weight(v) => Ok(BigInt::from(elems)),
         _ => Ok(BigInt::from(i64::from(v.truthy()))),
     }
@@ -524,6 +537,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
                 _ => Ok(number.to_f64()),
             }
         }
+        ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Real")),
         _ if let Some(elems) = elems_weight(v) => Ok(elems as f64),
         _ => {
             if v.truthy() {

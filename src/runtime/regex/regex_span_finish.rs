@@ -15,6 +15,7 @@ pub(crate) trait RegexCapturesRegexSpanFinishExt: Sized {
     fn cursor_from(&self) -> usize;
     fn cursor_pos(&self) -> usize;
     fn narrowed_pos(&self) -> Option<usize>;
+    fn resume_pos(&self) -> usize;
     fn cursor_span(&self) -> Option<(usize, usize)>;
 }
 
@@ -49,6 +50,13 @@ impl RegexCapturesRegexSpanFinishExt for RegexCaptures {
     // Cost: O(1).
     fn narrowed_pos(&self) -> Option<usize> {
         Some(self.cursor_pos()).filter(|&pos| pos != self.to)
+    }
+
+    /// Where a walk over the subject (`:g`, `split`, `subst`) looks for the
+    /// next match: where the cursor ended, or one further when it did not move.
+    // Cost: O(1).
+    fn resume_pos(&self) -> usize {
+        self.cursor_pos().max(self.cursor_from() + 1)
     }
 
     fn cursor_span(&self) -> Option<(usize, usize)> {

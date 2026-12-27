@@ -90,10 +90,10 @@ pub(crate) fn int_of(target: &Value) -> Option<Value> {
         ValueView::Num(f) if !f.is_finite() => cannot_convert_to_int_failure(target, f),
         ValueView::Num(f) => super::real::integral_num_to_int(f.trunc()),
         ValueView::Rat(_, 0) | ValueView::FatRat(_, 0) => {
-            RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+            RuntimeError::divide_by_zero_failure_for_method("Int")
         }
         ValueView::BigRat(_, d) if d.is_zero() => {
-            RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+            RuntimeError::divide_by_zero_failure_for_method("Int")
         }
         ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
             super::real::truncate_of(target)?.ok()?
@@ -147,6 +147,11 @@ pub(crate) fn cannot_convert_to_int_failure(source: &Value, f: f64) -> Value {
         Value::str(format!("Cannot convert {label} to Int")),
     );
     attrs.insert("source".to_string(), source.clone());
+    attrs.insert("reason".to_string(), Value::package(crate::sym!("Any")));
+    attrs.insert(
+        "reason".to_string(),
+        Value::package(crate::symbol::wk::any()),
+    );
     attrs.insert(
         "target".to_string(),
         Value::package(crate::symbol::Symbol::intern("Int")),

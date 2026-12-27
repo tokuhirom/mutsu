@@ -1,6 +1,7 @@
 use super::vm_subst_apply::DynamicRepl;
 use super::vm_subst_repl::{SubstMatchCaps, SubstReplPlan};
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 use crate::value::ValueMap;
 
 /// Everything a substitution op needs from the bytecode operands, resolved once.
@@ -132,9 +133,10 @@ impl Interpreter {
         ) {
             // `:pos` anchors only the first match: nothing at the position is
             // no match at all.
-            if op.anchored && out.is_empty() && start != first_at {
+            if op.anchored && out.is_empty() && spans.cursor_from() != first_at {
                 break;
             }
+            pos = spans.resume_pos();
             out.push((
                 start,
                 end,
@@ -147,7 +149,6 @@ impl Interpreter {
             if first_only {
                 break;
             }
-            pos = if end > start { end } else { start + 1 };
         }
         out
     }

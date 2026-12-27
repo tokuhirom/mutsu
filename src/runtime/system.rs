@@ -605,7 +605,9 @@ impl Interpreter {
             validated.map_err(|err| {
                 let err = match source {
                     Some(source) => {
-                        crate::runtime::type_name_place::infix_behind_undeclared(err, source)
+                        crate::runtime::type_name_place::infix_behind_undeclared(err, source, &|word| {
+                            self.types.suggest_routine_names_including(word, &Default::default())
+                        })
                     }
                     None => err,
                 };

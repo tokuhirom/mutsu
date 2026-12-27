@@ -45,6 +45,8 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY.or(RowFlags::DEFINITE),
         named: &[],
     },
+    row!("Exception", "vault-backtrace", vault_backtrace),
+    row!("Exception", "is-compile-time", is_compile_time),
     row!("X::AdHoc", "message", message),
     row!("X::AdHoc", "payload", payload),
     row!("CX::Warn", "message", message),
@@ -279,12 +281,7 @@ fn message(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         // A class that is an `Exception` but never implemented `message` inherits
         // rakudo's stubbed `method message() { ... }`: it fails `X::StubCode`.
         // The built-in classes below keep answering the empty text.
-        // TODO: rakudo's bare `Exception.new.message` is that Failure too.
-        None if matches!(
-            class_of(target).as_str(),
-            "Exception" | "X::AdHoc" | "X::OS"
-        ) =>
-        {
+        None if matches!(class_of(target).as_str(), "X::AdHoc" | "X::OS") => {
             Some(Ok(Value::str(String::new())))
         }
         None => Some(Ok(RuntimeError::stub_code_failure())),
@@ -350,11 +347,13 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     if let Some(report) = compile_time_gist(target, &msg) {
         return Some(Ok(Value::str(report)));
     }
-    let backtrace = attr(target, "backtrace")
+    let trace = attr(target, "backtrace").filter(|v| !matches!(v.view(), ValueView::Package(_)));
+    let backtrace = trace
+        .as_ref()
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     // A `next` has a backtrace without frames, which is still a line.
-    let frameless_control = attr(target, "backtrace").is_some()
+    let frameless_control = trace.is_some()
         && crate::value::exception_message::control_text(&class_of(target)).is_some();
     Some(Ok(Value::str(if backtrace.is_empty() {
         if frameless_control {
@@ -520,5 +519,21 @@ fn str_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
 /// `Exception.backtrace`: the backtrace attribute, `Nil` for an unthrown one.
 // Cost: O(1).
 fn backtrace(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    Some(Ok(attr(target, "backtrace").unwrap_or(Value::NIL)))
+    Some(Ok(attr(target, "backtrace")
+        .filter(|trace| !matches!(trace.view(), ValueView::Package(_)))
+        .unwrap_or(Value::NIL)))
+}
+
+/// `Exception.vault-backtrace`: the compiler keeps no second backtrace here, so
+/// there is none to give, as for every exception Rakudo's own code made.
+// Cost: O(1).
+fn vault_backtrace(_target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    Some(Ok(Value::NIL))
+}
+
+/// `Exception.is-compile-time`: False, unless the compiler raised it (the
+/// attribute `X::Comp` carries).
+// Cost: O(1).
+fn is_compile_time(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    Some(Ok(attr(target, "is-compile-time").unwrap_or(Value::FALSE)))
 }

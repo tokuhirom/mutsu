@@ -123,6 +123,8 @@ pub enum BeginOutcome {
 /// What of the unit being parsed a parse-time `BEGIN` may reach besides core
 /// names (ADR-17558 §7.16, §7.17).
 pub struct UnitAtParse<'a> {
+    /// The line the `BEGIN` is written on, when the parser knows it.
+    pub line: Option<i64>,
     /// The unit's top-level `use` statements ahead of the `BEGIN` that loaded
     /// at parse time (and `use Test`), in source order: a `BEGIN` that calls a
     /// routine one of them imports runs after that import.

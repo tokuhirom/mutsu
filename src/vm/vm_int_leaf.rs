@@ -176,6 +176,18 @@ impl Interpreter {
         cf: &CompiledFunction,
         args_base: usize,
     ) -> Option<Value> {
+        let value = self.int_leaf_sub_value(cf, self.stack.get(args_base..)?)?;
+        self.stack.truncate(args_base);
+        Some(value)
+    }
+
+    /// The value of the call of `cf` on `args` as its integer leaf.
+    // Cost: as `try_int_leaf_sub`.
+    pub(super) fn int_leaf_sub_value(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+    ) -> Option<Value> {
         let leaf = cf
             .code
             .jit
@@ -186,11 +198,35 @@ impl Interpreter {
         if !leaves_enabled() {
             return None;
         }
-        let args = int_args(leaf, self.stack.get(args_base..)?)?;
+        let args = int_args(leaf, args)?;
         let value = leaf.run(&args)?;
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
-        self.stack.truncate(args_base);
         Some(Value::int(value))
+    }
+
+    /// The call of code value `callee` with the elements of `slip` as its
+    /// integer leaf, behind the checks the light value call makes
+    /// (`call_closure_light_at`).
+    // Cost: as `try_int_leaf_closure`.
+    pub(super) fn try_int_leaf_spread(&self, callee: &Value, slip: &Value) -> Option<Value> {
+        let ValueView::Sub(data) = callee.view() else {
+            return None;
+        };
+        let slip = std::slice::from_ref(slip);
+        let (data, cc) = super::vm_closure_light_call::light_closure_of(&data, slip)?;
+        if matches!(cc.jit.leaf.int.get(), Some(None))
+            || self.in_lvalue_assignment
+            || data.is_decl_expr_thunk
+            || self.has_wrap_chain(&data)
+            || data
+                .env
+                .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
+            || Self::sub_multi_method_dispatcher_name(&data).is_some()
+        {
+            return None;
+        }
+        let shape = cc.light_closure_shape.get()?.as_ref()?;
+        self.try_int_leaf_closure(&data, &cc, shape, (slip, true))
     }
 
     /// The light call of closure `data` (code `cc` of shape `shape`) on `args`

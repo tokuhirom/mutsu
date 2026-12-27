@@ -138,6 +138,7 @@ pub(crate) use vm_return_check_frame::{
     ReturningRoutine, frame_name, is_own_failed_check, last_line,
 };
 mod vm_begin_time_error;
+pub(crate) use vm_begin_time_error::begin_time_exception;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -954,6 +955,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
+mod vm_spec_list_elem;
 mod vm_spec_loop_run;
 mod vm_spec_loop_source;
 mod vm_spec_map_decl;
@@ -1020,7 +1022,7 @@ mod vm_type_subscript;
 mod vm_type_term;
 mod vm_typedecl_ops;
 mod vm_undefined_index;
-mod vm_value_binding;
+pub(crate) mod vm_value_binding;
 mod vm_value_helpers;
 mod vm_var_assign_bind_path;
 mod vm_var_assign_coerce;

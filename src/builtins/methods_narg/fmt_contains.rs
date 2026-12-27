@@ -96,22 +96,36 @@ pub(crate) fn pair_key_value(val: &Value) -> Option<(Value, Value)> {
     }
 }
 
+/// The `sprintf` arguments of `Pair.fmt`: the key and the value, and a list
+/// that is not itemized by its elements (`(:a(1, 2)).fmt("%s %s %s")` is
+/// `a 1 2`), as the slurpy of `sprintf` takes them.
+// Cost: O(e), e = elements of the two.
+pub(crate) fn pair_fmt_arguments(key: Value, value: Value) -> Vec<Value> {
+    if ![&key, &value].iter().any(|v| v.as_list_items().is_some()) {
+        return vec![key, value];
+    }
+    let mut arguments = Vec::new();
+    crate::runtime::types::flatten_into_slurpy(&[key, value], &mut arguments);
+    arguments
+}
+
 /// How one item of a `List.fmt` meets the format, as Rakudo does: a Pair item
 /// under any format but one with a single bare `%s` is `Pair.fmt` (key and value, the
 /// typed `X::Str::Sprintf::Directives::Count` on a mismatch); every other item,
 /// and a Pair under a bare `%s`, is one `sprintf` argument and a
 /// count other than one raises a plain `X::AdHoc` with the count message.
-/// Returns the key and value to format when the item is split.
+/// Returns the arguments to format when the item is split.
 // Cost: O(f), f = chars of the format.
 pub(crate) fn list_item_pair_split(
     fmt: &str,
     item: &Value,
-) -> Result<Option<(Value, Value)>, RuntimeError> {
-    if let Some(kv) = pair_key_value(item)
+) -> Result<Option<Vec<Value>>, RuntimeError> {
+    if let Some((k, v)) = pair_key_value(item)
         && (runtime::sprintf_directive_count(fmt) != 1 || !single_directive_is_bare_str(fmt))
     {
-        runtime::sprintf::validate_sprintf_call(fmt, &[kv.0.clone(), kv.1.clone()])?;
-        return Ok(Some(kv));
+        let arguments = pair_fmt_arguments(k, v);
+        runtime::sprintf::validate_sprintf_call(fmt, &arguments)?;
+        return Ok(Some(arguments));
     }
     validate_one_fmt_argument(fmt, item)?;
     Ok(None)
@@ -162,9 +176,9 @@ pub(crate) fn bare_directive(e: RuntimeError) -> RuntimeError {
 
 /// The check of a key and a value `.fmt` formats together: `sprintf`'s own.
 // Cost: O(f), f = chars of the format.
-fn validate_pair_fmt_arguments(fmt: &str, key: &Value, value: &Value) -> Result<(), RuntimeError> {
-    if key.is_str_value() || value.is_str_value() {
-        runtime::sprintf::validate_sprintf_arg_types(fmt, &[key.clone(), value.clone()])?;
+fn validate_pair_fmt_arguments(fmt: &str, arguments: &[Value]) -> Result<(), RuntimeError> {
+    if arguments.iter().any(Value::is_str_value) {
+        runtime::sprintf::validate_sprintf_arg_types(fmt, arguments)?;
     }
     Ok(())
 }
@@ -192,9 +206,9 @@ pub(crate) fn associative_entries(target: &Value) -> Option<Vec<(Value, Value)>>
 // Cost: O(f + n), f = chars of the format, n = chars of the rendered value.
 pub(crate) fn fmt_list_item(fmt: &str, item: &Value) -> Result<String, RuntimeError> {
     Ok(match list_item_pair_split(fmt, item)? {
-        Some((k, v)) => {
-            validate_pair_fmt_arguments(fmt, &k, &v)?;
-            runtime::format_sprintf_args(fmt, &[k, v])
+        Some(arguments) => {
+            validate_pair_fmt_arguments(fmt, &arguments)?;
+            runtime::format_sprintf_args(fmt, &arguments)
         }
         None => runtime::format_sprintf(fmt, Some(item)),
     })
@@ -229,6 +243,15 @@ fn fmt_default_item(item: &Value) -> String {
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering; the
 // coercion probe adds O(e), e = items.
 pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // What a `%s` (the default) reads as text: a Rational with a zero
+    // denominator has none.
+    let reads_text = match args.first() {
+        None => true,
+        Some(format) => format.as_str().is_some_and(|f| f.contains("%s")),
+    };
+    if reads_text && let Some(error) = runtime::utils::zero_denominator_rational_error(target) {
+        return Some(Err(error));
+    }
     let (fmt, sep) = match args {
         [] => return fmt_default(target),
         [fmt] => (fmt, None),
@@ -282,7 +305,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
                 return Some(Err(e));
             }
             for (k, v) in &entries {
-                if let Err(e) = validate_pair_fmt_arguments(&fmt, k, v) {
+                if let Err(e) = validate_pair_fmt_arguments(&fmt, &[k.clone(), v.clone()]) {
                     return Some(Err(e));
                 }
             }
@@ -299,12 +322,15 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             if has_directives && (fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v)) {
                 return None;
             }
-            if let Err(e) = runtime::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])
-                .and_then(|()| validate_pair_fmt_arguments(&fmt, &k, &v))
+            let arguments = pair_fmt_arguments(k, v);
+            if let Err(e) = runtime::sprintf::validate_sprintf_call(&fmt, &arguments)
+                .and_then(|()| validate_pair_fmt_arguments(&fmt, &arguments))
             {
                 return Some(Err(e));
             }
-            Some(Ok(Value::str(runtime::format_sprintf_args(&fmt, &[k, v]))))
+            Some(Ok(Value::str(runtime::format_sprintf_args(
+                &fmt, &arguments,
+            ))))
         }
         _ if fmt_joinable_target(target) => {
             // `as_list_items` bypasses itemization: `.fmt` still iterates the
@@ -433,7 +459,9 @@ fn fmt_default(target: &Value) -> Option<Result<Value, RuntimeError>> {
             .map(|entry| runtime::format_sprintf_args("%s\t%s", &[entry.0, entry.1]))
             .collect::<Vec<_>>()
             .join("\n"),
-        ValueView::Pair(..) | ValueView::ValuePair(..) => fmt_default_item(target),
+        ValueView::Pair(..) | ValueView::ValuePair(..) => {
+            return fmt_native(target, &[Value::str_from("%s\t%s")]);
+        }
         // A quant hash formats its pairs, one per line.
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             return fmt_native(target, &[Value::str_from("%s\t%s")]);

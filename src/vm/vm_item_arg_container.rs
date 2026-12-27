@@ -15,9 +15,18 @@ impl Interpreter {
         code: &CompiledCode,
         source: Option<(u32, u32)>,
     ) {
-        if !self.item_arg_container().take() {
-            return;
+        if self.item_arg_container().take() {
+            self.exec_item_container_op(code, source);
         }
+    }
+
+    /// See [`OpCode::ItemContainer`].
+    // Cost: O(1).
+    pub(super) fn exec_item_container_op(
+        &mut self,
+        code: &CompiledCode,
+        source: Option<(u32, u32)>,
+    ) {
         // The mark asked the call for a container; `.item` answers none.
         self.accessor_ref().set(false);
         let Some(item) = self.stack.last() else {
@@ -43,6 +52,49 @@ impl Interpreter {
         });
         self.stack.pop();
         self.stack.push(container);
+    }
+
+    /// The value of a reference to `$_` when the topic is a value itself
+    /// (`given 5`), no variable.
+    // Cost: O(1).
+    pub(super) fn topic_value_of_varref(
+        &self,
+        code: &CompiledCode,
+        bound: &Value,
+    ) -> Option<Value> {
+        let (name, inner, _) = bound.as_varref()?;
+        (name == crate::sym!("_")
+            && !inner.is_container_ref()
+            // A slot of its own holds the container when there is one.
+            && (self.name_is_readonly_binding("_")
+                || bound
+                    .varref_slot()
+                    .and_then(|slot| code.locals_sym.get(slot as usize))
+                    .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym))))
+        .then(|| inner.clone())
+    }
+
+    /// See [`OpCode::ItemizeContainer`].
+    // Cost: O(1).
+    pub(super) fn exec_itemize_container_op(&mut self, code: &CompiledCode) {
+        let Some(answer) = self.stack.last() else {
+            return;
+        };
+        let held = match answer.as_varref() {
+            Some((_, inner, _)) => inner.deref_container(),
+            None => answer.deref_container(),
+        };
+        if is_iterable_item(&held) {
+            self.accessor_ref().set(false);
+            self.stack.pop();
+            self.stack.push(Self::itemize_value(held));
+        } else if let Some(value) = self.topic_value_of_varref(code, answer) {
+            self.stack.pop();
+            self.stack.push(value);
+            self.exec_item_container_op(code, None);
+        } else if !answer.is_varref() && !answer.is_hash_entry_ref_value() {
+            self.exec_item_container_op(code, None);
+        }
     }
 }
 

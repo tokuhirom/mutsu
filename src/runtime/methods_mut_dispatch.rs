@@ -220,7 +220,10 @@ impl Interpreter {
             // and the cache is keyed by name alone. `for @a { .VAR }` followed
             // by `for 1,2 { .VAR }` shares the key `_`, so a cached `Scalar`
             // meta from the first loop answered the second one.
-            if self.scalar_name_has_no_container(target_var) {
+            // An item (`my \x = $(1, 2)`, `for $%h -> \x`) is a Scalar around
+            // its list, whatever the name was bound to.
+            let holds_item = crate::vm::vm_value_binding::bind_source_is_itemized_aggregate(&target);
+            if !holds_item && self.scalar_name_has_no_container(target_var) {
                 return Ok(target);
             }
             // A scalar attribute (`$!v` / `$.v`, local name `!v` / `.v`) bound
@@ -239,7 +242,8 @@ impl Interpreter {
             // A sigil-less constant — a term, reached here by its spelling when
             // the compiler could not see it (a `require`d import) — has no
             // container either (#9962).
-            if !target_var.starts_with(['$', '@', '%', '&'])
+            if !holds_item
+                && !target_var.starts_with(['$', '@', '%', '&'])
                 && !self.env.contains_key(target_var)
                 && self.term_value(target_var).is_some()
             {
@@ -255,7 +259,7 @@ impl Interpreter {
             // A term of an enclosing scope is what that scope bound: the markers
             // below may be those of the calling frame's term.
             let free_term = self.free_term_is_value(target_var);
-            if free_term == Some(true) {
+            if free_term == Some(true) && !holds_item {
                 return Ok(target);
             }
             // Probe the live binding before the name-keyed cache (#9346).
@@ -264,7 +268,7 @@ impl Interpreter {
             let alias_key = crate::runtime::sigilless_alias_key(target_var);
             let has_sigilless_meta =
                 self.env.contains_key_sym(readonly_key) || self.env.contains_key_sym(alias_key);
-            if has_sigilless_meta && free_term.is_none() {
+            if has_sigilless_meta && free_term.is_none() && !holds_item {
                 // A sigilless raw parameter aliases an aggregate caller
                 // directly (`sub f(\x) { x.VAR } ; f(@a)`).  Its local value
                 // is still the Array/List/Hash itself, but the parameter name
@@ -380,7 +384,8 @@ impl Interpreter {
             // itself and `.VAR.^name` reflects the container type (List/Array/
             // Hash/...), not Scalar. The binding's own holder word records
             // such binds (`bound_decont_holder`, ADR-0097 §18).
-            if !target_var.starts_with('@')
+            if !holds_item
+                && !target_var.starts_with('@')
                 && !target_var.starts_with('%')
                 && !target_var.starts_with('&')
                 && self

@@ -12,7 +12,7 @@ impl Interpreter {
             }
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
-                if body.is_map_grep_source() || body.is_gather_source() {
+                if body.is_gather_source() || body.is_unread_whole() {
                     self.pull_seq_body(&body)?;
                 }
                 Ok(Some(Value::array_with_kind(

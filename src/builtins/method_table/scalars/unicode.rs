@@ -104,6 +104,12 @@ fn codepoint(target: &Value) -> Option<i64> {
     match target.view() {
         ValueView::Int(i) => Some(i),
         ValueView::Bool(b) => Some(i64::from(b)),
+        // Past a machine word: no codepoint, on the side its sign says.
+        ValueView::BigInt(n) => Some(if n.sign() == num_bigint::Sign::Minus {
+            i64::MIN
+        } else {
+            i64::MAX
+        }),
         _ => None,
     }
 }
@@ -216,7 +222,14 @@ fn cool_codepoint(target: &Value) -> Option<Result<Value, RuntimeError>> {
     {
         return None;
     }
-    let number = super::numify::numify(target).ok()?;
+    let number = if crate::runtime::undefined_numeric::is_io_path(target) {
+        match super::numify::numify(&Value::str(target.to_string_value())) {
+            Ok(number) => std::borrow::Cow::Owned(number.into_owned()),
+            Err(failure) => return Some(Err(super::numify::thrown(failure))),
+        }
+    } else {
+        super::numify::numify(target).ok()?
+    };
     if let ValueView::Complex(re, im) = number.view()
         && im != 0.0
     {

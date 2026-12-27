@@ -299,6 +299,25 @@ for ^400 { die unless $m.m('xab') eq 'AB' }
     assert!(stops <= 5, "{stops} runs left it early");
 }
 
+#[test]
+#[cfg(feature = "jit")]
+fn a_reduce_step_over_a_list_stays_in_its_compiled_body() {
+    let code = r#"
+sub steps($n) {
+    sub inc($n) { $n + 1 }
+    reduce -> $A, $j {
+        $A[1], inc($A[0]), $A[0] + (BEGIN [* + *, { $^a - $^b }])[$j mod 2](|$A[1..2]) mod 7
+    }, (1, 2, 3), |^$n
+}
+die unless steps(500) eqv (251, 252, 255);
+"#;
+    for code in [code.to_string(), format!("use Test;{code}")] {
+        let (entries, stops) = tier_outcomes(&code);
+        assert!(entries >= 180, "only {entries} of 500 steps ran compiled");
+        assert!(stops <= 5, "{stops} steps left it early");
+    }
+}
+
 /// A finished loop that wrote through the elements of an array must not keep
 /// later loops over it out of the loop kernels (`vm_element_cell.rs`).
 #[test]

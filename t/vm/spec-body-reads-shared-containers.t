@@ -6,7 +6,7 @@ use Test;
 # in Raku, so this pins mutsu's guarantee, not a Raku one: every round
 # finishes, with no panic and no corrupted heap.
 
-plan 10;
+plan 11;
 
 sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
 sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
@@ -17,6 +17,7 @@ sub list-pairs($a)    { my $n = 0; for $a.list.kv -> $i, $x { $n++ }; $n }
 sub reversed(@a)     { my $n = 0; for @a.reverse -> $x { $n++ }; $n }
 sub refilled(@a)     { my @b = 1; @b = @a; my $c = $[ @a ]; @b.elems }
 sub mapped(@a)       { my @b = @a.map({ $_ + 1 }); @b.elems }
+my &taken = -> $a    { my $n = (* + *)(|$a[0..1]); $a[1], $n };
 
 my %warm = a => 1;
 my @warm = 1, 2, 3;
@@ -24,7 +25,7 @@ my @seen;
 for ^400 {
     @seen = has-key(%warm, 'a'), count-keys(%warm), hash-elems(%warm),
         array-elems(@warm), array-true(@warm), mapped(@warm),
-        list-pairs(@warm), reversed(@warm), refilled(@warm);
+        list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4));
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -35,6 +36,7 @@ is @seen[5], 3, '.map into an array';
 is @seen[6], 3, 'for over .list.kv';
 is @seen[7], 3, 'for over .reverse';
 is @seen[8], 3, 'an array refilled from it';
+is @seen[9], (4, 7), 'elements handed on, and slipped into a call';
 
 for ^20 {
     my %h = (^40).map({ "k$_" => 1 });
@@ -49,7 +51,7 @@ for ^20 {
                 else {
                     has-key(%h, "n$k"); count-keys(%h); hash-elems(%h);
                     array-elems(@a); array-true(@a); mapped(@a);
-                    list-pairs(@a); reversed(@a); refilled(@a);
+                    list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
                 }
             }
         }
