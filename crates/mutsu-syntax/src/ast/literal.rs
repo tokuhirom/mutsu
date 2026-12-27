@@ -182,6 +182,19 @@ impl Literal {
     }
 }
 
+impl super::Expr {
+    /// The `expr` of a declaration of `name` (with its sigil unless `$`) that
+    /// has no initializer.
+    // Cost: O(1).
+    pub fn uninitialized(name: &str) -> Self {
+        match name.as_bytes().first() {
+            Some(b'@') => Self::Literal(Literal::empty_array()),
+            Some(b'%') => Self::Hash(Vec::new(), super::HashSpelling::Composer),
+            _ => Self::Literal(Literal::NIL),
+        }
+    }
+}
+
 impl Literal {
     /// `Nil`.
     pub const NIL: Literal = Literal(Repr::Nil);

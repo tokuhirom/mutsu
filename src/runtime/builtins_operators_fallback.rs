@@ -92,6 +92,7 @@ impl Interpreter {
             return match op {
                 "++" => crate::builtins::arith_add(arg.clone(), Value::int(1)),
                 "--" => Ok(crate::builtins::arith_sub(arg.clone(), Value::int(1))),
+                "|" => self.call_method_with_values(arg.clone(), "Slip", Vec::new()),
                 _ => {
                     // Auto-generated reduction prefix: prefix:<[op]>
                     // e.g. prefix:<[**]>(2,3,4) is equivalent to [**] 2,3,4
@@ -189,6 +190,10 @@ impl Interpreter {
                         return self
                             .core_postfix_op(op, arg)
                             .expect("postfix:<i> is a core postfix");
+                    }
+                    // The power that superscript digits write (`2³`).
+                    "ⁿ" if args.len() == 2 => {
+                        return self.call_function_fallback("infix:<**>", args);
                     }
                     _ => {
                         // Hyper postfix operator, e.g. postfix:<»i>: apply the

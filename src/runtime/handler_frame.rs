@@ -9,6 +9,7 @@
 //! lexicals never lands in the env of the frame that threw, where a same-named
 //! lexical of that frame would take it (ADR-12529 §3, slice 22).
 
+use super::async_state::GatherPuller;
 use super::*;
 
 /// Saved execution state for a handler run against the *installing* frame's
@@ -56,8 +57,12 @@ impl Interpreter {
         // handler falls back to an env read at the throw site, where a
         // same-named lexical of the dying routine shadows the capture.
         let installing_upvalues = installing.and_then(|(base, depth)| {
-            self.installing_call_frame(base, depth)
-                .map(|f| f.saved_upvalues().to_vec())
+            self.gather_puller_of(base, depth)
+                .and_then(|at| self.async_state.gathers[at].puller.upvalues.clone())
+                .or_else(|| {
+                    self.installing_call_frame(base, depth)
+                        .map(|f| f.saved_upvalues().to_vec())
+                })
         });
         // The installing frame lies wholly below the executing one, or its
         // region cannot be trusted (a code object that grew after install).
@@ -222,6 +227,66 @@ impl Interpreter {
 
 
 
+    /// The outermost gather whose pull began after the running handler was
+    /// installed.
+    // Cost: O(g), g = the gathers being pulled.
+    fn outermost_gather_since_handler(&self) -> Option<usize> {
+        let catches = self.control.catch_handlers.len();
+        let controls = self.control.control_handlers.len();
+        self.async_state.gathers.iter().position(|gather| {
+            gather.puller.catch_handlers > catches || gather.handlers > controls
+        })
+    }
+
+    /// The gather that the activation at slot base `base`, with `depth` call
+    /// frames below it, is pulling, for a handler the activation installed. The
+    /// handlers inside the one that runs are set aside, so a gather opened
+    /// after its installation counts more of them than there are now.
+    // Cost: O(g), g = the gathers being pulled.
+    fn gather_puller_of(&self, base: usize, depth: usize) -> Option<usize> {
+        let catches = self.control.catch_handlers.len();
+        let controls = self.control.control_handlers.len();
+        let level = self.control.nested_run_frames.len();
+        self.async_state.gathers.iter().position(|gather| {
+            gather.puller.base == base
+                && gather.puller.depth == depth
+                && gather.puller.level == level
+                && (gather.puller.catch_handlers > catches || gather.handlers > controls)
+        })
+    }
+
+    /// The executing frame as the puller of a gather: `env` and `upvalues` are
+    /// its own, set aside for the body's.
+    // Cost: O(1).
+    pub(crate) fn gather_puller(
+        &self,
+        env: crate::env::Env,
+        upvalues: Option<Vec<Option<Value>>>,
+        base: usize,
+    ) -> GatherPuller {
+        GatherPuller {
+            env,
+            upvalues,
+            base,
+            depth: self.call_frames.len(),
+            level: self.control.nested_run_frames.len(),
+            catch_handlers: self.control.catch_handlers.len(),
+        }
+    }
+
+    /// What a pull hands back to its puller, with the writes of the handlers
+    /// that ran in it.
+    // Cost: O(1).
+    pub(crate) fn gather_puller_state(
+        &self,
+        puller: Option<GatherPuller>,
+    ) -> (crate::env::Env, Vec<Option<Value>>) {
+        match puller {
+            Some(puller) => (puller.env, puller.upvalues.unwrap_or_default()),
+            None => (self.env().clone(), Vec::new()),
+        }
+    }
+
     /// Make the installing activation's env the executing one for an inline
     /// handler run, so the handler's by-name reads (`GetGlobal`,
     /// `GetHashVar`, ...) resolve its own lexicals: at the throw site a
@@ -239,7 +304,11 @@ impl Interpreter {
         depth: usize,
         live_slots: bool,
     ) -> Option<HandlerEnv> {
-        let frame_env = self.installing_call_frame(base, depth)?.saved_env.clone();
+        let puller = self.gather_puller_of(base, depth);
+        let frame_env = match puller {
+            Some(at) => self.async_state.gathers[at].puller.env.clone(),
+            None => self.installing_call_frame(base, depth)?.saved_env.clone(),
+        };
         // A `sub EXPORT` hook's frame saved the module's env; the importer
         // that installed the handler lives in the env the use site kept.
         let installing = self.module.hook_importer_env(depth).cloned().unwrap_or(frame_env);
@@ -254,6 +323,7 @@ impl Interpreter {
             dynamics,
             on_installing: true,
             live_slots,
+            puller,
         })
     }
 
@@ -278,16 +348,30 @@ impl Interpreter {
         if let Some(st) = self.enter_installing_env(base, depth, live_slots) {
             return Some(st);
         }
-        if !live_slots {
+        // The throw is in the body of a gather, whose env does not lead to the
+        // frames that pull it: the puller's does.
+        let puller = self.outermost_gather_since_handler();
+        if !live_slots && puller.is_none() {
             return None;
         }
-        let env = crate::env::Env::scoped_child(self.env().clone());
+        let (parent, dynamics) = match puller {
+            Some(at) => (
+                self.async_state.gathers[at].puller.env.clone(),
+                self.env().tier_dynamic_entries(),
+            ),
+            None => (self.env().clone(), Vec::new()),
+        };
+        let mut env = crate::env::Env::scoped_child(parent);
+        for (k, v) in &dynamics {
+            env.insert_sym(*k, v.clone());
+        }
         let throw_env = std::mem::replace(self.env_mut(), env);
         Some(HandlerEnv {
             throw_env,
-            dynamics: Vec::new(),
+            dynamics,
             on_installing: false,
             live_slots,
+            puller,
         })
     }
 
@@ -323,6 +407,7 @@ impl Interpreter {
             dynamics,
             on_installing: false,
             live_slots,
+            puller: None,
         })
     }
 
@@ -344,6 +429,7 @@ impl Interpreter {
             dynamics,
             on_installing,
             live_slots,
+            puller,
         } = st;
         let handler_env = std::mem::replace(self.env_mut(), throw_env);
         let topic = crate::sym!("_");
@@ -356,6 +442,32 @@ impl Interpreter {
             // activation's own locals already went to its slot; anything
             // else (a dynamic, a lexical it captured from further out) goes
             // to the throw site, which hands it back up on return as before.
+            if !on_installing && let Some(at) = puller {
+                if live_slots && code.locals_sym.contains(k) {
+                    continue;
+                }
+                let pulled = &self.async_state.gathers[at].puller.env;
+                if k.is_dynamic_var_env_key() {
+                    if !dynamics
+                        .iter()
+                        .any(|(dk, dv)| dk == k && dv.same_binding(v))
+                    {
+                        self.write_throw_env(*k, v.clone());
+                    }
+                    continue;
+                }
+                let same_var = match (self.env().get_sym(*k), pulled.get_sym(*k)) {
+                    (None, _) => true,
+                    (Some(a), Some(b)) => a.same_binding(b),
+                    (Some(_), None) => false,
+                };
+                if same_var {
+                    self.write_throw_env(*k, v.clone());
+                }
+                let pulled = &mut self.async_state.gathers[at].puller.env;
+                pulled.insert_sym(*k, v.clone());
+                continue;
+            }
             if !on_installing {
                 if !code.locals_sym.contains(k)
                     && !visible_slots.is_some_and(|slots| {
@@ -382,7 +494,10 @@ impl Interpreter {
             // back at their parent) recursed until the stack overflowed (#11014).
             let installing = self
                 .module.hook_importer_env(depth)
-                .or_else(|| self.call_frames.get(depth).map(|f| &f.saved_env));
+                .or_else(|| match puller {
+                    Some(at) => self.async_state.gathers.get(at).map(|g| &g.puller.env),
+                    None => self.call_frames.get(depth).map(|f| &f.saved_env),
+                });
             let same_var = match (
                 self.env().get_sym(*k),
                 installing.and_then(|e| e.get_sym(*k)),
@@ -401,6 +516,10 @@ impl Interpreter {
             }
             if let Some(e) = self.module.hook_importer_env_mut(depth) {
                 e.insert_sym(*k, v.clone());
+            } else if let Some(at) = puller {
+                if let Some(gather) = self.async_state.gathers.get_mut(at) {
+                    gather.puller.env.insert_sym(*k, v.clone());
+                }
             } else if let Some(f) = self.call_frames.get_mut(depth) {
                 f.saved_env.insert_sym(*k, v.clone());
             }
@@ -446,6 +565,10 @@ pub(crate) struct HandlerEnv {
     /// site, so `leave_installing_frame` writes the handler's changes to its
     /// own locals straight into them and no env needs to carry them.
     live_slots: bool,
+    /// The gather whose puller's env the handler runs on: the one that the
+    /// installing activation pulls, or (`!on_installing`) one that a routine it
+    /// called does.
+    puller: Option<usize>,
 }
 
 impl crate::runtime::slot_coherence::SlotCoherence {

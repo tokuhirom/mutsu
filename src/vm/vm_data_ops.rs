@@ -109,6 +109,10 @@ impl Interpreter {
             // `[s]` iterates its one Seq, as `my @a = s` does.
             let val = if is_real_array && n == 1 {
                 self.own_seq_for_store(val, '@')?
+            } else if is_real_array {
+                // An Array has containers of its own (`[f()]` of an `is rw`
+                // routine).
+                val.into_deref()
             } else {
                 val
             };
@@ -996,6 +1000,10 @@ impl Interpreter {
                         crate::ast::ReadonlyKind::Alias,
                     );
                     positional.push(Value::container_ref(crate::gc::Gc::new(cell)));
+                }
+                // An element that does not exist yet is a container here.
+                ValueView::HashEntryRef { eager: false, .. } => {
+                    positional.push(val.into_container_ref())
                 }
                 _ => positional.push(val),
             }

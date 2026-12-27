@@ -186,7 +186,8 @@ pub(super) fn make_delegation_method(attr_var_name: &str, target_method: &str) -
         param_defs: (vec![delegation_slurpy_param(), delegation_double_slurpy_param()]).into(),
         body: std::sync::Arc::new(Vec::new()),
         is_rw: false,
-        is_raw: false,
+        // The delegate's element accessors answer the element's container.
+        is_raw: matches!(target_method, "AT-POS" | "AT-KEY"),
         is_private: false,
         is_multi: false,
         is_my: false,

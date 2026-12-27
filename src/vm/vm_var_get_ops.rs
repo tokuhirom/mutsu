@@ -881,7 +881,9 @@ impl Interpreter {
                     .and_then(|lexicals| {
                         lexicals
                             .get(term_key.as_str())
-                            .or_else(|| lexicals.get(name))
+                            // Under the plain name is the `$`-scalar, where
+                            // there is one.
+                            .or_else(|| lexicals.get(name).filter(|_| !over_scalar))
                     })
                     .cloned()
             });
@@ -1720,11 +1722,21 @@ impl Interpreter {
             // `class N::DateTime` at file scope does not see `module N`'s
             // `our constant DateTime` (NepaliDateTime, #22966).
             for pkg in self.types.package_lookup_scopes(candidate_sym) {
-                if !crate::qualified::is_global_package(pkg)
-                    && !crate::qualified::is_routine_scoped_package(pkg)
-                    && let Some(v) =
-                        self.get_our_var(crate::qualified::qualified(pkg, name_sym).as_str())
+                if crate::qualified::is_global_package(pkg)
+                    || crate::qualified::is_routine_scoped_package(pkg)
                 {
+                    continue;
+                }
+                let key = crate::qualified::qualified(pkg, name_sym);
+                // The bare word is not the package's `our $x`.
+                let table = self.lexicals.our_table();
+                if let Some(term) = table.term_beside_scalar(key) {
+                    return Some(term.clone());
+                }
+                if table.is_scalar_key(key) {
+                    continue;
+                }
+                if let Some(v) = self.get_our_var(key.as_str()) {
                     return Some(v.clone());
                 }
             }

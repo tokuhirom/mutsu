@@ -766,6 +766,10 @@ impl Interpreter {
                     target_method, receiver_class_name
                 )));
             }
+            if let Some(element) = self.delegated_element_container(&delegate, target_method, &args)
+            {
+                return Ok((element, attributes));
+            }
             let delegate_id = match delegate.view() {
                 ValueView::Instance { id, .. } => Some(id),
                 _ => None,

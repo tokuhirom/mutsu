@@ -339,6 +339,14 @@ impl Interpreter {
         // So is one holding a value that is one item: `$x[0]` is `$x` itself.
         let slot = idx as usize;
         let held = self.locals.get(slot).map(Value::deref_container);
+        // A list is neither undefined nor one item, so the subscript reads it
+        // and has no use for the variable's container.
+        if held
+            .as_ref()
+            .is_some_and(|held| matches!(held.view(), ValueView::Array(..)))
+        {
+            return self.exec_get_local_op_inner(code, idx, false);
+        }
         let undefined = self
             .locals
             .get(slot)
