@@ -67,7 +67,7 @@ impl Interpreter {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
-            let ValueView::Array(items, kind) = target.view() else {
+            let ValueView::Array(items, _) = target.view() else {
                 unreachable!()
             };
             let data = if shape.len() <= 1 {
@@ -77,7 +77,7 @@ impl Interpreter {
             };
             return Some(Ok(Value::str(format!(
                 "{type_prefix}.new(:shape({shape_str}), {data}){}",
-                crate::builtins::methods_0arg::raku_repr::shaped_item_suffix(kind)
+                crate::builtins::methods_0arg::raku_repr::shaped_item_suffix(target)
             ))));
         }
         // .raku/.perl on constrained regular Array (e.g. Array[Int])

@@ -376,10 +376,11 @@ fn element_needs_trailing_comma(v: &Value) -> bool {
 }
 
 /// What the `.raku` of a shaped array ends with: `.item` in a `$` container.
+/// A row view (`Array::ShapedView`) shows no container.
 // Cost: O(1).
-pub fn shaped_item_suffix(kind: ArrayKind) -> &'static str {
-    match kind {
-        ArrayKind::ItemShaped => ".item",
+pub fn shaped_item_suffix(array: &Value) -> &'static str {
+    match array.view() {
+        ValueView::Array(items, ArrayKind::ItemShaped) if !items.row_view => ".item",
         _ => "",
     }
 }
@@ -625,7 +626,7 @@ fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
                 .join(", ")
         };
         IN_SHAPED_RAKU.with(|f| f.set(false));
-        let item = shaped_item_suffix(kind);
+        let item = shaped_item_suffix(v);
         return format!("Array.new(:shape({shape_str}), {content}){item}");
     }
     // A self-referential element is the array itself; `raku_value`'s cycle

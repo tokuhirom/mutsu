@@ -2,7 +2,7 @@ use Test;
 
 # A shaped array in a `$` container is one item, as any other Array is.
 
-plan 26;
+plan 29;
 
 my @a[3] = 1, 2, 3;
 my $x = @a;
@@ -45,3 +45,9 @@ is $(@t).raku, 'Array[Int].new(:shape(2,), [1, 2]).item', 'a typed one';
 my @m[2;2] = (1, 2), (3, 4);
 my $m = @m;
 is $m.raku ~ $m[1;1], 'Array.new(:shape(2, 2), [1, 2], [3, 4]).item4', 'two dimensions';
+my $row = @m[1];
+is $row.raku, 'Array.new(:shape(2,), [3, 4])', 'a row of it is a view, which shows no container';
+my Int @i[2;2] = (1, 2), (3, 4);
+my $typed-row = @i[1];
+is $typed-row.raku, 'Array[Int].new(:shape(2,), [3, 4])', 'nor does a row of a typed one';
+is [$row].elems, 1, 'the row is one item';

@@ -572,7 +572,11 @@ impl Interpreter {
                 } else {
                     Value::array_data_keeping_initialized(&sub_items, sub_coerced)
                 };
-                coerced_items.push(Value::array_with_kind(sub_data, sub_kind));
+                let mut row = Value::array_with_kind(sub_data, sub_kind);
+                if sub_items.row_view {
+                    crate::value::shaped_array::mark_row_view(&mut row);
+                }
+                coerced_items.push(row);
                 continue;
             }
             let target_type = coercion_target(constraint).unwrap_or_else(|| constraint.to_string());
