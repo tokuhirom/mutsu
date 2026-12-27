@@ -2778,6 +2778,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
+    // `say=3`, `abs , 3`: rakudo decides both by the word alone.
+    if rest.starts_with(['=', ' ', '\t', '\n'])
+        && let Some(error) = super::bare_core_routine::error_before_operator(&name, rest)
+    {
+        return Err(error);
+    }
     // `f=3`, `f+=3`: no argument of the routine `f`, but a write to its result.
     if super::infix_after_listop::assigns_to_result(rest)
         && !is_type_like_name

@@ -8,6 +8,8 @@ mod grep_no_matcher;
 mod minmax_extrema;
 mod rotor;
 pub(crate) use rotor::rotor_gap_out_of_range;
+mod socket_inet_new;
+pub(in crate::runtime) use socket_inet_new::{socket_handle, unresolved_host};
 mod socket_inet_proc;
 mod socket_thread;
 pub(crate) mod sort;

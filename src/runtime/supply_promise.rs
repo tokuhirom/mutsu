@@ -959,6 +959,7 @@ impl Interpreter {
                     {
                         react_subs.push(crate::runtime::react_whenever::ReactSubscription {
                             supplier_id: Some(supplier_id as u64),
+                            close_callbacks: Self::extract_supply_on_close_callbacks(&inner_map),
                             last_callbacks: last_cbs,
                             quit_callbacks: quit_cbs,
                             ..crate::runtime::react_whenever::ReactSubscription::new(callback)

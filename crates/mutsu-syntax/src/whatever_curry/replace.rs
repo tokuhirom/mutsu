@@ -207,9 +207,17 @@ impl VisitMut for Replacer<'_> {
             Expr::Binary {
                 left, op, right, ..
             } if super::build::is_endless_repetition(op, right) => self.visit_expr_mut(left),
+            Expr::InfixFunc {
+                name, left, right, ..
+            } if name == "xx" && super::build::is_repeated_operand(left) => {
+                for count in right {
+                    self.visit_expr_mut(count);
+                }
+            }
             // Every operand of these operators curries.
             Expr::Binary { .. }
             | Expr::HyperOp { .. }
+            | Expr::HyperFuncOp { .. }
             | Expr::Unary { .. }
             | Expr::PostfixOp { .. }
             | Expr::ZenSlice(_)

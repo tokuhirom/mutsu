@@ -15,6 +15,7 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let for_whenever = std::mem::take(&mut self.async_state.listening_whenever);
         match method {
             "tap" | "act" => {
                 let callback = args.first().cloned().unwrap_or(Value::NIL);
@@ -34,7 +35,7 @@ impl Interpreter {
                 let enc = attributes
                     .get("enc")
                     .map(Value::to_string_value)
-                    .unwrap_or_else(|| "utf-8".to_string());
+                    .unwrap_or_else(|| "utf8".to_string());
                 // Port 0 means "let the OS pick a free ephemeral port" (Raku
                 // semantics). Pass it straight to `bind()`: `local_addr()` below
                 // reports the port the kernel actually assigned, which is what
@@ -47,35 +48,16 @@ impl Interpreter {
                 // the "flaky S17/io" label was actually made of).
                 let port = requested_port;
 
-                let host_ok = host == "0.0.0.0"
-                    || host == "::"
-                    || host == "127.0.0.1"
-                    || host == "::1"
-                    || host == "localhost"
-                    || host.parse::<std::net::IpAddr>().is_ok();
-                if !host_ok {
-                    if let Some(q) = quit_cb.clone() {
-                        let mut attrs = HashMap::new();
-                        attrs.insert(
-                            "message".to_string(),
-                            Value::str(format!("Failed to resolve '{}'", host)),
-                        );
-                        let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
-                        let _ = self.call_sub_value(q, vec![ex]);
-                    } else {
-                        return Err(RuntimeError::new(format!("Failed to resolve '{}'", host)));
-                    }
-                    return Ok(failed_listen_socket(format!("Failed to resolve '{}'", host)));
-                }
-
                 // Bind a real TCP listener (`runtime::tcp_core`, shared with
                 // `nqp::asynclisten`).
                 let tcp_listener = match crate::runtime::tcp_core::bind_tcp_listener(&host, port) {
                     Ok(l) => l,
                     Err(err) => {
                         let message = match err {
-                            crate::runtime::tcp_core::TcpBindError::Resolve => {
-                                format!("Failed to resolve '{}'", host)
+                            crate::runtime::tcp_core::TcpBindError::Resolve(e) => {
+                                crate::runtime::methods_collection_ops::unresolved_host(&host, 0, &e)
+                                    .message
+                                    .to_string()
                             }
                             crate::runtime::tcp_core::TcpBindError::Io(e) => {
                                 crate::runtime::tcp_core::TcpBindError::async_listen_message(
@@ -211,15 +193,16 @@ impl Interpreter {
                 supply_attrs.insert("listener-id".to_string(), Value::int(listener_id as i64));
                 let supply_val = Value::make_instance(crate::sym!("Supply"), supply_attrs);
 
-                // If we are inside a react block, register the subscription so the
-                // react event loop drains the accept channel. Otherwise this is a
-                // BARE `.tap()`: react/whenever has an event loop that drains the
+                // For a `whenever`, register the subscription so the react event
+                // loop drains the accept channel. Otherwise this is a BARE
+                // `.tap()`, also one written in a `react` block, whose end does
+                // not wait for it: react/whenever has an event loop that drains the
                 // channel, a bare tap does not, so drive the callback ourselves on
                 // a worker thread (like `start {}` — a cloned interpreter runs the
                 // callback per accepted connection; the callback writes to the real
                 // TcpStream, so a client on the main thread sees the data over the
                 // OS socket).
-                if !self.async_state.supply_emit_buffer.is_empty() {
+                if for_whenever && !self.async_state.supply_emit_buffer.is_empty() {
                     // Same 5-element shape as every other whenever subscription
                     // marker ([source, body, [LAST…], [QUIT…], id]) so the supply-
                     // block tap path recognises it; a 2-element array fell
@@ -301,12 +284,7 @@ impl Interpreter {
             discard_supply_channel(supply_id);
             return Err(e);
         }
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(Vec::new()));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert("live".to_string(), Value::TRUE);
-        attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
+        Ok(super::socket_async_conn::channel_supply(supply_id))
     }
 
     /// `IO::Socket::Async.print-to($host, $port, $str)` /
@@ -315,79 +293,37 @@ impl Interpreter {
     // Cost: O(n), n = bytes sent.
     pub(crate) fn async_socket_send_to(
         &mut self,
-        attributes: &AttrMap,
+        socket: &Value,
         args: &[Value],
         text: bool,
     ) -> Result<Value, RuntimeError> {
-        if !crate::runtime::native_methods::socket_async_conn::async_socket_is_udp(attributes) {
-            let method = if text { "print-to" } else { "write-to" };
-            return Err(crate::runtime::did_you_mean::method_not_found(
-                method,
-                "IO::Socket::Async",
+        let ValueView::Instance { attributes, .. } = socket.view() else {
+            return Err(RuntimeError::new("Missing UDP socket id"));
+        };
+        let attributes = &attributes.to_map();
+        let given = super::socket_async_args::positionals(args, 3, 0)?;
+        let (host, port) = self.async_host_and_port(&given)?;
+        let bytes = if text {
+            let text = self.render_str_value_checked(&given[2])?;
+            let enc = super::socket_async_conn::socket_encoding(args, attributes);
+            self.encode_with_encoding(&text, &enc)?
+        } else {
+            self.async_blob_bytes(&given[2])?
+        };
+        if !super::socket_async_conn::async_socket_is_udp(attributes) {
+            return Err(RuntimeError::new(
+                "Cannot write bytes to a destination asynchronously to this kind of handle",
             ));
         }
-        let host = args
-            .first()
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "127.0.0.1".to_string());
-        let port = args
-            .get(1)
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as u16,
-                ValueView::Num(f) => f as u16,
-                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
-            })
-            .unwrap_or(0);
-        let bytes = if text {
-            args.get(2)
-                .map(|v| {
-                    let text = self.render_str_value(v);
-                    let enc = super::socket_async_conn::socket_encoding(&[], attributes);
-                    self.encode_with_encoding(&text, &enc)
-                })
-                .transpose()?
-                .unwrap_or_default()
-        } else {
-            args.get(2).and_then(crate::runtime::native_methods::socket_helpers::extract_bytes).unwrap_or_else(|| {
-                args.get(2)
-                    .map(Value::to_string_value)
-                    .unwrap_or_default()
-                    .into_bytes()
-            })
-        };
-
         let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id"))?;
-        let sent = super::udp_socket::send_to(id, &host, port, &bytes)?;
-
         let promise = SharedPromise::new();
-        if let Err(refused) = sent {
-            promise.break_with(refused.exception_value(), String::new(), String::new());
-            return Ok(Value::promise(promise));
+        match super::udp_socket::send_to(id, &host, port, &bytes)? {
+            Ok(()) => promise.keep(Value::int(bytes.len() as i64), String::new(), String::new()),
+            Err(e) => promise.break_with(e.exception_value(), String::new(), String::new()),
         }
-        promise.keep(
-            async_socket_kept(Value::int(bytes.len() as i64)),
-            String::new(),
-            String::new(),
-        );
         Ok(Value::promise(promise))
     }
-}
-
-fn async_socket_status_result(status: &str, result: Value, cause: Value) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("status".to_string(), Value::str_from(status));
-    attrs.insert("result".to_string(), result);
-    attrs.insert("cause".to_string(), cause);
-    Value::make_instance(crate::sym!("IO::Socket::Async::StatusResult"), attrs)
-}
-
-pub(super) fn async_socket_kept(result: Value) -> Value {
-    async_socket_status_result("Kept", result, Value::NIL)
-}
-
-pub(super) fn async_socket_broken(cause: Value) -> Value {
-    async_socket_status_result("Broken", Value::NIL, cause)
 }
 
 /// The id of a UDP socket's bound state.

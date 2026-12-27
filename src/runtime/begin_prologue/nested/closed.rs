@@ -227,6 +227,9 @@ pub(crate) fn begin_body_core_names(
     if mentions.has_begin {
         return refused("a BEGIN of its own");
     }
+    if super::mentions::reads_outer_attribute(body) {
+        return refused("it reads an attribute of the class around it");
+    }
     if changes_other_type {
         return refused(format!(
             "it changes a type the parse did not compose ({})",

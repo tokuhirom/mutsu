@@ -19,12 +19,13 @@ use crate::value::{RuntimeError, Value, ValueMap};
 pub(crate) fn parameter_rw_not_container(symbol: &str, got: &Value) -> RuntimeError {
     let got = got.unwrap_varref();
     let msg = format!(
-        "Parameter '{}' expects a writable container (variable) as an argument,\n\
-but got '{}' ({}) as a value without a container.",
+        "Parameter '{}' expects a writable container (variable) as an argument, \
+         but got '{}' ({}) as a value without a container.",
         symbol,
         crate::value::gist::gist_value(got),
         crate::runtime::utils::got_type_name(got),
     );
+    let msg = crate::word_wrap::naive_word_wrap(&msg, 72);
     let mut attrs = ValueMap::default();
     attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
     attrs.insert("got".to_string(), got.clone());

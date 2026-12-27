@@ -46,6 +46,12 @@ pub(super) struct Given {
 }
 
 impl Given {
+    /// Whether it is a value, not a type object.
+    // Cost: O(1).
+    pub(super) fn is_defined(&self) -> bool {
+        self.defined
+    }
+
     fn value(name: &str, value: Option<Literal>) -> Self {
         Given {
             name: name.to_string(),
