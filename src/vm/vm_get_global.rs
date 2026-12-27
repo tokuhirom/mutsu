@@ -45,6 +45,18 @@ impl Interpreter {
             *ip += 1;
             return Ok(());
         }
+        // `$0` is `$/[0]`, also when a called closure matched last.
+        if name.starts_with(|c: char| c.is_ascii_digit())
+            && let Some(shared) = self.shared_match_var()
+            && let Ok(index) = name.parse()
+        {
+            self.stack
+                .push(crate::vm::vm_value_helpers::bound_slash_positional(
+                    &shared, index,
+                ));
+            *ip += 1;
+            return Ok(());
+        }
         // mutsu#17971: a routine-nested sub's free variable this call
         // already resolved to its alias cell (`vm_lexsub_free_cache.rs`).
         if let Some(val) = self.lexsub_free_cache_read(name, code.const_sym(name_idx)) {
