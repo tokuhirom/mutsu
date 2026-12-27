@@ -19,7 +19,7 @@ fn split(name: &str) -> Option<(&str, &str)> {
     };
     matches!(
         category,
-        "infix" | "prefix" | "postfix" | "circumfix" | "postcircumfix" | "term"
+        "infix" | "prefix" | "postfix" | "circumfix" | "postcircumfix" | "term" | "trait_mod"
     )
     .then_some((category, symbol))
 }
@@ -80,8 +80,9 @@ fn made_of(name: &str, known: &dyn Fn(&str) -> bool, layers: u8) -> bool {
                         !base.starts_with('!')
                             && (infix(base) || bracketed(base).is_some_and(infix))
                     })
-                // `+==` is no assignment by `+=`, and `<==` is a feed.
-                || symbol.strip_suffix('=').filter(|base| *base != "<=").is_some_and(|base| {
+                // `+==` is no assignment by `+=`, `<==` is a feed and `.=` is
+                // no routine.
+                || symbol.strip_suffix('=').filter(|base| !matches!(*base, "<=" | ".")).is_some_and(|base| {
                     infix(base)
                         && (!base.ends_with('=') || known(&["infix:<", base, ">"].concat()))
                 })
@@ -128,7 +129,7 @@ mod tests {
             assert!(is_core_operator(name), "{name}");
         }
         for name in [
-            "infix:<nosuch>", "infix:<ff>", "infix:<:=>", "infix:<!!==>", "infix:<[+]>",
+            "infix:<nosuch>", "infix:<ff>", "infix:<.=>", "trait_mod:<foo>", "infix:<:=>", "infix:<!!==>", "infix:<[+]>",
             "infix:<+==>", "infix:<<==>", "infix:<Rnosuch>", "prefix:<[nosuch]>", "postfix:<!>", "term:<pi>", "say",
         ] {
             assert!(!is_core_operator(name), "{name}");

@@ -595,6 +595,21 @@ pub(in crate::parser) fn line_break_before(input: &str) -> bool {
     })
 }
 
+/// What `read` makes of the text before `input`, without the white space and
+/// the comments that end it. `None` where the text is not known.
+// Cost: O(h + g + l), h = leaked heredoc regions, g = the text left out,
+// l = the last line of the text.
+pub(in crate::parser) fn with_text_before<T>(input: &str, read: impl Fn(&str) -> T) -> Option<T> {
+    let at = source_offset(input)?;
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let text = origin.text.as_deref()?;
+        text.get(..at)?;
+        let end = crate::parser::second_term::end_of_text_before(text, at);
+        text.get(..end).map(read)
+    })
+}
+
 /// The source being parsed, as a number of its own.
 // Cost: O(1).
 pub(in crate::parser) fn source_unit() -> usize {

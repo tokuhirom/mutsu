@@ -201,9 +201,10 @@ impl Compiler {
             }
         }
         self.shadowed_core_type_constraint(tc).or_else(|| {
-            // A type argument that is a coercion from anything (`Array[Int()]`)
-            // is part of the type's name, which spells the source out.
-            (tc.contains('[') && tc.contains("()"))
+            // The type arguments are part of the type's name, which has no white
+            // space around them and spells out the source of a coercion
+            // (`Array[Int()]`).
+            (tc.contains('[') && (tc.contains("()") || tc.contains(char::is_whitespace)))
                 .then(|| crate::type_smiley::name_empty_coercions(tc.to_string()))
                 .filter(|named| named != tc)
         })
