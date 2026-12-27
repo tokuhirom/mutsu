@@ -207,19 +207,9 @@ impl Interpreter {
         if let Some(arg) = &arg {
             let _ = self.with_handle_mut_opt(target_val, |state| {
                 state.given_nl_in = Some(arg.clone().item());
-                match arg.view() {
-                    ValueView::Array(items, ..) => {
-                        let seps: Vec<Vec<u8>> = items
-                            .iter()
-                            .map(|v: &Value| v.to_string_value().into_bytes())
-                            .collect();
-                        state.line_separators = seps;
-                    }
-                    _ => {
-                        let s = arg.to_string_value();
-                        state.line_separators = vec![s.clone().into_bytes()];
-                    }
-                }
+                state.line_separators = crate::runtime::handle_io::normalize_line_separators(
+                    crate::runtime::handle_io::parse_nl_in_value(arg),
+                );
                 Ok(())
             })?;
             return Ok(arg.clone());
