@@ -392,14 +392,27 @@ impl Interpreter {
             return Some(ty);
         }
         loop {
+            let own = self.types.core_type_name_is_imported(&ty);
             let (bare, smiley) = crate::type_smiley::split_type_smiley(&ty);
             if smiley.is_some() {
                 ty = Cow::Owned(bare.to_string());
             }
-            if self.types.core_type_name_is_imported(&ty)
-                && let Some(storage) = self.bound_lexical_type_storage(&ty)
-            {
-                ty = Cow::Owned(storage.as_str().to_string());
+            if own {
+                // A method's own class may have its scope closed already: the
+                // compiler recorded the type, or its package names it.
+                let written = || {
+                    use crate::param_code::ParamCode;
+                    let registered = pd.code.written_type()?;
+                    self.types.registry().subsets.contains_key(registered).then(|| registered.to_string())
+                };
+                let storage = self
+                    .bound_lexical_type_storage(&ty)
+                    .map(|storage| storage.as_str().to_string())
+                    .or_else(written)
+                    .or_else(|| self.resolve_type_in_current_package(&ty));
+                if let Some(storage) = storage {
+                    ty = Cow::Owned(storage);
+                }
             }
             let base = self.types.registry().subsets.get(ty.as_ref()).map(|s| s.base.clone());
             match base {

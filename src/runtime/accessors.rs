@@ -194,6 +194,8 @@ impl Interpreter {
                     err.set_failure_original_backtrace(Some(orig));
                 }
                 err.exception = Some(Box::new(ex));
+                // A Failure that throws is handled from then on.
+                v.mark_failure_handled();
                 return Err(err);
             }
         }
@@ -304,6 +306,7 @@ impl Interpreter {
                 return Some(failure_value_to_error(&exception, None));
             }
         }
+        value.mark_failure_handled();
         if let Some(exception) = attributes.as_map().get(crate::sym!("exception")) {
             return Some(failure_value_to_error(
                 exception,

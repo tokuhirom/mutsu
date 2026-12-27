@@ -308,3 +308,12 @@ pub(super) fn strip_scope_and_export(
     };
     Ok((stripped, is_my, is_export, tags))
 }
+
+/// Adds the representation a package header names (`is repr('CStruct')`),
+/// which stands between the name and the traits.
+// Cost: O(n), n = length of the name.
+pub(super) fn push_repr(fields: &mut Vec<RakuAstField>, repr: Option<&str>) {
+    if let Some(repr) = repr {
+        fields.push(super::view::leaf_field(Some("repr"), Item::str_from(repr)));
+    }
+}

@@ -749,11 +749,22 @@ impl Compiler {
             // A chain that hands on the containers it finds: an item without
             // one is a value of its own.
             || super::list_item_cells::reads_held_cells(target)
+            // The pieces of a string and the keys of a hash are values, and so is
+            // what `xx` repeats.
+            || matches!(target, Expr::MethodCall { name, .. }
+                if matches!(
+                    name.as_str(),
+                    "comb" | "words" | "split" | "lines" | "ords" | "chrs" | "keys"
+                ))
+            || matches!(target, Expr::Call { name, .. }
+                if matches!(name.as_str(), "comb" | "words" | "split" | "lines"))
+            || matches!(target, Expr::Binary { op: TokenKind::Ident(name), .. } if name == "xx")
             // What a `$` variable lists: one value has no container there.
             || matches!(target, Expr::MethodCall { target, name, args, .. }
                 if args.is_empty()
                     && matches!(name.as_str(), "List" | "Seq" | "cache" | "flat")
-                    && matches!(target.peel_parens(), Expr::Var(_)))
+                    && (matches!(target.peel_parens(), Expr::Var(_))
+                        || Self::list_literal_has_bare_items(target)))
     }
 
     /// A directly-written bare block argument (`{ ... }`), the only shape whose

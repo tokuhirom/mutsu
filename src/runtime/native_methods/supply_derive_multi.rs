@@ -356,13 +356,13 @@ fn multi_on_emit(id: u64, index: usize, value: Value) -> Outcome {
             if let Some(slot) = state.latest.get_mut(index) {
                 *slot = Some(value);
             }
-            Outcome::Emit(zip_latest_tuple(&state.latest).map(Value::array).into_iter().collect())
+            Outcome::Emit(zip_latest_tuple(&state.latest).map(row).into_iter().collect())
         }
         Kind::Zip => {
             if let Some(buffer) = state.buffers.get_mut(index) {
                 buffer.push_back(value);
             }
-            let tuple = zip_take_tuple(&mut state.buffers).map(Value::array);
+            let tuple = zip_take_tuple(&mut state.buffers).map(row);
             if zip_exhausted(state) {
                 state.finished = true;
                 Outcome::EmitThenFinish(tuple.into_iter().collect())
@@ -394,6 +394,13 @@ fn multi_on_done(id: u64, index: usize) -> Outcome {
     } else {
         Outcome::Nothing
     }
+}
+
+/// A combined row as it is emitted: an item, as rakudo's
+/// `emit( $(@values...) )`.
+// Cost: O(1).
+fn row(tuple: Vec<Value>) -> Value {
+    Value::array(tuple).item()
 }
 
 /// `zip` can form no further tuple: a source is done with nothing buffered.

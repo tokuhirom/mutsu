@@ -400,7 +400,7 @@ impl Compiler {
     // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_may_user_sink(expr: &Expr) -> bool {
         match expr {
-            Expr::MethodCall { .. } => true,
+            Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } | Expr::CallOn { .. } => true,
             // A user-declared infix (`a |> b`) is a routine call whose result is
             // a fresh value, sunk like a method call's (Shell::DSL's pipeline
             // runs from its `sink` method).
@@ -442,6 +442,24 @@ impl Compiler {
             return;
         }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        self.code.emit(OpCode::SinkPopCall(name_idx));
+    }
+
+    /// Sink the value of a statement that calls the code object `target`
+    /// holds (`$c();`, `&c();`, `@c[0]();`). The constant names the variable
+    /// with its sigil, or is a lone `$` for any other target.
+    // Cost: O(1).
+    pub(super) fn emit_sink_pop_call_on(&mut self, target: &Expr) {
+        if self.stmt_unsunk {
+            self.code.emit(OpCode::Pop);
+            return;
+        }
+        let callee = match target {
+            Expr::Var(name) => format!("${name}"),
+            Expr::CodeVar(name) => format!("&{name}"),
+            _ => "$".to_string(),
+        };
+        let name_idx = self.code.add_constant(Value::str(callee));
         self.code.emit(OpCode::SinkPopCall(name_idx));
     }
 
@@ -867,6 +885,10 @@ impl Compiler {
                     // FETCHed, and a fresh value it answers runs its user
                     // `sink` (#17500).
                     self.code.emit(OpCode::SinkPopKeepProxy(true, true));
+                } else if std::mem::take(&mut self.for_modifier_call) {
+                    self.code.emit(OpCode::SinkPop(true, true));
+                } else if let Some(target) = super::sunk_tail::called_code_object(expr) {
+                    self.emit_sink_pop_call_on(target);
                 } else if matches!(expr, Expr::MethodCall { .. }) {
                     // A sunk method call's Proxy is not FETCHed: a plain
                     // method already FETCHed what it returned, and an
@@ -936,6 +958,7 @@ impl Compiler {
             }
             Stmt::LoopExitGuard {
                 label,
+                body_handles,
                 next_ph,
                 exit_ph,
             } => {
@@ -944,6 +967,7 @@ impl Compiler {
                     exit_start: 0,
                     end: 0,
                     label: label.clone(),
+                    body_handles: *body_handles,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -3371,6 +3395,9 @@ impl Compiler {
                     ));
                 }
             }
+            Stmt::Die(expr) if let Some(call) = fatalize::call_of_several_args("die", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
+            }
             Stmt::Die(expr) => {
                 self.compile_expr(expr);
                 // A bare comma list is several arguments; anything else is one.
@@ -3394,6 +3421,9 @@ impl Compiler {
                     Some(call) => self.compile_stmt(&Stmt::Expr(call)),
                     None => self.compile_stmt(&Stmt::Die(expr.clone())),
                 }
+            }
+            Stmt::Fail(expr) if let Some(call) = fatalize::call_of_several_args("fail", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -5771,7 +5801,16 @@ impl Compiler {
             }
             Stmt::Block(body) => {
                 self.rw_tail_branch = rw_branch;
-                self.compile_block_inline(body);
+                if Self::needs_phaser_block_scope(body) {
+                    self.compile_phaser_block_literal_inline(body);
+                } else {
+                    self.compile_block_inline(body);
+                }
+            }
+            // A loop that nobody collects has no value.
+            Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. } => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
             }
             s if self.compile_type_decl_value(s) => {}
             crate::ast::sequence!(_) => {
@@ -5845,6 +5884,10 @@ impl Compiler {
             Stmt::Die(_) => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);
+            }
+            // `take` answers what it takes.
+            Stmt::Take(expr, kind) if *kind != crate::ast::TakeKind::LoopValue => {
+                self.compile_take(expr, *kind, true);
             }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),

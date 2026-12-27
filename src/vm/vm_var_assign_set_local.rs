@@ -2266,10 +2266,14 @@ impl Interpreter {
                         // pipe / `lazy`-marked) survives `@`-assign as the
                         // lazy tail of the Array (ADR-19760). A plain finite
                         // gather (or a pipe over one) is `.is-lazy` False and
-                        // materializes eagerly.
-                        if list.preserve_lazy_on_array_assign() {
-                            if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name)
-                            {
+                        // materializes eagerly, but for the staging temp of a
+                        // destructuring: each target pulls what it takes.
+                        let staging =
+                            crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name);
+                        if list.preserve_lazy_on_array_assign()
+                            || (staging && list.draws_on_open_source())
+                        {
+                            if staging {
                                 // The destructuring staging temp is the RHS list
                                 // itself, not a user Array.
                                 raw_popped.clone()
@@ -4474,7 +4478,9 @@ impl Interpreter {
         // like any unmark, so leaving the frame restores the outer mark.
         // The scope the declaration is in puts the outer mark back.
         let marked = !self.lexicals.readonly_vars.borrow().is_empty();
-        if marked || bind_declaration {
+        // A name without a mark has nothing to put back; what marks it later
+        // records that itself (#23884).
+        if bind_declaration || (marked && self.lexicals.readonly_kind_sym(name_sym).is_some()) {
             self.note_prior_mark(name_sym);
         }
         if marked {

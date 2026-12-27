@@ -1628,6 +1628,14 @@ pub enum OpCode {
     /// Like GetLocal but does NOT resolve HashEntryRef values.
     /// Used by `=:=` to compare raw container references.
     GetLocalRaw(u32),
+    /// After a `GetLocal` of the same slot: put the slot's shared cell in place
+    /// of the value read, `[value] → [cell]`. A slot that holds no cell leaves
+    /// the value, which nothing but this frame can change.
+    ///
+    /// Emitted for a variable `say`, `put`, `print` or `note` prints after an
+    /// argument whose rendering can run code: `say @a.map({ $n++ }), $n` shows
+    /// what the callback left in `$n`.
+    KeepLocalCell(u32),
     /// Store the popped value into a compiler temporary's local slot as is.
     /// Stack: `[value] -> []`.
     ///
@@ -3444,6 +3452,11 @@ pub enum OpCode {
     /// (`RoutineBodyFacts::result_is_decontainerized`). The callee is
     /// resolved only once a value with a user `sink` is in hand. Otherwise as
     /// `SinkPop(false, true)`.
+    ///
+    /// A name with a sigil is the variable whose code object the statement
+    /// calls (`$c();`, `&c();`), a lone `$` any other expression that answers
+    /// one. That call's value is sunk also when a block hands back a variable
+    /// (#24885); only a routine can hand back a container that is not.
     SinkPopCall(u32),
     /// [`OpCode::SinkPop`] for a statement that calls the topic
     /// (`.(args);`, `.(Type) for @blocks`): a Proxy the call hands back is
@@ -5754,11 +5767,16 @@ pub enum OpCode {
     /// `next` aimed at this loop, per `label`) and then the UNDO+LEAVE queue,
     /// and re-raises the signal for the loop runner. Doing this dynamically is
     /// what reaches a `next` raised inside a closure the body called.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
+    /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
+    /// queue.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
+        body_handles: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a

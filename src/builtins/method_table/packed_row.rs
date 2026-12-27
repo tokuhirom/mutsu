@@ -145,7 +145,10 @@ impl PackedRow {
 // Cost: O(1) after the first call; that call is O(m), m = method names.
 fn name_facts_table() -> &'static [u8] {
     static FACTS: std::sync::OnceLock<Box<[u8]>> = std::sync::OnceLock::new();
-    FACTS.get_or_init(|| (0..NAMES.len()).map(|i| facts_of(NAMES.get(i))).collect())
+    FACTS.get_or_init(|| {
+        crate::runtime::count_argument::intern_count_readers();
+        (0..NAMES.len()).map(|i| facts_of(NAMES.get(i))).collect()
+    })
 }
 
 // Cost: O(1) (fixed lists).
@@ -173,7 +176,7 @@ fn facts_of(name: &str) -> u8 {
         ),
         (name == "VAR", VAR),
         (
-            crate::runtime::count_argument::reads_counts(crate::symbol::Symbol::intern(name)),
+            crate::runtime::count_argument::name_reads_counts(name),
             READS_COUNTS,
         ),
     ] {

@@ -425,3 +425,29 @@ impl Compiler {
         self.fatalize_exempt.truncate(exempt_mark);
     }
 }
+
+/// The call of the built-in `name` (`die`, `fail`) that a statement with more
+/// than one argument, or a named one, makes. `None` for the usual form, which
+/// has an opcode.
+// Cost: O(a), a = size of the arguments.
+pub(super) fn call_of_several_args(name: &str, error: &Expr) -> Option<Expr> {
+    let is_named = |arg: &Expr| {
+        matches!(
+            arg.peel_spelled(),
+            Expr::Binary {
+                op: crate::token_kind::TokenKind::FatArrow,
+                ..
+            }
+        )
+    };
+    let args = match error.peel_spelled() {
+        Expr::ArrayLiteral(args) if args.len() > 1 || args.iter().any(is_named) => args.clone(),
+        one if is_named(one) => vec![error.clone()],
+        _ => return None,
+    };
+    Some(Expr::Call {
+        name: Symbol::intern(name),
+        args,
+        listop: true,
+    })
+}

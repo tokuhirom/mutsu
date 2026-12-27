@@ -323,7 +323,7 @@ impl Interpreter {
             Ok(step) => step,
             Err(e) => {
                 // A callback may end the sequence (`last`) like it does a map.
-                if e.is_last() {
+                if e.is_own_last() {
                     spec.done = true;
                     return Ok(());
                 }
@@ -397,6 +397,49 @@ impl Interpreter {
                 };
                 Ok(one(vec![elem], at + 1))
             }
+            // The element after the last one is not asked for.
+            PipeAdaptor::Take { n } => {
+                if idx >= *n {
+                    return Ok(AdaptorStep::finished(idx));
+                }
+                let Some(elem) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                Ok(AdaptorStep {
+                    out: vec![elem],
+                    next_idx: idx + 1,
+                    done: idx + 1 == *n,
+                })
+            }
+            // Cost: O(e) pulls in the one step, e = elements of the source.
+            PipeAdaptor::Last { n } => {
+                let mut last = std::collections::VecDeque::new();
+                let mut at = idx;
+                while let Some(elem) = self.pull_source_element(source, at)? {
+                    if last.len() == *n {
+                        last.pop_front();
+                    }
+                    if *n > 0 {
+                        last.push_back(elem);
+                    }
+                    at += 1;
+                }
+                Ok(AdaptorStep {
+                    out: last.into(),
+                    next_idx: at,
+                    done: true,
+                })
+            }
+            PipeAdaptor::ButLast { n } => {
+                if self
+                    .pull_source_element(source, idx.saturating_add(*n))?
+                    .is_none()
+                {
+                    return Ok(AdaptorStep::finished(idx));
+                }
+                let elem = self.pull_source_element(source, idx)?;
+                Ok(one(elem.into_iter().collect(), idx + 1))
+            }
             PipeAdaptor::MultiMap {
                 arity,
                 grep,
@@ -433,7 +476,7 @@ impl Interpreter {
                     return match verdict {
                         Ok(true) => Ok(one(vec![Value::array(args)], next)),
                         Ok(false) => Ok(one(Vec::new(), next)),
-                        Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                        Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                         Err(e) => Err(e),
                     };
                 }
@@ -452,7 +495,7 @@ impl Interpreter {
                         },
                         next,
                     )),
-                    Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                    Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                     Err(e) => Err(e),
                 }
             }
@@ -543,8 +586,8 @@ impl Interpreter {
                         *acc = Some(new_acc);
                         Ok(one(vec![prev], idx + 1))
                     }
-                    Err(e) if e.is_last() => Ok(AdaptorStep::finished(idx + 1)),
-                    Err(e) if e.is_next() => {
+                    Err(e) if e.is_own_last() => Ok(AdaptorStep::finished(idx + 1)),
+                    Err(e) if e.is_own_next() => {
                         *acc = Some(prev);
                         Ok(one(Vec::new(), idx + 1))
                     }

@@ -385,6 +385,11 @@ impl Value {
     /// `/.../`, one carrying adverbs, or a named `regex`/`token`/`rule`.
     // Cost: O(1).
     pub fn is_regex_shape(&self) -> bool {
+        // A lazy `Match`, the usual answer of a `~~ /.../`, is none, and the
+        // view below would build its captures to say so.
+        if self.is_lazy_match_value() {
+            return false;
+        }
         matches!(
             self.view(),
             ValueView::Regex(_)

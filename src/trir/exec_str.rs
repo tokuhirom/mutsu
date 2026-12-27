@@ -35,6 +35,8 @@ impl Interpreter {
     /// The untyped path's check for a value stored into a native integer
     /// variable (`vm_misc_typecheck.rs`'s native-int arm), for a value that
     /// is not already an `Int`.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn trir_narrow_store(
         &mut self,
         type_name: &str,
@@ -183,6 +185,8 @@ impl Interpreter {
     /// each op's own body on its operands.
     // Cost: as each body states: O((n - from) * m) for `index`, O(n + k) for
     // `strtocodes`, O(e) for `strfromcodes`, O(1) for `p6scalarwithvalue`.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn trir_str_value_op(&mut self, op: &super::TrOp) -> Result<(), RuntimeError> {
         use super::TrOp;
         match op {

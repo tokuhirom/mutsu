@@ -21,6 +21,10 @@ pub(crate) fn global_exit_requested() -> Option<i64> {
     }
 }
 
+/// The role `die $payload, :without-backtrace` mixes into its exception: the
+/// report of an uncaught one is the message alone.
+pub(crate) const WITHOUT_BACKTRACE_ROLE: &str = "X::AdHoc::without-backtrace";
+
 /// `args`, each read out of the container a call may have answered it in
 /// (`die f($x)`).
 // Cost: O(n), n = arguments; copies only when one is a container.
@@ -64,12 +68,28 @@ impl Interpreter {
 
     pub(super) fn builtin_die(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let args = &read_containers(args)[..];
+        // Of the named arguments, `:without-backtrace` alone gets this far
+        // (`core_named_refusal`).
+        let without_backtrace = args
+            .iter()
+            .any(|arg| matches!(arg.view(), ValueView::Pair(_, flag) if flag.truthy()));
+        let positional: Vec<Value>;
+        let args = if args.iter().any(|arg| matches!(arg.view(), ValueView::Pair(..))) {
+            positional = args
+                .iter()
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .cloned()
+                .collect();
+            &positional[..]
+        } else {
+            args
+        };
         // Several arguments are one list of messages (`die "a", "b"` is `ab`);
         // a single List argument (`die <x y>`, `die @a`) is one value whose
         // message is its `.Str` (`x y`).
         let rewritten;
         let args = if args.len() > 1 {
-            rewritten = [Value::array(args.to_vec())];
+            rewritten = [self.dispatch_adhoc_from_slurpy(args)?];
             &rewritten[..]
         } else if let [one] = args
             && matches!(one.view(), ValueView::Array(items, _) if !items.is_empty())
@@ -103,6 +123,19 @@ impl Interpreter {
         // does: a CATCH run inline below sees the exception before the
         // dispatch loop's generic attach would add one.
         let mut err = err;
+        if without_backtrace
+            && let Some(exception) = err.exception.take()
+        {
+            let given_an_exception = args.first().is_some_and(|arg| *arg == *exception);
+            err.exception = Some(Box::new(if given_an_exception {
+                *exception
+            } else {
+                self.eval_does_values(
+                    *exception,
+                    Value::package(crate::symbol::Symbol::intern(WITHOUT_BACKTRACE_ROLE)),
+                )?
+            }));
+        }
         self.attach_lazy_backtrace_to_error(&mut err, &["throw", "die"]);
         // ADR-0072: `die` in *expression* position (`my $x = die "..."`) compiles
         // to a call, so this is the resumable throw site for that form. A
@@ -113,6 +146,11 @@ impl Interpreter {
 
     pub(super) fn builtin_fail_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let args = &read_containers(args)[..];
+        // `fail "a", "b"`: one exception with the text of them all.
+        if args.len() > 1 {
+            let exception = self.dispatch_adhoc_from_slurpy(args)?;
+            return Err(self.runtime_error_from_exception_value(exception, true));
+        }
         if let Some(v) = args.first().cloned() {
             // When fail() receives a Failure:D, extract the inner exception
             // and re-arm it (Raku behavior: fail(Failure:D) re-arms, even a

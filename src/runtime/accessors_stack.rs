@@ -11,6 +11,8 @@ enum BlockFrame {
     Inlined,
     /// A called block: its own id, and that of the callable around it.
     Called { id: u64, outer_id: u64 },
+    /// The expression of a `WhateverCode`.
+    Thunk,
     /// Any other.
     Plain,
 }
@@ -538,7 +540,7 @@ impl Interpreter {
         is_whatever_code: bool,
     ) {
         let kind = if is_whatever_code {
-            BlockFrame::Plain
+            BlockFrame::Thunk
         } else {
             BlockFrame::Called {
                 id: data.id,
@@ -585,7 +587,7 @@ impl Interpreter {
         let is_inlined = matches!(kind, BlockFrame::Inlined);
         let (callable_id, outer_id) = match kind {
             BlockFrame::Called { id, outer_id } => (id, outer_id),
-            BlockFrame::Inlined | BlockFrame::Plain => (0, 0),
+            BlockFrame::Inlined | BlockFrame::Thunk | BlockFrame::Plain => (0, 0),
         };
         let invocation_id = self.async_state.take_invocation_id();
         // A block without a declaring file of its own (a `try` body, an
@@ -617,10 +619,33 @@ impl Interpreter {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
-            display: Default::default(),
+            display: match kind {
+                BlockFrame::Thunk => FrameDisplay::Thunk,
+                _ => FrameDisplay::ByFlags,
+            },
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
+    }
+
+    /// Record the block of a `.map`/`.grep`/`.first` whose body is about to run
+    /// in place for a whole loop, so that a warning or a backtrace from it names
+    /// a block (see [`super::side_frames`]). Undone by
+    /// [`Self::leave_loop_block_frame`].
+    // Cost: O(1) amortized, plus O(b) for `executing_source_file_sym`.
+    pub(crate) fn enter_loop_block_frame(&mut self) -> usize {
+        let depth = self.routine_stack_len();
+        let line = self.current_source_line();
+        let file = self.executing_source_file_sym();
+        let package = self.current_package_sym();
+        self.routine_stack.side.enter_block(depth, package, line, file)
+    }
+
+    // Cost: O(1).
+    pub(crate) fn leave_loop_block_frame(&mut self, entered: Option<usize>) {
+        if let Some(saved) = entered {
+            self.routine_stack.side.leave(saved);
+        }
     }
 
     /// Record the exact routine entry only when the profiler consumer is

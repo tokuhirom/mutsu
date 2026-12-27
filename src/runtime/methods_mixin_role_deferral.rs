@@ -248,7 +248,7 @@ impl Interpreter {
 
 /// Whether `owner` is a role this mixin composes (`__mutsu_role__<owner>`).
 // Cost: O(1), one hash probe.
-fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
+pub(super) fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
     mixins
         .get(MetaNs::Role.str_key_for_str(owner))
         .is_some_and(Value::truthy)

@@ -31,6 +31,29 @@ pub(crate) fn positional_index_as_int(index: Value) -> Value {
     }
 }
 
+/// Whether `index` is an `Int` that is spelled another way (`True`, a member of
+/// an enum, `<3>`): a class's own `AT-POS` is handed it as it is, while any
+/// other index reaches it as the `Int` it names.
+// Cost: O(1).
+pub(crate) fn is_int_as_written(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Bool(_) => true,
+        ValueView::Enum { value, .. } => value.as_index_i64().is_some(),
+        ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Int(_)),
+        _ => false,
+    }
+}
+
+/// What an object's own `method` is handed for the subscript `key`: a `-POS`
+/// one the `Int` it names, unless it is an `Int` as written.
+// Cost: O(1).
+pub(crate) fn protocol_method_key(method: &str, key: Value) -> Value {
+    if !method.ends_with("-POS") || is_int_as_written(&key) {
+        return key;
+    }
+    positional_index_as_int(key)
+}
+
 /// A range of strings used as a positional subscript selects by the strings it
 /// iterates (`@a["1".."3"]` is `@a["1", "2", "3"]`); every other subscript
 /// passes unchanged.
@@ -417,6 +440,26 @@ impl Interpreter {
         match self.try_iterable_instance_items(&index)? {
             Some(items) => Ok(Value::array(items)),
             None => self.object_position(index),
+        }
+    }
+
+    /// Whether `target` is an object whose class or role has its own
+    /// `accessor` (`AT-POS`, `EXISTS-POS`, ...).
+    // Cost: O(1) amortized, memoized class probes.
+    pub(crate) fn declares_element_accessor(&mut self, target: &Value, accessor: &str) -> bool {
+        match target.view() {
+            ValueView::Instance { class_name, .. } => {
+                self.has_user_method_including_role(class_name.as_str(), accessor)
+            }
+            ValueView::Mixin(..) => self.types.mixin_composes_method(target, accessor),
+            ValueView::ContainerRef(_) | ValueView::Scalar(_) => {
+                let held = target.deref_container().descalarize().clone();
+                !matches!(
+                    held.view(),
+                    ValueView::ContainerRef(_) | ValueView::Scalar(_)
+                ) && self.declares_element_accessor(&held, accessor)
+            }
+            _ => false,
         }
     }
 
