@@ -620,7 +620,7 @@ impl InlinePackageSubCollector {
             // The routine is compiled apart from its class here, so one that
             // reads `$?CLASS` is left to the class too.
             let mut reads = ReadsClass(false);
-            reads.visit_stmt(stmt);
+            walk_stmt(&mut reads, stmt);
             if !is_our || multi || reads.0 {
                 return;
             }
