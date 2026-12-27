@@ -99,6 +99,7 @@ impl Interpreter {
             OpCode::ApproxEq
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::AttrContainerRef(..)
+            | OpCode::BindsWithoutScalar(..)
             | OpCode::BoolCoerce
             | OpCode::CaptureRwArgCell
             | OpCode::CaptureVarCell
@@ -110,7 +111,6 @@ impl Interpreter {
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
             | OpCode::ForAccessorItem(..)
-            | OpCode::BindsWithoutScalar(..)
             | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)

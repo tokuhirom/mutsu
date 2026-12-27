@@ -257,10 +257,8 @@ impl Interpreter {
         // Auto-deref ContainerRef for stack use (ContainerRef axis of the
         // decont family; moves through for the common non-container case).
         let val = val.into_deref();
-        let val = if matches!(
-            code.ops[*ip],
-            OpCode::GetGlobal(_, crate::opcode::ByNameReason::PackageVariable)
-        ) && self.is_qualified_name_of_term(code.const_sym(name_idx), &val)
+        let val = if matches!(code.ops[*ip], OpCode::GetGlobal(_, _))
+            && self.is_qualified_name_of_term(code.const_sym(name_idx), &val)
         {
             Value::package(crate::symbol::wk::any())
         } else {
