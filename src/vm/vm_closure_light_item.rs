@@ -111,6 +111,18 @@ impl Interpreter {
         callee: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        self.try_native_call_closure_light_container(callee, args)
+            .map(|result| result.map(|value| value.deref_container()))
+    }
+
+    /// [`Self::try_native_call_closure_light`] for a built-in that hands on
+    /// the container the block's tail denotes (`my $r := @a.reduce({ ...; $x })`).
+    // Cost: as `try_native_call_closure_light`.
+    pub(crate) fn try_native_call_closure_light_container(
+        &mut self,
+        callee: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         let ValueView::Sub(data) = callee.view() else {
             return None;
         };
@@ -151,7 +163,7 @@ impl Interpreter {
             self.stack.truncate(start);
             self.dispatch.value_call_bare_args = bare;
         }
-        out.map(|result| result.map(|value| value.deref_container()))
+        out
     }
 
     /// The block `data` when a loop taking `arity` elements a call may run it
