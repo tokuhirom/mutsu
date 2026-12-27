@@ -76,7 +76,9 @@ impl Compiler {
         defs: &[crate::ast::ParamDef],
     ) -> Option<Vec<crate::ast::ParamDef>> {
         let resolved_at = |pd: &crate::ast::ParamDef| {
-            self.signature_type_resolved(pd.type_constraint.as_deref()?)
+            let tc = pd.type_constraint.as_deref()?;
+            self.signature_type_resolved(tc)
+                .or_else(|| self.imported_native_named_type(pd, tc))
         };
         if !defs.iter().any(|pd| resolved_at(pd).is_some()) {
             return None;
@@ -92,6 +94,50 @@ impl Compiler {
                 })
                 .collect(),
         )
+    }
+
+    /// The native types' names that mean a type of the program's own in this
+    /// scope, sorted: an `EVAL` written here reads them the same way.
+    // Cost: O(a log a), a = type aliases in scope.
+    pub(super) fn own_native_named_types(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .type_aliases
+            .iter()
+            .chain(&self.outer_type_aliases)
+            .filter(|(name, target)| {
+                name == target && crate::native_types::is_core_native_type_name(name)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Seed what [`Self::own_native_named_types`] answered for the scope an
+    /// `EVAL`'d unit is called from.
+    // Cost: O(n), n = `names`.
+    pub fn seed_own_native_named_types(&mut self, names: &[String]) {
+        for name in names {
+            self.outer_type_aliases
+                .entry(name.clone())
+                .or_insert_with(|| name.clone());
+        }
+    }
+
+    /// The constraint `tc` of the scalar parameter `pd` when it is a native
+    /// type's name that a `use` bound to a type of the module's own (#24752):
+    /// `int8:_`, the same type spelled so that nothing takes it for the native
+    /// one by its name alone. The type itself is known at run time only.
+    // Cost: O(1), two alias probes.
+    fn imported_native_named_type(&self, pd: &crate::ast::ParamDef, tc: &str) -> Option<String> {
+        let own = |aliases: &std::collections::HashMap<String, String>| {
+            aliases.get(tc).is_some_and(|target| target == tc)
+        };
+        (!pd.name.starts_with(['@', '%', '&'])
+            && crate::native_types::is_core_native_type_name(tc)
+            && (own(&self.type_aliases) || own(&self.outer_type_aliases)))
+        .then(|| format!("{tc}:_"))
     }
 
     /// The type a signature's constraint `tc` names once it is settled at

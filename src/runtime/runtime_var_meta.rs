@@ -396,6 +396,11 @@ impl Interpreter {
             if smiley.is_some() {
                 ty = Cow::Owned(bare.to_string());
             }
+            if self.types.core_type_name_is_imported(&ty)
+                && let Some(storage) = self.bound_lexical_type_storage(&ty)
+            {
+                ty = Cow::Owned(storage.as_str().to_string());
+            }
             let base = self.types.registry().subsets.get(ty.as_ref()).map(|s| s.base.clone());
             match base {
                 Some(base) if !base.is_empty() && base != ty => ty = Cow::Owned(base),
