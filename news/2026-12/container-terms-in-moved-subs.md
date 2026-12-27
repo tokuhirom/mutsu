@@ -12,3 +12,7 @@ Three more binds are followed to their container:
   can assign to it.
 - `my $r := s` in a sub or a block binds the container of the term `s` around
   it; assigning to `$r` died.
+
+A term of a value refuses the assignment also where a term of the same name in
+the calling scope would take it, and the other way round. A sub, a closure, a
+method, a package and an `EVAL` ask what the scope of the term bound it to.

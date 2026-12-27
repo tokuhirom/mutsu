@@ -95,4 +95,43 @@ module M { my \s = my $ = 5; our sub f { s++; s } }
     throws-like { make(3)() }, X::Multi::NoMatch, 'or the value';
 }
 
+{
+    my \s = 5;
+    sub bound { my $x := s; $x = 3 }
+    dies-ok { bound }, 'a variable bound to the term of a value is no container';
+    my \list := gather { my $it = list.iterator; take 1; take 2 * $it.pull-one };
+    is list[^2], '1 2', 'an initializer that reads its own term';
+    dies-ok { list = 3 }, 'which is a value';
+}
+
+{
+    class A is Array { }
+    my \a = A.new(1, 2, 3);
+    sub items { my $n = 0; for a -> \x { $n++ }; $n }
+    is items, 3, 'an object of an Array class is no item for a loop';
+    is (gather for a { take $_ }).elems, 3, 'nor in a gather';
+    sub store { a = 4, 5 }
+    store;
+    is-deeply (a.elems, a.WHAT), (2, A), 'and takes a list by its own STORE';
+}
+
+{
+    my %h = a => { };
+    sub assign(\target) { my &c = { target = 5 }; c() }
+    assign(%h<a><x>);
+    is %h<a><x>, 5, 'a closure assigns to the missing element a parameter names';
+    sub refused($n) { my \b = $n; my &c = { b = 1 }; c() }
+    my $z := 3;
+    dies-ok { refused(3) }, 'a parameter is no container';
+}
+
+{
+    my \x = 42 but role { };
+    throws-like { x = 3 }, X::Assignment::RO, 'a value whose initializer declares a role';
+    my \y = [1, role { }];
+    sub store-y { y = 3 }
+    store-y;
+    is-deeply y, [3], 'an Array whose initializer declares one';
+}
+
 done-testing;

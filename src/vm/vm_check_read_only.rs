@@ -168,6 +168,16 @@ impl Interpreter {
                         && crate::vm::vm_value_helpers::const_str(code, name_idx)
                             .starts_with('\\') =>
                 {
+                    // An object with its own `STORE` takes the assignment.
+                    let sym = code.const_sym(name_idx);
+                    let bound = self
+                        .free_scalar_binding(sym.as_str(), sym)
+                        .filter(crate::vm::vm_check_read_only_binding::boxes_bare_object);
+                    if let Some(bound) = bound
+                        && self.sigilless_store_goes_into_bound(&bound)
+                    {
+                        self.sigilless_store_context().set(true);
+                    }
                     return Ok(());
                 }
                 Some(FreeVarBinding::Writable) => binding_decided_writable = true,
