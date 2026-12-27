@@ -64,14 +64,16 @@ pub fn state_key(
 pub fn phaser_state_key(
     package: &str,
     name: &str,
-    id: u32,
-    per_loop: bool,
+    site: crate::ast::var_marks::StateSite,
 ) -> crate::symbol::Symbol {
     let session = SESSIONS
         .with(|sessions| sessions.borrow().last().map(|session| session.id))
         .unwrap_or_else(counter_session);
-    let kind = if per_loop { "next" } else { "enter" };
-    crate::symbol::Symbol::intern(&format!("__state_{package}::{name}@{session}/{kind}/{id}"))
+    let kind = if site.per_loop { "next" } else { "enter" };
+    let (id, at) = (site.id, site.at);
+    crate::symbol::Symbol::intern(&format!(
+        "__state_{package}::{name}@{session}/{kind}/{id}/{at}"
+    ))
 }
 
 /// The reserved half of the session space for content-addressed sessions.

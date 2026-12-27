@@ -1,6 +1,9 @@
 //! Bitwise (and/or/xor) and shift ops for int, bool, and string operands.
 use super::*;
 
+/// A shift of the built-in operators, which can refuse its count.
+type IntShift = fn(&Value, &Value) -> Result<Value, RuntimeError>;
+
 impl Interpreter {
     /// Pop the two operands of an integer bitwise / shift operator. A
     /// `Failure` operand (e.g. `"A".Int` inside `$n +& ...`) throws its
@@ -61,16 +64,19 @@ impl Interpreter {
     }
 
     /// `+<` / `+>` on two plain small `Int`s, as [`Self::try_small_int_bitop`].
+    /// A refused shift declines, and the general path reports it.
     // Cost: O(s) for a result that needs a big integer, s = shift; else O(1).
     #[inline(always)]
-    fn try_small_int_shift(&mut self, name: &str, op: fn(&Value, &Value) -> Value) -> bool {
+    fn try_small_int_shift(&mut self, name: &str, op: IntShift) -> bool {
         let [.., left, right] = self.stack.as_slice() else {
             return false;
         };
         if left.as_int().is_none() || right.as_int().is_none() || self.user_infix_override(name) {
             return false;
         }
-        let result = op(left, right);
+        let Ok(result) = op(left, right) else {
+            return false;
+        };
         self.stack.truncate(self.stack.len() - 2);
         self.stack.push(result);
         true
@@ -135,7 +141,7 @@ impl Interpreter {
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+<>")? else {
             return Ok(());
         };
-        let result = crate::builtins::int_shift_left(&left, &right);
+        let result = crate::builtins::int_shift_left(&left, &right)?;
         self.stack.push(result);
         Ok(())
     }
@@ -151,7 +157,7 @@ impl Interpreter {
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+>>")? else {
             return Ok(());
         };
-        let result = crate::builtins::int_shift_right(&left, &right);
+        let result = crate::builtins::int_shift_right(&left, &right)?;
         self.stack.push(result);
         Ok(())
     }

@@ -305,6 +305,11 @@ impl RegexParser<'_> {
         // The leading identifier must start with an alphabetic char or `_`.
         match chars.peek() {
             Some(c) if c.is_alphabetic() || *c == '_' => {}
+            Some('~') if name.starts_with("~~") => {
+                return (name.len() > 2)
+                    .then(crate::regex_diagnostics::make_capture_recursion_nyi_error);
+            }
+            Some('~') => return Some(unterminated_error()),
             _ => return None,
         }
         // Consume the (possibly long) identifier: word characters plus the
@@ -323,15 +328,7 @@ impl RegexParser<'_> {
             None | Some('(') | Some('=') => None,
             Some(c) if c.is_whitespace() => None,
             Some('<' | '\u{ab}' | '[') if proto_variant => None,
-            Some(_) => {
-                let msg = "Unable to parse regex; couldn't find delimiter";
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Unterminated"), attrs);
-                let mut err = RuntimeError::new(msg);
-                err.exception = Some(Box::new(ex));
-                Some(err)
-            }
+            Some(_) => Some(unterminated_error()),
         }
     }
 
@@ -357,4 +354,18 @@ impl RegexParser<'_> {
         let ex = Value::make_instance(crate::sym!("X::SecurityPolicy::Eval"), attrs);
         RuntimeError::from_exception_value(ex)
     }
+}
+
+/// The regex stops before its end; the parser of the unit says where.
+// Cost: O(1).
+fn unterminated_error() -> RuntimeError {
+    let msg = "Unable to parse regex; couldn't find delimiter";
+    let attrs =
+        std::collections::HashMap::from([("message".to_string(), Value::str(msg.to_string()))]);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Syntax::Regex::Unterminated"),
+        attrs,
+    )));
+    err
 }

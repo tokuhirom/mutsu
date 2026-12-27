@@ -491,12 +491,7 @@ impl Interpreter {
                 .resolve()
                 .strip_prefix("infix:<")
                 .and_then(|s| s.strip_suffix('>'))
-            && inner.ends_with('=')
-            && inner.len() > 1
-            && !matches!(
-                inner,
-                "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
-            )
+            && mutsu_syntax::rakuast::function_meta::is_assignment_op(inner)
         {
             return true;
         }
@@ -539,10 +534,5 @@ fn is_assign_metaop_ref(func_value: Option<&Value>) -> bool {
     else {
         return false;
     };
-    inner.ends_with('=')
-        && inner.len() > 1
-        && !matches!(
-            inner.as_str(),
-            "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
-        )
+    mutsu_syntax::rakuast::function_meta::is_assignment_op(&inner)
 }

@@ -106,6 +106,14 @@ impl Interpreter {
                 return Ok(Some(Value::seq(seeds[..kept].to_vec())));
             }
         }
+        // No Bool lies between 0 and 1: the first step passes such an endpoint.
+        if is_bool
+            && let Some(end) = endpoint.filter(|end| end.is_numeric())
+            && end.to_f64() > 0.0
+            && end.to_f64() < 1.0
+        {
+            return Ok(Some(Value::seq(seeds.to_vec())));
+        }
         let repeats = seeds.len() > 1
             && crate::value::identity::values_identical(&seeds[seeds.len() - 2], last);
         let step = if repeats {

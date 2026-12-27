@@ -350,7 +350,7 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
         } else if i + 1 < items.len() {
             // The value keeps its container, the key is what its own holds.
             pairs.push(Value::value_pair(
-                items[i].deref_container(),
+                items[i].deref_container().deitemize_element(),
                 items[i + 1].clone(),
             ));
             i += 2;

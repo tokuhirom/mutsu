@@ -29,11 +29,11 @@ pub(super) fn grep_no_matcher_error(target: &Value, args: &[Value]) -> RuntimeEr
             _ => None,
         })
         .collect();
-    let type_name = crate::runtime::utils::value_type_name(target);
+    let type_name = crate::runtime::methods_signature_errors::invocant_type_name(target);
     let message = format!(
         "Cannot resolve caller grep({type_name}{smiley}: {}); none of these signatures matches:{}",
         named.join(", "),
-        crate::runtime::builtin_method_sigs::candidate_lines(type_name, "grep"),
+        crate::runtime::builtin_method_sigs::candidate_lines(&type_name, "grep"),
     );
     crate::runtime::Interpreter::multi_no_match_exception("grep", message)
 }
