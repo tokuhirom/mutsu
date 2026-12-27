@@ -444,6 +444,7 @@ fn my_decl_hoisting<'a>(
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
         // Valid to *read* (match captures), but not to declare.
         refuse_match_variable(rest)?;
+        super::refused_variable::refuse_error_variable(rest, scope_name)?;
         if sigil == b'$' {
             let after = &rest[1..];
             // `my $<combining mark>a` — an identifier may not open with a

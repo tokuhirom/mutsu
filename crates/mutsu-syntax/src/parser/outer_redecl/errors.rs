@@ -8,8 +8,10 @@ use crate::ast::parse_failure::RuntimeErrorCode;
 /// Turn a [`ScopeDiagnostic`] into the error rakudo raises for it.
 pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
     match diag {
-        ScopeDiagnostic::OuterRedeclaration(symbol, line) => {
-            build_outer_redeclaration_error(&symbol, line)
+        ScopeDiagnostic::OuterRedeclaration(symbol, line, at) => {
+            let mut err = build_outer_redeclaration_error(&symbol, line);
+            point_at(&mut err, at);
+            err
         }
         ScopeDiagnostic::SelfInitializer(symbol, line) => {
             build_self_initializer_error(&symbol, line)
@@ -411,7 +413,7 @@ fn build_heredoc_placeholder_error(placeholder: &str, nested: bool, line: i64) -
 /// same scope: `X::Redeclaration::Outer`.
 fn build_outer_redeclaration_error(symbol: &str, line: i64) -> ParseFailure {
     let message = format!(
-        "Lexical symbol '{sym}' is already bound to an outer symbol.  The implicit\n\
+        "Lexical symbol '{sym}' is already bound to an outer symbol. The implicit\n\
          outer binding must be rewritten as 'OUTER::<{sym}>' before you can\n\
          unambiguously declare a new '{sym}' in this scope.",
         sym = symbol

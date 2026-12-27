@@ -57,8 +57,8 @@ use sub::{
 pub use idents::declared_name_colonpairs;
 pub(super) use idents::{ends_word, keyword, parse_raku_ident};
 use idents::{
-    ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar, unnameable_variable,
-    var_name,
+    error_variable, ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar,
+    unnameable_variable, var_name,
 };
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.

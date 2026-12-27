@@ -114,6 +114,34 @@ pub(super) fn refuse_nameless_attribute(variable: &str, listed: bool) -> Result<
     ))
 }
 
+/// Refuses `my @!`, `my &!` and `my %!`, given the declared variable from its
+/// sigil on: an anonymous variable with a `!` behind it, or Perl's `%!`.
+// Cost: O(1).
+pub(super) fn refuse_error_variable(variable: &str, scope: &str) -> Result<(), PError> {
+    if crate::parser::stmt::error_variable(variable).is_none_or(|name| !name.ends_with('!')) {
+        return Ok(());
+    }
+    let (after_sigil, after) = (&variable[1..], &variable[2..]);
+    if after.starts_with('=') {
+        return Ok(());
+    }
+    if variable.starts_with('%') {
+        return Err(PError::fatal_at(
+            "X::Syntax::Perl5Var: Unsupported use of %! variable".to_string(),
+            after,
+        ));
+    }
+    let (message, at) = if scope == "our" {
+        let message = "Cannot declare an anonymous 'our' scoped variable";
+        (message, after_sigil)
+    } else if after.is_empty() {
+        ("Name must begin with alphabetic character", after_sigil)
+    } else {
+        ("Negation metaoperator not followed by valid infix", after)
+    };
+    Err(PError::comp_adhoc_at(message.to_string(), at))
+}
+
 /// Refuses `my $0`, `my @1a` and `my $<a>`, given the declared variable from
 /// its sigil on. They can be read, not declared.
 // Cost: O(n), n = length of the digits or of the quoted words.

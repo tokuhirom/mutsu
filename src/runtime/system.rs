@@ -455,7 +455,7 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
-        let takes_no_methods = ["method", "token", "rule", "regex"]
+        let takes_no_methods = ["method", "token", "rule", "regex", "$.", "@.", "%.", "&."]
             .iter()
             .any(|word| src.contains(word))
             && (self.frame_invocant().is_some() || !self.in_class_package());

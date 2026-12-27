@@ -333,7 +333,10 @@ impl Ctx {
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
                         line,
-                        None,
+                        constant
+                            .is_some()
+                            .then(|| self.end_of_statement())
+                            .flatten(),
                     ),
                 });
             }

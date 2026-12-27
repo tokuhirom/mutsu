@@ -329,6 +329,14 @@ impl Ctx {
         Some(from + u32::try_from(at).ok()?)
     }
 
+    /// Where the current statement ends.
+    // Cost: O(s), s = length of the statement.
+    pub(super) fn end_of_statement(&self) -> Option<u32> {
+        let text = crate::parser::primary::span_text::span_text(self.statement)?;
+        let text = text.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+        Some(self.statement.from + u32::try_from(text.len()).ok()?)
+    }
+
     /// Where the variable `written` last stands in the current statement
     /// before `to`, the end of the group of variables that declares it.
     // Cost: O(s), s = length of the statement.
