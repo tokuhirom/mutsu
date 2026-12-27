@@ -250,6 +250,17 @@ fn declared_list(stmt: &Stmt) -> Option<Expr> {
         None => crate::ast::temporize::variable_expr(name),
     };
     let items: Option<Vec<Expr>> = match stmt {
+        // `my ($x, ($y, $z))`: the declarations, and then the nested list. An
+        // assignment still fills the variables in order.
+        Stmt::DestructureGroup(members) => Some(
+            members
+                .iter()
+                .filter_map(|member| match member {
+                    Stmt::VarDecl { name, .. } => Some(variable(name)),
+                    _ => None,
+                })
+                .collect(),
+        ),
         Stmt::GroupDecl(members) => members
             .iter()
             .filter(|member| !matches!(member, Stmt::SetLine(..)))

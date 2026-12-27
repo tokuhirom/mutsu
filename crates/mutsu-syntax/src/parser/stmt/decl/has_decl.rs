@@ -526,6 +526,9 @@ fn attribute<'a>(
     // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
     // space after the colon, which no colonpair starts with.
     let (rest, name) = crate::parser::stmt::declared_name_colonpairs(rest, name.to_string())?;
+    if !member {
+        crate::parser::expr::precedence::term_adverb::refuse_signature(input, rest)?;
+    }
 
     // A list of attributes is a signature: `has ($.a!, $.b?)`.
     let (rest, marked_required) = match rest.as_bytes().first() {

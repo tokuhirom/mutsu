@@ -4335,7 +4335,7 @@ pub(super) fn parameter(
         ParamTarget::Anonymous(_) => ("%", ""),
         _ => split_sigil(&pd.name),
     };
-    let mut node = if pd.sigilless && pd.slurpy {
+    let mut node = if pd.sigilless && (pd.slurpy || pd.onearg) {
         let mut node = sigilless_slurpy_parameter(pd, type_setting);
         if let Some(t) = ordinary_type_constraint {
             node.fields.retain(|field| field.name != Some("type"));
@@ -4585,7 +4585,7 @@ fn sigilless_slurpy_parameter(pd: &ParamDef, type_setting: bool) -> RakuAstNode 
     if type_setting {
         fields.push(node_field(Some("type"), type_setting_any()));
     }
-    if pd.name != super::lower::ANONYMOUS_CAPTURE && pd.target != ParamTarget::Parens {
+    if super::lower::names_term(pd) {
         fields.push(node_field(
             Some("target"),
             RakuAstNode {
