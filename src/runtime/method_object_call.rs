@@ -74,6 +74,33 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        // The dispatch below counts the arguments behind the invocant.
+        let Some(behind) = self
+            .dispatch
+            .call_arg_sources
+            .as_deref()
+            .filter(|sources| !sources.natives().is_empty())
+            .map(crate::opcode::ArgSourceNames::without_invocant)
+        else {
+            return self.call_method_object_on_args(target, args);
+        };
+        let whole = self
+            .dispatch
+            .call_arg_sources
+            .replace(std::sync::Arc::new(behind));
+        let result = self.call_method_object_on_args(target, args);
+        self.dispatch.call_arg_sources = whole;
+        result
+    }
+
+    /// [`Self::call_method_object_on_value`] with the argument sources of the
+    /// call counted from behind the invocant.
+    // Cost: as `call_method_object_instance`.
+    fn call_method_object_on_args(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
             if let ValueView::Instance {
                     class_name,
                     attributes,
