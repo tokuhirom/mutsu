@@ -70,21 +70,40 @@ pub(in crate::parser) fn refuse_on_non_operator(
 /// of the declared operator. `is equiv(&f)` stands until the operator is used.
 // Cost: O(|target| + s), s = enclosing parser scopes.
 pub(super) fn refuse_target_without_level(traits: &SubTraits, at: &str) -> Result<(), PError> {
-    use crate::parser::stmt::simple::{is_known_call, is_user_declared_sub};
     let Some((relation, target)) = &traits.precedence_trait else {
         return Ok(());
     };
     let Some(name) = target.strip_prefix('&') else {
         return Ok(());
     };
-    if relation == "equiv"
-        || names_an_operator(name)
-        || !(is_user_declared_sub(name) || is_known_call(name))
-    {
+    if relation == "equiv" || !is_plain_routine(name) {
         return Ok(());
     }
     Err(PError::comp_adhoc_at(
         format!("No precedence found to be {relation} for"),
         at,
     ))
+}
+
+/// Whether `name` is a routine in scope that is no operator.
+// Cost: O(n + s), n = length of the name, s = enclosing parser scopes.
+fn is_plain_routine(name: &str) -> bool {
+    use crate::parser::stmt::simple::{is_known_call, is_user_declared_sub};
+    !names_an_operator(name)
+        && (is_user_declared_sub(name)
+            || is_known_call(name)
+            || crate::builtin_functions::is_builtin_function(name))
+}
+
+/// Whether the infix `name` is declared `is equiv(&f)` of a routine that is no
+/// operator: it has no level then, which is an error where it is used.
+// Cost: as `is_plain_routine`.
+pub(super) fn has_no_level(name: &str, traits: &SubTraits) -> bool {
+    name.starts_with("infix:")
+        && traits
+            .precedence_trait
+            .as_ref()
+            .is_some_and(|(relation, target)| {
+                relation == "equiv" && target.strip_prefix('&').is_some_and(is_plain_routine)
+            })
 }
