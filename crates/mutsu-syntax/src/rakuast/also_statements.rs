@@ -67,18 +67,21 @@ pub(super) fn says(body: &[Stmt], wanted: &str) -> bool {
         .any(|item| matches!(item, RoutineTrait::Is { name, .. } if name == wanted))
 }
 
-/// The `Statement::Also` with `traits` of a routine's body.
+/// The `Statement::Also` of a routine's body whose place the trait record `stmt`
+/// marks; `None` for the record that opens the body.
 // Cost: O(t + a), t = traits, a = size of their arguments.
 pub(super) fn in_routine(
     names: &NameScope,
-    traits: &[RoutineTrait],
-) -> Result<RakuAstNode, ParseFailure> {
+    stmt: &Stmt,
+) -> Result<Option<RakuAstNode>, ParseFailure> {
+    let Some(traits) = crate::ast::routine_trait::also_at(stmt) else {
+        return Ok(None);
+    };
     let nodes = traits.iter().map(|item| {
         super::routine_source::trait_node(names, item).map(|node| Item::rakuast(Box::new(node)))
     });
-    Ok(super::role::also_is_statement(
-        nodes.collect::<Result<_, _>>()?,
-    ))
+    let nodes = nodes.collect::<Result<_, _>>()?;
+    Ok(Some(super::role::also_is_statement(nodes)))
 }
 
 // Cost: O(a), a = size of the trait.

@@ -99,11 +99,8 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // The `use trace` hook is bookkeeping too: rakudo models the trace as a
         // flag on the traced statement, not as a statement of its own.
         Stmt::SetLine(..) | Stmt::Trace { .. } => Ok(None),
-        // The written traits are rendered by the routine they open, an `also`
-        // statement where it stands.
-        Stmt::Ast(_) if stmt.is_routine_traits() => crate::ast::routine_trait::also_at(stmt)
-            .map(|traits| super::also_statements::in_routine(names, traits))
-            .transpose(),
+        // The written traits are rendered by the routine they open.
+        Stmt::Ast(_) if stmt.is_routine_traits() => super::also_statements::in_routine(names, stmt),
         // A construct the parser built in its RakuAST shape (ADR-10723
         // Stage 2): rendered, not reconstructed.
         Stmt::Ast(node) => super::parsed_view::parsed_node(names, node).map(Some),
