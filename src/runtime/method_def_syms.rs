@@ -60,6 +60,39 @@ pub(crate) struct MethodDefSyms {
     pub(crate) fast_param_env: OnceLock<(usize, Box<[bool]>)>,
     /// Memo of [`super::MethodDef::param_readonly_marks`].
     param_readonly_marks: OnceLock<Box<[ParamReadonlyMark]>>,
+    called_by_core: bool,
+}
+
+impl MethodDefSyms {
+    /// The empty memos of a method declared as `name`.
+    // Cost: O(1).
+    pub(crate) fn of_method(name: &str) -> Self {
+        Self {
+            called_by_core: matches!(
+                name,
+                "AT-POS"
+                    | "AT-KEY"
+                    | "EXISTS-POS"
+                    | "EXISTS-KEY"
+                    | "DELETE-POS"
+                    | "DELETE-KEY"
+                    | "ASSIGN-POS"
+                    | "ASSIGN-KEY"
+                    | "BIND-POS"
+                    | "BIND-KEY"
+                    | "FALLBACK"
+            ),
+            ..Self::default()
+        }
+    }
+
+    /// Whether the method is one a subscript or a failed lookup calls. Such a
+    /// call does not tell which of its arguments are native values, so a
+    /// native parameter takes a boxed one.
+    // Cost: O(1).
+    pub(crate) fn is_called_by_core(&self) -> bool {
+        self.called_by_core
+    }
 }
 
 /// What the fast binder's readonly marking does with one parameter

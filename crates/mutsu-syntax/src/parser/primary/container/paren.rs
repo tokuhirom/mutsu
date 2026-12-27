@@ -26,6 +26,24 @@ pub(in crate::parser) fn adverb_not_allowed_error(spelled: &str) -> PError {
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
+/// Refuse an adverb behind `term`, which takes none (`::?CLASS:D`); `rest`
+/// follows the term. The error is reported behind the adverb.
+// Cost: O(n), n = length of the adverb.
+pub(in crate::parser) fn refuse_adverb_of_term(term: &str, rest: &str) -> Result<(), PError> {
+    let Ok((after, _)) = ws(rest) else {
+        return Ok(());
+    };
+    if rest[..rest.len() - after.len()].contains('\n') || !looks_like_colonpair_start(after) {
+        return Ok(());
+    }
+    let Ok((end, _)) = crate::parser::primary::misc::colonpair_expr(after) else {
+        return Ok(());
+    };
+    let mut error = adverb_not_allowed_error(term);
+    error.remaining_len = Some(end.len());
+    Err(error)
+}
+
 use super::meta_ops::{starts_with_sequence_op, try_inline_modifier, try_parse_sequence_in_paren};
 use crate::rakuast::list_infix::{
     finalize_paren_list, maybe_curry_xz_metaop, normalize_chained_zip_meta,
