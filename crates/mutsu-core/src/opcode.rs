@@ -2506,6 +2506,13 @@ pub enum OpCode {
     /// constant-pool index of the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     PublicRwAttrContainerRef(u32),
+    /// `for $.w { $_ = 3 }`: replaces the item `$.w` on top of the stack by
+    /// the loop's source, a List of that one item. The item is the attribute's
+    /// container when `w` is a public `is rw` one, a container of its own for
+    /// another value, and a value nothing can store into when it can be
+    /// iterated, as `$(self.w)` is. Operand: the bare attribute name.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    ForAccessorItem(u32),
     /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
     /// replaces the assigned value below it with the attribute's cell when `w`
     /// is a generated `is rw` accessor. The method is not called again, so the

@@ -5341,8 +5341,24 @@ impl Compiler {
     /// `$name`, or a later `my $name` -- and bound its unset value:
     /// `for %h.kv -> $name, $v { C.new(:value($name)) }` built `C` with
     /// `Any` (Alma).
-    // Cost: O(1) -- one `local_map` probe.
+    ///
+    /// `$OUR::x` is the package variable it stands for here (`$GLOBAL::x`,
+    /// `$P::x`): a routine that stores through the tag runs in a package of
+    /// its own (#24833).
+    // Cost: O(1) -- one `local_map` probe; O(n) for an `OUR::` name of length n.
     pub(super) fn slot_spelling<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        let sigil = usize::from(name.starts_with(['@', '%']));
+        if let Some(rest) = name[sigil..].strip_prefix("OUR::")
+            && !rest.is_empty()
+        {
+            let package = self.runtime_current_package();
+            // `$OUR::P::x` of a file is `$P::x`.
+            let package = match package == "GLOBAL" && rest.contains("::") {
+                true => String::new(),
+                false => format!("{package}::"),
+            };
+            return std::borrow::Cow::Owned(format!("{}{package}{rest}", &name[..sigil]));
+        }
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name

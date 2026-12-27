@@ -1247,7 +1247,7 @@ impl Interpreter {
                 // own STORE, and a cell bound *around* one would take a plain write
                 // instead of calling it (`t/proxy-list-transparency.t`).
                 let promoted = if element_alias.is_active() && !item.is_proxy_value() {
-                    self.for_element_alias(&element_alias, idx)
+                    self.for_element_alias(code, &element_alias, idx)
                 } else {
                     None
                 };
