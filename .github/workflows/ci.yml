@@ -567,7 +567,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The time depends on the runner the job lands on: on 2026-12-27 green runs
+    # took 14 to 29 minutes, and some were cut off at the old limit of 30 with
+    # every finished step green. The median also grows (16 minutes on 12-14, 21
+    # on 12-27: the release build and `prove t/`), so when runs come near 40,
+    # shorten the job instead of raising this again.
+    timeout-minutes: 40
     env:
       # Absolute, so every mutsu in the process tree reports to the one place
       # the crash-report step collects. See the note on that step below.
