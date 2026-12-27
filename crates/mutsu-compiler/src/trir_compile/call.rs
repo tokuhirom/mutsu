@@ -65,6 +65,12 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} compiles against the calling frame"));
             return None;
         }
+        // `undefine` and `VAR` are compiled by name against the container of
+        // their operand; the routine called here would get its value (#25198).
+        if matches!(name, "undefine" | "VAR") {
+            self.note_decline(|| format!("{name} works on its operand's container"));
+            return None;
+        }
         if self.declines_returning_redispatch(name) {
             return None;
         }
