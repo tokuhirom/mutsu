@@ -150,13 +150,11 @@ fn parse_parenthesized_metaassign_chain_as_lvalue_expression() {
         panic!("expected a conditional, got {expanded:?}");
     };
     for branch in [*then_expr, *else_expr] {
-        match branch {
-            Expr::AssignExpr { name, expr, .. } => {
-                assert_eq!(name, "@a");
-                assert!(matches!(*expr, Expr::Binary { .. }));
-            }
-            other => panic!("expected nested AssignExpr, got {other:?}"),
-        }
+        assert!(
+            matches!(&branch, Expr::AssignExpr { name, expr, .. }
+                if name == "@a" && matches!(**expr, Expr::Binary { .. })),
+            "expected nested AssignExpr, got {branch:?}"
+        );
     }
 }
 
