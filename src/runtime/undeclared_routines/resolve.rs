@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use super::names::{is_known_operator, operator_parts};
 use super::scan::Scan;
 
 impl Scan<'_> {
@@ -22,9 +23,14 @@ impl Scan<'_> {
             let declared_somewhere = self.declared.contains(&name)
                 || self.body_routines.contains(&name)
                 || self.frames.iter().any(|f| f.routines.contains(&name));
-            if !declared_somewhere {
+            if declared_somewhere {
+                continue;
+            }
+            if operator_parts(&name).is_none() {
                 self.line = line;
                 self.record_call(&name);
+            } else if !is_known_operator(&name) {
+                self.calls.push((name, line));
             }
         }
         self.line = saved_line;

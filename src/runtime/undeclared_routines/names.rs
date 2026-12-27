@@ -14,6 +14,51 @@ pub(super) fn term_name(bare: &str) -> Option<&str> {
         .and_then(|s| s.strip_suffix('>'))
 }
 
+/// The category and the symbol of an operator's name (`infix:<foo>`).
+// Cost: O(1), the categories are fixed.
+pub(super) fn operator_parts(name: &str) -> Option<(&str, &str)> {
+    [
+        "infix",
+        "prefix",
+        "postfix",
+        "circumfix",
+        "postcircumfix",
+        "term",
+        "trait_mod",
+    ]
+        .into_iter()
+        .find_map(|category| {
+            let symbol = name
+                .strip_prefix(category)?
+                .strip_prefix(":<")?
+                .strip_suffix('>')?;
+            Some((category, symbol))
+        })
+}
+
+/// Whether the unit's own declarations are not needed to explain `&name` for
+/// the operator `name`: rakudo's setting has it, or it is spelled as a meta
+/// operator, whose base may be any operator in scope (`&infix:<R->`,
+/// `&infix:<Zfoo>`, `&prefix:<[+]>`).
+// Cost: O(log n + l), n = the setting's routines, l = length of the name.
+pub(super) fn is_known_operator(name: &str) -> bool {
+    use crate::runtime::setting_routine_names::is_setting_routine;
+    let Some((category, symbol)) = operator_parts(name) else {
+        return false;
+    };
+    if is_setting_routine(name) || is_setting_routine(&format!("{category}:«{symbol}»")) {
+        return true;
+    }
+    let hyper = ['«', '»'].iter().any(|mark| symbol.contains(*mark))
+        || symbol.contains("<<")
+        || symbol.contains(">>");
+    let meta_infix = category == "infix"
+        && symbol.chars().nth(1).is_some()
+        && (symbol.starts_with(['R', 'X', 'Z', 'S', '!']) || symbol.ends_with('='))
+        && !matches!(symbol, ":=" | "::=" | ".=");
+    hyper || meta_infix || symbol.starts_with('[') && category != "circumfix"
+}
+
 /// Whether a declared variable name is a sigilless term (`my \x`, `constant x`).
 pub(super) fn is_term_decl(name: &str) -> bool {
     let bare = name.strip_prefix('\\').unwrap_or(name);
