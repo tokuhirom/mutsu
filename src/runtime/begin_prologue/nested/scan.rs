@@ -111,13 +111,17 @@ impl Scan {
                 self.callees.insert(name);
             }
             // A user variable trait calls the `trait_mod:<is>` routines in
-            // scope (`Stmt::VarTrait`'s application, #20166).
+            // scope (`Stmt::VarTrait`'s application, #20166), a `does TYPE`
+            // the `trait_mod:<does>` ones.
             if let crate::opcode::OpCode::ApplyVarTrait { trait_name_idx, .. } = op
-                && const_str(*trait_name_idx)
-                    .is_some_and(|name| crate::var_trait_lift::is_user_trait(&name))
+                && let Some(name) = const_str(*trait_name_idx)
+                && crate::var_trait_lift::is_user_trait(&name)
             {
-                self.callees.insert(crate::sym!("trait_mod:<is>"));
-                self.callees.insert(crate::sym!("trait_mod:<does>"));
+                self.callees
+                    .insert(match crate::ast::routine_trait::does_type(&name) {
+                        Some(_) => crate::sym!("trait_mod:<does>"),
+                        None => crate::sym!("trait_mod:<is>"),
+                    });
             }
             // A word operator (`1 plus 2`) calls its `infix:<...>` routine,
             // which the op names without the category.
