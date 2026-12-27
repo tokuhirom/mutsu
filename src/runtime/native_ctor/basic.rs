@@ -19,6 +19,7 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        args.retain(|arg| !arg.is_string_pair_value());
         // `Num.new(\value)` stores `value.Num`.
         if let Some(arg) = args.first_mut()
             && crate::runtime::to_float_value(arg).is_none()

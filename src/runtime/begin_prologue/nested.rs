@@ -65,11 +65,13 @@
 //!   value the parse did not compute.
 
 mod body_imports;
+mod body_values;
 mod cell_ast;
 mod closed;
 mod string_eval;
 mod code_uses;
 pub(super) use cell_ast::slot_read;
+pub(super) use phasers::has_begin_value;
 mod decl_regex;
 mod decls;
 mod default_argument;
@@ -238,6 +240,9 @@ struct Frame {
     member_names: Option<HashSet<String>>,
     /// The scope is the body of a role, with the names of its type parameters.
     role: Option<Vec<String>>,
+    /// The scope is the body of a type of the unit's level that may have user
+    /// traits, which run before a `BEGIN` of the body does (#23411).
+    traited: bool,
     /// The type of the code object whose body the scope is (`Sub`, `Method`,
     /// ...), as `Variable.block.^name` reports it; empty for a plain block.
     owner: &'static str,
@@ -593,7 +598,10 @@ impl Walker<'_> {
             // A BEGIN written in a routine of a package re-enters the package,
             // so it runs once the package is declared: it follows the
             // declaration in the prologue (#10328).
-            let in_package = self.innermost_package_frame().is_some();
+            // So does one in a routine of a role with user traits.
+            let after_traits = matches!(self.frames.as_slice(), [role, ..] if role.traited);
+            self.lifted.needs_prologue |= after_traits;
+            let in_package = after_traits || self.innermost_package_frame().is_some();
             let mut body = self.run_in_packages(inner);
             if !self.lifting_declaration {
                 body.splice(0..0, self.line.clone());

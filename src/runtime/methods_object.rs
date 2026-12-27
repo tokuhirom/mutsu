@@ -148,11 +148,11 @@ impl Interpreter {
             // then runs the BUILD and TWEAK phases via the shared
             // `run_build_phase` / `run_tweak_phase` helpers (same ordering /
             // dispatch / `fail` semantics as the full constructor). A custom
-            // `BUILDALL` (replaces the whole build plan) or custom `new` still
+            // `POPULATE` (replaces the whole build plan) or custom `new` still
             // fall through. A class with an unprovided `is required` or unset
             // class-typed attribute also falls through at build time (it may be
             // set by BUILD, which the conservative native path does not assume).
-            let simple = registry.user_method_overloads(&cls, "BUILDALL").is_none()
+            let simple = registry.user_method_overloads(&cls, "POPULATE").is_none()
                 && (allow_user_new
                     || (registry.user_method_overloads(&cls, "new").is_none()
                         // A `proto method new` owns the dispatch, body or not.
@@ -353,7 +353,7 @@ impl Interpreter {
             has_custom_bless,
             has_container_defaults,
             attrs_fully_known,
-            user_buildall,
+            user_populate,
         ) = if registered {
             let class_attrs = std::sync::Arc::new(self.types.collect_class_attributes(cn_resolved));
             let collected = self.collect_attribute_type_constraints(cn_resolved);
@@ -395,21 +395,7 @@ impl Interpreter {
                 });
             }
             let has_custom_bless = self.has_user_method(cn_resolved, "bless");
-            // Same MRO probe `run_user_buildall_hook` ran per construction.
-            let user_buildall = {
-                let registry = self.types.registry();
-                let declares = |m: &str| {
-                    mro.iter()
-                        .any(|cls| registry.user_method_overloads(cls, m).is_some())
-                };
-                if declares("BUILDALL") {
-                    Some("BUILDALL")
-                } else if declares("POPULATE") {
-                    Some("POPULATE")
-                } else {
-                    None
-                }
-            };
+            let user_populate = self.types.registry().builds_through_user_populate(&mro);
             // See `NativeCtorPlan::attrs_fully_known`. Roles are flattened into
             // `ClassDef::attributes` at composition time, so only the MRO's
             // classes need to be registered for the attribute set to be complete.
@@ -476,7 +462,7 @@ impl Interpreter {
                 has_custom_bless,
                 has_container_defaults,
                 attrs_fully_known,
-                user_buildall,
+                user_populate,
             )
         } else {
             (
@@ -488,7 +474,7 @@ impl Interpreter {
                 false,
                 false,
                 false,
-                None,
+                false,
             )
         };
         let attr_syms = std::sync::Arc::new(
@@ -740,7 +726,7 @@ impl Interpreter {
             tweak_steps,
             early_tweaks,
             probe_skeleton,
-            user_buildall,
+            user_populate,
             create_slots,
             layout,
             ctor_kernels: Default::default(),

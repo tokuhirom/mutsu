@@ -245,9 +245,6 @@ fn atanh(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 fn inverse_hyperbolic_reciprocal(method: &str, target: &Value) -> Result<Value, RuntimeError> {
     Ok(match operand(target) {
         Operand::Real(x) => crate::builtins::math_prim::inverse_hyperbolic_reciprocal(method, x),
-        Operand::Complex(re, im) if re == 0.0 && im == 0.0 => {
-            crate::builtins::math_prim::reciprocal_divide_by_zero_failure()
-        }
         Operand::Complex(re, im) => {
             let (result_re, result_im) = complex_trig(method, re, im);
             Value::complex(result_re, result_im)
@@ -419,10 +416,9 @@ fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 fn cis(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(match operand(target) {
         Operand::Real(x) => Value::complex(x.cos(), x.sin()),
-        // cis(a+bi) = e^(i*(a+bi)) = e^(-b) * (cos(a) + i*sin(a))
         Operand::Complex(re, im) => {
-            let scale = (-im).exp();
-            Value::complex(scale * re.cos(), scale * re.sin())
+            let (re, im) = complex_trig("cis", re, im);
+            Value::complex(re, im)
         }
         Operand::Failure(failure) => return Err(thrown(failure)),
     })

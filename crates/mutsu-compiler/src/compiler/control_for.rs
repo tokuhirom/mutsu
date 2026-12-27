@@ -255,8 +255,18 @@ impl Compiler {
     }
 
     /// [`Self::compile_for_construct`] with the block's parameters known.
-    // Cost: that of the body.
+    // Cost: that of the body, twice where `for_own_map` applies.
     fn compile_for_parts(&mut self, parts: ForParts<'_>) {
+        if self.loop_may_call_own_map(&parts) {
+            self.compile_for_or_own_map(parts, Self::compile_for_loop);
+        } else {
+            self.compile_for_loop(parts);
+        }
+    }
+
+    /// [`Self::compile_for_parts`] as a loop of this frame.
+    // Cost: that of the body.
+    pub(super) fn compile_for_loop(&mut self, parts: ForParts<'_>) {
         let rewritten;
         let parts = if parts.is_statement_modifier
             && let Some(body) = self.hoist_feed_body(parts.body)

@@ -186,7 +186,19 @@ impl Interpreter {
                 })
             }
             ProcAsyncOp::Started => Ok(attributes.get("started").cloned().unwrap_or(Value::FALSE)),
-            ProcAsyncOp::W => Ok(attributes.get("w").cloned().unwrap_or(Value::FALSE)),
+            // `Any` unless `:w` was passed.
+            ProcAsyncOp::W => Ok(attributes
+                .get("w")
+                .cloned()
+                .unwrap_or_else(|| Value::package(crate::sym!("Any")))),
+            ProcAsyncOp::Arg0 => match attributes.get("arg0") {
+                Some(name) => Ok(name.clone()),
+                None => self.native_proc_async_read(attributes, ProcAsyncOp::Path),
+            },
+            ProcAsyncOp::WinVerbatimArgs => Ok(attributes
+                .get("win-verbatim-args")
+                .cloned()
+                .unwrap_or(Value::FALSE)),
             ProcAsyncOp::Pid => {
                 if let Some(ValueView::Int(pid)) = attributes.get("pid").map(Value::view) {
                     let promise = SharedPromise::new();

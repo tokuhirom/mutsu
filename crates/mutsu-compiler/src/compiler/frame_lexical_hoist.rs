@@ -107,12 +107,13 @@ impl Compiler {
     /// Take out the hoisted registration of every routine in `lexicals`, the
     /// frame lexicals of `body`, that nothing can call before its declaration.
     // Cost: O(n * r + o), n = size of `body`'s AST, r = its routines, o = the
-    // chunk's ops.
+    // chunk's ops and declarations.
     pub(super) fn drop_unused_routine_hoists(&mut self, body: &[Stmt], lexicals: &HashSet<Symbol>) {
         let unused = unused_before_declaration(body, lexicals);
         if unused.is_empty() {
             return;
         }
+        let mut dropped: HashSet<(Symbol, Option<u64>)> = HashSet::new();
         for at in 0..self.code.ops.len() {
             let OpCode::RegisterDecl(idx) = self.code.ops[at] else {
                 continue;
@@ -137,7 +138,16 @@ impl Compiler {
                     .is_some_and(|name| declared.contains(name.as_str()))
             });
             if settled {
+                dropped.insert((plan.name, plan.fingerprint));
                 self.code.ops[at] = OpCode::Jump(at as i32 + 1);
+            }
+        }
+        // Nothing registers these at the entry of the body any more: the
+        // declaration in its place makes the clone of each run.
+        for plan in &mut self.code.sub_decl_plans {
+            let twin = plan.pass.hoisted_twin.or(plan.fingerprint);
+            if plan.pass.entered && dropped.contains(&(plan.name, twin)) {
+                plan.pass.entered = false;
             }
         }
     }

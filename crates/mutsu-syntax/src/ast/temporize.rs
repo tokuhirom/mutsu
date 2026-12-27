@@ -264,6 +264,27 @@ fn subscripted_root(operand: &Expr) -> Option<&Expr> {
     holds_elements.then_some(root)
 }
 
+/// `@a[$i;$j]` as `@a[$i][$j]`, whose last step the save addresses; any other
+/// operand as it is. (`%h{$a;$b}` answers a list, which is no container.)
+// Cost: O(d), d = dimensions.
+fn dimensions_as_steps(operand: Expr) -> Expr {
+    match operand {
+        Expr::MultiDimIndex {
+            target,
+            dimensions,
+            is_positional: true,
+        } => dimensions
+            .into_iter()
+            .fold(*target, |target, index| Expr::Index {
+                target: Box::new(target),
+                index: Box::new(index),
+                is_positional: true,
+                spelling: Default::default(),
+            }),
+        other => other,
+    }
+}
+
 /// `element` with its root ([`subscripted_root`]) bound to a temporary: the
 /// binding, and the element of the temporary.
 // Cost: O(d), d = subscript and paren depth.
@@ -303,6 +324,7 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
     };
     let (stmt, name, index) = match target {
         Target::Operand(operand) => {
+            let operand = dimensions_as_steps(operand);
             let Some(root) = subscripted_root(&operand) else {
                 return Some(expand_operand(operand, is_temp, assigned));
             };

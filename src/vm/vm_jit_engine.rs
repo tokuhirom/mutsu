@@ -89,7 +89,10 @@ pub(super) fn with_tier<R>(tier: Tier, f: impl FnOnce(&mut Engine) -> Option<R>)
     if guard.is_none() {
         *guard = Some(new_engine(tier)?);
     }
-    f(guard.as_mut()?)
+    let result = f(guard.as_mut()?);
+    drop(guard);
+    mutsu_core::long_run::note_slow_step();
+    result
 }
 
 fn new_engine(tier: Tier) -> Option<Engine> {

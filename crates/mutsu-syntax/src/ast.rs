@@ -1555,6 +1555,10 @@ pub struct DeclPass {
     /// it may shadow an outer `&name` binding instead of redeclaring it
     /// (#13855).
     pub nested_scope: bool,
+    /// The scope's entry registered this same declaration already
+    /// (`hoist_sub_decls`): the declaration in its place is that routine, not
+    /// a new clone of it.
+    pub entered: bool,
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub declarator: RoutineDeclarator,
@@ -4346,6 +4350,7 @@ pub mod react_close;
 pub mod repr_name;
 pub mod role_our_scope;
 pub mod routine_trait;
+pub mod scope_labels;
 pub mod shaped_decl;
 pub mod sigilless_decl;
 pub mod signature_bind;

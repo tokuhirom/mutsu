@@ -825,6 +825,13 @@ impl Interpreter {
                 self.written_param_constraint(pd, constraint)
                     .unwrap_or_else(|| self.resolved_type_capture_name(constraint))
             });
+            // A native parameter takes the native value an object boxes.
+            if !pd.name.starts_with(['@', '%', '&'])
+                && let Some(held) =
+                    self.types.native_value_in_object(&resolved_constraint, &value)
+            {
+                value = held;
+            }
             // For &-sigil parameters, the type constraint specifies the
             // callable's return type, not the type of the value itself.
             // e.g. `Callable &x` means Callable[Callable], `Int &x` means Callable[Int].

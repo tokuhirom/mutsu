@@ -38,6 +38,11 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
+        // A name the built-in method does not bind goes to its `*%_`. Asked
+        // here for the steps below, which count the arguments.
+        if let Some(bound) = self.without_swallowed_nameds(target, method_sym.as_str(), args) {
+            return self.try_native_method(target, method_sym, &bound);
+        }
         // A role mixed into a number may declare the `Str` that its text
         // methods read (#24805).
         if target.is_mixin_value()

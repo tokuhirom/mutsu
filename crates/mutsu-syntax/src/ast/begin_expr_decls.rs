@@ -93,7 +93,7 @@ fn plain_scalar_decl(decl: &Stmt) -> bool {
 /// Whether `expr` starts a scope of its own: what it declares is not the
 /// unit's.
 // Cost: O(1).
-fn own_scope(expr: &Expr) -> bool {
+pub fn own_scope(expr: &Expr) -> bool {
     matches!(
         expr,
         Expr::Block(_)

@@ -126,6 +126,14 @@ impl Interpreter {
 
 }
 
+/// Whether the live per-tap recipe `supply` ultimately taps the output of a
+/// `Proc::Async`, which it must do before the process starts.
+// Cost: O(d), d = stages in the recipe.
+pub(crate) fn recipe_reads_proc(supply: &Value) -> bool {
+    live_recipe_root(supply)
+        .is_some_and(|root| crate::runtime::Interpreter::is_proc_stream(&root))
+}
+
 /// The attributes of the source a live per-tap recipe ultimately taps.
 // Cost: O(d), d = stages in the recipe.
 fn live_recipe_root(supply: &Value) -> Option<crate::value::AttrMap> {
@@ -189,8 +197,8 @@ pub(crate) fn sole_supply(args: &[Value]) -> Option<Value> {
 /// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
 /// named `:with` / `:initial` in `args`, as a per-tap recipe
 /// (ADR-18443), when a source is live, a recipe or, for `merge`, on demand, and none is backed by a
-/// native event channel (those keep their pump). `None` otherwise, and
-/// for anything but Supply instances, which the eager paths report.
+/// native event channel (those keep their pump), but for the output of a
+/// `Proc::Async`. `None` otherwise, and for anything but Supply instances, which the eager paths report.
 // Cost: O(n), n = the arguments.
 pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
     let mut flat = Vec::with_capacity(args.len());
@@ -221,7 +229,10 @@ pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
             return None;
         };
         let attrs = attributes.as_map();
-        if crate::runtime::Interpreter::is_channel_backed_source(&attrs) || attrs.contains_key("supply_id") {
+        if !crate::runtime::Interpreter::is_proc_stream(&attrs)
+            && (crate::runtime::Interpreter::is_channel_backed_source(&attrs)
+                || attrs.contains_key("supply_id"))
+        {
             return None;
         }
         any_live |= crate::runtime::Interpreter::stage_is_live_recipe(&attrs);

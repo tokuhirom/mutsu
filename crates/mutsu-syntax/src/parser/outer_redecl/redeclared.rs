@@ -258,6 +258,10 @@ impl Ctx {
         {
             return Redeclares::No;
         }
+        // The name of a label (`ast::scope_labels`), which its statement takes.
+        if marks.sigilless_decl && !marks.declared_at.is_some() && matches!(expr, Expr::Host(_)) {
+            return Redeclares::No;
+        }
         let sigilless = marks.term != TermMark::No
             || marks.sigilless_decl
             || *constant == Some(ConstantSigil::Term);
@@ -309,7 +313,9 @@ impl Ctx {
         if let Some(term) = symbol.strip_prefix('\\')
             && written
             && !generated
-            && self.has_fixed_name(term, !*is_our || constant.is_some())
+            && (self.has_fixed_name(term, !*is_our || constant.is_some())
+                || (!*is_our || constant.is_some())
+                    && (self.has_package(term) || self.imported_name(term).is_some()))
         {
             self.refuse_term_and_type(term);
         }
@@ -318,6 +324,12 @@ impl Ctx {
             && constant.is_none()
         {
             self.note_package_term(term);
+        }
+        if let Some(term) = symbol.strip_prefix('\\')
+            && constant.is_some()
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.constant_terms.insert(term.to_string());
         }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));

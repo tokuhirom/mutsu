@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::{Comment, Site, SiteIdent, Table};
-use crate::decl_doc::{DeclDoc, DocComment, DocDeclKind};
+use crate::decl_doc::{DeclDoc, DocComment, DocDeclKind, DocParam};
 
 /// The innermost site of `sites` enclosing offset `at` that `pick` accepts.
 fn enclosing(
@@ -71,7 +71,7 @@ fn declared_at(start: usize, site: &Site, at: usize) -> usize {
         SiteIdent::Attr { initialized, .. } | SiteIdent::Variable { initialized, .. } => {
             !initialized
         }
-        SiteIdent::Param { .. } => false,
+        SiteIdent::Param(_) => false,
         SiteIdent::Package { .. }
         | SiteIdent::Routine { .. }
         | SiteIdent::GrammarRule { .. }
@@ -83,6 +83,17 @@ fn declared_at(start: usize, site: &Site, at: usize) -> usize {
 
 fn is_block(site: &Site) -> bool {
     matches!(site.ident, SiteIdent::Anon { block: true, .. })
+}
+
+/// The routine or block the parameter at `at` belongs to.
+// Cost: O(s), s = declarations before the parameter.
+fn owner_of_params(sites: &BTreeMap<usize, Site>, at: usize) -> Option<(usize, &Site)> {
+    enclosing(sites, at, |ident| {
+        matches!(
+            ident,
+            SiteIdent::Routine { .. } | SiteIdent::Anon { .. } | SiteIdent::GrammarRule { .. }
+        )
+    })
 }
 
 /// The block declared last before `at` that a `#=` starting on `line` there is
@@ -138,6 +149,13 @@ fn trailing_owner(
         return Some(block);
     }
     let (owner, site) = around?;
+    // One in the sub-signature of a routine's parameter documents the routine.
+    if matches!(&site.ident, SiteIdent::Param(param) if param.nested)
+        && let Some((routine, _)) =
+            owner_of_params(&t.sites, *owner).filter(|(_, owner)| !is_block(owner))
+    {
+        return Some(routine);
+    }
     if let Some(base) = site.lines.base_line(at) {
         let anchor = last_line.get(owner).map_or(base, |&l| l.max(base));
         if comment.line > anchor + 1 {
@@ -404,10 +422,16 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 entry.wherefore_name = entry.key.clone();
                 entry.kind = DocDeclKind::Attr;
             }
-            SiteIdent::Param { sigiled } => {
-                let owner = enclosing(sites, s, |i| {
-                    matches!(i, SiteIdent::Routine { .. } | SiteIdent::Anon { .. })
-                });
+            SiteIdent::Param(param) => {
+                let sigiled = &param.sigiled;
+                let owner = owner_of_params(sites, s).filter(|_| !param.declared);
+                entry.start = param.start;
+                entry.param = Some(Box::new(DocParam {
+                    def: param.def.clone(),
+                    in_block: owner.is_none_or(|(_, site)| {
+                        is_block(site) || matches!(site.ident, SiteIdent::GrammarRule { .. })
+                    }),
+                }));
                 entry.key = match owner.map(|(o, site)| (o, &site.ident)) {
                     Some((
                         o,
@@ -421,6 +445,10 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                         entry.line = *line;
                         format!("{}::{sigiled}", routine_key(o, name, *callable))
                     }
+                    Some((o, SiteIdent::GrammarRule { name, line })) => {
+                        entry.line = *line;
+                        format!("{}::{sigiled}", member_key(o, name))
+                    }
                     Some((o, _)) => {
                         entry.line = sites
                             .get(&o)
@@ -432,6 +460,8 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 };
                 entry.wherefore_name = sigiled.clone();
                 entry.kind = DocDeclKind::Param;
+                // A variable of a list has its value's `.WHY`, not this one.
+                entry.is_anonymous = param.declared;
             }
             SiteIdent::Variable { .. } => {
                 entry.kind = DocDeclKind::Variable;

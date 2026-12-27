@@ -641,7 +641,7 @@ fn unlabel(mut stmt: &mut Stmt) -> &mut Stmt {
 /// and bound the variables it reached to their static containers
 /// (`run_unit_begin_value`).
 // Cost: O(s), s = statements of `body`.
-fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
+pub(super) fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
     let (Stmt::Expr(tail @ (Expr::Literal(_) | Expr::Host(_))), binds) = body.split_last()? else {
         return None;
     };

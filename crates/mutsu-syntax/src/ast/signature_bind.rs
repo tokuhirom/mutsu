@@ -20,7 +20,7 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
     let names: Vec<String> = params
         .iter()
         .filter(|param| !param.sigiled_name.is_empty())
-        .map(bind_var_name)
+        .map(bound_key)
         .collect();
     let (mut statements, bound_name) = bind_to_temporary(signature, &names, rhs);
     for param in params {
@@ -38,12 +38,13 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
         } else {
             None
         };
-        let value = static_source.unwrap_or_else(|| bound_value(&bound_name, &name));
+        let value = static_source.unwrap_or_else(|| bound_value(&bound_name, &bound_key(&param)));
         statements.push(Stmt::Assign {
             name,
             expr: value,
             op: AssignOp::Bind,
-            target_is_sigilless: false,
+            // `\a` binds the term `a`.
+            target_is_sigilless: is_term(&param),
         });
     }
     Some(Stmt::SyntheticBlock(statements))
@@ -210,6 +211,7 @@ fn declared_param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
             sigiled_name: match variable.name.starts_with(['@', '%', '&']) {
                 _ if anonymous => String::new(),
                 true => variable.name.clone(),
+                false if variable.sigilless => variable.name.clone(),
                 false => format!("${}", variable.name),
             },
             is_named: param.named,
@@ -271,4 +273,20 @@ fn bind_var_name(info: &ParamInfo) -> String {
         .strip_prefix('$')
         .unwrap_or(&info.sigiled_name)
         .to_string()
+}
+
+/// Whether the parameter is a term (`\a`).
+// Cost: O(1).
+fn is_term(info: &ParamInfo) -> bool {
+    !info.sigiled_name.starts_with(['$', '@', '%', '&'])
+}
+
+/// The key the binder keeps the variable under: that of a term is apart from
+/// the scalar's of its name.
+// Cost: O(n), n = variable-name length.
+fn bound_key(info: &ParamInfo) -> String {
+    match is_term(info) {
+        true => crate::term_names::term_key(&info.sigiled_name),
+        false => bind_var_name(info),
+    }
 }

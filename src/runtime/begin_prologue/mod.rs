@@ -331,6 +331,8 @@ fn declared_value_read(stmt: &Stmt) -> Option<Stmt> {
         b'@' => Expr::ArrayVar(name[1..].to_string()),
         b'%' => Expr::HashVar(name[1..].to_string()),
         b'&' | b'$' => return None,
+        // `constant $m`: the parser strips the sigil from the name.
+        _ if *constant == Some(crate::ast::ConstantSigil::Scalar) => Expr::Var(name.clone()),
         _ => Expr::BareWord(name.clone()),
     };
     Some(Stmt::Expr(read))

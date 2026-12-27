@@ -363,7 +363,7 @@ fn splice_replacement(
         return Ok(Vec::new());
     }
     if let Some(native) = native_element_type(interp, name, target) {
-        return native_splice_values(&native, args);
+        return native_splice_values(interp, &native, args);
     }
     // splice's own one-argument rule (a lone `Positional` flattens, several
     // arguments never do), ADR-0040 itemization and the ADR-0049 Nil-to-Any

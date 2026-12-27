@@ -186,10 +186,8 @@ impl Interpreter {
                 .map(|(root, _, _)| root.clone())
                 .unwrap_or_else(|| (*attributes.as_map()).clone());
             let supply_id = self.resolve_supply_channel_id_for_react(&root_attrs);
-            let is_lines = matches!(
-                attributes.as_map().get(crate::sym!("is_lines")).map(Value::view),
-                Some(ValueView::Bool(true))
-            );
+            let is_lines = root_attrs.get("is_lines").is_some_and(Value::truthy);
+            let line_chomp = root_attrs.get("line_chomp").is_none_or(Value::truthy);
             let head_limit = extract_supply_head_limit(&(attributes).as_map())
                 .or_else(|| extract_supply_head_limit(&root_attrs));
             if let Some(sid) = supply_id
@@ -215,6 +213,7 @@ impl Interpreter {
                     last_callbacks: last_cbs,
                     quit_callbacks: quit_cbs,
                     is_lines,
+                    line_chomp,
                     head_limit,
                     ..ReactSubscription::new(callback)
                 });

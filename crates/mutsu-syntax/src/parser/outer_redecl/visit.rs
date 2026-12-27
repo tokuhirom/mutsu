@@ -24,7 +24,9 @@ impl Ctx {
     fn scoped(&mut self, seeds: Vec<String>, f: impl FnOnce(&mut Ctx)) {
         let id = self.next_scope_id;
         self.next_scope_id += 1;
-        self.scopes.push(Scope::new(id));
+        let mut scope = Scope::new(id);
+        scope.within = self.statement.is_some().then_some(self.statement.from);
+        self.scopes.push(scope);
         for key in seeds {
             self.seed(key);
         }
@@ -138,10 +140,17 @@ impl VisitMut for Ctx {
                 self.reach_line(*n);
                 self.line = *n;
                 self.statement = *span;
+                if let Some(scope) = self.scopes.last_mut()
+                    && scope.first_statement.is_none()
+                    && span.is_some()
+                {
+                    scope.first_statement = Some(span.from);
+                }
             }
             Stmt::VarDecl { .. } => walk_var_decl(stmt, true, self),
             Stmt::Use { module, .. } | Stmt::Need { module, .. } | Stmt::Import { module, .. } => {
                 self.note_import(module);
+                self.note_imported_names(stmt);
                 walk_stmt_mut(self, stmt);
             }
             // Writes read the binding they write to: `temp $y`, `$y = ...`.

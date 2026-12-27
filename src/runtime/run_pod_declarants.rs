@@ -92,7 +92,7 @@ fn lexical_type_storage(
 /// (`add_declarator_pod_entries`).
 struct DocumentedKeys {
     keys: HashSet<String>,
-    /// Whether any parameter carries documentation.
+    /// Whether the documentation of a parameter does not hold its declaration.
     params: bool,
 }
 
@@ -106,7 +106,9 @@ impl DocumentedKeys {
         }
         Self {
             keys,
-            params: docs.iter().any(|doc| doc.kind == DocDeclKind::Param),
+            params: docs
+                .iter()
+                .any(|doc| doc.kind == DocDeclKind::Param && doc.param.is_none()),
         }
     }
 }
