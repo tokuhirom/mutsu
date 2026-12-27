@@ -427,11 +427,28 @@ impl Interpreter {
                 Ok(crate::value::flat::tree_to_depth(&target, usize::MAX))
             }
             // .tree([&first, *@rest]) is .tree(&first, |@rest)
-            ValueView::Array(closures, ..) => {
+            ValueView::Array(closures, ..)
+                if closures.first().is_none_or(|first| {
+                    crate::runtime::refused_argument::is_code(&first.deref_container())
+                }) =>
+            {
                 let closures: Vec<Value> = closures.iter().map(Value::deref_container).collect();
                 self.tree_with_closures(target, &closures)
             }
             ValueView::Sub(_) => self.tree_with_closures(target, args),
+            // .tree($count), `Int(Cool)`: a list counts its elements.
+            _ if crate::runtime::refused_argument::is_number_or_list(&args[0])
+                || args[0].is_str_value() =>
+            {
+                let count = args[0].deref_container().descalarize().clone();
+                let levels = self.call_method_with_values(count, "Int", Vec::new())?;
+                Ok(match levels.view() {
+                    ValueView::Int(n) if n >= 0 => {
+                        crate::value::flat::tree_to_depth(&target, n as usize)
+                    }
+                    _ => target,
+                })
+            }
             _ => Ok(target),
         }
     }

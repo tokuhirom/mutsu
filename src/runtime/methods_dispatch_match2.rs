@@ -198,8 +198,12 @@ impl Interpreter {
             }
             return Ok(Value::truth(all));
         }
-        // A `Blob` is no `Iterable`: the reduction has one value, the Blob.
-        let items = if Self::is_buf_value(&target) {
+        // A `Blob` and a `Capture` are no `Iterable`: the reduction has one
+        // value, the receiver.
+        let items = if Self::is_buf_value(&target)
+            || target.is_match_instance()
+            || matches!(target.view(), ValueView::Capture { .. })
+        {
             vec![target]
         } else {
             self.reduced_items(&callable, &target)
