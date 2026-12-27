@@ -80,6 +80,13 @@ impl Interpreter {
             // may carry as an element of some other container has no say in.
             // (`my @t = %(),; for @t -> \v { v.toggle }` must yield the empty
             // Seq, not a one-element Seq holding the itemized empty hash.)
+            // The stage of another call (`.toggle(...).toggle(...)`): its
+            // elements are not there yet, so it is read as it stands.
+            ValueView::LazyList(_) => {
+                return Ok(self
+                    .stream_toggle(&target, args)
+                    .unwrap_or_else(|| Value::seq(Vec::new())));
+            }
             _ => crate::runtime::utils::value_to_list_for_receiver(&target),
         };
 
