@@ -429,7 +429,7 @@ impl Interpreter {
                 return Ok(());
             }
             let items = self.vm_xx_repeat_thunk(data, n)?;
-            self.stack.push(Value::seq(items));
+            self.stack.push(Value::seq_bare_values(items));
             return Ok(());
         }
 
@@ -437,7 +437,7 @@ impl Interpreter {
         let result = match count {
             // A code object is a value here: only a thunk is called.
             Some(n) if code.is_some() && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
-                Value::seq(vec![left; usize::try_from(n).unwrap_or(0)])
+                Value::seq_bare_values(vec![left; usize::try_from(n).unwrap_or(0)])
             }
             Some(_) if !thunk => {
                 self.repeat_counted(&left.into_repetition(), &right, count, fresh)?

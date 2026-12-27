@@ -1052,12 +1052,13 @@ impl Interpreter {
             // A List that holds a container holds its other items bare, and an
             // `is rw` parameter refuses those (#23146). A List without one may
             // be a slice, whose items mutsu does not hand over as containers.
-            let refuse_bare_rw = slot.immutable_source
+            // The items of a Range or a string's pieces are always values.
+            let refuse_bare_rw = (slot.immutable_source || slot.range_source)
                 && data
                     .param_defs
                     .iter()
                     .any(|pd| pd.traits.iter().any(|t| t == "rw"))
-                && src.buf.iter().any(Value::is_container_ref);
+                && (slot.range_source || src.buf.iter().any(Value::is_container_ref));
             let (code, compiled_fns) = (&plan.code, &plan.fns);
             let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);
             // Save/restore only temporary bindings introduced by map itself.

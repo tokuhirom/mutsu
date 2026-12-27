@@ -57,7 +57,7 @@ pub(crate) fn lazy_comb_regex_seq(text: Arc<StrBody>, pattern: String, limit: us
     attrs.insert(ATTR_BUF_TAKEN.to_string(), Value::int(0));
     attrs.insert(ATTR_BATCH.to_string(), Value::int(0));
     let iterator = Value::make_instance(Symbol::intern(REGEX_COMB_ITERATOR), attrs);
-    Value::seq_deferred(crate::value::SeqSource::Iterator(iterator))
+    Value::seq_deferred_bare_values(crate::value::SeqSource::Iterator(iterator))
 }
 
 pub(crate) use crate::value::is_regex_comb_iterator;
