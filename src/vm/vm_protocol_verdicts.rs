@@ -354,7 +354,7 @@ pub(super) fn print_routine_no_match_error(
         .collect();
     // The invocant is an unhandled Failure, which is undefined: `Failure:U`.
     let message = format!(
-        "Cannot resolve caller {}({}:U: {}); none of these signatures match:{}",
+        "Cannot resolve caller {}({}:U: {}); none of these signatures matches:{}",
         method,
         invocant_type,
         arg_profile.join(", "),

@@ -282,6 +282,17 @@ impl Interpreter {
         method_sym: Symbol,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // An eigenstate that is a junction itself (`1 | (2 & 3)`) threads the
+        // call further.
+        if eigenstate.is_junction_value()
+            && let ValueView::Junction { kind, values } = eigenstate.view()
+        {
+            let mut results = Vec::with_capacity(values.len());
+            for v in values.iter() {
+                results.push(self.dispatch_eigenstate(entry, v, method, method_sym, args)?);
+            }
+            return Ok(Value::junction(kind, results));
+        }
         if let ProtocolEntry::Runtime = entry {
             return self.call_method_on_eigenstate(eigenstate, method, args);
         }

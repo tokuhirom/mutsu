@@ -945,6 +945,10 @@ impl Interpreter {
             return self.value_is_defined_dispatch(inner);
         }
         let has_override = match val.view() {
+            // `.defined` on a junction asks each eigenstate and collapses.
+            ValueView::Junction { .. } => {
+                return crate::builtins::method_table::value_defined(val);
+            }
             ValueView::Mixin(..) => self.types.mixin_role_has_method(val, "defined"),
             ValueView::Instance { class_name, .. } => {
                 let cn = class_name.resolve();

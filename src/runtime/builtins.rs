@@ -520,7 +520,7 @@ impl Interpreter {
                 let routine = args.first().map(Value::to_string_value).unwrap_or_default();
                 let call_args = args.get(1..).unwrap_or(&[]);
                 let message = format!(
-                    "Cannot resolve caller {}; none of these signatures match:\n    (\\a, \\b)\n    (\\a, **@b is raw)",
+                    "Cannot resolve caller {}; none of these signatures matches:\n    (\\a, \\b)\n    (\\a, **@b is raw)",
                     crate::runtime::dispatch_proto_call::multi_call_profile(&routine, call_args)
                 );
                 Err(Self::multi_no_match_exception(&routine, message))

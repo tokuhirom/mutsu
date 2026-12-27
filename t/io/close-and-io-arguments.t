@@ -24,12 +24,12 @@ sub message(&code) { try code(); $! ?? $!.message.lines[0] !! 'lived' }
 my $five = 5;
 my $unset;
 is message({ close $five }),
-    'Cannot resolve caller close(Int:D); none of these signatures match:', 'an Int';
+    'Cannot resolve caller close(Int:D); none of these signatures matches:', 'an Int';
 is message({ close $unset }),
-    'Cannot resolve caller close(Any:U); none of these signatures match:', 'an unset variable';
+    'Cannot resolve caller close(Any:U); none of these signatures matches:', 'an unset variable';
 my $path = 'a'.IO;
 is message({ close $path }),
-    'Cannot resolve caller close(IO::Path:D); none of these signatures match:', 'a path';
+    'Cannot resolve caller close(IO::Path:D); none of these signatures matches:', 'a path';
 throws-like { close $five }, X::Multi::NoMatch, 'the exception of a failed dispatch';
 is message({ close $five, 1 }),
     'Too many positionals passed; expected 1 argument but got 2', 'close of two';
@@ -41,6 +41,6 @@ is message({ mkdir $path, 0o777, 1 }),
 is message({ open $path, 1 }),
     'Too many positionals passed; expected 1 argument but got 2', 'open of two';
 is message({ slurp $five, 1 }),
-    'Cannot resolve caller slurp(Int:D, Int:D); none of these signatures match:', 'slurp of two';
+    'Cannot resolve caller slurp(Int:D, Int:D); none of these signatures matches:', 'slurp of two';
 is message({ dir $five, 1 }),
-    'Cannot resolve caller dir(Int:D, Int:D); none of these signatures match:', 'dir of two';
+    'Cannot resolve caller dir(Int:D, Int:D); none of these signatures matches:', 'dir of two';

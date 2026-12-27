@@ -102,7 +102,7 @@ impl Interpreter {
         }
         let msg = concat!(
             "Cannot resolve caller postcircumfix:<{; }>(Hash:D, List:D, :delete); ",
-            "none of these signatures match:\n",
+            "none of these signatures matches:\n",
             "    (\\SELF, @indices)\n",
             "    (\\SELF, @indices, :$exists!)"
         )

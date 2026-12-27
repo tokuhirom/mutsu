@@ -639,6 +639,16 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_hyper_prefix(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        // A junction threads the operator over its eigenstates.
+        if let [op, operand] = args
+            && let ValueView::Junction { kind, values } = operand.deref_container().view()
+        {
+            let mut results = Vec::with_capacity(values.len());
+            for eigenstate in values.iter() {
+                results.push(self.builtin_hyper_prefix(&[op.clone(), eigenstate.clone()])?);
+            }
+            return Ok(Value::junction(kind, results));
+        }
         if args.len() < 2 {
             return Ok(Value::array(vec![]));
         }
