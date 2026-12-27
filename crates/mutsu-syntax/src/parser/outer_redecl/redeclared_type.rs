@@ -60,6 +60,18 @@ impl DeclaredType {
         matches!(self.kind, Kind::Class | Kind::Role | Kind::Enum) && !self.stub
     }
 
+    /// Whether it is a role.
+    // Cost: O(1).
+    pub(super) fn is_role(&self) -> bool {
+        self.kind == Kind::Role
+    }
+
+    /// Whether its body is still to come.
+    // Cost: O(1).
+    pub(super) fn is_stub(&self) -> bool {
+        self.stub
+    }
+
     /// Whether `now` may take the name `self` has.
     // Cost: O(1).
     fn allows(&self, now: &Self) -> bool {
@@ -238,7 +250,8 @@ impl Ctx {
             if self.has_lexical_term(written) {
                 self.refuse_term_and_type(written);
             }
-            if self.type_name_taken(written, now, lexical) && self.found.is_none() {
+            let imported = self.is_imported_type(written, &now);
+            if (self.type_name_taken(written, now, lexical) || imported) && self.found.is_none() {
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
                     written.to_string(),
                     self.line,
@@ -288,7 +301,7 @@ impl Ctx {
             let term = scope.symbols.contains_key(format!("\\{name}").as_str());
             install(&mut scope.types, name.to_string(), now) || term
         });
-        if self.has_package(name) {
+        if self.has_package(name) || self.imported_name(name).is_some() {
             self.refuse_term_and_type(name);
         }
         if taken && self.found.is_none() {
@@ -317,8 +330,15 @@ impl Ctx {
 
     /// The innermost scope, but for the header of a `loop`.
     // Cost: O(1).
-    fn own_scope(&self) -> Option<&super::Scope> {
+    pub(super) fn own_scope(&self) -> Option<&super::Scope> {
         let mut scopes = self.scopes.iter().rev();
+        scopes.find(|s| s.kind != super::ScopeKind::Header)
+    }
+
+    /// [`Self::own_scope`], to declare in.
+    // Cost: O(1).
+    pub(super) fn own_scope_mut(&mut self) -> Option<&mut super::Scope> {
+        let mut scopes = self.scopes.iter_mut().rev();
         scopes.find(|s| s.kind != super::ScopeKind::Header)
     }
 
@@ -398,7 +418,7 @@ impl Ctx {
     /// Whether the innermost scope declares the term `name`, which is no
     /// package's (`our \\x`).
     // Cost: O(1) expected.
-    fn has_lexical_term(&self, name: &str) -> bool {
+    pub(super) fn has_lexical_term(&self, name: &str) -> bool {
         self.scopes
             .iter()
             .rev()
@@ -458,6 +478,7 @@ impl Ctx {
             if !seen.insert(value)
                 || earlier.is_some_and(|t| t.site == 0 || t.site != site)
                 || scope.packages.contains(value)
+                || scope.imported.contains_key(value)
             {
                 taken.push(value);
             }
@@ -591,6 +612,7 @@ impl Ctx {
             // The rest of the file is the body of the package: a scope of its
             // own, where the package's name and the types ahead of it are free.
             scope.types.clear();
+            scope.imported.clear();
         }
         f(self, stmt);
         if !unit {
