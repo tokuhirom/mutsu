@@ -423,6 +423,7 @@ impl OpCode {
             | OpCode::BlockLocalScope { .. }
             | OpCode::SucceedBarrier { .. }
             | OpCode::ProtectRegion { .. }
+            | OpCode::OwnMatchVar { .. }
             | OpCode::DoBlockExpr { .. }
             | OpCode::DoGivenExpr { .. }
             | OpCode::Eager

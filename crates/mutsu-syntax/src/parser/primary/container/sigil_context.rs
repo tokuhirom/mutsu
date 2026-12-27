@@ -136,12 +136,55 @@ pub fn itemized_paren_expr(input: &str) -> PResult<'_, Expr> {
     item_parens(rest)
 }
 
+/// The text after `()` in 6.c, where a contextualizer that holds nothing, not
+/// even a space, reads `$/`: `$()` is what the match made, or its text, and
+/// `@()` and `%()` coerce the match.
+// Cost: O(1).
+pub(super) fn match_contextualizer(parens: &str) -> Option<&str> {
+    parens
+        .strip_prefix("()")
+        .filter(|_| crate::parser::current_language_version_starts_with("6.c"))
+}
+
+/// `$()` in 6.c (see [`match_contextualizer`]), after its sigil.
+// Cost: O(1).
+pub(in crate::parser) fn item_of_the_match(parens: &str) -> Option<(&str, Expr)> {
+    let rest = match_contextualizer(parens)?;
+    let on_match = |name| Expr::MethodCall {
+        target: Box::new(Expr::Var("/".to_string())),
+        name: Symbol::intern(name),
+        args: vec![],
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    let value = Expr::Ternary {
+        cond: Box::new(on_match("ast")),
+        then_expr: Box::new(on_match("ast")),
+        else_expr: Box::new(on_match("Str")),
+    };
+    Some((rest, Expr::Grouped(Box::new(value))))
+}
+
+/// The operand of `@` or `%` before `parens`: the match for an empty one in
+/// 6.c (see [`match_contextualizer`]).
+// Cost: O(n), n = length of the contents.
+fn list_or_hash_operand(parens: &str) -> PResult<'_, Expr> {
+    match match_contextualizer(parens) {
+        Some(rest) => Ok((rest, Expr::Var("/".to_string()))),
+        None => context_parens(parens),
+    }
+}
+
 /// The parentheses of an item contextualizer, after its sigil: `$(...)`, and
 /// `&(...)`, which rakudo reads the same way.
 // Cost: O(n), n = length of the contents.
 pub(in crate::parser) fn item_parens(rest: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("itemized parenthesized expression"));
+    }
+    if let Some(read) = item_of_the_match(rest) {
+        return Ok(read);
     }
     let (rest, inner) = context_parens(rest)?;
     // $(expr) compiles to expr.item — wraps the value in a Scalar container
@@ -165,7 +208,7 @@ pub fn list_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("list-context parenthesized expression"));
     }
-    let (rest, inner) = context_parens(rest)?;
+    let (rest, inner) = list_or_hash_operand(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {
@@ -186,7 +229,7 @@ pub fn hash_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("hash-context parenthesized expression"));
     }
-    let (rest, inner) = context_parens(rest)?;
+    let (rest, inner) = list_or_hash_operand(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {

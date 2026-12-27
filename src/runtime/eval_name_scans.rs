@@ -374,6 +374,15 @@ fn reads_as_type(name: &str) -> bool {
 }
 
 impl UndeclaredName<'_> {
+    /// Judges `name` as the bare name to the left of a `=`. A lowercase one is
+    /// the undeclared-routine check's.
+    // Cost: as `is_known`, and `note`.
+    fn assigned(&mut self, name: &str) {
+        if reads_as_type(name) && !self.is_known(name) {
+            self.note(name);
+        }
+    }
+
     /// Records an undeclared name at the line the walk is on.
     // Cost: O(u), u = the names recorded.
     fn note(&mut self, name: &str) {
@@ -417,6 +426,14 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
             }
             return;
         }
+        if let Stmt::Assign {
+            name,
+            target_is_sigilless: true,
+            ..
+        } = stmt
+        {
+            self.assigned(name);
+        }
         let package = package_with_body(stmt);
         self.open_packages.extend(package);
         walk_stmt(self, stmt);
@@ -435,6 +452,12 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
         {
             self.note(name);
             return;
+        }
+        // `say Foo = 3`, `Foo := 3`
+        if let Expr::AssignExpr { name, .. } = expr
+            && let Some(name) = name.strip_prefix('\\')
+        {
+            self.assigned(name);
         }
         walk_expr(self, expr);
     }

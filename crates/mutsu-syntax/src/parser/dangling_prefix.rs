@@ -55,6 +55,15 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
     Some(refusal(&source[start + operator.len()..], operator))
 }
 
+/// The error for a prefix glued to an `=` at the start of `text`, where a term
+/// belongs (`+= 3`).
+// Cost: O(1).
+pub(super) fn before_assignment(text: &str) -> Option<PError> {
+    let operator = symbol_at(text)?;
+    let after = &text[operator.len()..];
+    after.starts_with('=').then(|| refusal(after, operator))
+}
+
 /// "Prefix `operator` requires an argument" for the operator in front of
 /// `after`.
 // Cost: O(w), w = whitespace at `after`.

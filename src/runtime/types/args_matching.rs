@@ -841,8 +841,11 @@ impl Interpreter {
                             return Ok(false);
                         }
                     }
-                    let dispatch_arg = self
-                        .coercion_dispatch_value(&resolved_constraint, arg)
+                    // The type of an `@` or `%` parameter is its elements': the
+                    // container is passed as it is.
+                    let dispatch_arg = (!pd.name.starts_with(['@', '%']))
+                        .then(|| self.coercion_dispatch_value(&resolved_constraint, arg))
+                        .flatten()
                         .unwrap_or_else(|| arg.clone());
                     let source_name = arg_idx
                         .and_then(|idx| args.get(idx))

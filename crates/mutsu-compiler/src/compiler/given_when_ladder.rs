@@ -161,7 +161,8 @@ impl super::Compiler {
                 succeed_boundary: false,
             })
         });
-        let saved_scope = self.push_dynamic_scope_lexical();
+        let mut saved_scope = self.push_dynamic_scope_lexical();
+        self.open_own_match_var(&mut saved_scope, body);
         self.hoist_sub_decls(body, true);
         let state_reset = self.emit_branch_state_reset(body, false);
         for (i, s) in body.iter().enumerate() {

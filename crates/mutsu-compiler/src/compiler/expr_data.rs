@@ -209,6 +209,9 @@ impl Compiler {
             return;
         }
         self.with_escape(true, |c| c.compile_expr(expr));
+        if let Some(coerce) = self.native_store_coercion(name, expr) {
+            self.emit_native_coercion(coerce);
+        }
         let stored = bound.then(|| self.emit_bound_aggregate_store(name));
         // A read-modify-write of a plain scalar checks its target after the
         // right-hand side, as the statement form does, so a name bound to an

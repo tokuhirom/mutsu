@@ -547,7 +547,7 @@ pub(crate) fn analyze_parse_time_sub(
     // parse they trigger must not see or disturb the unit's parser state.
     let unit_names = crate::parser::unit_names();
     let suspended = crate::parser::unit_state::suspend();
-    let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
+    let lowered = crate::rakuast::frontend::finish_parse_time_statements(vec![decl.clone()]);
     let closed = match lowered.as_deref() {
         Ok([sub @ (Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })]) => {
             closed_routine_names(sub, &unit_names, unit_var, unit_sub, unit_type)

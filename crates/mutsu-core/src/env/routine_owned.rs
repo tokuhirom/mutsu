@@ -195,6 +195,28 @@ impl Env {
         previous
     }
 
+    /// Give a block of 6.e its own `$/`, holding `value`. As in
+    /// [`Self::begin_phaser_error_var`], the plain value shadows a cell that is
+    /// shared with the scope around the block.
+    // Cost: O(1) expected.
+    pub fn begin_own_match_var(&mut self, value: Value) -> Option<Value> {
+        let key = crate::symbol::wk::match_var();
+        let previous = self.inner.get(&key).cloned();
+        self.insert_sym(key, value);
+        previous
+    }
+
+    /// Restore the binding shadowed by [`Self::begin_own_match_var`].
+    // Cost: O(1) expected.
+    pub fn end_own_match_var(&mut self, previous: Option<Value>) {
+        let key = crate::symbol::wk::match_var();
+        if let Some(previous) = previous {
+            self.insert_sym(key, previous);
+        } else {
+            self.unshadow_sym(key);
+        }
+    }
+
     /// Restore the binding shadowed by [`Self::begin_phaser_error_var`].
     // Cost: O(1) expected.
     pub fn end_phaser_error_var(&mut self, previous: Option<Value>) {
