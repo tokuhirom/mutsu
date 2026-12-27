@@ -175,19 +175,7 @@ pub fn lower_expression(node: Assign) -> Expr {
             expr: Box::new(source),
             is_bind: false,
         },
-        // A parenthesised list target (`say ($a, $b) = foo()`): a lone
-        // `*`-slurpy target takes its element by position, any other list
-        // assigns through the list container.
-        Expr::ArrayLiteral(items) => {
-            match crate::parser::single_target_list_lvalue_expr(items.clone(), source.clone()) {
-                Some(expr) => expr,
-                None => super::assign_writeback::callable_lvalue_assign_expr(
-                    Expr::ArrayLiteral(items),
-                    Vec::new(),
-                    source,
-                ),
-            }
-        }
+        Expr::ArrayLiteral(items) => super::assign_target::assign_to_list(items, source),
         // `sub { } = 3`: a code object, which is not called.
         code @ Expr::AnonSub { .. } => super::literal_assign_ro_expr(code, source),
         // `-$x = 5`, `c ?? $a !! $b = 1`, `$<c> = $0`, `($a || $b) = 1`,
