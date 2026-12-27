@@ -204,7 +204,7 @@ impl Interpreter {
         }
         let route = if native_name_has_own_arm(name)
             || takes_a_callback(name_sym)
-            || crate::sym_in!(name_sym, "unique" | "squish" | "repeated" | "flat")
+            || name_sym == crate::sym!("flat")
         {
             ROUTE_NATIVE
         } else {

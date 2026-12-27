@@ -81,7 +81,7 @@ impl Interpreter {
         /// stay apart.
         fn bucket_key(key: &Value, by_object: bool) -> String {
             if by_object && !matches!(key.view(), ValueView::Str(_)) {
-                format!("\0{}", crate::runtime::utils::value_which_key(key))
+                ["\0", &crate::runtime::utils::value_which_key(key)].concat()
             } else {
                 key.to_string_value()
             }

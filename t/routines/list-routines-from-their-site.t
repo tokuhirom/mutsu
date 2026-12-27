@@ -2,7 +2,7 @@
 # remembered as one of a built-in, which must not change what it answers.
 use Test;
 
-plan 30;
+plan 42;
 
 my @a = 3, 1, 3, 2, 2, 1;
 
@@ -70,4 +70,34 @@ is (3, 9, 2).map({ finds($_) }).join(','), 'found 3,none,found 2', 'return out o
     is call-it({ 'mine' }), 'mine', 'a parameter named &unique';
     my sub map(|c) { 'my map' }
     is (^3).map({ map({ $_ }, @a) }).join(','), 'my map,my map,my map', 'a lexical sub map';
+}
+
+# What the distinct routines hand out are the elements, kept or not.
+for (unique => { unique(@^l) }, squish => { squish(@^l) }, repeated => { repeated(@^l) }) -> (:key($name), :value(&code)) {
+    my @l = 7, 7, 8, 8;
+    my $kept;
+    $kept = code(@l) for ^3;
+    is $kept.join(','), '7,8', "$name kept in a variable";
+    is @l.join(','), '7,7,8,8', "$name leaves the list alone";
+}
+{
+    my @l = 7, 7, 8;
+    my ($u, $s, $r);
+    for ^3 { $u = @l.unique; $s = @l.squish; $r = @l.repeated }
+    is $u.join(','), '7,8', '.unique kept in a variable';
+    is $s.join(','), '7,8', '.squish kept in a variable';
+    is $r.join(','), '7', '.repeated kept in a variable';
+    my $w = @l.unique;
+    $_++ for $w.list;
+    is @l.join(','), '8,7,9', 'the items of a kept .unique are the elements';
+}
+{
+    my @mixed = 1, '1', 1.0, 1e0, True, 1;
+    my $k;
+    $k = unique(@mixed) for ^3;
+    is $k.elems, 5, 'values of different types are distinct';
+    my @holes;
+    @holes[2] = 5;
+    $k = unique(@holes) for ^3;
+    is $k.elems, 2, 'unassigned elements';
 }
