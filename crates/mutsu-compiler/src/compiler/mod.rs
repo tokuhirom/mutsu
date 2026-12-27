@@ -1326,6 +1326,13 @@ pub struct Compiler {
     /// and routines, so each call result passes `OpCode::FatalizeCallResult`
     /// (#18624). `use fatal` (`fatal_pragma_active`) does the same.
     fatalize_calls: bool,
+    /// The names and keys of the `state` variables of the code this one compiles
+    /// again (`phaser_state.rs`), in source order.
+    origin_state_keys: Vec<(String, Symbol)>,
+    /// Set for a callback whose whole body is compiled as one `do` block, until
+    /// that block is reached: it is the callback's own block, not one in it,
+    /// and its runs share its `state`.
+    pub body_is_do_block: bool,
     /// The expressions (by address) whose call result is NOT fatalized: the
     /// direct operand of a truth or definedness test (`r() || 5`,
     /// `if r() {}`, `!r()`, `defined r()`), as in rakudo. Filled only in a
@@ -2805,6 +2812,8 @@ impl Compiler {
             fatal_pragma_active: false,
             fatal_pragma_cancelled: false,
             fatalize_calls: false,
+            origin_state_keys: Vec::new(),
+            body_is_do_block: false,
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),

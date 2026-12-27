@@ -145,9 +145,25 @@ impl Compiler {
         slot
     }
 
+    /// Compile a body again that `origin` was compiled from: its `state` variables
+    /// keep their keys, so a block that `.map` runs and a call of the same block
+    /// have them in common.
+    // Cost: O(s), s = `state` variables of `origin`.
+    pub fn seed_state_keys_from(&mut self, origin: &CompiledCode) {
+        self.origin_state_keys = origin
+            .state_locals
+            .iter()
+            .map(|(slot, key)| (origin.locals[*slot].clone(), *key))
+            .collect();
+    }
+
     /// The key of the `state` variable `name` declared at op `offset`.
-    // Cost: O(p + n), p = length of the package's name, n = that of `name`.
-    pub(super) fn state_var_key(&self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
+    // Cost: O(p + n + s), p = length of the package's name, n = that of `name`,
+    // s = the variables of `seed_state_keys_from`.
+    pub(super) fn state_var_key(&mut self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
+        if let Some(at) = self.origin_state_keys.iter().position(|(n, _)| n == name) {
+            return self.origin_state_keys.remove(at).1;
+        }
         match marks.state_site {
             None => super::compile_session::state_key(&self.current_package, name, offset),
             Some(site) => {
