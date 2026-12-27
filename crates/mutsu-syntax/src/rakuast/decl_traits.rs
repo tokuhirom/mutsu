@@ -33,6 +33,9 @@ const DEFAULT: &str = "default";
 /// A declaration's `custom_traits` entries.
 type CustomTraits = Vec<(String, Option<Expr>)>;
 
+/// The same entries as the source wrote them ([`written`]).
+type WrittenTraits<'a> = std::borrow::Cow<'a, [(String, Option<Expr>)]>;
+
 /// The trait name of `is dynamic`.
 const DYNAMIC: &str = "dynamic";
 
@@ -104,10 +107,7 @@ pub(super) fn written<'a>(
     traits: &'a [(String, Option<Expr>)],
     type_constraint: &Option<String>,
     marks: &crate::ast::var_marks::VarMarks,
-) -> (
-    std::borrow::Cow<'a, [(String, Option<Expr>)]>,
-    Option<String>,
-) {
+) -> (WrittenTraits<'a>, Option<String>) {
     let mut traits = std::borrow::Cow::Borrowed(traits);
     if !marks.type_in_trait {
         let written = marks.written_type(type_constraint).map(str::to_string);
