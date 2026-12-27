@@ -29,10 +29,11 @@ impl Compiler {
     /// [`OpCode::ListAssignRhs`] when the call has one argument whose value
     /// the general call path would hand the helper unchanged: a call or a
     /// method call (not an accessor-shaped one, whose argument compile marks
-    /// a container for `is rw` binding), or an array variable. Returns
+    /// a container for `is rw` binding), a `gather`, or a variable (not an
+    /// attribute). A Seq reaches the targets unread that way. Returns
     /// `false`, emitting nothing, for every other shape (a slip, a pair
     /// argument, an element or attribute read), which keep the call.
-    // Cost: O(1).
+    // Cost: O(1), one `local_map` probe for a sigilless name.
     pub(super) fn try_compile_list_assign_rhs_op(&mut self, name: Symbol, args: &[Expr]) -> bool {
         let [arg] = args else {
             return false;
@@ -45,7 +46,9 @@ impl Compiler {
         }
         let lean = match arg {
             Expr::Call { name, .. } => !name.with_str(|n| n.starts_with("__mutsu_")),
-            Expr::MethodCall { .. } | Expr::ArrayVar(_) => true,
+            Expr::MethodCall { .. } | Expr::ArrayVar(_) | Expr::Gather(_) => true,
+            Expr::Var(name) => crate::value::attr_twigil_base(name).is_none(),
+            Expr::BareWord(name) => self.local_map.contains_key(name.as_str()),
             _ => false,
         };
         if !lean {

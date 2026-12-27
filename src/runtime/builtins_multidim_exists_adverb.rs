@@ -26,7 +26,8 @@ impl Interpreter {
                 "__mutsu_multidim_exists_adverb expects target, negated, adverb, and indices",
             ));
         }
-        let target = &args[0];
+        let elements = Self::buf_as_byte_items(&args[0].deref_container()).map(Value::array);
+        let target = elements.as_ref().unwrap_or(&args[0]);
         let negated = args[1].truthy();
         let adverb = args[2].to_string_value();
         let raw_indices = &args[3..];

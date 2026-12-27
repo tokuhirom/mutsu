@@ -809,18 +809,18 @@ impl Interpreter {
                         };
                         // Measuring an LTM prefix (ADR-0125), the token is
                         // measured by its own NFA, whose fate is this class's.
-                        let consumes = if measuring {
+                        let matches = if measuring {
                             let nfa = self.ltm_nfa_for(&pattern, *sub_pkg, false);
                             let run = nfa.run(self, chars, pos, &[], *sub_pkg);
                             if let Some(fate) = run.fate {
                                 ltm_record_fate(fate);
                             }
-                            run.ends.iter().any(|&end| end > pos)
+                            !run.ends.is_empty()
                         } else {
                             self.regex_match_end_from_caps_in_pkg(&pattern, chars, pos, *sub_pkg)
-                                .is_some_and(|(end, _)| end > pos)
+                                .is_some()
                         };
-                        if consumes {
+                        if matches {
                             return true;
                         }
                     }

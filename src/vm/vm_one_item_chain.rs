@@ -11,7 +11,7 @@ use super::vm_one_item_subscript::{OneItemStore, empty_slice_value};
 use super::*;
 
 /// What a subscript of a chain is applied to.
-enum Step {
+pub(super) enum Step {
     Value(Value),
     /// No element, or an undefined one.
     Undefined,
@@ -20,15 +20,15 @@ enum Step {
 }
 
 /// The shorter chain that stores the same (root level first).
-struct ReducedChain {
-    indices: Vec<Value>,
-    positional: Vec<bool>,
+pub(super) struct ReducedChain {
+    pub(super) indices: Vec<Value>,
+    pub(super) positional: Vec<bool>,
     /// The first levels of the written chain are the levels of this one.
-    is_prefix: bool,
+    pub(super) is_prefix: bool,
     /// The last subscript is one the opcodes for a chain do not implement: a
     /// slice of a List, or one with no end.
-    through_values: bool,
-    value: Value,
+    pub(super) through_values: bool,
+    pub(super) value: Value,
 }
 
 impl ReducedChain {
@@ -55,7 +55,7 @@ impl Interpreter {
     pub(super) fn store_past_one_items(
         &mut self,
         code: &CompiledCode,
-        (name_idx, target_slot): (u32, Option<u32>),
+        variable: (u32, Option<u32>),
         root: Value,
         (indices, positional): (&[Value], &[bool]),
         flags_idx: Option<u32>,
@@ -68,27 +68,35 @@ impl Interpreter {
             Ok(chain) => chain?,
             Err(err) => return Some(Err(err)),
         };
+        Some(self.store_reduced_chain(code, variable, root, flags_idx, chain))
+    }
+
+    /// Store what `chain` holds, by the opcode for its length if there is one.
+    /// `flags_idx`: the constant with the kinds of the written subscripts.
+    // Cost: O(d), d = subscripts, plus the store.
+    pub(super) fn store_reduced_chain(
+        &mut self,
+        code: &CompiledCode,
+        (name_idx, target_slot): (u32, Option<u32>),
+        root: Value,
+        flags_idx: Option<u32>,
+        chain: ReducedChain,
+    ) -> Result<(), RuntimeError> {
         let depth = chain.indices.len();
         if chain.through_values && depth == 0 {
             self.stack.push(chain.value);
-            return Some(Ok(()));
+            return Ok(());
         }
         if depth == 0 {
-            return Some(self.store_index_zero_into_var(
-                code,
-                name_idx,
-                target_slot,
-                0,
-                chain.value,
-            ));
+            return self.store_index_zero_into_var(code, name_idx, target_slot, 0, chain.value);
         }
         if chain.through_values || depth > 2 && !(chain.is_prefix && flags_idx.is_some()) {
-            return Some(self.store_through_values(code, root, chain));
+            return self.store_through_values(code, root, chain);
         }
         // Stack (bottom to top): value, the deepest index, ..., the root's.
         self.stack.push(chain.value);
         self.stack.extend(chain.indices.into_iter().rev());
-        Some(match (depth, flags_idx) {
+        match (depth, flags_idx) {
             (1, _) => self.exec_index_assign_expr_named_op(
                 code,
                 name_idx,
@@ -110,7 +118,7 @@ impl Interpreter {
                 flags_idx.unwrap_or_default(),
                 target_slot,
             ),
-        })
+        }
     }
 
     /// The chain without the subscripts applied to one item; `None` when
@@ -227,7 +235,7 @@ impl Interpreter {
 
     /// What `container[index]` or `container{index}` holds.
     // Cost: O(1) for a plain index of an Array or a Hash; else as the read.
-    fn chain_step(
+    pub(super) fn chain_step(
         &mut self,
         container: &Value,
         index: &Value,

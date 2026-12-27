@@ -720,7 +720,11 @@ impl Interpreter {
             && (normalized_name.starts_with("infix:<")
                 || normalized_name.starts_with("prefix:<")
                 || normalized_name.starts_with("postfix:<")
-                || normalized_name.starts_with("postcircumfix:<"))
+                || normalized_name.starts_with("postcircumfix:<")
+                || matches!(
+                    normalized_name.as_str(),
+                    "circumfix:<[ ]>" | "circumfix:<{ }>" | "circumfix:<:{ }>"
+                ))
             && normalized_name.ends_with('>')
         {
             // `&CORE::infix:<op>` names the core operator, whatever the program

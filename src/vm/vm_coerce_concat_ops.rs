@@ -214,13 +214,30 @@ impl Interpreter {
         // The elements of a native array are in no Scalar.
         let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
             if data.value_type.as_deref().is_some_and(crate::native_types::is_native_type_name));
-        if holds_natives
-            || matches!(
-                operand.view(),
-                ValueView::Hash(..) | ValueView::Capture { .. }
-            )
-            || !self.rw_arg_callee_binds_container(code, &slip.mark)
-        {
+        if holds_natives || matches!(operand.view(), ValueView::Capture { .. }) {
+            return Ok(());
+        }
+        if let ValueView::Hash(data) = operand.view() {
+            let named = crate::opcode::RwArgCalleeMark {
+                positional: crate::opcode::RWARG_NAMED,
+                ..slip.mark.clone()
+            };
+            // The keys of an object hash are not the names it passes, and the
+            // values of a `Map` are in no container.
+            if !data.has_typed_keys()
+                && !data.bare_values
+                && !operand.is_immutable_map()
+                && (self.rw_arg_callee_binds_container(code, &slip.mark)
+                    || self.rw_arg_callee_binds_container(code, &named))
+            {
+                let pairs = operand
+                    .hash_element_cells(|key, cell| Value::pair(key.to_string(), cell))
+                    .unwrap_or_default();
+                self.stack[at] = Value::slip(pairs);
+            }
+            return Ok(());
+        }
+        if !self.rw_arg_callee_binds_container(code, &slip.mark) {
             return Ok(());
         }
         self.reify_ending_lazy_array(&operand)?;

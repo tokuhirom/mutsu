@@ -34,6 +34,8 @@ impl Interpreter {
         }
     }
 
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_inner_call(
         &mut self,
         chunk: &TrChunk,
@@ -174,6 +176,8 @@ impl Interpreter {
     /// the ordinary machinery, and take the result back boxed — unless the
     /// site has been linked to the TRIR routine it reaches (`gen_link.rs`).
     /// `Ok(None)` means a linked callee bailed, which bails this chunk too.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_generic_call(
         &mut self,
         chunk: &TrChunk,
@@ -391,7 +395,8 @@ impl Interpreter {
     /// inert scalar on top of the stack, replacing it by the result. `false`
     /// leaves the stack as it was.
     // Cost: as `trir_scalar_row_lane`.
-    #[inline]
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn trir_scalar_method(&mut self, chunk: &TrChunk, site: u32) -> bool {
         let m = &chunk.methods[site as usize];
         if m.arity != 0 {

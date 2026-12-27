@@ -68,6 +68,9 @@ pub(crate) fn int_operand(v: &Value) -> Value {
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 fn integer_operand_failure(left: &Value, right: &Value) -> Option<Value> {
     use crate::runtime::utils::str_numeric_operand_failure;
+    if left.as_int().is_some() && right.as_int().is_some() {
+        return None;
+    }
     str_numeric_operand_failure(left)
         .or_else(|| str_numeric_operand_failure(right))
         .or_else(|| infinite_operand_failure(left))

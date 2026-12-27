@@ -154,20 +154,14 @@ fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
         }
         // Unspace: `\` followed by whitespace or `#` (embedded comment).
         // Collapses into nothing, allowing the loop to continue consuming
-        // whitespace and comments.  Only consume `\` when there is
-        // meaningful content after (skip whitespace to check) — a bare `\`
-        // at the end of input or before end-of-line with no following
-        // content is NOT unspace.
+        // whitespace and comments. A bare `\` at the end of the input is NOT
+        // unspace.
         if let Some(after_bs) = r.strip_prefix('\\') {
             let next = after_bs.chars().next();
             if next.is_some_and(|c| c.is_whitespace()) {
-                // Peek ahead: skip whitespace and check for non-empty content
-                let peek = after_bs.trim_start();
-                if !peek.is_empty() {
-                    rest = after_bs;
-                    at_line_start = false;
-                    continue;
-                }
+                rest = after_bs;
+                at_line_start = false;
+                continue;
             }
             // `\#` is only valid unspace when `#` starts an embedded comment
             // (e.g. `\#`(...)`). A plain `\#` followed by non-backtick is NOT

@@ -168,6 +168,34 @@ pub(crate) fn reads_nested(target: &Value, method: &str) -> bool {
         .iter()
         .find(|entry| entry.name == method)
         .is_some_and(|entry| (entry.when)(target))
+        || (reads_elements_of_elements(method)
+            && matches!(target.view(), ValueView::Array(..) | ValueView::Seq(_)))
+}
+
+/// Whether the built-in list method `method` compares its elements, counts
+/// them, or goes into them: an element that is a Seq nothing has read yet
+/// would look empty to it (`((1, 2).map({ $_ }), 5).Set`).
+// Cost: O(1).
+fn reads_elements_of_elements(method: &str) -> bool {
+    matches!(
+        method,
+        "sum"
+            | "sort"
+            | "min"
+            | "max"
+            | "minmax"
+            | "deepmap"
+            | "tree"
+            | "fmt"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "Hash"
+            | "Map"
+    )
 }
 
 // Cost: O(1).

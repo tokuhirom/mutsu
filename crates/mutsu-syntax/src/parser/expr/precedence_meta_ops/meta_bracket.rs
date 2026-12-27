@@ -643,7 +643,7 @@ pub enum BracketInfix {
     PlainOp(String, usize),
     /// A meta operator like `R-`, `Z*`, `Zcmp`
     MetaOp(String, String, usize),
-    /// A user-defined infix like `blue`
+    /// A user-defined infix like `blue`; an empty name for `[[]]`
     UserInfix(String, usize),
 }
 
@@ -667,10 +667,14 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
         return None;
     }
     let total_len = end + 1;
-    let flattened = flatten_bracket_op(inner);
+    let mut flattened = flatten_bracket_op(inner);
+    if inner.starts_with('[') && flattened.trim().is_empty() {
+        // `[[ ]]`: brackets around nothing, which the caller refuses.
+        flattened.clear();
+    }
 
     // Check if it's a meta-prefixed op
-    let first = flattened.as_bytes()[0];
+    let first = flattened.as_bytes().first().copied().unwrap_or_default();
     if first == b'R' || first == b'Z' || first == b'X' || first == b'!' {
         let meta_ch = &flattened[..1];
         let op = &flattened[1..];

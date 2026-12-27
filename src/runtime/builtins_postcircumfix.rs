@@ -383,6 +383,12 @@ impl Interpreter {
             }
             _ => idx.clone(),
         };
+        // The fast read of an element does not know the bounds of a shape.
+        if crate::value::shaped_array::is_shaped_array(target)
+            && let Err(err) = self.shaped_subscript(target, std::slice::from_ref(&index))
+        {
+            return Some(Err(err));
+        }
         Some(self.core_subscript(target.clone(), index, true))
     }
 

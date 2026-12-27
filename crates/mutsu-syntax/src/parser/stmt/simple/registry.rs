@@ -8,7 +8,8 @@ pub fn register_user_sub(name: &str) {
             .last_mut()
             .expect("scope stack should never be empty");
         let name = name.to_string();
-        if current.user_subs.insert(name.clone()) {
+        // No text starts with the operator `infix:<>`.
+        if current.user_subs.insert(name.clone()) && !name.ends_with(":<>") {
             if name.starts_with("prefix:<") && name.ends_with('>') {
                 crate::parser::expr::USER_PREFIX_STARTS
                     .note(&name["prefix:<".len()..name.len() - 1]);
