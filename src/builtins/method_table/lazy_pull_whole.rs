@@ -119,8 +119,8 @@ pub(super) fn invert(
     read_whole(interp, "invert", target, args)
 }
 
-/// `rotate` refuses a lazy list, except by nothing; one that is not lazy is
-/// reified.
+/// `rotate` refuses a lazy list. By zero it is the Seq itself, unread; any
+/// other list that is not lazy is reified.
 // Cost: O(p), p = pipe stages of the list.
 pub(super) fn rotate(
     _interp: &mut Interpreter,
@@ -129,7 +129,7 @@ pub(super) fn rotate(
     args: &[Value],
 ) -> Answer {
     if super::collection_rotate::is_seq_rotate_by_zero(target, "rotate", args) {
-        return None;
+        return Some(Ok(target.clone()));
     }
     super::lazy_refusal::rotate(target).map(Err)
 }
