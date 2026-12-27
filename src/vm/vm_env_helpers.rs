@@ -54,6 +54,17 @@ impl Interpreter {
                 .is_some()
     }
 
+    /// Whether the running scope declares `name`: a variable by its sigil, else
+    /// a term or a type.
+    // Cost: O(1) expected, a few hashed lookups.
+    pub(crate) fn scope_declares(&self, name: &str) -> bool {
+        if name.starts_with(['$', '@', '%', '&']) {
+            let key = name.strip_prefix('$').unwrap_or(name);
+            return self.env().contains_key(key);
+        }
+        self.compile_time_term(name).is_some() || self.slang_minted_type(name)
+    }
+
     /// Whether `name` is a type object bound in the running scope that the
     /// class table does not know: a class a slang production minted and bound
     /// as a constant (Qwiratry's `aggsub Tally`).

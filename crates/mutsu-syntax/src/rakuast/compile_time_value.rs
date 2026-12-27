@@ -123,6 +123,10 @@ pub fn has_compile_time_value(node: &RakuAstNode) -> Item {
         return Item::truth(true);
     }
     match class {
+        "RakuAST::VarDeclaration::Implicit::Constant"
+        | "RakuAST::Declaration::ResolvedConstant"
+        | "RakuAST::Declaration::Import"
+        | "RakuAST::Type::Capture" => Item::truth(true),
         // Every segment a plain string.
         "RakuAST::QuotedString" | "RakuAST::Heredoc" => {
             let segments = node
