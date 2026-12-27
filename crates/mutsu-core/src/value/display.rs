@@ -1175,6 +1175,9 @@ impl Value {
                         pattern = rest;
                     }
                 }
+                pattern = pattern
+                    .strip_prefix(mutsu_syntax::regex_source_scan::OPERATOR_BODY_MARK)
+                    .unwrap_or(pattern);
                 let global = &a.global;
                 let exhaustive = &a.exhaustive;
                 let overlap = &a.overlap;

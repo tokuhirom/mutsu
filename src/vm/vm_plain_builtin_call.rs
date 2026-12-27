@@ -46,6 +46,19 @@ impl Interpreter {
         }
         let start = self.stack.len().checked_sub(arity as usize)?;
         let name = code.const_sym(name_idx);
+        // `sort(@a)`, `reverse(@a)`: the argument is the `Seq` of the element
+        // containers, which has to be held here alone (`vm_held_cells_lane`).
+        if arity == 1 && self.stack[start].is_seq_value() {
+            if !crate::sym_in!(name, "sort" | "reverse") {
+                return None;
+            }
+            let target = self.stack.pop()?;
+            let answer = self.held_cells_answer(name, &target);
+            if answer.is_none() {
+                self.stack.push(target);
+            }
+            return answer;
+        }
         let answer = if arity == 1 {
             let arg = bare_arg(&self.stack[start]);
             if name == crate::sym!("defined") {
@@ -81,8 +94,12 @@ impl Interpreter {
     ) -> Option<Value> {
         if !crate::sym_in!(
             name,
-            "elems" | "end" | "keys" | "values" | "kv" | "pairs" | "reverse"
+            "elems" | "end" | "keys" | "values" | "kv" | "pairs" | "reverse" | "max" | "min"
         ) {
+            return None;
+        }
+        // (`max(%h)` compares its pairs.)
+        if crate::sym_in!(name, "max" | "min") && !target.is_array_view_value() {
             return None;
         }
         let (composed, itemized) = match target.view() {

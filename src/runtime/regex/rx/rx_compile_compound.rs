@@ -305,9 +305,9 @@ impl Compiler {
     /// ratchet every longer chain is tried
     /// before a shorter one unless frugal, a chain's `%%` trailing separator
     /// before its plain end, and zero iterations first when frugal. Under ratchet
-    /// each atom and separator takes
-    /// its first match, the chain grows while it can, and nothing is given
-    /// back. Captures fold side by side (`SepEmit`).
+    /// each atom takes its first match (a separator commits as its own terms
+    /// say), the chain grows while it can, and nothing but a
+    /// trailing separator is given back. Captures fold side by side (`SepEmit`).
     pub(super) fn separated(
         &mut self,
         token: &RegexToken,
@@ -440,9 +440,7 @@ impl Compiler {
         let ext = self.pc();
         let step = self.reg();
         self.ops.push(RxOp::Mark(step));
-        self.collected(collect, sep_open, true, |c| {
-            c.committed(ratchet, |c| c.pattern(sep))
-        })?;
+        self.collected(collect, sep_open, true, |c| c.pattern(sep))?;
         self.collected(collect, atom_open, false, |c| {
             c.committed(ratchet, |c| c.separated_item(token, tok, alias))
         })?;
@@ -474,16 +472,11 @@ impl Compiler {
         self.at_least(ctr, min, dyn_bounds);
         let mut to_end = Vec::new();
         if trailing {
-            let h = ratchet.then(|| self.reg());
-            if let Some(h) = h {
-                self.ops.push(RxOp::Height(h));
-            }
+            // Rakudo gives a trailing separator back even under ratchet:
+            // `/:r 1+ %% ',' ','/` matches `1,`.
             let split = self.pc();
             self.ops.push(RxOp::Split { prefer: 0, alt: 0 }); // patched below
             self.collected(collect, sep_open, true, |c| c.pattern(sep))?;
-            if let Some(h) = h {
-                self.ops.push(RxOp::Cut(h));
-            }
             to_end.push((split, true));
         }
         if let Some(split) = zero_split {

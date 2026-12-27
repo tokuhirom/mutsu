@@ -243,6 +243,8 @@ impl TrirCompiler<'_> {
             TrOp::LoadDynamic(i) => TrOp::LoadDynamic(i + m.consts),
             // Jumps.
             TrOp::Jump(t) => TrOp::Jump(to(t)?),
+            // A loop that may move to a kernel needs a routine of its own.
+            TrOp::JumpBackCounted(_) => return None,
             TrOp::JumpIfFalseI(t) => TrOp::JumpIfFalseI(to(t)?),
             TrOp::JumpIfTrueI(t) => TrOp::JumpIfTrueI(to(t)?),
             TrOp::JumpIfFalseKeepI(t) => TrOp::JumpIfFalseKeepI(to(t)?),

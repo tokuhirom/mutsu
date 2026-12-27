@@ -2099,6 +2099,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.core_infix_wins_cache.clear();
         self.light_call_cache.clear();
         self.pos_light_call_cache.clear();
+        self.routine_references.clear();
         self.otf_call_cache.clear();
     }
 }

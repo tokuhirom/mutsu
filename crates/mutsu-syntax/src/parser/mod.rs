@@ -134,6 +134,7 @@ pub use helpers::split_angle_words;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;
+pub(crate) mod module_files;
 pub mod no_execute;
 pub mod nqp_ops;
 mod outer_redecl;

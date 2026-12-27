@@ -1247,6 +1247,28 @@ impl SeqBody {
         }
     }
 
+    /// The Array whose element containers this `Seq` hands out in order, when
+    /// nothing has read or asked anything of it and the caller's `handles` are
+    /// the only ones: consuming it is then reading the Array's containers.
+    // Cost: O(1).
+    pub fn unread_array_cells(self: &Arc<Self>, handles: usize) -> Option<Value> {
+        if Arc::strong_count(self) != handles
+            || Arc::strong_count(&self.core) != 1
+            || self.view != SeqView::Seq
+            || !self.core.element_containers
+        {
+            return None;
+        }
+        let state = self.lock_state();
+        if state.cache_requested || state.retained || state.single_use_claimed {
+            return None;
+        }
+        match &state.source {
+            SeqSource::Pure(crate::value::PureCursor::List(list)) => list.unread_cells_of(),
+            _ => None,
+        }
+    }
+
     /// Whether this body's (not-yet-pulled) source is specifically an
     /// `IO::Handle.lines`/`.words` read — narrower than `has_deferred_source`,
     /// for the handful of call sites that historically special-cased only
