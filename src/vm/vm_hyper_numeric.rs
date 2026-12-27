@@ -165,7 +165,12 @@ impl Interpreter {
             }
             let mut results = Vec::with_capacity(len);
             for (l, r) in ls.iter().cycle().zip(rs.iter().cycle()).take(len) {
-                results.push(numeric.apply(l, r)?);
+                // An element some Seq shares (`$s = @a.sort`) sits in its cell.
+                results.push(if l.is_container_ref() || r.is_container_ref() {
+                    numeric.apply(&l.deref_container(), &r.deref_container())?
+                } else {
+                    numeric.apply(l, r)?
+                });
             }
             Some(results)
         }))?;

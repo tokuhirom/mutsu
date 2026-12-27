@@ -1105,7 +1105,7 @@ fn attr_items(attrs: &AttrMap, name: &str) -> Vec<Value> {
     attrs.get(name).map(items).unwrap_or_default()
 }
 
-fn attr_strings(attrs: &AttrMap, name: &str) -> Vec<String> {
+pub(super) fn attr_strings(attrs: &AttrMap, name: &str) -> Vec<String> {
     attrs.get(name).map(strings).unwrap_or_default()
 }
 

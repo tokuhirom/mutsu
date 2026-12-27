@@ -645,7 +645,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         // The reverse meta-op assignment `$x R op= $y` assigns to its RIGHT
         // operand (`$y = $y op $x`), so retarget the assignment to `rhs`.
         if meta == "R" {
-            return Ok((rest, super::written_reverse_assignment(var_expr, &op, rhs)));
+            return Ok((rest, super::written_reverse_assignment(var_expr, &op, rhs)?));
         }
         // The expression-position twin of the statement rewrite in
         // `assign_stmt`: `X`/`Z` over an assignment infix accumulates into the

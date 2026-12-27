@@ -1,5 +1,6 @@
 //! react/supply replay + inner-supply drive helpers,
 //! split from `vm_react_loop` (§7-8 file split).
+use super::vm_react_blocks::{StartedBlock, marker_whenever_id};
 use super::*;
 use crate::runtime::native_methods::next_supplier_id;
 use crate::runtime::react_whenever::{ReactSubscription, StreamConsumer};
@@ -20,6 +21,9 @@ impl Interpreter {
     // Cost: O(s + c) plus the callbacks, s = subscriptions, c = callbacks.
     pub(super) fn run_react_close_callbacks(&mut self, react_subs: &mut [ReactSubscription]) {
         for sub in react_subs {
+            if let Some(block) = sub.block {
+                let _ = self.run_supply_close_callbacks(block);
+            }
             for callback in std::mem::take(&mut sub.close_callbacks) {
                 let _ = self.call_react_callback(&callback, Vec::new());
             }
@@ -89,10 +93,8 @@ impl Interpreter {
             return Ok(None);
         };
         let callback = items[1].clone();
-        let last_callbacks = items
-            .get(2)
-            .and_then(crate::runtime::react_whenever::value_array_items)
-            .unwrap_or_default();
+        let last_callbacks = Self::marker_phasers(&items, 2);
+        let quit_callbacks = Self::marker_phasers(&items, 3);
 
         let emitter_supplier_id = next_supplier_id();
         let done_promise = crate::value::SharedPromise::new();
@@ -100,16 +102,20 @@ impl Interpreter {
             emitter_supplier_id,
             done_promise.clone(),
         );
+        let emitters_base = self.async_state.active_supply_emitters.len();
         self.async_state
             .supply_stream_consumers
             .push(StreamConsumer {
                 supplier_id: emitter_supplier_id,
                 consumer_cb: callback.clone(),
+                last_callbacks: last_callbacks.clone(),
                 done: false,
+                ended: false,
+                emitters_base,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
         let setup = crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id);
-        let (res, emitted, _) = loan_env!(
+        let (res, emitted, ran_done) = loan_env!(
             self,
             run_on_demand_body(on_demand_cb.clone(), Some(emitter_supplier_id))
         );
@@ -125,7 +131,7 @@ impl Interpreter {
             .get(stream_idx)
             .map(|c| c.done)
             .unwrap_or(false);
-        if let Err(e) = res
+        if let Err(mut e) = res
             && !e.is_react_done()
         {
             self.async_state
@@ -135,12 +141,8 @@ impl Interpreter {
             // `whenever`'s QUIT phasers before dying the react (issue #8185),
             // the same way the top-level on-demand branch in `vm_react_loop.rs`
             // does.
-            let quit_cbs = items
-                .get(3)
-                .and_then(crate::runtime::react_whenever::value_array_items)
-                .unwrap_or_default();
-            if self.deliver_supply_body_quit(&quit_cbs, &e)? {
-                return Ok(Some(true));
+            if self.deliver_supply_body_quit(&quit_callbacks, &mut e)? {
+                return Ok(Some(false));
             }
             // Unhandled, it quits the stage that subscribed to this one; the
             // top-level caller dies the react with it.
@@ -156,110 +158,60 @@ impl Interpreter {
         // outer loop truncates it), so values arriving later on this stage's own
         // upstream still flow through it.
         let react_subs_before = react_subs.len();
-        for v in emitted {
-            if crate::runtime::Interpreter::is_supply_subscription_registration(&v) {
-                if let Some(mut rsub) = self.value_to_react_subscription(&v) {
-                    rsub.on_demand_done = Some(done_promise.clone());
-                    // This is the live subscription that carries this
-                    // stage's own upstream: its normal completion (not just
-                    // a die) IS this stage's own completion. Tag it so
-                    // `SinkEvent::Done`'s `supplier_done(sid)` call resolves
-                    // `done_promise`, letting the shadow subscription pushed
-                    // below (which alone polls `on_demand_done`) fire this
-                    // stage's LAST callbacks. Without this, `done_promise`
-                    // never resolved and a `whenever <derived-supply> { ...;
-                    // LAST {...} }` LAST phaser never fired (see
-                    // todo/deep/last-phaser-loses-outer-var-mutations-when-whenever-source-is-a-nested-supply.md).
-                    rsub.emitter_supplier_id = Some(emitter_supplier_id);
-                    react_subs.push(rsub);
-                } else {
-                    // An inner stage's or a static inner `whenever`'s die that
-                    // nothing there handled is this stage's quit, as its
-                    // body's own die above is.
-                    let outcome =
-                        match self.register_nested_on_demand_source(&v, react_subs, depth + 1) {
-                            Ok(Some(early)) => {
-                                if let Some(sub) =
-                                    react_subs[react_subs_before..].last_mut().filter(|s| {
-                                        s.setup.is_some() && s.emitter_supplier_id.is_none()
-                                    })
-                                {
-                                    sub.on_demand_done = Some(done_promise.clone());
-                                    sub.emitter_supplier_id = Some(emitter_supplier_id);
-                                }
-                                Ok(early)
-                            }
-                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
-                            Err(e) if e.is_react_done() || e.is_return() => return Err(e),
-                            Err(e) => Err(e),
-                        };
-                    match outcome {
-                        Ok(true) => return Ok(Some(true)),
-                        Ok(false) => {}
-                        Err(quit) => {
-                            react_subs.truncate(react_subs_before);
-                            self.async_state
-                                .supply_stream_consumers
-                                .truncate(stream_idx);
-                            let quit_cbs = items
-                                .get(3)
-                                .and_then(crate::runtime::react_whenever::value_array_items)
-                                .unwrap_or_default();
-                            if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
-                                return Ok(Some(true));
-                            }
-                            return Err(quit);
-                        }
-                    }
+        match self.wire_block_whenevers(
+            emitted,
+            &callback,
+            emitter_supplier_id,
+            &done_promise,
+            react_subs,
+            depth + 1,
+        )? {
+            Ok(false) => {}
+            Ok(true) => return Ok(Some(true)),
+            // An inner stage's or a static inner `whenever`'s die that nothing
+            // there handled is this stage's quit, as its body's own die above is.
+            Err(mut quit) => {
+                react_subs.truncate(react_subs_before);
+                self.async_state
+                    .supply_stream_consumers
+                    .truncate(stream_idx);
+                if self.deliver_supply_body_quit(&quit_callbacks, &mut quit)? {
+                    return Ok(Some(false));
                 }
-            } else {
-                match self.call_react_callback(&callback.clone(), vec![v]) {
-                    Err(e) if e.is_react_done() => return Ok(Some(true)),
-                    other => {
-                        other?;
-                    }
-                }
+                return Err(quit);
             }
         }
-        // No live subscription was registered above (every emitted item was
-        // either a plain value or fully replayed inline): this stage's body
-        // already ran to completion synchronously, with nothing async left
-        // to wait on. Resolve `done_promise` now, or a shadow subscription
-        // pushed below (for a purely-synchronous nested source such as a
-        // `supply { emit ...; emit ...; }` with no `whenever` of its own —
-        // `t/supply-promise-ondemand-whenever.t`) would wait on it forever,
-        // since nothing else would ever call `supplier_done` on this stage's
-        // emitter.
-        let close_cbs = Self::extract_supply_on_close_callbacks(&attrs);
-        if react_subs.len() == react_subs_before {
-            if let Some(sub) = Self::async_emitter_subscription(
+        let on_close = Self::extract_supply_on_close_callbacks(&attrs);
+        let whenever_id = marker_whenever_id(sub_val);
+        if react_subs.len() == react_subs_before
+            && let Some(sub) = Self::async_emitter_subscription(
                 &on_demand_cb,
                 emitter_supplier_id,
                 setup,
                 &callback,
-            ) {
-                react_subs.push(ReactSubscription {
-                    close_callbacks: close_cbs,
-                    last_callbacks,
-                    quit_callbacks: items
-                        .get(3)
-                        .and_then(crate::runtime::react_whenever::value_array_items)
-                        .unwrap_or_default(),
-                    ..sub
-                });
-                return Ok(Some(false));
-            }
-            crate::runtime::native_methods::supplier_done(emitter_supplier_id);
-        }
-        if !close_cbs.is_empty() || !last_callbacks.is_empty() {
+            )
+        {
             react_subs.push(ReactSubscription {
-                close_callbacks: close_cbs,
+                whenever_id,
+                close_callbacks: on_close,
                 last_callbacks,
-                on_demand_done: Some(done_promise),
-                ..ReactSubscription::new(callback)
+                quit_callbacks,
+                ..sub
             });
+            return Ok(Some(false));
         }
-        Ok(Some(false))
+        let block = StartedBlock {
+            sid: emitter_supplier_id,
+            done_promise,
+            callback,
+            whenever_id,
+            last_callbacks,
+            quit_callbacks,
+            on_close,
+            ran_done,
+        };
+        self.finish_block_start(block, react_subs, react_subs_before)
+            .map(Some)
     }
 
     /// The subscription to an on-demand producer that goes on emitting from
@@ -278,7 +230,7 @@ impl Interpreter {
             && crate::runtime::native_methods::supplier_awaits_delivery(emitter_supplier_id))
         .then(|| ReactSubscription {
             supplier_id: Some(emitter_supplier_id),
-            setup: Some(setup),
+            _setup: Some(setup),
             ..ReactSubscription::new(callback.clone())
         })
     }
@@ -394,12 +346,16 @@ impl Interpreter {
             }
         };
         let sid = next_supplier_id();
+        let emitters_base = self.async_state.active_supply_emitters.len();
         self.async_state
             .supply_stream_consumers
             .push(StreamConsumer {
                 supplier_id: sid,
                 consumer_cb: consumer_cb.clone(),
+                last_callbacks: last_callbacks.to_vec(),
                 done: false,
+                ended: false,
+                emitters_base,
             });
         let idx = self.async_state.supply_stream_consumers.len() - 1;
         let (res, emitted, _) = loan_env!(self, run_on_demand_body(on_demand_cb, Some(sid)));
@@ -535,6 +491,9 @@ impl Interpreter {
                     Err(e) => return Err(e),
                 }
             }
+        }
+        if self.reader_of_callback_ended(callback) {
+            return Ok(false);
         }
         if last_topic.is_none()
             && let Some(reason) = attributes.get("quit_reason")

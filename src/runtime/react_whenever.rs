@@ -43,10 +43,14 @@ pub(crate) struct ReactSubscription {
     /// subscriber's `QUIT` (see
     /// `todo/deep/nested-on-demand-supply-last-phaser-die-does-not-reach-outer-quit.md`).
     pub emitter_supplier_id: Option<u64>,
+    /// The emitter's id of the `supply { ... }` block this subscription
+    /// stands for (see `vm_react_blocks`): it has no source of its own and
+    /// carries the phasers of the `whenever` that reads the block.
+    pub block: Option<u64>,
     /// Keeps what an on-demand producer emitted from another thread before
     /// this subscription's sink was registered (see
     /// `Interpreter::async_emitter_subscription`).
-    pub setup: Option<crate::runtime::native_methods::TapSetupHold>,
+    pub _setup: Option<crate::runtime::native_methods::TapSetupHold>,
 }
 
 impl ReactSubscription {
@@ -83,7 +87,8 @@ impl ReactSubscription {
             promise: None,
             on_demand_done: None,
             emitter_supplier_id: None,
-            setup: None,
+            block: None,
+            _setup: None,
         }
     }
 }
@@ -97,7 +102,15 @@ impl ReactSubscription {
 pub(crate) struct StreamConsumer {
     pub supplier_id: u64,
     pub consumer_cb: Value,
+    /// The `LAST` phasers of the `whenever`, for a `last` in its body.
+    pub last_callbacks: Vec<Value>,
     pub done: bool,
+    /// The `whenever` ended itself with `last`: it takes no further value,
+    /// and its phasers have run.
+    pub ended: bool,
+    /// How many supply blocks were running when the `whenever` subscribed:
+    /// the ones its body is in. The source's own are not among them.
+    pub emitters_base: usize,
 }
 
 /// Completion policy for the shared subscription drive loop
@@ -151,17 +164,45 @@ impl Interpreter {
         if self.async_state.supply_stream_consumers[idx].done {
             return Some(Err(RuntimeError::supply_terminate_signal()));
         }
+        if self.async_state.supply_stream_consumers[idx].ended {
+            // The reader is gone: the next `emit` leaves the running body, and
+            // the body of a `whenever` still being replayed gives up its value.
+            let running = self
+                .async_state
+                .supply_emit_buffer
+                .iter()
+                .any(|f| f.owner == Some(supplier_id));
+            return Some(Err(if running {
+                RuntimeError::supply_terminate_signal()
+            } else {
+                RuntimeError::next_signal()
+            }));
+        }
         let cb = self.async_state.supply_stream_consumers[idx]
             .consumer_cb
             .clone();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         // The `match` below handles `is_react_done()` raised anywhere in this
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
         // A consumer written in no `supply` block belongs to the react itself.
+        let block = Self::whenever_tap_emitter(&cb)
+            .0
+            .as_ref()
+            .and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
         let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
         let registered = self.async_state.supply_emit_buffer.last().map_or(0, |f| f.values.len());
+        // A `whenever` in the body belongs to the block the body is written in,
+        // not to the source that is emitting.
+        let emitters = &mut self.async_state.active_supply_emitters;
+        let base = self.async_state.supply_stream_consumers[idx]
+            .emitters_base
+            .min(emitters.len());
+        let of_source = emitters.split_off(base);
         let cb_result = self.call_react_callback(&cb, vec![value.clone()]);
+        self.async_state.active_supply_emitters.truncate(base);
+        self.async_state.active_supply_emitters.extend(of_source);
         drop(_react_done_handler);
         if of_react {
             self.hand_registrations_to_react(registered);
@@ -178,9 +219,52 @@ impl Interpreter {
                 }
                 Some(Ok(()))
             }
-            Err(e) => Some(Err(e)),
+            Err(e) if e.is_own_next() => Some(Ok(())),
+            Err(e) if e.is_own_last() => {
+                let ended = self.end_stream_consumer(idx, supplier_id, value, of_react);
+                Some(ended.map_err(|e| self.consumer_failure(e, block)))
+            }
+            Err(e) => Some(Err(self.consumer_failure(e, block))),
             Ok(_) => Some(Ok(())),
         }
+    }
+
+    /// `err` left the body or a phaser of the `whenever` that reads a supply,
+    /// while the supply was emitting to it: it is a failure of `block`, the
+    /// supply block that `whenever` is written in, and not of the source.
+    // Cost: O(1).
+    fn consumer_failure(&mut self, mut err: RuntimeError, block: Option<u64>) -> RuntimeError {
+        if err.control.is_none() && !err.from_downstream_tap() {
+            err.set_from_downstream_tap();
+            self.async_state.failed_consumer_block = block;
+        }
+        err
+    }
+
+    /// The `whenever` that reads the supply `supplier_id` ran `last` for
+    /// `value`: its tap closes. Its `LAST` phasers come before the supply's
+    /// `CLOSE` ones in a `react`, and after them in a `supply` block.
+    // Cost: O(l + c) plus the phasers.
+    fn end_stream_consumer(
+        &mut self,
+        idx: usize,
+        supplier_id: u64,
+        value: &Value,
+        of_react: bool,
+    ) -> Result<(), RuntimeError> {
+        let consumer = &mut self.async_state.supply_stream_consumers[idx];
+        consumer.ended = true;
+        let lasts = std::mem::take(&mut consumer.last_callbacks);
+        if !of_react {
+            self.run_supply_close_callbacks(supplier_id)?;
+        }
+        for phaser in lasts {
+            self.call_react_callback(&phaser, vec![value.clone()])?;
+        }
+        if of_react {
+            self.run_supply_close_callbacks(supplier_id)?;
+        }
+        Ok(())
     }
 }
 
@@ -221,7 +305,13 @@ impl Interpreter {
     /// `build_react_subscriptions` (see `PreRunOnDemand` in `async_state`). A source backed by
     /// a channel or a supplier is live already and is left alone.
     // Cost: O(b), b = the cost of running the supply body once.
-    fn prerun_cold_supply_source(&mut self, source: &Value, whenever_id: u64, callback: &Value) {
+    fn prerun_cold_supply_source(
+        &mut self,
+        source: &Value,
+        whenever_id: u64,
+        callback: &Value,
+        last_callbacks: &[Value],
+    ) {
         let ValueView::Instance {
             class_name,
             attributes,
@@ -256,12 +346,16 @@ impl Interpreter {
         );
         // The body's plain emits stream to the `whenever` callback as they
         // happen, so a synchronously infinite body ends when it signals `done`.
+        let emitters_base = self.async_state.active_supply_emitters.len();
         self.async_state
             .supply_stream_consumers
             .push(StreamConsumer {
                 supplier_id: emitter_supplier_id,
                 consumer_cb: callback.clone(),
+                last_callbacks: last_callbacks.to_vec(),
                 done: false,
+                ended: false,
+                emitters_base,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
         let setup = crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id);
@@ -454,7 +548,7 @@ impl Interpreter {
             let sub = Value::array(vec![
                 supply_val.clone(),
                 callback_with_id.clone(),
-                Value::array(last_callbacks),
+                Value::array(last_callbacks.clone()),
                 Value::array(quit_callbacks),
                 Value::int(whenever_id as i64),
             ]);
@@ -468,7 +562,7 @@ impl Interpreter {
                 .last()
                 .is_some_and(|f| f.is_react)
             {
-                self.prerun_cold_supply_source(&supply_val, whenever_id, &callback_with_id);
+                self.prerun_cold_supply_source(&supply_val, whenever_id, &callback_with_id, &last_callbacks);
             }
             // A supply block being tapped opens this `whenever`'s source only
             // after its body returns; collect what a live source emits until

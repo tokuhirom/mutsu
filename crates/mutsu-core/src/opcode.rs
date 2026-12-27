@@ -1155,6 +1155,9 @@ pub enum GatherMode {
     /// A loop used as an expression (`do while`, `do loop`): a `Seq` of the
     /// iterations' values, which a `take` in the body passes by.
     Loop,
+    /// The same of a loop whose condition is a constant that always runs it
+    /// (`do while 1`): the `Seq` is lazy.
+    EndlessLoop,
     /// `lazy for`: such a loop's coroutine `LazyList` itself, still lazy.
     LazyLoop,
 }
@@ -1422,6 +1425,9 @@ impl StaticArgTypes {
 pub enum ThroughSource {
     /// `[targets, result] → [result]`: a hyper operator.
     Hyper,
+    /// `[targets, result] → [value]`: a hyper method assignment (`$a».=m`),
+    /// whose value is what the targets hold then. Holds the method's name.
+    HyperMethod(Symbol),
     /// `[targets, result, right] → [slots]`: a compound hyper operator whose
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.
@@ -18686,6 +18692,13 @@ impl FastParamCheck {
         Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_some())
     }
 
+    /// The sigil of a positional `@x`/`%x`, with a default or without, whose
+    /// given argument binds as the caller's container itself.
+    // Cost: O(1).
+    pub fn shared_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+    }
+
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
     /// [`Self::light_aggregate_sigil`])? It binds an Array of its own.
     // Cost: O(1).
@@ -19796,11 +19809,7 @@ impl CompiledFunction {
             .iter()
             .take(64)
             .enumerate()
-            .filter(|(_, pd)| {
-                FastParamCheck::light_aggregate_sigil(pd)
-                    .or_else(|| FastParamCheck::defaulted_aggregate_sigil(pd))
-                    .is_some()
-            })
+            .filter(|(_, pd)| FastParamCheck::shared_aggregate_sigil(pd).is_some())
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
         // A trailing slurpy is bound as the aggregate parameter it is once the
         // surplus arguments are packed (`pack_light_slurpies`), which needs

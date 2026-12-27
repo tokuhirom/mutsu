@@ -170,7 +170,7 @@ pub(crate) fn refused_named<'k>(
 /// `:$key` or `:key($var)`, or one that takes any (`|c`, `*%_`). A capture with
 /// a signature of its own (`|cap (*@msg)`) takes what that one does.
 // Cost: O(s), s = length of the signature.
-fn takes_named(signature: &str, key: &str) -> bool {
+pub(crate) fn takes_named(signature: &str, key: &str) -> bool {
     signature.split([' ', '(']).enumerate().any(|(at, word)| {
         let has_signature = || {
             signature

@@ -1637,13 +1637,16 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     };
     attrs.insert("sub_signature".to_string(), sub_signature_val);
     // `.signature_constraint` (an undocumented MOP method `static::CLI` reads,
-    // maintainer-approved in #15614) answers the undefined `Signature` type
-    // object for every parameter shape measured under rakudo: untyped, typed,
-    // `where`, destructuring and `|c where :(...)` alike.
-    attrs.insert(
-        "signature_constraint".to_string(),
-        Value::Package(crate::sym!("Signature")),
-    );
+    // maintainer-approved in #15614) is the signature behind the colon of
+    // `&c:(Int --> Str)`, and the `Signature` type object for every other
+    // parameter: untyped, typed, `where`, destructuring, `|c where :(...)`.
+    let signature_constraint = match &p.code_signature {
+        Some(constraint) if p.sub_signature.is_none() => {
+            make_signature_value((**constraint).clone(), interp)
+        }
+        _ => Value::Package(crate::sym!("Signature")),
+    };
+    attrs.insert("signature_constraint".to_string(), signature_constraint);
     attrs
 }
 

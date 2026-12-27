@@ -19,7 +19,6 @@ use crate::ast::parsed::{
 use crate::ast::{Expr, ForMode, GivenWithKind, ParamDef, RoutineDeclarator, SrcSpan, Stmt};
 use crate::parser::{make_param, rw_block_param};
 use crate::symbol::Symbol;
-use crate::token_kind::TokenKind;
 
 /// Lower a statement with its modifiers.
 // Cost: O(n), n = size of the statement and its modifiers' operands.
@@ -338,11 +337,7 @@ fn declaration_modifier(
 // Cost: O(1).
 fn negate_if(expr: Expr, negate: bool) -> Expr {
     if negate {
-        Expr::Unary {
-            op: TokenKind::Bang,
-            expr: Box::new(expr),
-            word: false,
-        }
+        expr.negated_condition()
     } else {
         expr
     }

@@ -21,8 +21,10 @@ enum Kind {
     Enum,
     Subset,
     /// A value of an enum. A later type may not take its name; a value may
-    /// have the name of anything.
+    /// have the name of anything but a label.
     EnumValue,
+    /// A label, `FOO:`, which has its name for itself.
+    Label,
 }
 
 /// A type declaration seen.
@@ -62,7 +64,7 @@ impl DeclaredType {
     // Cost: O(1).
     fn allows(&self, now: &Self) -> bool {
         (self.site != 0 && self.site == now.site)
-            || now.kind == Kind::EnumValue
+            || (now.kind == Kind::EnumValue && self.kind != Kind::Label)
             || (self.kind == now.kind && (self.stub || now.kind == Kind::Role))
     }
 }
@@ -86,6 +88,37 @@ fn install(types: &mut HashMap<String, DeclaredType>, name: String, now: Declare
     }
     types.insert(name, now);
     false
+}
+
+/// Marks the `site` of a label, which is a place in the source and no
+/// declaration's id.
+const LABEL_SITE: u64 = 1 << 63;
+
+/// The label written before `stmt`.
+// Cost: O(1).
+fn label_of(stmt: &Stmt) -> Option<&str> {
+    use crate::ast::parsed::ParsedStmt;
+    match stmt {
+        Stmt::Label { name, .. } => Some(name),
+        Stmt::For { label, .. }
+        | Stmt::While { label, .. }
+        | Stmt::Loop { label, .. }
+        | Stmt::Expr(Expr::DoBlock { label, .. }) => label.as_deref(),
+        Stmt::Expr(Expr::Spelled(spelled)) => match &spelled.expr {
+            Expr::DoBlock { label, .. } => label.as_deref(),
+            _ => None,
+        },
+        Stmt::Expr(Expr::DoStmt(stmt)) => match stmt.as_ref() {
+            Stmt::For { label, .. } => label.as_deref(),
+            _ => None,
+        },
+        Stmt::Ast(node) => match node.as_ref() {
+            ParsedStmt::WhileLoop(w) => w.label.as_deref(),
+            ParsedStmt::Loop(l) => l.label.as_deref(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Whether `body` is a stub role's (`{ ... }`).
@@ -224,9 +257,47 @@ impl Ctx {
         }
     }
 
-    /// Whether the innermost scope has the value `name` of an enum.
+    /// Checks the label of `stmt`, a name of its scope, and records it.
+    // Cost: O(s), s = length of the statement; O(1) without a label.
+    pub(super) fn check_redeclared_label(&mut self, stmt: &Stmt) {
+        let Some(name) = label_of(stmt) else {
+            return;
+        };
+        if self.repeats_declaration {
+            return;
+        }
+        let from = self.place_in_statement(name);
+        let now = DeclaredType {
+            kind: Kind::Label,
+            stub: false,
+            plain: false,
+            // Copies of a statement stand in one place.
+            site: LABEL_SITE | u64::from(from.unwrap_or(self.statement.from)),
+            numeric: None,
+        };
+        let scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header);
+        let taken = scope.is_some_and(|scope| {
+            let term = scope.symbols.contains_key(format!("\\{name}").as_str());
+            install(&mut scope.types, name.to_string(), now) || term
+        });
+        if taken && self.found.is_none() {
+            let at = from.map(|from| from + name.len() as u32 + 1);
+            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                name.to_string(),
+                self.line_of(at),
+                at,
+            ));
+        }
+    }
+
+    /// Whether the innermost scope has the value `name` of an enum, or a label
+    /// of that name.
     // Cost: O(1) expected.
-    pub(super) fn has_enum_value(&self, name: &str) -> bool {
+    pub(super) fn has_fixed_name(&self, name: &str) -> bool {
         let scope = self
             .scopes
             .iter()
@@ -234,7 +305,7 @@ impl Ctx {
             .find(|s| s.kind != super::ScopeKind::Header);
         scope
             .and_then(|scope| scope.types.get(name))
-            .is_some_and(|declared| declared.kind == Kind::EnumValue)
+            .is_some_and(|declared| matches!(declared.kind, Kind::EnumValue | Kind::Label))
     }
 
     /// Checks the values of an enum, declared at `site`, against each other
@@ -258,7 +329,8 @@ impl Ctx {
             if !seen.insert(value) || earlier.is_some_and(|t| t.site == 0 || t.site != site) {
                 taken.push(value);
             }
-            if scope.symbols.contains_key(format!("\\{value}").as_str()) {
+            let labels = earlier.is_some_and(|t| t.kind == Kind::Label);
+            if labels || scope.symbols.contains_key(format!("\\{value}").as_str()) {
                 constant.get_or_insert(value);
             }
         }

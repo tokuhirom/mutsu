@@ -12,6 +12,7 @@
 //! `$s.done` raced the poll).
 use super::vm_react_receiver::ReceiverFlow;
 use super::*;
+use crate::runtime::native_methods::supplier_note_whenever_end;
 use crate::runtime::native_methods::{
     PromiseCombinator, supplier_sink_unregister, supplier_sinks_register_batch,
     take_promise_combinator_sources,
@@ -138,42 +139,18 @@ impl Interpreter {
                                 }
                             }
                         }
+                        let owner = react_subs[key].emitter_supplier_id;
+                        react_subs[key].done = true;
+                        if let Some(sid) = owner {
+                            supplier_note_whenever_end(sid, false);
+                        }
+                        // A `LAST` phaser that dies in a `whenever` of a
+                        // `supply { ... }` block quits that block.
                         for cb in react_subs[key].last_callbacks.clone() {
                             if let Err(err) = self.call_react_callback(&cb, Vec::new()) {
-                                // A LAST-phaser die on a subscription flattened
-                                // out of an on-demand `supply { ... }` body is
-                                // that supply's own completion, not a raw crash
-                                // of this drive loop: `supplier_quit` its
-                                // emitter so the owning `on_demand_done`-tracked
-                                // subscription's QUIT phasers (see
-                                // `vm_react_subscriptions.rs`'s Phase 2 poll)
-                                // get a chance to handle it, matching `raku`.
-                                if let Some(sid) = react_subs[key].emitter_supplier_id {
-                                    let cause = err
-                                        .exception
-                                        .as_deref()
-                                        .cloned()
-                                        .unwrap_or_else(|| Value::str(err.message.to_string()));
-                                    crate::runtime::native_methods::supplier_quit(sid, cause);
-                                    react_subs[key].done = true;
-                                    break;
-                                }
-                                return Err(err);
+                                self.fail_block(err, owner)?;
+                                break;
                             }
-                        }
-                        react_subs[key].done = true;
-                        // Symmetric with the die path above: this subscription
-                        // completing without error is the owning on-demand
-                        // supply's own completion too, once every other
-                        // `whenever` of that body has completed.
-                        // `supplier_done` is a no-op if the emitter was already
-                        // quit/done.
-                        if let Some(sid) = react_subs[key].emitter_supplier_id
-                            && !react_subs
-                                .iter()
-                                .any(|s| !s.done && s.emitter_supplier_id == Some(sid))
-                        {
-                            crate::runtime::native_methods::supplier_done(sid);
                         }
                         // Supply.on-demand(..., closing => { ... }): fire this
                         // subscription's own `closing` callbacks promptly, right
@@ -186,40 +163,20 @@ impl Interpreter {
                         }
                     }
                     SinkEvent::Quit(error) => {
-                        let mut handled = false;
-                        for quit_cb in react_subs[key].quit_callbacks.clone() {
-                            if let Err(err) = self.call_whenever_quit_phaser(quit_cb, error.clone())
-                            {
-                                react_subs[key].done = true;
-                                self.whenever_quit_failed(err, policy)?;
-                                return Ok(true);
-                            }
-                            handled = true;
-                        }
-                        if handled {
-                            react_subs[key].done = true;
-                            continue;
-                        }
-                        // Under `SupplyDrivePolicy::Promise` this loop runs
-                        // detached on its own thread whose `Result` the caller
-                        // already discards (see `supply_promise_on_demand`'s
-                        // `spawn_user_thread`) — there is no `react {}` block
-                        // whose die this could become, and returning `Err`
-                        // here left the promise `Planned` forever (e.g. a live
-                        // Supplier-backed `whenever` with no `quit =>` handler
-                        // of its own inside `Promise(supply {...})`, the shape
-                        // `Cro::MessageWithBody.body-blob` uses over a
-                        // `preserve()`d nested source). Break the promise
-                        // directly instead, matching what an explicit
-                        // `quit_cb` above would have driven towards anyway.
-                        if let SupplyDrivePolicy::Promise { promise, .. } = policy {
-                            promise.break_with(error, String::new(), String::new());
+                        react_subs[key].done = true;
+                        let owner = react_subs[key].emitter_supplier_id;
+                        let quit_cbs = react_subs[key].quit_callbacks.clone();
+                        if self.deliver_block_quit(&quit_cbs, error, owner, policy)? {
                             return Ok(true);
                         }
-                        let quit_err =
-                            crate::runtime::Interpreter::runtime_error_from_supply_reason(error);
-                        return Err(self.wrap_react_died(quit_err));
                     }
+                }
+                // What ended a supply block is due before the next event.
+                let sub = &react_subs[key];
+                if (sub.done || sub.on_demand_done.as_ref().is_some_and(|p| p.is_resolved()))
+                    && self.settle_blocks(react_subs, policy)?
+                {
+                    return Ok(true);
                 }
             }
         }
@@ -231,21 +188,18 @@ impl Interpreter {
         if let Some(limit) = sub.head_limit
             && sub.emit_count >= limit
         {
-            for cb in sub.last_callbacks.clone() {
-                self.call_react_callback(&cb, Vec::new())?;
-            }
             sub.done = true;
+            for cb in sub.last_callbacks.clone() {
+                if let Err(err) = self.call_react_callback(&cb, Vec::new()) {
+                    self.fail_block(err, sub.emitter_supplier_id)?;
+                    break;
+                }
+            }
             // Reaching the limit closes the tap: its `.on-close` callbacks
             // run now, not at the react's teardown (#21808; FireFly's SSE
             // stream ends on its upstream's close).
             for cb in std::mem::take(&mut sub.close_callbacks) {
                 self.call_react_callback(&cb, Vec::new())?;
-            }
-            // As a source's `done` does (`SinkEvent::Done`), the limit ending
-            // a `whenever` flattened out of a `supply { ... }` body completes
-            // that supply, so its CLOSE phasers run (#21825).
-            if let Some(sid) = sub.emitter_supplier_id {
-                crate::runtime::native_methods::supplier_done(sid);
             }
             return Ok(true);
         }
@@ -283,7 +237,10 @@ impl Interpreter {
         // worker thread (see `native_supply_mut_methods` tap on-demand path).
         self.async_state.react_active += 1;
         let is_react = matches!(policy, SupplyDrivePolicy::React);
+        // The `supply` blocks the loop adopts register consumers of their own.
+        let consumers = self.async_state.supply_stream_consumers.len();
         let result = self.drive_react_subscriptions_inner(react_subs, policy, waker, sink_regs);
+        self.async_state.supply_stream_consumers.truncate(consumers);
         self.async_state.react_active -= 1;
         if is_react && self.async_state.react_active == 0 && result.is_ok() {
             let dropped = std::mem::take(&mut self.async_state.pending_react_subscriptions);
@@ -447,8 +404,16 @@ impl Interpreter {
         // as it owes nothing. Dropping the marker outright discarded them.
         let pending: Vec<Value> = std::mem::take(&mut self.async_state.pending_react_subscriptions);
         let first_new = react_subs.len();
-        let mut stream_base = None;
-        let finished = self.build_react_subscriptions(&pending, react_subs, &mut stream_base)?;
+        let mut finished = false;
+        for marker in pending {
+            finished = match Self::block_of_marker(&marker, react_subs) {
+                Some(block) => self.adopt_whenever_of_block(marker, react_subs, block, waker)?,
+                None => self.build_react_subscriptions(&[marker], react_subs, &mut None)?,
+            };
+            if finished {
+                break;
+            }
+        }
         let new_supplier_regs = ReactSubscription::supplier_regs(react_subs, first_new);
         sink_regs.extend(supplier_sinks_register_batch(&new_supplier_regs, waker));
         for sub in &react_subs[first_new..] {
@@ -477,6 +442,37 @@ impl Interpreter {
         // in `drive_react_subscriptions_inner`).
         self.arm_pending_promise_whenevers();
         Ok(finished)
+    }
+
+    /// Adopt a `whenever` that ran inside a `whenever` of the supply block
+    /// `react_subs[block]` stands for: it is one more of that block's own, so
+    /// the block goes on until it is done, and it dies as the block's quit.
+    /// A block that has ended opens nothing any more.
+    // Cost: as `wire_block_whenevers` for one marker.
+    fn adopt_whenever_of_block(
+        &mut self,
+        marker: Value,
+        react_subs: &mut Vec<ReactSubscription>,
+        block: usize,
+        waker: &ReactWaker,
+    ) -> Result<bool, RuntimeError> {
+        let sub = &react_subs[block];
+        let (Some(sid), Some(done_promise)) = (sub.block, sub.on_demand_done.clone()) else {
+            return Ok(false);
+        };
+        if sub.done || done_promise.is_resolved() {
+            crate::runtime::react_setup::release_pending_subscriptions(&[marker], waker);
+            return Ok(false);
+        }
+        let callback = sub.callback.clone();
+        let markers = self.normalize_promise_whenever_markers(vec![marker]);
+        match self.wire_block_whenevers(markers, &callback, sid, &done_promise, react_subs, 0)? {
+            Ok(finished) => Ok(finished),
+            Err(quit) => {
+                self.fail_block(quit, Some(sid))?;
+                Ok(false)
+            }
+        }
     }
 
     fn drive_react_subscriptions_loop(
@@ -513,13 +509,19 @@ impl Interpreter {
             // already queued from before it is still due (`dispatch_waker_events`
             // delivers it); retiring here unconditionally is what used to
             // discard the whole pending batch.
-            for (key, sub) in react_subs.iter_mut().enumerate() {
-                if let Some(closed_at) = sub
-                    .whenever_id
-                    .and_then(crate::runtime::native_methods::whenever_closed_seq)
+            for key in 0..react_subs.len() {
+                let sub = &mut react_subs[key];
+                if !sub.done
+                    && let Some(closed_at) = sub
+                        .whenever_id
+                        .and_then(crate::runtime::native_methods::whenever_closed_seq)
                     && !waker.has_event_upto(key, closed_at)
                 {
                     sub.done = true;
+                    if let Some(block) = sub.block {
+                        self.retire_block(block, react_subs);
+                        let _ = self.run_supply_close_callbacks(block);
+                    }
                 }
             }
             // GC park point: an idle react loop blocks on the waker without
@@ -569,6 +571,9 @@ impl Interpreter {
             if self.fire_ready_tap_closes()? {
                 progressed = true;
             }
+            if self.settle_blocks(react_subs, &policy)? {
+                break 'react_loop;
+            }
             // Phase 2: poll the non-supplier subscriptions (on-demand / channel /
             // receiver sources).
             let mut all_done = true;
@@ -577,117 +582,14 @@ impl Interpreter {
                 if sub.done {
                     continue;
                 }
-                // Supplier-backed subs are fully serviced by the waker queue,
-                // until the on-demand supply whose body tapped them completes:
-                // a `done` in one of its `whenever`s (rewritten to
-                // `$emitter.done()`) ends the block, and with it every tap the
-                // block holds (#21767). Left live, the tap kept the react
-                // waiting on a source nothing reads any more.
-                if sub.supplier_id.is_some() {
-                    if sub
-                        .on_demand_done
-                        .as_ref()
-                        .is_some_and(|p| p.is_resolved() && p.status() != "Broken")
-                    {
-                        sub.done = true;
-                        progressed = true;
-                        continue;
-                    }
+                // Supplier-backed subs are fully serviced by the waker queue, and
+                // a supply block ends in `settle_blocks`, which also ends what
+                // the block opened (#21767).
+                if sub.supplier_id.is_some() || sub.block.is_some() {
                     all_done = false;
                     continue;
                 }
                 all_done = false;
-                // On-demand supply completion: a `done` inside the `supply { ... }`
-                // body was rewritten to `$emitter.done()`, which resolves this
-                // subscription's done-signal promise rather than raising the
-                // react-done signal. Once that resolves the flattened subscription
-                // is complete, so fire its LAST callbacks and stop polling it
-                // (otherwise an infinite source like `Supply.interval` would spin
-                // forever — see S17-supply/syntax.t).
-                if let Some(done_promise) = sub.on_demand_done.clone()
-                    && done_promise.is_resolved()
-                {
-                    // A `supplier_quit`'d emitter (see the `SinkEvent::Done`
-                    // LAST-phaser-die handling above) breaks this promise
-                    // instead of keeping it: that is the on-demand supply's
-                    // own QUIT, not a normal completion — dispatch to this
-                    // subscription's QUIT phasers rather than its LAST ones.
-                    if done_promise.status() == "Broken" {
-                        let reason = done_promise.result_blocking();
-                        // Supply.on-demand(..., closing => { ... }): `closing`
-                        // fires when the tap closes, including when it closes
-                        // via an unhandled `quit`/die in the on-demand body's
-                        // producer — fire it promptly here, not deferred to
-                        // react-loop teardown.
-                        for close_cb in std::mem::take(&mut sub.close_callbacks) {
-                            let _ = self.call_react_callback(&close_cb, Vec::new());
-                        }
-                        let mut handled = false;
-                        for quit_cb in sub.quit_callbacks.clone() {
-                            if let Err(err) =
-                                self.call_whenever_quit_phaser(quit_cb, reason.clone())
-                            {
-                                sub.done = true;
-                                self.whenever_quit_failed(err, &policy)?;
-                                return Ok(());
-                            }
-                            handled = true;
-                        }
-                        sub.done = true;
-                        progressed = true;
-                        if !handled {
-                            // Under `SupplyDrivePolicy::Promise` this loop runs
-                            // detached on its own thread (see
-                            // `supply_promise_on_demand`'s `spawn_user_thread`,
-                            // whose caller already returned and discards this
-                            // function's `Result`) — there is no `react {}`
-                            // block whose die this could reasonably become, and
-                            // returning `Err` here left the promise `Planned`
-                            // forever (e.g. `Cro::MessageWithBody.body-blob`'s
-                            // `Promise(supply { whenever self.body-byte-stream
-                            // {...} })` never resolving when the nested raw
-                            // body parser's own unhandled `LAST`-phaser die
-                            // quit it). Break the promise directly instead —
-                            // exactly what an explicit `quit_cb` above would
-                            // have driven towards anyway.
-                            if let SupplyDrivePolicy::Promise { promise, .. } = &policy {
-                                promise.break_with(reason, String::new(), String::new());
-                                return Ok(());
-                            }
-                            let quit_err =
-                                crate::runtime::Interpreter::runtime_error_from_supply_reason(
-                                    reason,
-                                );
-                            return Err(self.wrap_react_died(quit_err));
-                        }
-                        continue;
-                    }
-                    for callback in &sub.last_callbacks {
-                        match self.call_react_callback(&callback.clone(), Vec::new()) {
-                            Err(e) if e.is_react_done() => break 'react_loop,
-                            other => {
-                                other?;
-                            }
-                        }
-                    }
-                    // Supply.on-demand(..., closing => { ... }): fire this
-                    // tap's `closing` callback promptly, right when its
-                    // producer actually signals done, instead of batching it
-                    // with every other pending `closing` callback at
-                    // react-loop teardown (the bug this fixes: see
-                    // news/2026-08/supply-on-demand-closing-callback-prompt.md).
-                    for close_cb in std::mem::take(&mut sub.close_callbacks) {
-                        match self.call_react_callback(&close_cb, Vec::new()) {
-                            Err(e) if e.is_react_done() => break 'react_loop,
-                            other => {
-                                other?;
-                            }
-                        }
-                    }
-                    sub.done = true;
-                    progressed = true;
-                    continue;
-                }
                 // Handle Channel sources: poll values directly
                 if let Some(ref ch) = sub.channel {
                     match ch.poll_result() {
@@ -710,10 +612,15 @@ impl Interpreter {
                             // only when the queue empties on a closed channel, so we
                             // keep polling until that late value is delivered.
                             if ch.is_drained_closed() {
-                                for callback in &sub.last_callbacks {
-                                    self.call_react_callback(&callback.clone(), Vec::new())?;
-                                }
                                 sub.done = true;
+                                for callback in sub.last_callbacks.clone() {
+                                    if let Err(err) =
+                                        self.call_react_callback(&callback, Vec::new())
+                                    {
+                                        self.fail_block(err, sub.emitter_supplier_id)?;
+                                        break;
+                                    }
+                                }
                                 progressed = true;
                             }
                         }
@@ -725,37 +632,8 @@ impl Interpreter {
                     continue;
                 }
                 if react_subs[si].receiver.is_none() {
-                    // A source-less subscription normally exists only to carry
-                    // close callbacks, fired promptly by the `on_demand_done`
-                    // check just above once its promise actually resolves (with
-                    // `run_react_close_callbacks` at loop exit as a catch-all
-                    // for one whose promise never settles before the react
-                    // ends). One that also carries `quit_callbacks` (the
-                    // `emitter_supplier_id`-owning subscription's own QUIT
-                    // phasers, see the `SinkEvent::Done`/die handling above)
-                    // must instead wait for its `on_demand_done` promise to
-                    // actually resolve — marking it done here would let the
-                    // react conclude before that promise's Kept/Broken status
-                    // (checked just above) is ever observed. The same is true
-                    // of one carrying `last_callbacks` with no source of its
-                    // own (`register_nested_on_demand_source`'s shadow
-                    // subscription for a nested `whenever <derived-supply> {
-                    // ...; LAST {...} }`), or one carrying `close_callbacks`
-                    // (a `Supply.on-demand(..., closing => { ... })` tap whose
-                    // async body has not completed yet, see
-                    // `build_react_subscriptions`'s on-demand branch): marking
-                    // it done here — before `on_demand_done` resolves — would
-                    // skip straight past this subscription on every later
-                    // iteration (the `sub.done` guard at the top of this loop),
-                    // so its LAST phasers / `closing` callback would only ever
-                    // fire via the loop-exit catch-all instead of promptly when
-                    // the promise settles.
-                    let awaiting_on_demand_done = react_subs[si].on_demand_done.is_some()
-                        && (!react_subs[si].last_callbacks.is_empty()
-                            || !react_subs[si].close_callbacks.is_empty());
-                    if react_subs[si].quit_callbacks.is_empty() && !awaiting_on_demand_done {
-                        react_subs[si].done = true;
-                    }
+                    // Nothing to listen to.
+                    react_subs[si].done = true;
                     continue;
                 }
                 // A `whenever Promise.allof(...)` settles only once every source
@@ -788,6 +666,9 @@ impl Interpreter {
                     ReceiverFlow::Continue => {}
                     ReceiverFlow::EndReact => break 'react_loop,
                     ReceiverFlow::Return => return Ok(()),
+                }
+                if self.settle_blocks(react_subs, &policy)? {
+                    break 'react_loop;
                 }
             }
             // A whenever body dispatched just above (Phase 1's `dispatch_waker_events`

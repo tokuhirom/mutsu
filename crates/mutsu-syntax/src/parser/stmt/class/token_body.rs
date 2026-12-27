@@ -124,6 +124,8 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
             name.push_str(sym_adverb_inner(&r2[1..end]));
             name.push('>');
             r2 = &r2[end + 1..];
+        } else if let Some(error) = crate::parser::stmt::sub::awaited_value_error(r2) {
+            return Err(error);
         } else if r2.starts_with(['(', '['])
             && let Some((r3, text)) = crate::parser::stmt::sub::parse_colonpair_paren_value(r2)
         {

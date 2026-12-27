@@ -310,7 +310,8 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             // `as_list_items` bypasses itemization: `.fmt` still iterates the
             // inner elements of `$[...]` / `$(...)`.
             let items: Vec<Value> = match target.as_list_items() {
-                Some(inner) => inner.to_vec(),
+                // An element is formatted by its value, whatever cell holds it.
+                Some(inner) => inner.iter().map(Value::deref_container).collect(),
                 None if sep.is_none() => runtime::value_to_list_for_receiver(target),
                 None => runtime::value_to_list(target),
             };

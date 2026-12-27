@@ -131,8 +131,7 @@ const RAKUDO_ONLY_PACKAGED_TYPES: &str = "
     Rakudo::SlippyIterator Rakudo::Sorting Rakudo::Supply Rakudo::Supply::BlockState
     Rakudo::Supply::BlockTappable Rakudo::Supply::OneEmitTappable
     Rakudo::Supply::OneWheneverState Rakudo::Supply::OneWheneverTappable Rakudo::Unicodey
-    X::Syntax::Heredoc X::Syntax::Regex::SolitaryModifier
-    X::Syntax::Regex::UnrecognizedBoundary X::Whatever
+    X::Syntax::Heredoc X::Syntax::Regex::UnrecognizedBoundary X::Whatever
 ";
 
 /// Whether `name` is a type of the setting that no registry or catalog has: a
