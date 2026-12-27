@@ -104,7 +104,7 @@ impl OnceStore {
     /// The value of `key`, when its site has fired. Claims nothing.
     // Cost: O(1), one lock.
     pub(crate) fn fired(&self, key: OnceKey) -> Option<Value> {
-        match self.map.lock().unwrap().get(&key)? {
+        match self.map.lock().ok()?.get(&key)? {
             OnceSlot::Done(v) => Some(v.clone()),
             OnceSlot::Running(_) => None,
         }
