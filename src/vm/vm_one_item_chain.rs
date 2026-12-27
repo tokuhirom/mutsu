@@ -187,6 +187,7 @@ impl Interpreter {
             if level == last {
                 if positional[level] && level > 0 && !Self::is_bind_index_value(value) {
                     if matches!(index.view(), ValueView::Whatever) {
+                        let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(root);
                         closing = positions_of_all(held.as_ref());
                     }
                     let slices = closing.is_some()
@@ -204,11 +205,13 @@ impl Interpreter {
                 }
                 break;
             }
-            bare = held
-                .as_ref()
-                .is_some_and(|held| element_is_bare(held, index));
+            bare = {
+                let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(root);
+                held.as_ref()
+                    .is_some_and(|held| element_is_bare(held, index))
+            };
             current = match held {
-                Some(held) => self.chain_step(&held, index, positional[level])?,
+                Some(held) => self.chain_step(root, &held, index, positional[level])?,
                 None => Step::Undefined,
             };
         }
@@ -233,10 +236,12 @@ impl Interpreter {
         Ok(Some(chain))
     }
 
-    /// What `container[index]` or `container{index}` holds.
+    /// What `container[index]` or `container{index}` holds, `container` being
+    /// `root` or a level below it.
     // Cost: O(1) for a plain index of an Array or a Hash; else as the read.
     pub(super) fn chain_step(
         &mut self,
+        root: &Value,
         container: &Value,
         index: &Value,
         positional: bool,
@@ -254,6 +259,7 @@ impl Interpreter {
             return Ok(Step::Unknown);
         }
         let element = if plain_index {
+            let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(root);
             Self::existing_element_container(container, index, positional)
         } else if matches!(
             index.view(),
