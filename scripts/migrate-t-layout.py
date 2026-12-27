@@ -104,6 +104,18 @@ RULES = [
 # Basename (without `.t`) -> category. Judgment calls and rule mistakes.
 # Keep sorted; every entry should be obvious from the file's subject.
 OVERRIDES: dict[str, str] = {
+    # Worries about a curried operator, and packages and binds a parse refuses.
+    "worries-of-curried-operators": "exceptions",
+    "refused-package-and-bind-forms": "lang/parsing",
+    # Regex tests that name an array or a `.trans` marker.
+    "array-tried-in-order": "regex/match",
+    "trans-capture-markers": "types/string",
+    # The slurpy parameters `*&c` and `*@a`, not the `slurp` of a file.
+    "slurpy-code-and-typed-aggregate-parameters": "routines/signature",
+    # A `QUIT` phaser whose `when` does not match.
+    "quit-without-matching-when": "concurrency/supply",
+    # A program's own `trait_mod:<does>`.
+    "user-does-handler": "oo/trait",
     # HyperSeq and RaceSeq, not the hyper operators.
     "hyper-sequence-read-once": "concurrency",
     # The slurpy parameter `*@_` of a block, not the `slurp` of a file.

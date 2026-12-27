@@ -503,6 +503,9 @@ fn rows_are_declared_by_rakudo() {
         // `CompUnit::Handle.from-unit` is a submethod too: the snapshot's
         // `methods` line lists it, its `declared` line does not.
         .filter(|row| !(row.owner == "CompUnit::Handle" && row.name == "from-unit"))
+        // Likewise `Variable.willdo`: the snapshot's `methods` line lists it, its
+        // `declared` line does not.
+        .filter(|row| !(row.owner == "Variable" && row.name == "willdo"))
         // Rakudo declares `platform-library-name` on `Distribution::Resource`,
         // which mutsu serves from the IoPath rows it shares with `IO::Path`.
         .filter(|row| !(row.owner == "IO::Path" && row.name == "platform-library-name"))

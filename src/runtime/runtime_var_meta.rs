@@ -1178,6 +1178,7 @@ pub(crate) fn var_meta_owns_method(method: &str) -> bool {
             "VAR"
                 | "var"
                 | "block"
+                | "willdo"
                 | "name"
                 | "dynamic"
                 | "default"

@@ -861,6 +861,26 @@ impl Interpreter {
         Some(invocant)
     }
 
+    /// Before the parameters of such a call are bound: make its invocant the
+    /// `self` that a parameter's default or `where` clause names
+    /// (`method ($x = self) { }`, #25027).
+    // Cost: O(p), p = parameters; O(1) amortized more when one has such code.
+    pub(crate) fn preset_function_invocant(
+        &mut self,
+        param_defs: &[crate::ast::ParamDef],
+        params: &[String],
+        args: &[Value],
+    ) {
+        let names_code = |pd: &crate::ast::ParamDef| {
+            pd.default.is_some() || pd.where_constraint.is_some() || pd.sub_signature.is_some()
+        };
+        if param_defs.iter().any(names_code)
+            && let Some(invocant) = function_invocant_arg(param_defs, params, args)
+        {
+            self.install_function_invocant(invocant);
+        }
+    }
+
     /// Make `invocant` the `self` of the frame just pushed for a call of a
     /// method run as a function ([`crate::runtime::accessors_stack::function_invocant_arg`]): the frame's
     /// record, continued from the creator when the callee is a closure, takes
@@ -1333,7 +1353,7 @@ impl Interpreter {
         // handler receives answers `var` / `name` inline too.
         if let ValueView::Instance { class_name, .. } = value.view()
             && class_name == crate::sym!("Variable")
-            && matches!(method, "var" | "name" | "block")
+            && matches!(method, "var" | "name" | "block" | "willdo")
         {
             return true;
         }

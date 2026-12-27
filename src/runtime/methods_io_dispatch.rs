@@ -265,9 +265,16 @@ impl Interpreter {
         // A `Cool` type object boxes no string to encode: Rakudo's `encode`
         // unboxes the invocant (`Str.encode`, `IntStr.encode`).
         if let ValueView::Package(name) = target.view()
-            && Self::is_builtin_type(name.as_str())
-            && Self::type_matches("Cool", name.as_str())
+            && (self.is_enum_type_object(target)
+                || Self::is_builtin_type(name.as_str())
+                    && Self::type_matches("Cool", name.as_str()))
         {
+            // Only `Str` has a candidate for a type object.
+            if self.is_enum_type_object(target) || !Self::type_matches("Str", name.as_str()) {
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    target, "encode", args,
+                ));
+            }
             return Err(RuntimeError::new(format!(
                 "Cannot unbox a type object ({}) to a str.",
                 crate::value::user_facing_type_name(name.as_str())

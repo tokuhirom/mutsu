@@ -32,9 +32,26 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
             .map(|at| at + boundary.len());
     }
     let message = &failure.message;
+    if message.starts_with("Unsupported use of - as character range") {
+        return dash_range(written);
+    }
     // `\q` alone; `\x[` and the like are reported elsewhere.
     let after_backslash = message.starts_with("Unrecognized backslash sequence");
+    let empty_range = message.starts_with("Cannot use empty Range");
+    // The place is the end of what is wrong.
+    let ends_there = class == "X::Obsolete"
+        || [
+            "Missing quantifier on",
+            "Unrecognized \\c character",
+            "Unrecognized character name",
+            "Sorry, ~~",
+        ]
+        .iter()
+        .any(|start| message.starts_with(start))
+        || message.ends_with("is not a valid number");
     if !after_backslash
+        && !empty_range
+        && !ends_there
         && !matches!(
             class,
             "X::Syntax::Regex::SolitaryQuantifier" | "X::Syntax::Regex::NullRegex"
@@ -69,15 +86,32 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
     let last = read.chars().next_back().filter(|_| back);
     let at = read.len() - last.map_or(0, char::len_utf8);
     // The group read last holds the place, if it fails on its own.
-    if class == "X::Syntax::Regex::NullRegex"
+    if !after_backslash
         && let Some(start) = group_start(&written[..at], last)
         && let Some(within) = offset(failure, &written[start..at])
     {
         return Some(start + within);
     }
+    if empty_range {
+        return read.rfind("**");
+    }
+    if message.starts_with("Unsupported use of {N,M}") {
+        let open = read.rfind('{')?;
+        return Some(open + written[open..].find('}')? + 1);
+    }
+    if message.starts_with("Sorry, ~~") {
+        return Some(at + written[at..].find('>').unwrap_or(0));
+    }
+    if class == "X::Syntax::Regex::SolitaryQuantifier" {
+        let mode = written[at..].starts_with(['?', '!', ':']);
+        return Some(at + usize::from(mode));
+    }
     // The engine misses the branch between the two characters of a `||`: rakudo
     // reads the operator, the blanks and the `|` a branch may open with.
     let bar = |at: usize| written[at..].starts_with(['|', '&']);
+    if class == "X::Syntax::Regex::NullRegex" && read.ends_with('~') {
+        return Some(at - 1);
+    }
     let half = read.ends_with(['|', '&']) && !read.ends_with("||");
     if class == "X::Syntax::Regex::NullRegex" && half && bar(at) {
         let after = &written[at + 1..];
@@ -142,6 +176,28 @@ fn reversed_range(written: &str) -> Option<usize> {
                 return Some(at);
             }
             at = blank(end);
+        }
+        None
+    })
+}
+
+/// Behind the first `-` in `written` that is meant as a range, `<[a-z]>`.
+// Cost: O(n), n = length of `written`.
+fn dash_range(written: &str) -> Option<usize> {
+    written.match_indices('[').find_map(|(open, _)| {
+        if !written[..open].trim_end().ends_with(['<', '+', '-']) {
+            return None;
+        }
+        let mut at = open + 1;
+        let mut items = 0usize;
+        while !written[at..].starts_with(']') {
+            let (_, end) = class_character(written, at)?;
+            let ranges = written[at..].starts_with('-') && items > 0;
+            if ranges && !written[end..].starts_with([']', ' ']) {
+                return Some(end);
+            }
+            items += usize::from(!written[at..end].trim().is_empty());
+            at = end;
         }
         None
     })

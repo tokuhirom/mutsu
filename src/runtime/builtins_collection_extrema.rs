@@ -1,5 +1,22 @@
 use super::*;
 
+/// Whether a call may leave out the positional parameter `param`.
+// Cost: O(1).
+fn is_optional(param: &ParamDef) -> bool {
+    param.optional_marker || param.default.is_some()
+}
+
+/// The number of positionals a `by` block needs: 1 for a block that computes a
+/// key (`$_`, or a second parameter that may be left out), 2 for a comparator.
+// Cost: O(p), p = parameters.
+pub(crate) fn key_or_comparator(params: &[String], defs: &[ParamDef]) -> usize {
+    if defs.is_empty() {
+        return params.len().max(1);
+    }
+    let needed = |def: &&ParamDef| !def.named && !def.slurpy && !is_optional(def);
+    defs.iter().filter(needed).count().max(1)
+}
+
 impl Interpreter {
 
 
@@ -8,19 +25,11 @@ impl Interpreter {
     pub(crate) fn extrema_callable_arity(&self, callable: &Value) -> usize {
         match callable.view() {
             ValueView::Sub(data) => {
-                if data.params.is_empty() {
-                    1 // implicit $_ → arity 1
-                } else {
-                    data.params.len()
-                }
+                key_or_comparator(&data.params, &data.param_defs)
             }
             ValueView::WeakSub(weak) => {
                 if let Some(data) = weak.upgrade() {
-                    if data.params.is_empty() {
-                        1
-                    } else {
-                        data.params.len()
-                    }
+                    key_or_comparator(&data.params, &data.param_defs)
                 } else {
                     2
                 }
@@ -36,6 +45,7 @@ impl Interpreter {
                     let positional_count = param_defs
                         .iter()
                         .filter(|pd| !pd.named && !pd.slurpy && !pd.double_slurpy)
+                        .filter(|pd| !is_optional(pd))
                         .count();
                     if positional_count > 0 {
                         return positional_count;

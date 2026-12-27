@@ -342,6 +342,18 @@ impl Interpreter {
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
         let target = self.types.normalize_role_type_object(&target);
+        // These have `Mu`'s constructor only.
+        let named_only = match target.view() {
+            ValueView::Package(name) => Some(name),
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        };
+        if let Some(name) = named_only
+            && crate::sym_in!(name, "Match" | "Capture" | "Signature")
+            && args.iter().any(|arg| !arg.is_string_pair_value())
+        {
+            return Err(constructor_positional_error(name.as_str()));
+        }
         // A role with defaulted type parameters materialises to its default
         // parameterisation before constructing — but not while it is already
         // constructing through its own pun, where re-materialising would send
@@ -515,7 +527,14 @@ impl Interpreter {
                     dt.clone()
                 } else if info.value_type != "Any" && info.value_type != "Mu" {
                     // Construct the parametric type name from value_type
-                    format!("array[{}]", info.value_type)
+                    let native = crate::runtime::native_types::is_native_array_element_type(
+                        &info.value_type,
+                    ) || matches!(
+                        info.value_type.as_str(),
+                        "num" | "num32" | "num64" | "str"
+                    );
+                    let base = if native { "array" } else { "Array" };
+                    format!("{base}[{}]", info.value_type)
                 } else {
                     "Array".to_string()
                 }
@@ -529,14 +548,18 @@ impl Interpreter {
         // the typed-Array `.new` path above.
         if let ValueView::Hash(_) = target.view()
             && let Some(info) = self.types.container_type_metadata(&target)
-            && let Some(kt) = info.key_type.clone()
+            && (info.key_type.is_some()
+                || !matches!(info.value_type.as_str(), "" | "Any" | "Mu"))
         {
             let vt = if info.value_type.is_empty() {
                 "Any".to_string()
             } else {
                 info.value_type
             };
-            let pkg = format!("Hash[{},{}]", vt, kt);
+            let pkg = match info.key_type {
+                Some(kt) => format!("Hash[{vt},{kt}]"),
+                None => format!("Hash[{vt}]"),
+            };
             return self.dispatch_new(Value::package(Symbol::intern(&pkg)), args);
         }
         // Calling .new() on a concrete Hash/Bag/Mix delegates to the type constructor

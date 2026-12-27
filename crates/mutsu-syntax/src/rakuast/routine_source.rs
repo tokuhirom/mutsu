@@ -322,6 +322,15 @@ pub(super) fn retain(
                 let (phase, block) = super::will_trait::lower(names, item)?;
                 RoutineTrait::Will { phase, block }
             }
+            RakuAstClass::TraitDoes => RoutineTrait::Parent {
+                kind: ParentKind::Does,
+                name: super::lower::simple_type_name(
+                    names,
+                    node,
+                    named_child_or_positional(item)?,
+                )?,
+                args: None,
+            },
             RakuAstClass::TraitIs => {
                 if named_child(item, "type").is_ok() {
                     let (name, argument) = super::routine_traits::lower_custom(names, node, item)?

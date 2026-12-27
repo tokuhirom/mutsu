@@ -4,8 +4,8 @@ use super::super::idents::qualified_ident;
 use super::super::{ident, keyword};
 use super::destructure::parse_destructuring_decl;
 use super::helpers::{
-    is_supported_variable_trait, parse_export_trait_tags, register_term_symbol_from_decl_name,
-    strip_variable_trait_smiley,
+    is_supported_variable_trait, parse_export_trait_tags, register_captured_type,
+    register_term_symbol_from_decl_name, strip_variable_trait_smiley,
 };
 use super::my_decl_assign::my_decl_assign_or_default;
 use super::my_decl_dispatch::try_keyword_dispatch;
@@ -292,6 +292,7 @@ fn my_decl_hoisting<'a>(
             .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
             .unwrap_or(ident_start.len());
         let capture_name = &ident_start[..end];
+        register_captured_type(capture_name);
         let tc = format!("::{}", capture_name);
         let r = &ident_start[end..];
         let (r, _) = ws(r)?;
@@ -367,11 +368,11 @@ fn my_decl_hoisting<'a>(
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
     // is a Signature literal; for positional targets it binds exactly like
     // `my ($a, $b) := expr`, so strip the leading `:` and reuse the
-    // destructuring parser. (Raku rejects the `=` assignment form for signature
-    // binding, but every real use is `:=`.)
+    // destructuring parser.
     if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with('(')
     {
+        super::signature_literal::require_binding(rest, after_colon)?;
         return parse_destructuring_decl(
             after_colon,
             is_state,

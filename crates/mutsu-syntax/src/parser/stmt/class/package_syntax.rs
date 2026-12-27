@@ -5,8 +5,22 @@ use crate::symbol::Symbol;
 
 /// All declarators describe this action as `package name`.
 pub fn check_pseudo_package_in_decl(name: &str) -> Result<(), PError> {
-    if crate::parser::primary::var::is_pseudo_package(name) {
-        let action = "package name";
+    refuse_pseudo_package(name, "package name")
+}
+
+/// Refuses the declaration of `name` in a pseudo-package; `action` says what
+/// is being named.
+// Cost: O(n), n = length of the name.
+pub(in crate::parser::stmt) fn refuse_pseudo_package(
+    name: &str,
+    action: &str,
+) -> Result<(), PError> {
+    // `class MY::Foo { }` as well, but for the names of `GLOBAL`.
+    let (name, nested) = match name.split_once("::") {
+        Some((head, _)) => (head, true),
+        None => (name, false),
+    };
+    if crate::parser::primary::var::is_pseudo_package(name) && !(nested && name == "GLOBAL") {
         let message = format!("Cannot use pseudo package {name} in {action}");
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
