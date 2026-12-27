@@ -40,6 +40,7 @@ use crate::core_ext::TrForwardForwardExt;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::Value;
 use crate::value::{RuntimeError, ValueView};
 
 /// The resolution state a link was observed in.
@@ -56,8 +57,17 @@ pub(super) struct GenArmed {
 
 struct GenLink {
     ctx: GenContext,
-    chunk: Arc<TrChunk>,
-    pkg: Option<Symbol>,
+    target: GenTarget,
+}
+
+/// The routine a site was observed to reach.
+#[derive(Clone)]
+enum GenTarget {
+    /// One with a chunk, and the package its body runs in.
+    Chunk(Arc<TrChunk>, Option<Symbol>),
+    /// One without. Its calls keep the generic path's boxed arguments but not
+    /// its name resolution, and bind on the positional light path.
+    Untyped(Arc<crate::opcode::CompiledFunction>),
 }
 
 /// Every `CallGen` site's observed link, plus the observer the generic path
@@ -145,19 +155,67 @@ impl Interpreter {
         // (ADR-19656); it still gets the keyed link below, which serves it
         // if the proved routine is ever not what the dispatch reached.
         chunk.calls[site as usize].forward.observe(&cf);
-        let Some(callee) = cf.trir.clone() else {
-            return;
+        let target = match cf.trir.clone() {
+            Some(callee) => {
+                callee.note_def_file(&cf);
+                GenTarget::Chunk(callee, super::entry::trir_body_package(&cf))
+            }
+            // A container parameter is handed the caller's variable, which
+            // the generic path works out per call.
+            None if binds_plain_values(&cf) => GenTarget::Untyped(cf),
+            None => return,
         };
-        callee.note_def_file(&cf);
-        let pkg = super::entry::trir_body_package(&cf);
-        self.trir.gen_links.links.insert(
-            (chunk.id, site),
-            GenLink {
-                ctx,
-                chunk: callee,
-                pkg,
-            },
+        self.trir
+            .gen_links
+            .links
+            .insert((chunk.id, site), GenLink { ctx, target });
+    }
+
+    /// The routine without a chunk that the site's link holds for the current
+    /// state.
+    // Cost: O(1).
+    pub(super) fn trir_untyped_link(
+        &self,
+        chunk: &TrChunk,
+        site: u32,
+    ) -> Option<Arc<crate::opcode::CompiledFunction>> {
+        let link = self.trir.gen_links.links.get(&(chunk.id, site))?;
+        match &link.target {
+            GenTarget::Untyped(cf) if link.ctx == self.trir_gen_context() => Some(Arc::clone(cf)),
+            _ => None,
+        }
+    }
+
+    /// Call the routine `cf` that the site named `name` is linked to with the
+    /// boxed arguments `args`. `Err(args)` when its light bind does not serve
+    /// them: nothing has run, and the generic path takes the call.
+    // Cost: O(p + a), p = parameters, a = arguments, plus the callee's run.
+    pub(super) fn call_trir_untyped_link(
+        &mut self,
+        name: Symbol,
+        cf: &Arc<crate::opcode::CompiledFunction>,
+        args: Vec<Value>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Result<Result<Value, RuntimeError>, Vec<Value>> {
+        // A junction is threaded over, a Pair may be a named argument.
+        if args
+            .iter()
+            .any(|arg| arg.is_junction_value() || arg.is_any_pair_value())
+            || !self.resolved_routine_call_is_light(name, cf, &args)
+        {
+            return Err(args);
+        }
+        let empty = CompiledFns::default();
+        let fns = cf.compiled_fns.as_deref().unwrap_or(&empty);
+        let result = self.call_compiled_function_positional_light(
+            cf,
+            &args,
+            fns,
+            (name.as_str(), name),
+            None,
+            site,
         );
+        Ok(result.and_then(|value| self.maybe_fetch_rw_proxy(value, cf.fetches_returned_proxy())))
     }
 
     /// Run a `CallGen` site through its link, when it has one that holds in
@@ -172,12 +230,12 @@ impl Interpreter {
     ) -> Result<GenOutcome, RuntimeError> {
         // One probe: the link's fields are copied out before the state the
         // link was observed in is computed (that reads `self`).
-        let Some((link_ctx, callee, callee_pkg)) = self
+        let Some((link_ctx, GenTarget::Chunk(callee, callee_pkg))) = self
             .trir
             .gen_links
             .links
             .get(&(chunk.id, site))
-            .map(|link| (link.ctx, link.chunk.clone(), link.pkg))
+            .map(|link| (link.ctx, link.target.clone()))
         else {
             return Ok(GenOutcome::NotLinked);
         };
@@ -417,4 +475,13 @@ impl Interpreter {
             TrOutcome::Bail => Ok(GenOutcome::Bail),
         }
     }
+}
+
+/// Whether every parameter of `cf` takes a value, so a call has no caller
+/// variable to hand over.
+// Cost: O(p * t), p = parameters, t = their traits.
+fn binds_plain_values(cf: &crate::opcode::CompiledFunction) -> bool {
+    cf.param_defs
+        .iter()
+        .all(|pd| !pd.binds_caller_container() && !pd.sigilless)
 }

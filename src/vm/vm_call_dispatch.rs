@@ -996,7 +996,7 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         // A plain positional signature takes the light entry, under the guards
         // `compile_and_call_function_def` gives it.
-        if self.routine_def_call_is_light(def, &cf, &args) {
+        if self.resolved_routine_call_is_light(def.name, &cf, &args) {
             return self.call_compiled_function_positional_light(
                 &cf,
                 &args,
@@ -1015,14 +1015,14 @@ impl Interpreter {
     /// positional light path. No caller code is at hand, so a call that would
     /// alias a caller's variable (`is rw`) is refused.
     // Cost: O(p + a), p = parameters, a = arguments.
-    fn routine_def_call_is_light(
+    pub(crate) fn resolved_routine_call_is_light(
         &mut self,
-        def: &crate::ast::FunctionDef,
+        name: Symbol,
         cf: &CompiledFunction,
         args: &[Value],
     ) -> bool {
         let unit = self.io.unit_of_source_sym(cf.source_file_sym());
-        let name = def.name.as_str();
+        let name = name.as_str();
         (unit == self.current_unit || self.module.unit_is_settled_loaded_module(unit))
             && self.is_positional_light_call_eligible_where(
                 cf,
