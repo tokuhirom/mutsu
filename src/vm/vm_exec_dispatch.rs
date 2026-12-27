@@ -62,7 +62,11 @@ impl Interpreter {
                     .iter()
                     .any(|p| *p == crate::sym!("Exception")) =>
             {
-                Value::str(format!("Died with undefined {}", class.as_str()))
+                Value::str(format!(
+                    "{} with undefined {}",
+                    if is_fail { "Failed" } else { "Died" },
+                    class.as_str()
+                ))
             }
             _ => value,
         };

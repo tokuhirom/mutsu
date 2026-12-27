@@ -1460,6 +1460,7 @@ impl Interpreter {
                     self.io.emit_output(&output);
                     self.io.output_sink_mut().stderr_output.push_str(&stderr);
                     self.sync_shared_vars_to_env();
+                    let quit = promise.status() == "Broken";
                     // Drain shared thread output buffers so output produced by
                     // any background `start { }` thread that emitted into this
                     // supplier reaches the main TAP stream in chronological
@@ -1478,9 +1479,22 @@ impl Interpreter {
                             self.io.output_sink_mut().stderr_output.push_str(&drained);
                         }
                     }
-                    return Ok(result);
+                    // `.wait` is `await self.Promise`.
+                    return if quit {
+                        Err(self.await_died_error(result))
+                    } else {
+                        Ok(result)
+                    };
                 }
-                let source_values = self.supply_get_values(attributes)?;
+                let source_values =
+                    self.supply_get_values(attributes)
+                        .map_err(|mut err| match err.exception.take() {
+                            Some(cause) if err.control.is_none() => self.await_died_error(*cause),
+                            cause => {
+                                err.exception = cause;
+                                err
+                            }
+                        })?;
                 Ok(source_values.last().cloned().unwrap_or(Value::NIL))
             }
             "Channel" => {

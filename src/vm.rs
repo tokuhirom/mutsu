@@ -888,6 +888,7 @@ mod vm_sigilless_aggregate_store;
 mod vm_sink_call;
 mod vm_sink_lazy_pipe;
 mod vm_sink_pop_op;
+mod vm_slice_step_store;
 pub(crate) mod vm_smart_match;
 mod vm_smartmatch_mu_topic;
 mod vm_smartmatch_ops;

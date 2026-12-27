@@ -75,6 +75,8 @@ const EMPTY_ROLES: &[&str] = &[
     // rather than render the capture. Registered here so the composition can
     // happen at all.
     "X::AdHoc::SlurpySentry",
+    // `die $payload, :without-backtrace` mixes this into its exception.
+    crate::runtime::builtins_control_flow::WITHOUT_BACKTRACE_ROLE,
 ];
 
 /// The interface roles with required methods, each stubbed to die when a

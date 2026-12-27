@@ -1150,6 +1150,10 @@ impl Interpreter {
             }
             index = inner;
         }
+        // An object's own `AT-POS` is handed an `Int` as it was written.
+        let as_written = (is_positional
+            && crate::vm::vm_positional_index_key::is_int_as_written(&index))
+        .then(|| index.clone());
         // A positional subscript numifies an allomorph (`@a[<1>]`, an `IntStr`
         // from `:top<1>` or a `<...>` word list): its numeric part addresses
         // the slot, as it does for a hash key's Str part below.
@@ -2813,7 +2817,7 @@ impl Interpreter {
                     self.try_compiled_method_or_interpret(
                         target.clone(),
                         "AT-POS",
-                        vec![Value::int(i)],
+                        vec![as_written.unwrap_or(Value::int(i))],
                     )?
                 } else if is_positional && has_typed_positional_default {
                     // A parameterized Array subclass stores its element type
@@ -3462,7 +3466,7 @@ impl Interpreter {
             {
                 let default = self.typed_container_default(&target);
                 let result = self
-                    .read_role_at_pos(target.clone(), index.clone())?
+                    .read_role_at_pos(target.clone(), as_written.unwrap_or_else(|| index.clone()))?
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
@@ -3586,6 +3590,14 @@ impl Interpreter {
                             self.stack.pop().unwrap_or(Value::NIL)
                         }
                         _ => match k.view() {
+                            _ if is_positional
+                                && crate::vm::vm_positional_index_key::is_int_as_written(&k) =>
+                            {
+                                self.stack.push(target.clone());
+                                self.stack.push(k);
+                                self.exec_index_op_with_positional(true)?;
+                                self.stack.pop().unwrap_or(Value::NIL)
+                            }
                             ValueView::Int(_)
                             | ValueView::Num(_)
                             | ValueView::Range(_, _)
