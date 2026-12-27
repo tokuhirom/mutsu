@@ -74,6 +74,11 @@ impl Interpreter {
             ValueView::Package(class_name) => {
                 return self.package_shadows_builtin(target, class_name, method, args);
             }
+            // A role with its arguments (`R[5].sum`) puns as the bare role does.
+            ValueView::ParametricRole { base_name, .. } => {
+                return Ok(self.types.role_declares_for_pun(base_name.as_str(), name)
+                    || self.native_lever_a_user_override_sym(target, method));
+            }
             // The `.VAR` object of a `Proxy` subclass (`class P is Proxy`) is
             // an instance of that class: its own methods come first, as an
             // instance's do (#14855). A plain read of the Proxy is not: the
@@ -187,10 +192,16 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(1) for a class or a kept name; otherwise O(m), m = the role
     // and its parents' method tables.
     fn role_type_object_puns_for(&self, cn: &str, name: &str) -> bool {
+        !self.registry().classes.contains_key(cn) && self.role_declares_for_pun(cn, name)
+    }
+
+    /// Whether the role `cn`, or a role it does, declares a method `name` that
+    /// a call on the role's type object puns the role for.
+    // Cost: as `role_type_object_puns_for`.
+    fn role_declares_for_pun(&self, cn: &str, name: &str) -> bool {
         !crate::runtime::role_type_object_keeps_mu_method(name)
             && !crate::runtime::role_type_object_identity_method(name)
             && name != "new"
-            && !self.registry().classes.contains_key(cn)
             && self.is_role(cn)
             && self.role_or_parent_has_method(&self.role_group_name(cn), name)
     }

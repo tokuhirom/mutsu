@@ -166,22 +166,18 @@ impl Interpreter {
     /// callable left unresolved read as index 0, so `f().splice(*-1, 1)` cut
     /// the array's FIRST element instead of its last.
     ///
-    /// Returns the arguments with positions 0/1 replaced by their results; a
-    /// callable that fails to run is left as is, for the arity/type check that
-    /// follows to reject.
+    /// Returns the arguments with positions 0/1 replaced by their results, or
+    /// the error of a callable that dies.
     pub(crate) fn resolve_splice_callable_args(
         &mut self,
         arr_len: usize,
         args: &[Value],
-    ) -> Vec<Value> {
+    ) -> Result<Vec<Value>, RuntimeError> {
         let is_callable =
             |v: &Value| matches!(v.view(), ValueView::Sub(..) | ValueView::WeakSub(..));
         let mut resolved = args.to_vec();
-        if let Some(arg) = args.first().filter(|a| is_callable(a))
-            && let Ok(result) =
-                self.call_sub_value(arg.clone(), vec![Value::int(arr_len as i64)])
-        {
-            resolved[0] = result;
+        if let Some(arg) = args.first().filter(|a| is_callable(a)) {
+            resolved[0] = self.call_sub_value(arg.clone(), vec![Value::int(arr_len as i64)])?;
         }
         if let Some(arg) = args.get(1).filter(|a| is_callable(a)) {
             let resolved_start = resolved
@@ -195,12 +191,9 @@ impl Interpreter {
                 .unwrap_or(0)
                 .min(arr_len);
             let remaining = arr_len.saturating_sub(resolved_start) as i64;
-            if let Ok(result) = self.call_sub_value(arg.clone(), vec![Value::int(remaining)])
-            {
-                resolved[1] = result;
-            }
+            resolved[1] = self.call_sub_value(arg.clone(), vec![Value::int(remaining)])?;
         }
-        resolved
+        Ok(resolved)
     }
 
     /// Reject a `splice` offset/size that falls outside the invocant's bounds.

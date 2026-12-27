@@ -3075,6 +3075,10 @@ pub enum Stmt {
         /// The `our`-scoped sigilless `constant`s the declaration's body
         /// declares, as spelled: a bare word here means the package's.
         constants: Vec<String>,
+        /// The plain `sub`s and `proto`s the declaration's body declares, which
+        /// hide the imported routines of their names in `body`.
+        #[serde(default)]
+        routines: Vec<Symbol>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,

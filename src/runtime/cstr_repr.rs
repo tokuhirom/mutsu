@@ -21,7 +21,7 @@
 //! The REPR is selected by the declaration ([`Registry::cstr_classes`], filled
 //! from `is repr<CStr>`), not by the class name. An object's buffer address is
 //! its one hidden attribute, [`CSTR_ADDRESS`]; an object that has none is NULL.
-//! The marshaller reads it back ([`cstr_repr_address`]) when such an object, or
+//! The marshaller reads it back (`cstr_repr_address`) when such an object, or
 //! a `Str` that did `ExplicitlyManagedString` and so carries one in its `cstr`
 //! attribute, is passed where C wants a `char*`.
 //!

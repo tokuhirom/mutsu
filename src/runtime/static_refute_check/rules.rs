@@ -6,12 +6,11 @@
 //! type, a slurpy) leaves the whole call to the binder, whatever comes after
 //! it. A multi is refuted when every candidate is, each judged as a whole.
 
-use std::collections::HashSet;
-
 use crate::ast::ParamDef;
 use crate::value::{Value, ValueView};
 
 use super::Interpreter;
+use super::args::UnitTypes;
 use crate::runtime::types::param_display_name;
 
 /// Which of rakudo's static checks judges a callee: an `only` sub's, a
@@ -57,6 +56,10 @@ fn is_optional(param: &ParamDef) -> bool {
     param.optional_marker || param.default.is_some()
 }
 
+fn is_rw(param: &ParamDef) -> bool {
+    !param.named && param.traits.iter().any(|t| t == "rw")
+}
+
 /// The type `ty` without its smiley, when it has one.
 fn without_smiley(ty: &str) -> Option<&str> {
     [":D", ":U", ":_"]
@@ -78,7 +81,7 @@ fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
         || param.is_invocant
         || param.default.is_some()
         || param.name.starts_with('&')
-        || param.traits.iter().any(|t| t == "rw")
+        || is_rw(param)
         || param.type_constraint.as_deref().is_some_and(|ty| {
             without_smiley(ty).is_some()
                 // The type of an `Int() @a` is its elements'.
@@ -127,7 +130,7 @@ impl Interpreter {
         &mut self,
         params: &[ParamDef],
         args: &[Value],
-        user_types: &HashSet<String>,
+        user_types: &UnitTypes<'_>,
     ) -> bool {
         let mut left = args.iter();
         // Rakudo gives each parameter the argument in its place, a named one
@@ -182,7 +185,7 @@ impl Interpreter {
         &mut self,
         candidates: &[&[ParamDef]],
         args: &[Value],
-        user_types: &HashSet<String>,
+        user_types: &UnitTypes<'_>,
     ) -> bool {
         let of_arity: Vec<&[ParamDef]> = candidates
             .iter()
@@ -210,14 +213,14 @@ impl Interpreter {
         if tried != 0 && tried != of_arity.len() {
             return false;
         }
+        // A literal is no container: a lone one refutes an `is rw` parameter,
+        // when each candidate of its arity has one.
+        let all_rw =
+            args.len() == 1 && of_arity.iter().all(|params| params.iter().any(is_rw));
         of_arity.iter().all(|params| {
             let mut never = false;
             for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {
-                // A literal is no container; rakudo asks a lone one only.
-                if args.len() == 1
-                    && param.traits.iter().any(|t| t == "rw")
-                    && !matches!(arg.view(), ValueView::Package(_))
-                {
+                if all_rw && is_rw(param) && !matches!(arg.view(), ValueView::Package(_)) {
                     never = true;
                     continue;
                 }
@@ -233,7 +236,7 @@ impl Interpreter {
 
     /// Whether the nominal type of `param` takes the static argument `arg`.
     // Cost: O(t), one type match.
-    fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &HashSet<String>) -> Fit {
+    fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &UnitTypes<'_>) -> Fit {
         // A native variable is judged by the type its value is boxed as. A
         // native parameter leaves it to the binder.
         let boxed = match arg.view() {
@@ -270,6 +273,9 @@ impl Interpreter {
         if crate::native_types::is_native_type_name(ty) {
             return native_fit(ty, arg);
         }
+        if let Some(parents) = user_types.parents_of(ty) {
+            return self.unit_type_fit(ty, parents, arg);
+        }
         if !judgeable(ty, user_types) {
             return Fit::Fits;
         }
@@ -278,6 +284,20 @@ impl Interpreter {
             return Fit::Unsure;
         }
         self.fit(ty, arg)
+    }
+
+    /// Whether the unit's own type `ty`, a kind of `parents`, takes the static
+    /// argument `arg`. The value of a type that `ty` is a kind of may be a `ty`.
+    // Cost: O(p) type matches, p = parents.
+    fn unit_type_fit(&mut self, ty: &str, parents: &[Value], arg: &Value) -> Fit {
+        let given = match arg.view() {
+            ValueView::Package(name) if name.as_str() == ty => return Fit::Fits,
+            ValueView::Package(name) => name.as_str().to_string(),
+            _ => crate::runtime::value_type_name(arg).to_string(),
+        };
+        let may_stand_for = matches!(given.as_str(), "Any" | "Mu" | "Junction")
+            || parents.iter().any(|parent| self.type_matches_value(&given, parent));
+        if may_stand_for { Fit::Unsure } else { Fit::Never }
     }
 
     /// Whether the type `ty` takes the static argument `arg`.
@@ -347,10 +367,10 @@ fn takes_count(params: &[ParamDef], count: usize) -> bool {
 /// Whether `ty` is a core type the pass can judge an argument by: no type the
 /// unit declares itself, whose values only the binder knows.
 // Cost: O(t), t = length of the type name.
-fn judgeable(ty: &str, user_types: &HashSet<String>) -> bool {
+fn judgeable(ty: &str, user_types: &UnitTypes<'_>) -> bool {
     let base = ty.split('[').next().unwrap_or(ty);
     !ty.contains(['(', '{'])
-        && !user_types.contains(base)
+        && !user_types.declared.contains(base)
         && crate::known_types::is_known_type_constraint(base)
 }
 

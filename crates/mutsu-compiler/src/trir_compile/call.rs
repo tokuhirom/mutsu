@@ -65,6 +65,12 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} compiles against the calling frame"));
             return None;
         }
+        // `undefine $x` is the assignment of `Nil` the VM's lowering writes,
+        // which a read-only variable refuses, not a call.
+        if name == "undefine" {
+            self.note_decline(|| "undefine assigns to its argument".to_string());
+            return None;
+        }
         if self.declines_returning_redispatch(name) {
             return None;
         }

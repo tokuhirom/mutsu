@@ -2396,6 +2396,14 @@ impl Compiler {
                             // binding just made (#23620).
                             debug_assert!(our_dup);
                             self.code.emit(OpCode::Pop);
+                        } else if *is_our
+                            && our_dup
+                            && marks.term != TermMark::No
+                            && self.package_symbol_is_a_type(spelled)
+                        {
+                            // `our \x = 1; class x { }`: the package's symbol `x`
+                            // is the type.
+                            self.code.emit(OpCode::Pop);
                         } else if *is_our && !(shadows_outer_constant && *is_export) {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
@@ -3809,9 +3817,12 @@ impl Compiler {
                     })
                 };
                 let pointy_param_name = match body.first() {
+                    // `my $x := $_ given 5` declares a variable of the scope
+                    // around it; a modifier has no parameter.
                     Some(group @ crate::ast::sequence!(inner))
-                        if matches!(group, Stmt::BindGroup(_))
-                            || inner.iter().any(is_pointy_native_decl) =>
+                        if !*is_statement_modifier
+                            && (matches!(group, Stmt::BindGroup(_))
+                                || inner.iter().any(is_pointy_native_decl)) =>
                     {
                         param_name_of(inner)
                     }
@@ -4479,18 +4490,7 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody {
-                name,
-                body,
-                lexicals,
-                our_names,
-                constants,
-                decl,
-            } => {
-                self.compile_package_runtime_body(
-                    *name, body, lexicals, our_names, constants, *decl,
-                );
-            }
+            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is

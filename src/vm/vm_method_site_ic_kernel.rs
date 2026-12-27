@@ -167,7 +167,7 @@ impl Interpreter {
         Self::method_site_ic_kernel_of_any(arity, arg_keys, plan)
     }
 
-    /// [`Self::method_site_ic_kernel_of`] for a plan whose guard, if any, the
+    /// `Self::method_site_ic_kernel_of` for a plan whose guard, if any, the
     /// caller has already found holding.
     // Cost: O(1).
     #[inline]
