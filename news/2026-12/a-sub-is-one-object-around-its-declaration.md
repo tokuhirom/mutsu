@@ -15,3 +15,4 @@ Also fixed:
   caller has a `constant $x`.
 - `my $x := 3; sub g { $x := my $ = 5 }; g; $x = 6` assigns to the new
   container.
+- `EVAL 'sub f { ... }'` no longer gives the caller's own `&f` a new identity.

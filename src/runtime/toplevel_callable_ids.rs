@@ -213,6 +213,37 @@ impl Interpreter {
         }
     }
 
+    /// Put back the ids that the subs of an ended `EVAL` took: its `sub f` is
+    /// lexical to it, and the registry has the program's own `f` again. `ids`
+    /// and `functions` are the tables from before the `EVAL`.
+    // Cost: O(1) when the unit recorded no id, else O(r), r = recorded ids.
+    pub(super) fn restore_callable_ids(
+        &mut self,
+        ids: &std::sync::Arc<rustc_hash::FxHashMap<Symbol, i64>>,
+        functions: &super::function_table::FunctionTable,
+    ) {
+        if std::sync::Arc::ptr_eq(ids, &self.module.module_toplevel.callable_ids) {
+            return;
+        }
+        let taken: Vec<(Symbol, i64)> = {
+            let now = self.types.routines();
+            ids.iter()
+                .filter(|(key, id)| self.module.module_toplevel.callable_ids.get(key) != Some(id))
+                .filter(|(key, _)| {
+                    let routine = key.as_str().strip_prefix(MetaNs::CallableId.prefix());
+                    routine.map(Symbol::intern).is_some_and(|routine| {
+                        match (functions.get(&routine), now.functions.get(&routine)) {
+                            (Some(old), Some(new)) => std::sync::Arc::ptr_eq(old, new),
+                            _ => false,
+                        }
+                    })
+                })
+                .map(|(key, id)| (*key, *id))
+                .collect()
+        };
+        crate::runtime::cow_table_mut(&mut self.module.module_toplevel.callable_ids).extend(taken);
+    }
+
     /// Whether the executing code is a loaded module's mainline, directly at
     /// the depths it started at (see [`Self::run_module_mainline`]).
     // Cost: O(1).
