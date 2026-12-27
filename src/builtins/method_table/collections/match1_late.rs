@@ -174,7 +174,12 @@ fn unpack(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answe
 }
 
 // Cost: O(n), n = values of the enum.
-fn enums(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+fn enums(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    if !args.is_empty() {
+        return Some(Err(crate::value::RuntimeError::new(
+            crate::runtime::types::arity_message::too_many_positionals(1, 1, args.len() + 1),
+        )));
+    }
     i.types.dispatch_enums(t)
 }
 

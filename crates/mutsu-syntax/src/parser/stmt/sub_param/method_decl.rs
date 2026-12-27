@@ -253,6 +253,7 @@ fn method_decl_body_with_my(
         return_type.as_deref(),
         &traits.custom_traits,
     )?;
+    crate::parser::heredoc_timing::note_routine(input, rest, &format!(".{name}"), &body);
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
     let mut spans = super::super::sub::routine_spans(
         name_span,

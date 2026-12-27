@@ -361,6 +361,8 @@ pub(super) fn set_original_source(source: &str) {
     fragment_attempts::adopt_lent_attempts();
     LEAKED_REGIONS.with(|r| r.borrow_mut().clear());
     source_regions::swap_heredoc_bodies(Vec::new());
+    crate::parser::heredoc_readers::clear();
+    crate::parser::heredoc_hoist::clear();
     trivia_runs::clear();
 }
 
@@ -1307,6 +1309,8 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&ORIGINAL_SOURCE, SourceOrigin::empty());
     unit.take(&LEAKED_REGIONS, Vec::new());
     source_regions::suspend_unit_state(unit);
+    crate::parser::heredoc_readers::suspend_unit_state(unit);
+    crate::parser::heredoc_hoist::suspend_unit_state(unit);
     unit.take_cell(&PENDING_SPAN_BASE, None);
     unit.take_cell(&PENDING_LINE_BASE, None);
     trivia_runs::suspend_unit_state(unit);

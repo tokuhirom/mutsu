@@ -151,6 +151,19 @@ fn interpolating_words(
     Ok((!one_literal).then_some(val))
 }
 
+/// The body `content` of a heredoc as finalized code: the unit of a converted
+/// tree is not finalized after its lowering. `None` for a body that does not
+/// parse, which is reported where it compiles.
+// Cost: O(n), n = length of `content`.
+fn heredoc_body(names: &NameScope, content: &str) -> Option<Expr> {
+    let body = crate::parser::interpolate_heredoc_content(content).ok()?;
+    let mut unit = super::frontend::finish_unit_in(names, vec![Stmt::Expr(body)]).ok()?;
+    match (unit.pop(), unit.is_empty()) {
+        (Some(Stmt::Expr(body)), true) => Some(body),
+        _ => None,
+    }
+}
+
 // Cost: O(n), n = quoted-string node size.
 pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     if let Some(field) = node
@@ -165,7 +178,8 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
             return Err(unsupported(node));
         };
         // The count is not kept; one closed block is what the field records.
-        return Ok(Expr::HeredocInterpolation(content.to_string(), 1, None));
+        let body = heredoc_body(names, content).map(Box::new);
+        return Ok(Expr::HeredocInterpolation(content.to_string(), 1, body));
     }
     if let Some(literal) = crate::rakuast::nf_quote::lower(node) {
         return literal;
