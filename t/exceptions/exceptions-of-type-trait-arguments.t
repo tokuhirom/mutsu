@@ -4,7 +4,7 @@ use Test;
 # The argument of `is repr`, of `is DEPRECATED` and of a role that a class
 # does runs while the declaration compiles (#25235).
 
-plan 13;
+plan 17;
 
 sub report($code) {
     run($*EXECUTABLE, '-e', $code, :err).err.slurp(:close).lines.grep(*.chars).join('|')
@@ -36,3 +36,11 @@ for 'class C does ', 'class C { also does ' {
     like $error, /'boom|at -e:1|'/, "$_ R[die]";
     like $error, /'does <HERE>R[die "boom"]'/, '... names the role';
 }
+
+sub warned($code) {
+    run($*EXECUTABLE, '-e', $code, :out, :err).err.slurp(:close).contains('deprecated code')
+}
+nok warned('class C { has $.a is DEPRECATED("") }; C.new.a'), 'an empty reason deprecates nothing';
+nok warned('class C { has $.a is DEPRECATED() }; C.new.a'), '... nor does an empty list';
+ok warned('class C { has $.a is DEPRECATED }; C.new.a'), 'no argument at all does';
+ok warned('class C { has $.a is DEPRECATED("a" ~ "b") }; C.new.a'), 'as does a reason put together';

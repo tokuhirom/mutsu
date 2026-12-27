@@ -749,7 +749,7 @@ fn attribute<'a>(
                         r_ws,
                         super::default_trait::attribute_target(declared),
                     )?;
-                    deprecated_message = (!message.is_empty()).then_some(message);
+                    deprecated_message = Some(message);
                     rest = ws(after)?.0;
                     continue;
                 }
