@@ -1051,6 +1051,15 @@ impl Interpreter {
         failure.map_or(Ok(()), Err)
     }
 
+    /// Throw for a positional subscript whose Range starts at `-Inf`: there is
+    /// no first index to read (`@a[*..2]`).
+    // Cost: O(1).
+    pub(crate) fn refuse_open_start_index(&self, index: &Value) -> Result<(), RuntimeError> {
+        crate::builtins::range_bounds_int::open_start_index_failure(index)
+            .and_then(|failure| self.failure_to_runtime_error(&failure, true))
+            .map_or(Ok(()), Err)
+    }
+
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure
     // call on `.elems`, also O(1)); O(k) for a slice, k = indices (the result copies
     // only the addressed elements, not the array).
@@ -1121,6 +1130,7 @@ impl Interpreter {
                     let target = self.stack.last().cloned();
                     self.refuse_undefined_index(&index, target.as_ref(), None)?;
                 }
+                self.refuse_open_start_index(&index)?;
                 self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)

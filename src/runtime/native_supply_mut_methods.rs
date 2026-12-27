@@ -379,6 +379,10 @@ impl Interpreter {
                     Some(ValueView::Bool(true))
                 );
                 let mut on_demand_quit: Option<Value> = None;
+                // An `on-demand` producer ended the supply itself, so a
+                // handler that dies does it inside the producer.
+                let mut producer_says_done = false;
+                let mut producer_says_quit = false;
                 // The body's own error, kept whole: a `CATCH` that already ran
                 // inline at the `die` stamped a verdict on it, and rebuilding the
                 // error from the reason alone would drop that stamp, so the
@@ -474,6 +478,8 @@ impl Interpreter {
                         None
                     };
                     let is_block_body = Self::is_supply_block_producer(&on_demand_cb);
+                    let is_elements =
+                        crate::runtime::native_methods::is_elements_producer(&on_demand_cb);
                     // A derived stage's consumer is wired before its producer
                     // starts the source (`supply_derived_prewire`, #19854).
                     let prewired = !is_block_body
@@ -503,7 +509,14 @@ impl Interpreter {
                             supply_throttle_limit(&attrs),
                         )
                     });
-                    let (callback_result, emitted, body_ran_done, stream) = self
+                    let crate::runtime::supply_tap_stream::BodyRun {
+                        result: callback_result,
+                        emitted,
+                        ran_done: body_ran_done,
+                        quit_delivered,
+                        quit_deferred,
+                        stream,
+                    } = self
                         .run_on_demand_body_streaming(
                             on_demand_cb,
                             Some(emitter_supplier_id),
@@ -514,14 +527,40 @@ impl Interpreter {
                         // that error leaves `.tap` itself rather than quitting
                         // the supply.
                         if stream.failed
-                            && let Err(err) = callback_result
+                            && let Err(mut err) = callback_result
                         {
+                            err.set_from_downstream_tap();
                             return Err(err);
                         }
                         streamed = stream.delivered;
                         tap_stopped = stream.stopped;
                     }
-                    if let Err(err) = callback_result {
+                    // Whatever a producer that is ordinary code dies of runs
+                    // into a `CATCH` that quits its tap (`supply_tap_quit`).
+                    // Once it said `done` or `quit` nobody hears that, and
+                    // what a handler throws is thrown in the producer. A `last`
+                    // of a callback leaves the producer, or the loop over the
+                    // elements of a list, which is then done.
+                    let is_producer = !is_block_body
+                        && !shared_on_demand
+                        && !attrs.contains_key("derived_on_demand");
+                    producer_says_done = is_producer && body_ran_done;
+                    producer_says_quit = is_producer
+                        && (quit_deferred
+                            || callback_result
+                                .as_ref()
+                                .is_err_and(RuntimeError::from_downstream_tap));
+                    let left_by_last =
+                        is_producer && callback_result.as_ref().is_err_and(RuntimeError::is_last);
+                    if left_by_last && !is_elements {
+                        done_cb = None;
+                    }
+                    if let Err(err) = callback_result
+                        && !left_by_last
+                        && !(is_producer
+                            && (body_ran_done || quit_delivered)
+                            && err.control.is_none())
+                    {
                         on_demand_quit = Some(
                             err.exception
                                 .as_deref()
@@ -569,13 +608,7 @@ impl Interpreter {
                                 && (attributes.contains_key("supplier_id")
                                     || (attributes.contains_key("on_demand_callback")
                                         && !attributes.contains_key("supply_id"))
-                                    || attributes
-                                        .as_map()
-                                        .get(crate::sym!("supply_id"))
-                                        .and_then(|v| match v.view() {
-                                            ValueView::Int(i) => Some(i as u64),
-                                            _ => None,
-                                        })
+                                    || resolve_tap_channel_supply_id(&attributes.as_map())
                                         .is_some_and(
                                             crate::runtime::native_methods::has_supply_channel,
                                         ))
@@ -1020,6 +1053,10 @@ impl Interpreter {
                                     .get("line_chomp")
                                     .map(Value::truthy)
                                     .unwrap_or(true);
+                                let head_limit = inner_attrs_map
+                                    .get("head_limit")
+                                    .and_then(Value::as_int)
+                                    .map(|limit| limit.max(0) as usize);
                                 // Event-driven whenever-source reader (#12892):
                                 // lives until the channel closes (or the Tap is
                                 // closed via the flag). Held while a declaration
@@ -1030,6 +1067,7 @@ impl Interpreter {
                                     close: Some((close_id, close_flag)),
                                     is_lines,
                                     line_chomp,
+                                    head_limit,
                                     // `body_cb` is the enclosing `supply { }`
                                     // block's own `whenever` body: producer
                                     // code, so a failure in it quits this
@@ -1661,7 +1699,12 @@ impl Interpreter {
                 });
                 if let Some(quit_reason) = on_demand_quit {
                     if let Some(quit_fn) = quit_cb {
-                        self.call_supply_quit_handler(quit_fn, quit_reason)?;
+                        match self.call_supply_quit_handler(quit_fn, quit_reason) {
+                            Err(err) if !(producer_says_quit && err.control.is_none()) => {
+                                return Err(err);
+                            }
+                            _ => {}
+                        }
                         // Dispatching the quit callback clears
                         // `pending_rw_writeback_sources`
                         // (call_compiled_closure_with_topic), which drops the tap
@@ -1680,7 +1723,7 @@ impl Interpreter {
                         // so the failure quits the shared supplier instead of
                         // throwing out of `.share`.
                         supplier_quit(sid, quit_reason);
-                    } else {
+                    } else if !producer_says_quit {
                         return Err(on_demand_quit_err
                             .unwrap_or_else(|| Self::runtime_error_from_supply_reason(quit_reason)));
                     }
@@ -1725,7 +1768,12 @@ impl Interpreter {
                         // whenever subscriptions tracking done via the group
                         // mechanism. Cold whenevers complete synchronously,
                         // so done can fire immediately in that case.
-                        self.invoke_done_callback(done_fn)?;
+                        match self.invoke_done_callback(done_fn) {
+                            Err(err) if !(producer_says_done && err.control.is_none()) => {
+                                return Err(err);
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 if let Some(marker) = opened_marker {
@@ -2025,6 +2073,7 @@ impl Interpreter {
             assumed_named: ValueMap::default(),
             id: crate::value::next_instance_id(),
             is_direct_code: false,
+            is_rebuilt: false,
             empty_sig: false,
             is_bare_block: true,
             compiled_code: None,

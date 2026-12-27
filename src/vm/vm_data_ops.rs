@@ -215,11 +215,14 @@ impl Interpreter {
                 // the element stays unread, as in Rakudo.
                 && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(self, &body)?
             {
+                // Holding the Seq reads nothing of it: the first call that
+                // iterates the element still consumes it.
                 let body = std::sync::Arc::clone(&body);
-                if is_real_array {
-                    self.pull_seq_values(&body)?;
-                } else {
-                    self.pull_seq_body(&body)?;
+                if !body.is_consumed() {
+                    body.pull(|source, out| {
+                        out.reads_values = is_real_array;
+                        self.pull_seq_source_listing(source, out)
+                    })?;
                 }
                 val.clone()
             } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {

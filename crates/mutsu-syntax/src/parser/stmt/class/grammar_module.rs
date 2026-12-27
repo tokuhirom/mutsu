@@ -471,6 +471,9 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     if !exported.is_empty() && !is_anon {
         super::super::simple::register_inline_module_exports(&name, exported);
     }
+    if !is_anon {
+        super::super::simple::register_inline_module_terms(&name, &body);
+    }
     let adverbs = traits
         .into_iter()
         .filter(|(trait_name, _)| matches!(trait_name.as_str(), "ver" | "auth" | "api"))

@@ -87,6 +87,8 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetBareWordOverScalar(..)
             | OpCode::RegisterDecl(_)
             | OpCode::LocalHoldsContainer(_)
+            // It only looks at the next op's subscript kind.
+            | OpCode::GetLocalDeferred(_)
             | OpCode::LocalHasElementContainers(_)
             | OpCode::ResolveAttrRwCandidate(_)
             | OpCode::HyperMethodCall { .. }

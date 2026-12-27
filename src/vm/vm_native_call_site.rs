@@ -133,18 +133,25 @@ impl Interpreter {
                     arg_sources_idx,
                     decoded,
                 );
-                self.dispatch_func_call_inner(
-                    code,
-                    name,
-                    name_sym,
-                    args,
-                    arg_sources,
-                    arg_kinds.named,
-                    None,
-                    compiled_fns,
-                    None,
-                    site,
-                )
+                if is_list_routine(name_sym) {
+                    // Past the native arm the ladder asks once more what is
+                    // declared under the name, and ends at the terminal.
+                    crate::vm::vm_stats::record_dispatch_entry_outcome("callfunc", "terminal");
+                    self.dispatch_interpreter_terminal(code, name, args, arg_sources, site)
+                } else {
+                    self.dispatch_func_call_inner(
+                        code,
+                        name,
+                        name_sym,
+                        args,
+                        arg_sources,
+                        arg_kinds.named,
+                        None,
+                        compiled_fns,
+                        None,
+                        site,
+                    )
+                }
             }
         };
         self.apply_pending_rw_writeback(code);
@@ -195,7 +202,10 @@ impl Interpreter {
         {
             return;
         }
-        let route = if native_name_has_own_arm(name) {
+        let route = if native_name_has_own_arm(name)
+            || takes_a_callback(name_sym)
+            || name_sym == crate::sym!("flat")
+        {
             ROUTE_NATIVE
         } else {
             ROUTE_PLAIN
@@ -215,6 +225,28 @@ fn native_name_has_own_arm(name: &str) -> bool {
     matches!(
         name,
         "zip" | "floor" | "ceiling" | "ceil" | "Map" | "trait_mod:<is>"
+    )
+}
+
+/// Whether `name` is a list routine that only the native arm and the
+/// interpreter's own arms (`call_function_arms`) implement: no table between
+/// the two carries it.
+// Cost: O(1).
+pub(super) fn is_list_routine(name: Symbol) -> bool {
+    takes_a_callback(name)
+        || crate::sym_in!(
+            name,
+            "unique" | "squish" | "repeated" | "flat" | "sort" | "reverse" | "max" | "min" | "join"
+        )
+}
+
+/// The list routines that run a block over their list. The pure form of one
+/// never answers for it.
+// Cost: O(1).
+fn takes_a_callback(name: Symbol) -> bool {
+    crate::sym_in!(
+        name,
+        "map" | "grep" | "first" | "reduce" | "produce" | "classify" | "categorize"
     )
 }
 

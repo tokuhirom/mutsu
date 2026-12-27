@@ -293,6 +293,17 @@ fn subbuf_rw(
         )
         .map(Err);
     }
+    // The method keeps `self.subbuf($from, $elems)` in a `Blob` variable, which
+    // refuses the Failure of a window outside the buffer.
+    if let Some(from) = args.first()
+        && matches!(from.view(), ValueView::Int(_) | ValueView::Sub(_))
+        && let Some(Ok(window)) = subbuf_in(interp, buf, args, _named)
+        && crate::value::failure_class::is_failure_value(&window)
+    {
+        return Some(Err(
+            interp.type_check_assignment_failure("$subbuf", "Blob", &window)
+        ));
+    }
     Some(interp.make_subbuf_rw_proxy(buf.clone(), args, "Numeric"))
 }
 
@@ -308,10 +319,25 @@ fn subbuf_in(
     if args.is_empty() {
         return subbuf(target, &[Value::int(0)]);
     }
-    match interp.resolve_subbuf_callable_args(target, args) {
+    let answer = match interp.resolve_subbuf_callable_args(target, args) {
         Some(resolved) => subbuf(target, &resolved),
         None => subbuf(target, args),
+    };
+    match answer {
+        // A window outside the buffer is a `fail`.
+        Some(Err(error)) if is_out_of_range(&error) => {
+            Some(Ok(interp.fail_error_to_failure_value(&error)))
+        }
+        answer => answer,
     }
+}
+
+/// Whether `error` is an `X::OutOfRange`.
+// Cost: O(1).
+fn is_out_of_range(error: &RuntimeError) -> bool {
+    matches!(error.exception.as_deref().map(Value::view),
+        Some(ValueView::Instance { class_name, .. })
+            if class_name == crate::sym!("X::OutOfRange"))
 }
 
 /// An `X::OutOfRange` naming the `subbuf` argument `what` (Rakudo's wording,

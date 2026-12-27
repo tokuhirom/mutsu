@@ -39,9 +39,28 @@ impl Compiler {
     pub(super) fn qualify_our_storage_name(&self, spelled: &str, storage: &str) -> String {
         let qualified = self.qualify_our_variable_name(spelled);
         if qualified == spelled {
-            storage.to_string()
-        } else {
-            qualified
+            return storage.to_string();
+        }
+        if storage.starts_with(crate::term_names::TERM_PREFIX)
+            && self.terms_beside_our_scalars.contains(&qualified)
+            && let Some((package, _)) =
+                crate::qualified::split_qualified(crate::symbol::Symbol::intern(&qualified))
+        {
+            return crate::qualified::qualified(package, crate::symbol::Symbol::intern(storage))
+                .as_str()
+                .to_string();
+        }
+        qualified
+    }
+
+    /// Note the constants of `stmts` that share their name with an `our $x` of
+    /// the same package. Both would be stored as `P::x`, so such a constant is
+    /// stored under its term key, `P::\x` (#24254).
+    // Cost: O(n), n = statements in `stmts`.
+    pub(super) fn note_terms_beside_our_scalars(&mut self, stmts: &[Stmt]) {
+        for name in terms_beside_our_scalars(stmts) {
+            let qualified = self.qualify_our_variable_name(&name);
+            self.terms_beside_our_scalars.insert(qualified);
         }
     }
 
@@ -425,4 +444,33 @@ impl Compiler {
             crate::ast::LvalueRoot::Sigilless(name) => self.sigilless_storage_key(name),
         })
     }
+}
+
+/// The constants that `stmts` declare beside an `our $x` of the same name.
+// Cost: O(n), n = statements in `stmts`.
+pub(super) fn terms_beside_our_scalars(stmts: &[Stmt]) -> Vec<String> {
+    let declared = |constants: bool| {
+        stmts.iter().filter_map(move |stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_our: true,
+                constant,
+                ..
+            } if !name.starts_with(['@', '%', '&', '*'])
+                && crate::term_names::is_term_constant_decl(name, *constant) == constants =>
+            {
+                Some(name)
+            }
+            _ => None,
+        })
+    };
+    let mut constants = declared(true).peekable();
+    if constants.peek().is_none() {
+        return Vec::new();
+    }
+    let scalars: std::collections::HashSet<&String> = declared(false).collect();
+    constants
+        .filter(|name| scalars.contains(name))
+        .cloned()
+        .collect()
 }

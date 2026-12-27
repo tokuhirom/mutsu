@@ -65,6 +65,23 @@ pub fn values_same_object(left: &Value, right: &Value) -> bool {
     }
 }
 
+/// Whether two code values stand for one code object.
+// Cost: O(1).
+pub(super) fn same_code_object(a: &crate::value::SubData, b: &crate::value::SubData) -> bool {
+    // One object can be several values: each carries the id of the registration
+    // (one per run of `my sub f`) or clone it stands for.
+    if std::ptr::eq(a, b) || a.id == b.id {
+        return true;
+    }
+    // A value built from the declaration alone does not know which one it is:
+    // the same package and name count as the same routine
+    // (`&foo === &EXPORT::ALL::foo`).
+    (a.is_rebuilt || b.is_rebuilt)
+        && a.name == b.name
+        && a.package == b.package
+        && a.name.with_str(|name| !name.is_empty())
+}
+
 pub fn values_identical(left: &Value, right: &Value) -> bool {
     // The same word is the same value: one pointer, or one inline payload
     // (`NaN === NaN` is True in Raku too).
@@ -207,16 +224,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         // the same node allocation, while separately constructed but
         // structurally equal nodes get different allocations.
         (ValueView::RakuAst(a), ValueView::RakuAst(b)) => std::ptr::eq(a, b),
-        (ValueView::Sub(a), ValueView::Sub(b)) => {
-            if crate::gc::Gc::ptr_eq(&a, &b) {
-                return true;
-            }
-            // Named subs with the same package and name are identical
-            // (e.g. &foo === &EXPORT::ALL::foo when both resolve to the same definition)
-            let a_name = a.name.resolve();
-            let b_name = b.name.resolve();
-            !a_name.is_empty() && a_name == b_name && a.package == b.package
-        }
+        (ValueView::Sub(a), ValueView::Sub(b)) => same_code_object(&a, &b),
         // `&CORE::name` taken while the program declares a routine of that name
         // is a tagged Sub (`Interpreter::core_routine_sub`); the core routine
         // itself is the by-name handle, and they are one object.

@@ -471,7 +471,7 @@ pub(in crate::parser) fn refuse_optional_rw(pd: &ParamDef) -> Result<(), PError>
     // `?` marker and no default to reach this: `sub g(:$y is rw)` is the
     // same compile-time error as `sub g($y? is rw)`, while `:$y! is rw` is
     // accepted (both measured against raku). A slurpy is never "optional"
-    // in this sense -- rakudo accepts `*@a is rw`.
+    // in this sense -- rakudo accepts `*$a is rw`.
     let is_optional = pd.optional_marker
         || pd.default.is_some()
         || (pd.named && !pd.required && !pd.slurpy && !pd.double_slurpy);
