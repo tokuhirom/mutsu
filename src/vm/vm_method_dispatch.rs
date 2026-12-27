@@ -1834,7 +1834,7 @@ impl Interpreter {
                 // (admitted per call by `method_aggregate_args_light`),
                 // de-itemized like the general binder's `@`/`%` bind.
                 if pd.is_some_and(|pd| {
-                    crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                    crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some()
                 }) {
                     val = self.dispatch.light_aggregate_param_value(
                         val,

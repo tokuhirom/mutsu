@@ -18649,6 +18649,13 @@ impl FastParamCheck {
         Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_some())
     }
 
+    /// The sigil of a positional `@x`/`%x`, with a default or without, whose
+    /// given argument binds as the caller's container itself.
+    // Cost: O(1).
+    pub fn shared_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+    }
+
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
     /// [`Self::light_aggregate_sigil`])? It binds an Array of its own.
     // Cost: O(1).
@@ -19759,11 +19766,7 @@ impl CompiledFunction {
             .iter()
             .take(64)
             .enumerate()
-            .filter(|(_, pd)| {
-                FastParamCheck::light_aggregate_sigil(pd)
-                    .or_else(|| FastParamCheck::defaulted_aggregate_sigil(pd))
-                    .is_some()
-            })
+            .filter(|(_, pd)| FastParamCheck::shared_aggregate_sigil(pd).is_some())
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
         // A trailing slurpy is bound as the aggregate parameter it is once the
         // surplus arguments are packed (`pack_light_slurpies`), which needs
