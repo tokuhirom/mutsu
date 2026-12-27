@@ -224,7 +224,8 @@ impl Interpreter {
     ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
         let name = sym.as_str();
         if self.lexicals.package_lexicals.read().is_empty()
-            || !crate::env::is_plain_user_lexical(name)
+            || !(crate::env::is_plain_user_lexical(name)
+                || crate::runtime::term_names::term_spelling(name).is_some())
             || name.starts_with(['@', '%', '&'])
             || !code.local_slots_of(sym).is_empty()
             || self.escaping_our_write_cell(code, name).is_some()

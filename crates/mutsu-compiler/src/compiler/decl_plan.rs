@@ -259,6 +259,9 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+        for term in Self::sigilless_predecls(body) {
+            frame.note_future_sigilless(&term);
+        }
         frame.type_body = Some(Self::type_body_tag(name, decl_id));
         std::rc::Rc::new(frame)
     }

@@ -69,7 +69,7 @@ impl Interpreter {
         let separator = if types.is_empty() { "" } else { ", " };
         let mut message = format!(
             "No appropriate parametric role variant available for '{}':\n    \
-             {CALLER}{shown}{separator}{types}); none of these signatures matches:",
+             {CALLER}{shown}{separator}{types}); none of these signatures match:",
             crate::value::user_facing_type_name(base)
         );
         for signature in &signatures {

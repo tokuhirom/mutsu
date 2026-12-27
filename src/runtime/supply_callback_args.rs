@@ -39,6 +39,45 @@ impl Interpreter {
         }
         self.call_sub_value(func, emitted_args_positional(args))
     }
+
+    /// [`Self::call_supply_callback`] for a tap: nobody takes the value of
+    /// `func`, so it is sunk.
+    // Cost: as the call, plus `sink_callback_value`.
+    pub(in crate::runtime) fn call_sunk_supply_callback(
+        &mut self,
+        func: Value,
+        args: Vec<Value>,
+    ) -> Result<(), RuntimeError> {
+        let value = self.call_supply_callback(func, args)?;
+        self.sink_callback_value(&value)
+    }
+
+    /// Sink what a callback of a supply answered: run its own `sink` method, or
+    /// else a lazy `Seq` it is, or throw the unhandled `Failure` it is. Unlike a
+    /// statement of the callback, this reaches the value of a variable too, as
+    /// rakudo sinks the answer of the call.
+    // Cost: O(1) for a plain value; the call of the `sink` method; O(k) for a
+    // lazy `Seq`, k = its elements.
+    pub(crate) fn sink_callback_value(
+        &mut self,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let value = value.deref_container();
+        let sink = crate::sym!("sink");
+        let has_own_sink = match value.plain_instance_class() {
+            Some(class) => {
+                self.has_user_method_of(class, sink)
+                    && !self.has_user_method_of(class, crate::sym!("STORE"))
+            }
+            None => value.is_mixin_value() && self.types.mixin_composes_method(&value, "sink"),
+        };
+        if has_own_sink {
+            return self
+                .call_method_with_values(value, "sink", Vec::new())
+                .map(|_| ());
+        }
+        self.sink_discarded_call_value(&value)
+    }
 }
 
 /// Rewrite every `Pair` in `args` to its positional `ValuePair` form, leaving

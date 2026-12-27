@@ -25,7 +25,7 @@ pub(crate) fn incdec_requires_mutable_error(op: &str, arg: Option<&Value>) -> Ru
             .map(|c| c.signature.strip_prefix(':').unwrap_or(c.signature))
             .collect();
     let Some(arg) = arg else {
-        let mut msg = format!("Cannot resolve caller {op}(...); none of these signatures matches:");
+        let mut msg = format!("Cannot resolve caller {op}(...); none of these signatures match:");
         for cand in &candidates {
             msg.push_str("\n    ");
             msg.push_str(cand);
@@ -181,7 +181,7 @@ pub(crate) fn core_infix_named_argument_error(op: &str, args: &[Value]) -> Runti
         })
         .collect();
     let mut msg = format!(
-        "Cannot resolve caller {op}({}); none of these signatures matches:",
+        "Cannot resolve caller {op}({}); none of these signatures match:",
         labels.join(", ")
     );
     for cand in crate::builtins::rakudo_candidates::core_sub_candidates(op) {

@@ -1,6 +1,6 @@
 # Deliberate divergences from rakudo
 
-mutsu's oracle is rakudo (`raku`, currently 2026.11) together with roast. This
+mutsu's oracle is rakudo (`raku`, currently 2026.12) together with roast. This
 page lists every place where mutsu **deliberately** behaves differently and keeps
 doing so. A divergence here is a decision, not a gap:
 

@@ -40,7 +40,12 @@ pub(in crate::parser) fn regex_error(
     text: &str,
     home: RegexHome<'_>,
 ) -> PError {
-    mismatch_error(&failure, written, text, home).unwrap_or_else(|| {
+    let metachar = failure.exception.as_deref().is_some_and(|exception| {
+        exception.class_name() == "X::Syntax::Regex::UnrecognizedMetachar"
+    });
+    let error = mismatch_error(&failure, written, text, home)
+        .or_else(|| metachar.then(|| super::unterminated::after_metachar(text, home))?);
+    error.unwrap_or_else(|| {
         let at = super::error_place::offset(&failure, written).unwrap_or(0);
         PError::from_runtime(failure).or_at(&text[at..])
     })

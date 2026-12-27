@@ -16,7 +16,7 @@ use crate::value::ValueView;
 impl Interpreter {
     /// Whether the value on the stack top, the result of a statement call to
     /// the routine named by constant `name_idx`, runs its user `sink` method.
-    /// `false` for a value without one, for a code variable, for a multi with a
+    /// `false` for a value without one, for a multi with a
     /// candidate that hands back a container and for a routine that does.
     // Cost: O(1) when the value has no user `sink` (a tag probe, then one
     // method-table lookup for an instance); otherwise O(d) for the method
@@ -82,13 +82,27 @@ impl Interpreter {
         // sunk when every candidate hands back a fresh value. A mixed set (one
         // `is rw` candidate) stays unsunk, the conservative answer.
         let candidates = self.resolve_all_multi_candidates(&name);
-        if candidates.is_empty() {
-            // A code variable (`my &c = { S.new }; c();`).
-            return self
-                .lexical_amp_var_callable(Some(code), &name)
-                .is_some_and(|callable| sinks_code_object_result(&callable, true));
+        if !candidates.is_empty() {
+            return candidates.iter().all(|def| sinks_declared_result(def));
         }
-        candidates.iter().all(|def| sinks_declared_result(def))
+        if name == "await" {
+            return true;
+        }
+        self.code_variable_named(code, name_idx, &name)
+            .is_some_and(|callable| sinks_code_object_result(&callable, true))
+    }
+
+    /// The code object in the variable `&name` that a statement call to the
+    /// constant `name_idx` ran, if it ran one.
+    // Cost: one code variable lookup by name.
+    fn code_variable_named(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        name: &str,
+    ) -> Option<crate::value::Value> {
+        self.lexical_amp_override_for_call(code, name_idx)
+            .or_else(|| self.lexical_amp_var_callable(Some(code), name))
     }
 
     /// The sink of a statement that calls the code object of the variable
@@ -127,7 +141,12 @@ impl Interpreter {
             return false;
         }
         if let Some(top) = self.stack.last_mut() {
-            *top = held;
+            // A `Seq` out of a scalar variable still says it was held there.
+            *top = if held.holds_seq_body() {
+                held.deitemize_element()
+            } else {
+                held
+            };
         }
         true
     }
@@ -226,10 +245,7 @@ impl Interpreter {
         name_idx: u32,
     ) -> bool {
         let name = code.constants[name_idx as usize].to_string_value();
-        let Some(callable) = self
-            .lexical_amp_override_for_call(code, name_idx)
-            .or_else(|| self.lexical_amp_var_callable(Some(code), &name))
-        else {
+        let Some(callable) = self.code_variable_named(code, name_idx, &name) else {
             return false;
         };
         let ValueView::Sub(data) = callable.view() else {

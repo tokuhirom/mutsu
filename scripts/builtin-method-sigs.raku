@@ -2,7 +2,7 @@
 # Regenerates crates/mutsu-core/src/rakudo_data/builtin_method_sigs.tsv: the candidate signatures of
 # every multi method of rakudo's core types, as `X::Multi::NoMatch` lists them
 # ("Cannot resolve caller skip(Seq:D: Int:D, Int:D, Int:D); none of these
-# signatures matches:" followed by one signature per line).
+# signatures match:" followed by one signature per line).
 #
 #   raku scripts/builtin-method-sigs.raku > crates/mutsu-core/src/rakudo_data/builtin_method_sigs.tsv
 #

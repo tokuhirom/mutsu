@@ -345,7 +345,8 @@ fn quoted_content(
 
     // Process content with flags
     if flags.quotewords {
-        let items = parse_quotewords_items(content, &flags)?;
+        let items = parse_quotewords_items(content, &flags)
+            .map_err(|error| error.within(after_q, content))?;
         return Ok((rest, word_quote_node(&flags, content, items)));
     }
     let expr = process_content_with_flags(content, &flags)

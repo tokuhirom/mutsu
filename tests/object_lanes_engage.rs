@@ -30,6 +30,15 @@ fn outcome(code: &str, counter: &str) -> u64 {
     count(&stats(code), counter)
 }
 
+/// The completed runs of compiled bodies, and the runs that stopped on the way.
+#[cfg(feature = "jit")]
+fn tier_outcomes(code: &str) -> (u64, u64) {
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let tier = tier.expect("the tier's counters");
+    (count(tier, "entries"), count(tier, "unhandled"))
+}
+
 #[test]
 fn a_variable_on_the_right_side_takes_the_accessor_store_lane() {
     let code = r#"
@@ -157,6 +166,47 @@ my @k = (^100).map({ [('a', 'b', 'c')[$_ % 3], $_] });
 "#;
     let calls = outcome(code, "classify:light");
     assert_eq!(calls, 400, "{calls} of 400 calls of the blocks ran light");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_with_a_hot_loop_runs_its_compiled_body_after_a_few_calls() {
+    let code = r#"
+class M {
+    has @.a = 1 .. 300;
+    method sums { my %h; for @!a -> $x { %h{$x} += $x }; %h{300} }
+}
+my $m = M.new;
+for ^20 { die unless $m.sums == 300 }
+"#;
+    let entries = tier_outcomes(code).0;
+    assert!(entries >= 10, "only {entries} of 20 calls ran compiled");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn nested_for_loops_run_to_their_end_in_the_compiled_body() {
+    let code = r#"
+class M {
+    has @.p = 0, 2, 4, 6;
+    method dot($n) {
+        my @c = 0 xx $n;
+        my @out;
+        for ^$n -> $i {
+            my %h;
+            for @!p[$i] ..^ @!p[$i + 1] -> $j { for ^3 -> $k { %h{$k} += $j * $k } }
+            for %h.keys.sort -> $j { @out.push(%h{$j}) }
+            @c[$i] = @out.elems;
+        }
+        @c[$n - 1] + @out[8]
+    }
+}
+my $m = M.new;
+for ^400 { die unless $m.dot(3) == 27 }
+"#;
+    let (entries, stops) = tier_outcomes(code);
+    assert!(entries >= 100, "only {entries} of 400 calls ran compiled");
+    assert!(stops <= 10, "{stops} of {entries} runs left it early");
 }
 
 #[test]

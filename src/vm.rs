@@ -873,6 +873,7 @@ mod vm_resume_op_raise;
 mod vm_return_check_frame;
 mod vm_routine_capture;
 mod vm_run_loop;
+mod vm_rw_arg_builtin_callee;
 mod vm_rw_arg_callee;
 mod vm_rw_arg_cell;
 mod vm_rw_arg_outer_cell;
@@ -936,6 +937,7 @@ mod vm_spec_leaf_call;
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
 mod vm_spec_loop_run;
+mod vm_spec_loop_source;
 mod vm_spec_map_decl;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
@@ -952,6 +954,7 @@ mod vm_spec_native_words;
 mod vm_spec_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
+mod vm_spec_own_array;
 mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_slip_call;

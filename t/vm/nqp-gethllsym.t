@@ -10,13 +10,13 @@ use nqp;
 
 plan 7;
 
-# Real Rakudo installs `Perl6::SysConfig` under `("default", "SysConfig")`
+# Real Rakudo installs `Raku::SysConfig` under `("default", "SysConfig")`
 # during its own compiler bootstrap; mutsu seeds the same binding so this
 # BEGIN-time lookup resolves without a special case for the one distribution
 # that needs it.
 my $sys-config := nqp::gethllsym("default", "SysConfig");
-is $sys-config.^name, 'Perl6::SysConfig',
-    'gethllsym("default", "SysConfig") answers a Perl6::SysConfig instance';
+is $sys-config.^name, 'Raku::SysConfig',
+    'gethllsym("default", "SysConfig") answers a Raku::SysConfig instance';
 
 my $build-config := $sys-config.rakudo-build-config;
 isa-ok $build-config, Map, '.rakudo-build-config is Map-shaped';

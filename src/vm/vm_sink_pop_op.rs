@@ -32,15 +32,15 @@ impl Interpreter {
         // a value that would explode is in hand, as the question costs
         // a by-name callee lookup and almost every sunk call returns a
         // value that sinks to nothing.
+        // `$c();`: what the code object answers is sunk out of its container.
+        let calls_code_object = matches!(&code.ops[*ip], OpCode::SinkPopCall(name_idx)
+            if crate::vm::vm_value_helpers::const_str(code, *name_idx).starts_with(['$', '&']));
         let (user_sink, may_explode_failure, sink_call) = match &code.ops[*ip] {
             OpCode::SinkPop(user_sink, may_explode_failure)
             | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure) => {
                 (*user_sink, *may_explode_failure, None)
             }
-            OpCode::SinkPopCall(name_idx)
-                if crate::vm::vm_value_helpers::const_str(code, *name_idx)
-                    .starts_with(['$', '&']) =>
-            {
+            OpCode::SinkPopCall(name_idx) if calls_code_object => {
                 let callee = crate::vm::vm_value_helpers::const_str(code, *name_idx);
                 if !self.unwrap_sunk_code_call_result(code, callee) {
                     self.stack.pop();
@@ -97,7 +97,7 @@ impl Interpreter {
             // Proxy object `.VAR` hands back (#15893).
             let val = if val.is_proxy_value()
                 && !val.is_proxy_var_object()
-                && matches!(code.ops[*ip], OpCode::SinkPop(..))
+                && (calls_code_object || matches!(code.ops[*ip], OpCode::SinkPop(..)))
             {
                 self.auto_fetch_proxy(&val)?
             } else {
@@ -140,6 +140,12 @@ impl Interpreter {
                     if matches!(inner.view(), ValueView::Instance { class_name, .. }
                         if self.has_user_method(class_name.as_str(), "STORE")))
                 && self.types.mixin_composes_method(&val, "sink");
+            // The object under a mixin whose roles have no `sink`.
+            let mixed_over = match val.view() {
+                ValueView::Mixin(inner, _) if user_sink && !mixin_sink => Some(Value::clone(inner)),
+                _ => None,
+            };
+            let object = mixed_over.as_ref().unwrap_or(&val);
             // A lazy Match answers its class without the view, which
             // would force its materialization.
             let instance_class = if !user_sink || mixin_sink {
@@ -147,7 +153,8 @@ impl Interpreter {
             } else if val.is_lazy_match_value() {
                 Some(val.match_dispatch_class())
             } else {
-                val.plain_instance_class()
+                object
+                    .plain_instance_class()
                     .map(|class_name| class_name.as_str())
             };
             let sink_class = instance_class.filter(|cn| {
@@ -180,7 +187,7 @@ impl Interpreter {
                 return Ok(());
             }
             if let Some(cn) = sink_class {
-                let attrs = match val.view() {
+                let attrs = match object.view() {
                     ValueView::Instance { attributes, .. } => attributes.to_map(),
                     _ => AttrMap::new(),
                 };
@@ -220,7 +227,7 @@ impl Interpreter {
                 // `my @a = 1..*; @a.unshift(0);` must not force the
                 // infinite list (#10846).
                 Some(ValueView::LazyList(list))
-                    if list.is_cached_no_sink() || list.is_itemized() => {}
+                    if list.is_cached_no_sink() || (list.is_itemized() && !calls_code_object) => {}
                 Some(ValueView::LazyList(list)) => {
                     if !self.sink_lazy_pipe_in_gather(
                         &list,

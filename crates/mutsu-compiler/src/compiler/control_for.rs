@@ -400,7 +400,7 @@ impl Compiler {
         let (pre_stmts, loop_body, post_stmts) =
             self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
 
         // A sigilless loop parameter is a term, stored under its term key
@@ -1490,7 +1490,10 @@ impl Compiler {
                     .emit(OpCode::TagContainerRef(name_idx, source_slot));
             }
         } else {
+            self.for_modifier_call = is_statement_modifier
+                && matches!(&loop_body[..], [Stmt::Expr(Expr::CallOn { .. })]);
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
+            self.for_modifier_call = false;
         }
         match block_magic_shadowed {
             Some(Some(previous)) => {
@@ -1527,7 +1530,7 @@ impl Compiler {
             self.pop_local_scope();
         }
         for s in &post_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
         for name in &fresh_param_names {
             if let Some(slot) = self.local_map.remove(name) {

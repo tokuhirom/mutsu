@@ -82,6 +82,15 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     };
 
     let (rest, var) = crate::parser::stmt::lexical_var_name(input)?;
+    // `@.r ~= "x"` and `%.r ,= (a => 1)` assign to the attribute's accessor,
+    // which the expression grammar reads; `var_name` stops at the sigil.
+    if matches!(var.as_str(), "__ANON_ARRAY__" | "__ANON_HASH__")
+        && rest
+            .strip_prefix('.')
+            .is_some_and(|name| name.starts_with(crate::parser::helpers::is_raku_identifier_start))
+    {
+        return Err(PError::expected("assignment expression"));
+    }
     // A bare-`$` assignment target is an anonymous state variable. `var_name`
     // returns the collapsed `__ANON_STATE#` spelling (it also parses
     // declarations and signature params, which must keep it), but each SOURCE
