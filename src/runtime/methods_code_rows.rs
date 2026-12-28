@@ -4,7 +4,7 @@
 
 use super::*;
 use super::CodeOp;
-use super::assuming_surplus::{is_assumed_placeholder, open_assumed_places};
+use super::assuming_surplus::left_open;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use super::PrecQuery;
@@ -125,7 +125,8 @@ impl Interpreter {
             let mut given_positionals = 0;
             // The places an earlier `.assuming(*, ...)` left open are filled
             // first, in order.
-            let mut open_places = open_assumed_places(&next.assumed_positional).into_iter();
+            let open = left_open(&next).into_iter().enumerate();
+            let mut open_places = open.filter_map(|(place, open)| open.then_some(place));
             for arg in args {
                 let pair = if let ValueView::Pair(key, boxed) = arg.view() {
                     Some((key.clone(), boxed.clone()))
@@ -139,7 +140,7 @@ impl Interpreter {
                     incoming_named.insert(key.clone(), value.clone());
                     next.assumed_named.insert(key, value);
                 } else {
-                    given_positionals += usize::from(!is_assumed_placeholder(&arg));
+                    given_positionals += usize::from(!matches!(arg.view(), ValueView::Whatever));
                     match open_places.next() {
                         Some(place) => next.assumed_positional[place] = arg,
                         None => next.assumed_positional.push(arg),
@@ -170,6 +171,7 @@ impl Interpreter {
                     )));
                 }
             }
+            let open = left_open(&next);
             // Check positional type constraints (only for $-sigil params,
             // not @- or %-sigil where the constraint applies to elements)
             {
@@ -183,7 +185,7 @@ impl Interpreter {
                         break;
                     }
                     let assumed = &next.assumed_positional[pos_idx];
-                    if is_assumed_placeholder(assumed) || assumed.is_nil() {
+                    if open[pos_idx] || assumed.is_nil() {
                         continue;
                     }
                     // Skip type check for @-sigil and %-sigil params where the
