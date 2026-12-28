@@ -130,13 +130,52 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
         })
 }
 
+/// Whether `data` declares the type of its answer (`--> Str`).
+// Cost: O(1) expected.
+fn declares_return_type(data: &crate::value::SubData) -> bool {
+    data.env
+        .get_sym(crate::symbol::well_known::return_type())
+        .is_some()
+}
+
+/// Whether a call of `data` does no more than its body says: no declared
+/// return type checks the answer, and `.assuming` has given no argument.
+// Cost: O(1) expected.
+fn source_tells_the_call(data: &crate::value::SubData) -> bool {
+    data.assumed_positional.is_empty()
+        && data.assumed_named.is_empty()
+        && !declares_return_type(data)
+}
+
+/// Whether the block `data` answers its one argument: `{ $_ }`, `-> $x { $x }`.
+// Cost: O(s), s = the block's top-level statements.
+pub(crate) fn is_identity_block(data: &crate::value::SubData) -> bool {
+    let argument = match data.params.as_slice() {
+        [] => "_",
+        [only] => only.as_str(),
+        _ => return false,
+    };
+    matches!(sole_body_expr(&data.body), Some(Expr::Var(name)) if name == argument)
+}
+
+/// Whether no parameter of `data` states what it accepts.
+// Cost: O(p), p = parameters.
+pub(crate) fn parameters_take_anything(data: &crate::value::SubData) -> bool {
+    source_tells_the_call(data) && data.param_defs.iter().all(|pd| {
+        pd.type_constraint.is_none()
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.literal_value.is_none()
+    })
+}
+
 /// Whether every parameter of `data` accepts each of `items`, as far as that
 /// shows without a bind: the shortcuts that read a block's source instead of
 /// calling it must not order what the call would refuse. `Int` and the like
 /// are asked of the values; any other constraint is left to the call.
 // Cost: O(p) for untyped parameters, else O(p * e), p = parameters, e = items.
-pub(crate) fn parameters_take_all(data: &crate::value::SubData, items: &[Value]) -> bool {
-    data.param_defs.iter().all(|pd| {
+fn parameters_take_all(data: &crate::value::SubData, items: &[Value]) -> bool {
+    source_tells_the_call(data) && data.param_defs.iter().all(|pd| {
         pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
             && pd.literal_value.is_none()
@@ -289,8 +328,9 @@ pub(crate) trait SortCaller {
     /// Call a callable (Sub / Routine / WhateverCode) with positional `args`.
     fn call_callable(&mut self, callable: &Value, args: Vec<Value>)
     -> Result<Value, RuntimeError>;
-    /// Call the 0-arg method `name` on `recv` (Schwartzian key extraction).
-    fn call_method(&mut self, recv: Value, name: &str) -> Result<Value, RuntimeError>;
+    /// What the 0-arg method `name` answers for every item (Schwartzian key
+    /// extraction).
+    fn method_keys(&mut self, items: &[Value], name: &str) -> Result<Vec<Value>, RuntimeError>;
     /// Resolve the arity of the sort callable (0 = none, 1 = mapper, >=2 =
     /// comparator). Delegates to the single shared `Interpreter::sort_callable_arity`.
     fn callable_arity(&self, callable: Option<&Value>) -> Result<usize, RuntimeError>;
@@ -364,19 +404,6 @@ fn extract_keys(
         .collect()
 }
 
-/// The 0-arg method `name` of every element (a Schwartzian key).
-// Cost: O(e) calls, e = elements.
-fn method_keys(
-    caller: &mut dyn SortCaller,
-    items: &[Value],
-    name: &str,
-) -> Result<Vec<Value>, RuntimeError> {
-    items
-        .iter()
-        .map(|item| caller.call_method(item.clone(), name))
-        .collect()
-}
-
 /// Extract all sort keys with a single `.map` over `items`.
 ///
 /// A 1-arity sort callable is a *key extractor*, so key extraction is exactly a
@@ -393,6 +420,7 @@ fn method_keys(
 ///
 /// - a non-`Sub` callable, which `eval_map_over_items` treats as a smartmatch
 ///   pattern rather than a mapper;
+/// - a declared return type, which the map loop does not check;
 /// - a result that is not a concrete list of exactly `items.len()` values (a
 ///   key extractor returning a `Slip` is flattened by the map loop, and a
 ///   deferred/lazy map result is not a key vector at all);
@@ -410,7 +438,10 @@ pub(crate) fn sort_keys_batched(
     if items.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    if !matches!(callable.view(), ValueView::Sub(_)) {
+    let ValueView::Sub(data) = callable.view() else {
+        return Ok(None);
+    };
+    if declares_return_type(&data) {
         return Ok(None);
     }
     let items_for_map = items
@@ -457,9 +488,10 @@ impl SortCaller for InterpCaller<'_> {
         Ok(crate::runtime::callback_containers::kept_result(callable, key))
     }
 
-    fn call_method(&mut self, recv: Value, name: &str) -> Result<Value, RuntimeError> {
+    // Cost: O(e) calls, e = elements.
+    fn method_keys(&mut self, items: &[Value], name: &str) -> Result<Vec<Value>, RuntimeError> {
         // Schwartzian key extraction (`.sort(*.elems)`/`{ .elems }`,
-        // `{ $^a.foo <=> $^b.foo }`) reads `recv` as a plain value: a
+        // `{ $^a.foo <=> $^b.foo }`) reads an item as a plain value: a
         // `ContainerRef`-wrapped element (e.g. an inner `@component` pushed
         // into an outer array, which itemizes it into a shared cell) must be
         // transparent here exactly as it is for every other read path
@@ -468,15 +500,17 @@ impl SortCaller for InterpCaller<'_> {
         // (`.elems == 1` for every element regardless of its real size), so
         // the Schwartzian sort compared all keys equal and left the input
         // order untouched (#9009).
-        let recv = recv.deref_container();
-        if let Some(value) = self
-            .0
-            .plain_accessor_value(&recv, crate::symbol::Symbol::intern(name))
-        {
-            return value;
-        }
-        self.0
-            .try_compiled_method_or_interpret(recv, name, vec![])
+        let method = crate::vm::KeyMethod::new(name);
+        items
+            .iter()
+            .map(|item| {
+                let item = item.deref_container();
+                self.0.key_method_value(&method, &item).unwrap_or_else(|| {
+                    self.0
+                        .try_compiled_method_or_interpret(item, name, vec![])
+                })
+            })
+            .collect()
     }
 
     fn callable_arity(&self, callable: Option<&Value>) -> Result<usize, RuntimeError> {
@@ -623,7 +657,7 @@ pub(crate) fn sort_items_generic(
                 }
                 // `{ $^a.method <=> $^b.method }`: Schwartzian over the keys.
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
-                    && let keys = method_keys(caller, items, &method_name)?
+                    && let keys = caller.method_keys(items, &method_name)?
                     && can_inline_cmp(caller, &keys, is_string_cmp)
                 {
                     let mut indices: Vec<usize> = (0..items.len()).collect();
@@ -658,7 +692,7 @@ pub(crate) fn sort_items_generic(
                 && parameters_take_all(&data, items)
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
-                method_keys(caller, items, &method_name)?
+                caller.method_keys(items, &method_name)?
             } else {
                 // One batched `.map` over the items when that is faithful, else
                 // a call per element. See `sort_keys_batched`.
@@ -716,7 +750,7 @@ pub(crate) fn sort_indices_generic(
                     return Ok(indices(perm));
                 }
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
-                    && let keys = method_keys(caller, items, &method_name)?
+                    && let keys = caller.method_keys(items, &method_name)?
                     && can_inline_cmp(caller, &keys, is_string_cmp)
                 {
                     perm.sort_by(|&i, &j| {
@@ -744,7 +778,7 @@ pub(crate) fn sort_indices_generic(
                 && parameters_take_all(&data, items)
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
-                method_keys(caller, items, &method_name)?
+                caller.method_keys(items, &method_name)?
             } else {
                 // One batched `.map` when faithful, else a call per element.
                 extract_keys(caller, c, items)?
@@ -820,7 +854,7 @@ impl Interpreter {
                     ));
                 }
                 // For blocks/closures, 0 params means implicit $_ (1-arity mapper).
-                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator(&data.params, &data.param_defs))
+                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator_sub(&data))
             }
             ValueView::Routine { .. } => {
                 let (params, param_defs) = self.callable_signature(c);
