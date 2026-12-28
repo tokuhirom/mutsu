@@ -20,7 +20,9 @@ pub enum OperandKey<'a> {
     Literal(&'a str),
     /// A variable by its storage name, plus a constant (`[$i + 1]`).
     Variable(&'a str, i64),
-    /// `[*-1]`: an element that exists, whichever it is.
+    /// A positional subscript such as `[*-2]`.
+    OffsetFromEnd(usize),
+    /// An element that exists, whichever it is.
     FromEnd,
 }
 
@@ -46,6 +48,7 @@ pub fn encode(root: &str, steps: &[OperandStep<'_>]) -> String {
                 path.push(OFFSET);
                 path.push_str(&offset.to_string());
             }
+            OperandKey::OffsetFromEnd(n) => path.push_str(&format!("*-{n}")),
             OperandKey::FromEnd => path.push('*'),
         }
     }
@@ -84,6 +87,8 @@ pub fn decode(path: &str) -> Option<(&str, Vec<OperandStep<'_>>)> {
             } else if let Some(variable) = key.strip_prefix('$') {
                 let (name, offset) = variable.split_once(OFFSET)?;
                 OperandKey::Variable(name, offset.parse().ok()?)
+            } else if let Some(n) = key.strip_prefix("*-") {
+                OperandKey::OffsetFromEnd(n.parse().ok()?)
             } else {
                 OperandKey::FromEnd
             };
@@ -103,6 +108,7 @@ mod tests {
             (true, OperandKey::Variable("i", -1)),
             (false, OperandKey::Literal("a b")),
             (true, OperandKey::FromEnd),
+            (true, OperandKey::OffsetFromEnd(2)),
         ];
         assert_eq!(decode(&encode("@a", &steps)), Some(("@a", steps)));
         assert_eq!(decode("$x"), None);

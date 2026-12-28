@@ -3,7 +3,7 @@ use Test;
 # The name a "Use of uninitialized value" warning gives an element, and the
 # warnings and `Str` methods of undefined elements in a stringified collection
 # (#23062). Every expectation is Rakudo 2026.11's.
-plan 47;
+plan 60;
 
 sub warned(&code) {
     my @seen;
@@ -66,6 +66,26 @@ names { for @a[0] { .Str } },           '@a', 'for over one element';
     names { @b.map({ .Str given Int }).sink },  '', 'and so does given';
 }
 my $u = Int;
+{
+    my $v;
+    my $w;
+    my $c = \(:a($v), $w);
+    names { ($v, 1)[0] + 1 }, '$v', 'a variable in a list literal';
+    names { (1, $v)[*-1].Str }, '$v', 'the last item in a list literal';
+    names { \(:a($u), $v)[0] + 1 }, '$v', 'named arguments do not count as positions';
+    names { \(:a($v))<a>.Str }, '$v', 'a named argument of a capture literal';
+    names { $c[0] + 1 }, '$w', 'a stored positional argument';
+    names { $c<a>.Str }, '$v', 'a stored named argument';
+    my @holes;
+    @holes[1] = 1;
+    names { @holes[*-2] + 1 }, '@holes[0]', 'a hole counted from the end';
+    names { ($v, 1).sort }, '$v', 'sort compares the variable';
+    names { ($v, 1).reduce(* + *) }, '$v', 'the first operand of reduce';
+    names { (1, 2, $v).reduce(* + *) }, '$v', 'a later operand of reduce';
+    names { ($v, 1).reduce(-> $a, $b { $a + $b }) }, '', 'a readonly parameter takes the value';
+    names { (Any, 1).reduce(* + *) }, '', 'an anonymous operand stays anonymous';
+    names { (Any, 1).sort }, '', 'sort does not invent a name';
+}
 names { $u.&{ .Str } }, '$u', 'the topic of a block called as a method';
 {
     my &in-closure = { $u.&{ .Str } };
