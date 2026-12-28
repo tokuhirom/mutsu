@@ -505,6 +505,9 @@ impl InstanceAttrs {
         let mut attrs = self.to_map();
         let names: Vec<_> = attrs.keys().copied().collect();
         for name in names {
+            // Private attribute reads already clear the seed bit (ADR-0121
+            // D4). Inspect it before get_mut initializes the clone's slot.
+            let was_inited = attrs.is_inited(name);
             let Some(v) = attrs.get_mut(name) else {
                 continue;
             };
@@ -539,6 +542,7 @@ impl InstanceAttrs {
                 _ => false,
             };
             if unfilled
+                && !was_inited
                 && !initialized(name.as_str())
                 && let Some(fresh) = v.detached_container_copy()
             {
