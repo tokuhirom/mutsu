@@ -119,43 +119,6 @@ impl Interpreter {
         self.assign_through_rw_result(target, value)
     }
 
-    /// Whether the legacy `$obj.name($value)` setter convention must NOT be
-    /// applied to `$obj.m(args) = value`, because the lvalue-return path owns
-    /// this shape and has not been attempted yet.
-    ///
-    /// An rw-capable method is an lvalue accessor, never a setter: calling it with
-    /// the assigned value as its only argument binds that value into the
-    /// method's first parameter and produces nonsense (`I.in(%h, "a") = 1`
-    /// called `in(1)`, whose `\c` then received `1`). So the setter convention
-    /// must not pre-empt it.
-    ///
-    /// Scoped to a **concrete instance** for a reason of ordering, not of
-    /// principle: for an instance the lvalue return runs *later* in the chain
-    /// (at the "run the method and inspect its result" site), so blocking the
-    /// setter convention is what lets it be reached at all. For a type object
-    /// the lvalue return has already run — at the very top of
-    /// `assign_method_lvalue_with_values` — and declined, so the remaining
-    /// legacy chain is all that is left to try and must not be blocked.
-    ///
-    /// Also false for the *attribute accessor* shape
-    /// (`method x() is rw { $!x }`, `method items { @!items }`): an attribute
-    /// tail names its location rather than computing one, is deliberately not
-    /// boxed by the container-mode tail compile (`return_rw_container_name`
-    /// excludes twigils), and is already handled correctly by the attribute
-    /// machinery.
-    pub(crate) fn setter_convention_would_preempt_lvalue_return(
-        &mut self,
-        target: &Value,
-        method: &str,
-        method_args: &[Value],
-    ) -> Result<bool, RuntimeError> {
-        let target = unwrap_lvalue_invocant(target);
-        if !matches!(target.view(), ValueView::Instance { .. }) {
-            return Ok(false);
-        }
-        self.method_lvalue_returns_container(&target, method, method_args)
-    }
-
     /// Whether `m` is an rw-capable method (`is rw` / `is raw` / `return-rw` —
     /// `method_is_rw_capable`, ADR-0067 slice 2) that *computes* the location it
     /// returns, rather than naming an attribute — the shape the lvalue return
