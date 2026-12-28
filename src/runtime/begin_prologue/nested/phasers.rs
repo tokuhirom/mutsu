@@ -216,7 +216,7 @@ impl Walker<'_> {
     /// them runs in no package. A role's routines are walked, and a phaser that
     /// reads what the role declares stays put. A class's body is walked as a
     /// scope of its own.
-    pub(super) fn walk_detached(&mut self, stmt: &mut Stmt) {
+    pub(super) fn walk_detached(&mut self, stmt: &mut Stmt, positions: &mut Vec<usize>) {
         if !has_phaser(stmt)
             && !matches!(stmt, Stmt::Package { body, .. }
                 if crate::ast::scope_members(body).any(super::super::may_have_type_traits))
@@ -269,9 +269,13 @@ impl Walker<'_> {
                 };
                 // The class itself does not exist where the phaser runs, so a
                 // phaser that names it is not lifted.
-                self.walk_list(body, frame, |w| {
+                self.walk_marked_list(body, frame, |w| {
                     if let Some(names) = names {
                         w.declare_unavailable_type(names);
+                    }
+                }, |member, at| {
+                    if crate::ast::routine_trait::type_also_at(member).is_some() {
+                        positions.push(at);
                     }
                 });
             }

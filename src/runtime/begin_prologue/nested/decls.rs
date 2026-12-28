@@ -83,6 +83,14 @@ impl Walker<'_> {
     /// One the prologue cannot supply (most pragmas, `class ::($name)`) blocks
     /// the scope ([`super::pragmas`]).
     pub(super) fn declare_type_or_import(&mut self, decl: &Stmt) {
+        self.declare_with_positions(decl, |_, _| {});
+    }
+
+    pub(super) fn declare_with_positions(
+        &mut self,
+        decl: &Stmt,
+        place_effects: impl FnOnce(&mut Stmt, &mut Vec<Stmt>),
+    ) {
         let Some(frame) = self.frames.last_mut() else {
             return;
         };
@@ -165,7 +173,7 @@ impl Walker<'_> {
         if traited
             && !mentions.has_begin
             && !reads_inner_scope
-            && let Some(early) = self.declared_early(decl, mentions)
+            && let Some(early) = self.declared_early(decl, mentions, place_effects)
         {
             // It is the type itself, so its shell has nothing to add.
             if let Some(noted) = self.lifted.traited_types.last_mut() {
@@ -250,7 +258,12 @@ impl Walker<'_> {
     /// trait done. `None` when it has to stay there.
     // Cost: O(n + f * t), n = size of `decl`, f = the scopes around it, t =
     // their types.
-    fn declared_early(&self, decl: &Stmt, mentions: Mentions) -> Option<Vec<Stmt>> {
+    fn declared_early(
+        &mut self,
+        decl: &Stmt,
+        mentions: Mentions,
+        place_effects: impl FnOnce(&mut Stmt, &mut Vec<Stmt>),
+    ) -> Option<Vec<Stmt>> {
         // A stub and its definition are one type, which the definition fills in.
         let names = declared_names(decl)?;
         let known_name = self.frames.last().is_some_and(|f| {
@@ -284,10 +297,12 @@ impl Walker<'_> {
             ])]));
         }
         let mut early = decl.clone();
+        place_effects(&mut early, &mut self.lifted.effects);
         if let Stmt::ClassDecl { custom_traits, .. } | Stmt::RoleDecl { custom_traits, .. } =
             &mut early
         {
-            custom_traits.push((crate::ast::DECLARED_EARLY_MARKER.to_string(), None));
+            // ClassTraits::split takes the trailing arguments for body traits.
+            custom_traits.insert(0, (crate::ast::DECLARED_EARLY_MARKER.to_string(), None));
         }
         // The innermost block, so that the name stays inside.
         Some(FrameBlock::nest(blocks, vec![Stmt::Block(vec![early])]))
