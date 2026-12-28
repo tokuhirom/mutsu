@@ -1400,6 +1400,7 @@ fn dotty_parts(names: &NameScope, node: &RakuAstNode) -> Result<Dotty, ParseFail
 fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     // `constant X is export`: the trait is the declaration's export flag.
     let (stripped, header) = super::package_header::strip(names, node, true)?;
+    let (stripped, custom_traits) = super::decl_traits::take_is_traits(names, &stripped)?;
     if stripped.fields.iter().any(|f| f.name == Some("traits")) {
         return Err(unsupported(node));
     }
@@ -1463,7 +1464,7 @@ fn lower_constant(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFa
         is_dynamic: false,
         is_export,
         export_tags,
-        custom_traits: Vec::new(),
+        custom_traits,
         has_initializer: true,
         constant: Some(crate::ast::ConstantSigil::from_sigil(
             sigil.bytes().next().unwrap_or(0),

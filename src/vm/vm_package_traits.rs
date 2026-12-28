@@ -3,6 +3,55 @@
 use super::*;
 
 impl Interpreter {
+    /// A constant passes its initializer value and the symbol spelling to
+    /// the multi. A miss is an ordinary dispatch failure (#23411).
+    // Cost: O(n + c), n = trait name bytes, c = candidates, plus the handler.
+    pub(super) fn exec_apply_constant_trait_op(
+        &mut self,
+        code: &CompiledCode,
+        symbol_idx: u32,
+        trait_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        let argument = self
+            .stack
+            .pop()
+            .ok_or_else(|| RuntimeError::new("Missing trait argument"))?;
+        let value = self
+            .stack
+            .last()
+            .cloned()
+            .ok_or_else(|| RuntimeError::new("Missing constant value"))?;
+        let key = crate::vm::vm_value_helpers::const_str(code, trait_idx);
+        let args = vec![
+            value,
+            Value::pair(key.to_string(), argument),
+            Value::pair(
+                "SYMBOL".to_string(),
+                code.constants[symbol_idx as usize].clone(),
+            ),
+        ];
+        let mut error = match self.vm_call_trait_mod_is(args.clone()) {
+            Ok(_) => return Ok(()),
+            Err(error) if Self::is_trait_mod_no_candidate(&error) => {
+                self.multi_no_match_error("trait_mod:<is>", &args)
+            }
+            Err(error) => error,
+        };
+        if error.control.is_none() {
+            let exception = error.exception_value_with_backtrace(|| None);
+            if let Some(message) = self.exception_message_text(&exception) {
+                error.message = message.into();
+            }
+            error.exception = Some(Box::new(exception));
+            error.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            error
+                .cold
+                .get_or_insert_with(Default::default)
+                .declaration_error = true;
+        }
+        Err(error)
+    }
+
     /// `OpCode::ClaimTypeTraits`.
     // Cost: O(1), plus one name lookup of the handler in a shell.
     pub(super) fn exec_claim_type_traits_op(
