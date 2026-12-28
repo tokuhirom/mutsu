@@ -18,6 +18,7 @@ use crate::scope::NameScope;
 /// A sigilled constant (`constant @a = 1, 2`) keeps its sigil in `name`. A
 /// typed one (`our Mu constant X = 1`) has the `type` between `scope` and
 /// `name`.
+// ast-walkers: allow -- builds a RakuAST declaration from its traits and initializer.
 pub(super) fn view_node(
     names: &NameScope,
     name: &str,

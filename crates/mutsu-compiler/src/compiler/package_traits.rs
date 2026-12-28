@@ -15,17 +15,17 @@ impl Compiler {
     /// Evaluate the initializer once. Each application consumes its own
     /// argument and keeps the value for the next application and the store.
     // Cost: O(n), n = size of the initializer and trait expressions.
-    pub(super) fn compile_constant_traits(&mut self, value: &Expr, symbol: &str, traits: &[Expr]) {
+    pub(super) fn compile_constant_traits(
+        &mut self,
+        value: &Expr,
+        symbol: &str,
+        traits: Vec<(&str, &Expr)>,
+    ) {
         self.compile_expr(value);
         let symbol_idx = self.code.add_constant(Value::str(symbol.to_string()));
-        for pair in traits.chunks_exact(2) {
-            let Expr::Literal(key) = &pair[0] else {
-                unreachable!()
-            };
-            let trait_idx = self
-                .code
-                .add_constant(Value::str(key.as_str().unwrap().to_string()));
-            self.compile_expr(&pair[1]);
+        for (key, argument) in traits {
+            let trait_idx = self.code.add_constant(Value::str(key.to_string()));
+            self.compile_expr(argument);
             self.code.emit(OpCode::ApplyConstantTrait {
                 symbol_idx,
                 trait_idx,

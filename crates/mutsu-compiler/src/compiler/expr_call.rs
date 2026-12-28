@@ -498,12 +498,16 @@ impl Compiler {
         if *name == crate::sym!(crate::ast::routine_trait::CONSTANT_TRAITS)
             && let [value, Expr::Literal(symbol), traits @ ..] = args
             && let Some(symbol) = symbol.as_str()
-            && traits
-                .chunks_exact(2)
-                .all(|pair| matches!(&pair[0], Expr::Literal(key) if key.as_str().is_some()))
             && traits.len().is_multiple_of(2)
+            && let Some(entries) = traits
+                .chunks_exact(2)
+                .map(|pair| match pair {
+                    [Expr::Literal(key), argument] => Some((key.as_str()?, argument)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
         {
-            self.compile_constant_traits(value, symbol, traits);
+            self.compile_constant_traits(value, symbol, entries);
             return;
         }
         if self.calls_package_constant(*name) {

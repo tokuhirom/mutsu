@@ -363,8 +363,8 @@ impl Interpreter {
             | OpCode::When { .. }
             | OpCode::WhenTest { .. }
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
-            OpCode::ApplyPackageTrait { .. }
-            | OpCode::ApplyConstantTrait { .. }
+            OpCode::ApplyConstantTrait { .. }
+            | OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
             | OpCode::BoxCopiedParam(..)
             | OpCode::ClaimTypeTraits { .. }
