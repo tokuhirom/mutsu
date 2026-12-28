@@ -12,7 +12,7 @@ use super::adverb::parse_var_name_adverb_suffixes;
 use super::ident::{
     is_pseudo_package, parse_ident_with_hyphens, parse_qualified_ident_with_hyphens,
 };
-use super::perl5::detect_perl5_sigil_var;
+use super::perl5::perl5_var_error;
 use super::scalar::{scalar_var, starts_named_placeholder};
 use super::self_call::contextualized_self_call;
 
@@ -222,8 +222,8 @@ pub(in crate::parser) fn doc_var_error(sigil: char, input: &str) -> Option<PErro
 pub fn array_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '@')?;
     // Detect Perl 5 special array variables (@-, @+) and throw X::Syntax::Perl5Var.
-    if let Some(err) = detect_perl5_sigil_var('@', input) {
-        return Err(PError::fatal_at(err, &input[1..]));
+    if let Some(err) = perl5_var_error('@', input) {
+        return Err(err);
     }
     if let Some(err) = empty_package_var_error('@', input).or_else(|| doc_var_error('@', input)) {
         return Err(err);
@@ -435,8 +435,8 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
 pub fn hash_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '%')?;
     // Detect Perl 5 special hash variables (%-, %+, %!) and throw X::Syntax::Perl5Var.
-    if let Some(err) = detect_perl5_sigil_var('%', input) {
-        return Err(PError::fatal_at(err, &input[1..]));
+    if let Some(err) = perl5_var_error('%', input) {
+        return Err(err);
     }
     if let Some(err) = empty_package_var_error('%', input).or_else(|| doc_var_error('%', input)) {
         return Err(err);

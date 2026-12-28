@@ -75,7 +75,10 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         if !crate::parser::primary::is_first_in_source(input) {
             return Err(too_late_to_switch_version());
         }
-        if let Some(error) = super::pragma_args::unsupported_version_error(version_token, r) {
+        if let Some(error) = super::pragma_args::unsupported_version_error(
+            version_token,
+            r.strip_prefix(';').unwrap_or(r),
+        ) {
             return Err(error);
         }
         let version = normalize_language_version(version_token);

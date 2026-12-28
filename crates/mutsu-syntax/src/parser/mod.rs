@@ -1518,7 +1518,9 @@ fn source_ends_with_term(before: &str) -> bool {
     let word = before
         .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | '\'' | '.'))
         .map_or(before, |at| &before[at..]);
-    before.ends_with([')', ']', '}', '"', '\''])
+    // A sigil with nothing behind it is an anonymous variable; `%` may be the
+    // operator.
+    before.ends_with([')', ']', '}', '"', '\'', '$', '@'])
         || word.starts_with(['$', '@', '%', '&']) && word.len() > 1
         || word
             .trim_start_matches(|c: char| !c.is_alphanumeric())

@@ -100,6 +100,14 @@ pub(super) fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
 // Cost: O(n), n = length of the block.
 fn refuse_p5_deref(sigil: char, rest: &str) {
     let block = &rest[2..];
+    // Without a closer the code runs into the end of the string.
+    if !block.contains('}')
+        && let Some(quote) = block.find('"')
+    {
+        let error = PError::fatal_at(crate::parser::TWO_TERMS.to_string(), &block[quote..]);
+        super::interp_error::refuse(error);
+        return;
+    }
     let (inner, after) = block.split_once('}').unwrap_or((block, ""));
     let error = crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner, true);
     super::interp_error::refuse(PError::from_typed(error).or_at(after));
