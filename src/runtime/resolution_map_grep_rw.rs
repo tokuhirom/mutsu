@@ -36,7 +36,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
-        src.stop_at_proxy = out.reads_values;
+        src.reads_values = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -133,7 +133,7 @@ impl Interpreter {
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(src.has(1));
                 let mut by_last = false;
-                while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+                while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
                     src.has(i + arity);
                     slot.last_call_args = Some(chunk_at(&src.buf, i));
                     out.consumed = consumed_base + (i + arity).min(src.buf.len());
@@ -219,7 +219,7 @@ impl Interpreter {
                 }
                 self.env.remove_sym(topic_key);
                 if slot.last_call_args.is_some()
-                    && slot.take_last_phaser(by_last || src.ran_out(&out.produced, produced_base, i))
+                    && slot.take_last_phaser(by_last || src.ran_out(&mut out.produced, produced_base, i))
                     && let Some(last) = slot.last_call_args.take()
                 {
                     self.call_block_loop_phasers(&data, crate::ast::PhaserKind::Last, last)?;

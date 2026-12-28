@@ -852,7 +852,7 @@ impl Interpreter {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         src.open_end = slot.chunk_open;
-        src.stop_at_proxy = out.reads_values;
+        src.reads_values = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -958,7 +958,7 @@ impl Interpreter {
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(src.has(1));
                 let mut by_last = false;
-                while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+                while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
                     src.has(i + batch);
                     let end = (i + batch).min(src.buf.len());
                     out.consumed = consumed_base + end;
@@ -1015,7 +1015,7 @@ impl Interpreter {
                 // A LAST phaser in a signature-bearing map block runs with the
                 // final chunk bound (`call_block_loop_phasers`).
                 if slot.last_call_args.is_some()
-                    && slot.take_last_phaser(by_last || src.ran_out(&out.produced, produced_base, i))
+                    && slot.take_last_phaser(by_last || src.ran_out(&mut out.produced, produced_base, i))
                     && let Some(last_args) = slot.last_call_args.take()
                 {
                     self.call_block_loop_phasers(&data, crate::ast::PhaserKind::Last, last_args)?;
@@ -1028,7 +1028,7 @@ impl Interpreter {
             // dispatcher) — delegate to call_sub_value which resolves the markers.
             if cached_plan.is_none() && sub_is_call_carrier(&data) {
                 let mut i = 0usize;
-                while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+                while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
                         return Err(RuntimeError::too_few_elements(arity, src.buf.len() - i));
                     }
@@ -1432,7 +1432,7 @@ impl Interpreter {
             };
             if arity > 1 {
                 let mut i = 0usize;
-                while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+                while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
                     src.has(i + arity);
                     let end = (i + arity).min(src.buf.len());
                     let chunk: Vec<Value> = src.buf[i..end].to_vec();
@@ -1448,7 +1448,7 @@ impl Interpreter {
                 return Ok(());
             }
             let mut i = 0usize;
-            while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+            while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
                 let item = src.buf[i].clone();
                 i += 1;
                 out.consumed = consumed_base + i;
@@ -1472,7 +1472,7 @@ impl Interpreter {
             return Ok(());
         }
         let mut i = 0usize;
-        while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+        while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
             out.produced.push(src.buf[i].clone());
             i += 1;
         }
