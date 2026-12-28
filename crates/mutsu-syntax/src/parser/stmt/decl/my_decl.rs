@@ -203,11 +203,8 @@ fn my_decl_hoisting<'a>(
     // If the keyword is immediately followed by `=>`, it's being used as a
     // pair key (e.g., `(my => 1)`). Refuse to parse it as a declaration so
     // that the caller can fall back to treating it as a bareword.
-    {
-        let after_ws = rest.trim_start();
-        if after_ws.starts_with_fat_arrow() && !after_ws.starts_with("==>") {
-            return Err(PError::expected("my/our/state declaration"));
-        }
+    if rest.quotes_word_before() {
+        return Err(PError::expected("my/our/state declaration"));
     }
     // A sigil needs no whitespace to separate it from the declarator: `my@i = 1, 2` is a
     // declaration, and so is `<a b>[my$i = 0]`. Anything else — `my enum`, `my Int $x` —

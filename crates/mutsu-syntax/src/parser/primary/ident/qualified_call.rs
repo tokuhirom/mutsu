@@ -9,6 +9,8 @@
 //! begins a term and is never an infix (`Pkg::run supply { ... }, x => 1`), or
 //! a pointy block (`Pkg::each -> $x { ... }`).
 
+use crate::parser::fat_arrow::FatArrow;
+
 /// Whether `name` is a lowercase package-qualified name that is no value
 /// term: with no declared type or enum value of that name, it names a routine.
 // Cost: O(1) beyond the registry lookup.
@@ -38,7 +40,7 @@ pub(super) fn starts_with_term_prefix(input: &str) -> bool {
     let after = &input[end..];
     let spaced = after.trim_start();
     (spaced.len() < after.len() || after.starts_with('{') || after.starts_with('('))
-        && !(spaced.starts_with("=>") && !spaced.starts_with("==>"))
+        && !after.quotes_word_before()
         && !spaced.is_empty()
 }
 

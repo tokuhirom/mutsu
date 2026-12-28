@@ -19,6 +19,7 @@ mod helpers;
 mod method_decl;
 mod obsolete_marker;
 mod param_inner;
+mod two_types;
 mod type_arguments;
 mod type_constraint;
 pub(in crate::parser) mod where_constraint;

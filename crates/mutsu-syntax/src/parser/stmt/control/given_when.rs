@@ -94,7 +94,9 @@ pub fn when_stmt(input: &str) -> PResult<'_, Stmt> {
             || name.starts_with("CX::"))
         && !bareword_names_known_term(name)
     {
-        return Err(gobbled_block_error(name, rest.len()));
+        let behind = super::super::stmtlist::block(rest).map_or(rest, |(after, _)| after);
+        let gobbler = missing_block::Gobbler::Undeclared(name.clone());
+        return Err(missing_block::missing_block_error(Some(gobbler), behind));
     }
     // `when Int -> $v { }`: rakudo calls a pointy `when` block with no
     // arguments, so a required parameter fails to bind at run time ("Too few
@@ -205,70 +207,6 @@ fn bareword_names_known_term(name: &str) -> bool {
         }
     }
     false
-}
-
-/// Build the `X::Comp::Group` raised when an undeclared bareword gobbles the
-/// block that a surrounding construct (e.g. `when`) required.
-///
-/// `remaining_len` is the length of the still-unparsed input at the offending
-/// `when`, so the CLI can report a line/column. Both matter for diagnosability:
-/// the message used to be the bare `X::Comp::Group: Missing block` with no name
-/// and no location, which in a 1300-line module (`Raku::Pod::Render`'s
-/// `ProcessedPod`, whose `when X::LibCurl { … }` is undeclared because its
-/// `LibCurl::Easy` dependency is absent) said nothing about where to look. raku
-/// names the routine and the line; now so does mutsu.
-fn gobbled_block_error(name: &str, remaining_len: usize) -> PError {
-    let sorrow = crate::ast::compile_error::CompileError::make_exception(
-        "X::Syntax::BlockGobbled",
-        &[
-            (
-                "what",
-                crate::ast::compile_error::ErrAttr::str(name.to_string()),
-            ),
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(format!(
-                    "Function '{name}' needs parens to avoid gobbling block \
-                     (or perhaps it's a class that's not declared or available in this scope?)"
-                )),
-            ),
-        ],
-    );
-    let panic = crate::ast::compile_error::CompileError::make_exception(
-        "X::Syntax::Missing",
-        &[
-            (
-                "what",
-                crate::ast::compile_error::ErrAttr::str("block".to_string()),
-            ),
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(format!(
-                    "Missing block (apparently claimed by '{name}')"
-                )),
-            ),
-        ],
-    );
-    let group = crate::ast::compile_error::CompileError::make_comp_group(
-        format!(
-            "Function '{name}' needs parens to avoid gobbling block \
-             (or perhaps it's a class that's not declared or available in this scope?)\n\
-             Missing block (apparently claimed by '{name}')"
-        ),
-        Some(panic),
-        vec![sorrow],
-        vec![],
-    );
-    let mut err = PError::fatal_with_exception(
-        format!(
-            "X::Comp::Group: Function '{name}' needs parens to avoid gobbling block \
-             (or perhaps it's a class that's not declared or available in this scope?)\n\
-             Missing block (apparently claimed by '{name}')"
-        ),
-        Box::new(group),
-    );
-    err.remaining_len = Some(remaining_len);
-    err
 }
 
 pub fn default_stmt(input: &str) -> PResult<'_, Stmt> {

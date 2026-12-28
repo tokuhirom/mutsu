@@ -119,7 +119,7 @@ fn starts_with_v6e_bareword_value(input: &str) -> bool {
     };
     !crate::parser::helpers::is_loop_label_name(&word)
         && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
-        && !rest.trim_start().starts_with_fat_arrow()
+        && !rest.quotes_word_before()
 }
 
 /// `-1`, `+$x`, `!$ok`, `~$s`, `?$v`: a symbolic prefix operator directly
