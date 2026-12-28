@@ -3,7 +3,7 @@ use Test;
 # The items of a list that a loop writes: `.squish` and `.unique(:with)` compare
 # an element as the loop reads it, after the writes to those before it.
 
-plan 39;
+plan 51;
 
 {
     my @a = 2, 2, 3;
@@ -134,4 +134,27 @@ plan 39;
     sub first-of { gather { take-rw @a[0] } }
     first-of()[0] = 5;
     is-deeply @a, [5, 2], 'take-rw hands out the container';
+    my $x = 1;
+    throws-like { (gather { take $x })[0] = 7 }, X::AdHoc,
+        message => 'Cannot assign to a readonly variable or a value',
+        'a taken scalar is a readonly copy';
+    is $x, 1, 'the refused write leaves the original alone';
+    throws-like { (gather { take $x + 1 })[0] = 7 }, X::Assignment::RO,
+        'a calculated value has no Scalar';
+    my $y := 1;
+    throws-like { (gather { take $y })[0] = 7 }, X::Assignment::RO,
+        'nor does a variable bound to a literal';
+}
+
+{
+    my @a = 1, 2;
+    throws-like { .++ for @a.Slip.skip(1) }, X::Multi::Ambiguous,
+        'skip on a Slip with an Int has two competing candidates';
+    is-deeply @a, [1, 2], 'dispatch fails before the first write';
+    throws-like { @a.Slip.skip(*) }, X::Multi::Ambiguous, 'Whatever is also narrower';
+    throws-like { @a.Slip.skip(Int) }, X::Multi::Ambiguous, 'Int matches before coercion';
+    throws-like { @a.Slip.skip(True) }, X::Multi::Ambiguous, 'an Int subtype also matches';
+    throws-like { @a.Slip.skip(* - 1) }, X::Multi::Ambiguous, 'and a Callable';
+    is @a.Slip.skip.join, '2', 'skip with no argument still drops one';
+    is @a.Slip.skip("1").join, '2', 'a coercible count is not an Int';
 }

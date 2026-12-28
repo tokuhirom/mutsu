@@ -419,7 +419,7 @@ impl Interpreter {
     /// numbers; `None` when they can stay as they are.
     // Cost: O(a), a = arguments, plus the length of the strings read and the
     // methods called on objects.
-    pub(crate) fn method_counts(
+    pub(super) fn read_method_counts(
         &mut self,
         target: &Value,
         method: Symbol,

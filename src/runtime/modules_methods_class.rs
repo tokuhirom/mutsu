@@ -53,6 +53,7 @@ pub(crate) mod comb_regex_lazy;
 mod methods_junction_thread;
 mod methods_dispatch_match2;
 mod methods_dispatch_match3;
+mod methods_skip;
 mod bin_wrappers;
 mod methods_dispatch_new;
 mod methods_text_rows;
