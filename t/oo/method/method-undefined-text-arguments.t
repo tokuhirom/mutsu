@@ -30,6 +30,18 @@ is-deeply quiet({ (1, 2, 3).atan2(Int) }), ((1, 2, 3).atan2(0), 1), 'List.atan2(
 is-deeply quiet({ Version.new(Any).parts.elems }), (0, 1), 'Version.new(Any) has no part';
 dies-ok { Version.new(Str) }, 'Version.new(Str)';
 dies-ok { Instant.from-posix(Any) }, 'Instant.from-posix(Any)';
+is-deeply quiet({ Instant.from-posix(Str).to-posix[0].Int }), (0, 2), 'Str warns on both numeric reads';
+is-deeply quiet({ Instant.from-posix(Nil).to-posix[0].Int }), (0, 2), 'Nil warns on both numeric reads';
+throws-like { Instant.from-posix(Date) }, X::Method::NotFound, 'Date has no floor';
+throws-like { Instant.from-posix(Bool) }, X::Parameter::InvalidConcreteness, 'Bool needs an instance for floor';
+throws-like { Int.combinations(Str) }, X::AdHoc,
+    message => "Cannot create an Int from a 'Str' type object", 'Str cannot supply the subset size';
+is-deeply quiet({ Int.combinations(Any).elems }), (1, 1), 'Any warns and selects the empty subset';
+throws-like { Int.fmt(Any) }, X::Multi::NoMatch, 'Any does not match the format parameter';
+is slip(1,2).tree(-> $x { $x.^name }), 'Slip', 'tree passes the whole Slip';
+throws-like { slip(1,2).tree(-> $a, $b { 1 }) }, X::AdHoc,
+    message => /'Too few positionals'/, 'a Slip receiver supplies only one argument';
+is (-> $a, $b { $a + $b })(|slip(1,2)), 3, 'an explicit slip still spreads';
 
 is-deeply quiet({ Int.head(Any).elems }), (0, 1), 'Int.head(Any) takes none';
 throws-like { Any.sort(Any) }, X::Multi::NoMatch, 'Any.sort(Any)';
