@@ -134,7 +134,7 @@ fn called(node: &RakuAstNode, scopes: &Scopes) -> Option<RakuAstNode> {
     }
     let is_type = (scopes.imported_type)(&name);
     let is_qualified = crate::qualified::is_qualified_str(&name);
-    if !is_type && !(is_qualified && (scopes.outer)(&name)) {
+    if !is_type && !(is_qualified && (scopes.outer_term)(&name)) {
         return None;
     }
     let args = held_node(node, "args");

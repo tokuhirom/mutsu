@@ -76,6 +76,8 @@ struct Scopes<'a> {
     outer: &'a dyn Fn(&str) -> bool,
     /// Whether a type of that scope is a role.
     outer_role: &'a dyn Fn(&str) -> bool,
+    /// Whether that scope has a sigilless term of a name.
+    outer_term: &'a dyn Fn(&str) -> bool,
     /// What the unit's packages hold, by its full name (`M::C`, `M::E::a`).
     installed: HashMap<String, Item>,
     /// The named packages enclosing the node being walked, innermost last.
@@ -110,6 +112,9 @@ pub struct Outer<'a> {
     pub declares: &'a dyn Fn(&str) -> bool,
     /// Whether a type of the scope is a role.
     pub is_role: &'a dyn Fn(&str) -> bool,
+    /// Whether the scope has a constant, an enum value or another sigilless
+    /// term of a name.
+    pub is_term: &'a dyn Fn(&str) -> bool,
 }
 
 impl Outer<'_> {
@@ -117,6 +122,7 @@ impl Outer<'_> {
     pub(super) const NONE: Outer<'static> = Outer {
         declares: &|_| false,
         is_role: &|_| false,
+        is_term: &|_| false,
     };
 }
 
@@ -206,6 +212,7 @@ fn annotate_with(
         shadowed,
         outer: outer.declares,
         outer_role: outer.is_role,
+        outer_term: outer.is_term,
         installed: installed::members(node),
         packages: Vec::new(),
         package_kinds: Vec::new(),

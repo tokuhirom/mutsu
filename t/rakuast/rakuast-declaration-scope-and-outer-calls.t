@@ -1,11 +1,12 @@
 use experimental :rakuast;
 use Test;
+use lib 't/lib';
 
 # #24929, measured on rakudo 2026.12: `is-lexical` and `scope` of declarations,
 # `resolution` of a name that resolves to nothing, and the tree of a call or a
 # subscript on a type or a constant of the calling scope.
 
-plan 46;
+plan 47;
 
 sub declaration(Str $source) { $source.AST.statements.head.expression }
 
@@ -80,6 +81,8 @@ is shape('K(1)'), 'ApplyPostfix Term::Name Call::Term', 'K(1)';
 is shape('O::J(1)'), 'ApplyPostfix Type::Simple Call::Term', 'O::J(1)';
 is shape('O::c()'), 'ApplyPostfix Term::Name Call::Term', 'O::c()';
 is shape('O::f()'), 'Call::Name', 'a routine is still called by name';
+is EVAL('{ use RebindOuterLexicalUnitModule; RebindOuterLexicalUnitModule::unit-current() }'.AST), 2,
+    'so is one of a module that a block uses';
 
 is EVAL('R[Int].new.of-type'.AST), 'Int', 'R[Int] runs';
 is EVAL('O::I[7].new.x'.AST), 7, 'O::I[7] runs';
