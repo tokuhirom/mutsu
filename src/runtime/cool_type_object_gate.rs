@@ -317,6 +317,37 @@ impl Interpreter {
         )
     }
 
+    /// What `method`, one of [`STR_UNDEFINED_STRINGIFIES`], answers for the
+    /// type object of `shown`, a `Str`: that of `""`, with a warning.
+    // Cost: O(1) plus the warning.
+    fn stringified_type_object(
+        &mut self,
+        shown: &str,
+        method: &str,
+    ) -> Result<Value, RuntimeError> {
+        self.warn_type_object_string_context(shown, false)?;
+        Ok(if matches!(method, "chars" | "codes") {
+            Value::int(0)
+        } else {
+            Value::str(String::new())
+        })
+    }
+
+    /// [`Self::stringified_type_object`] for the subset `subset` of `Str`, which
+    /// the warning names. `None` for any other type or call.
+    // Cost: O(d), d = subsets between `subset` and its base type.
+    pub(crate) fn stringified_subset(
+        &mut self,
+        subset: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let stringifies = args.is_empty()
+            && STR_UNDEFINED_STRINGIFIES.contains(&method)
+            && self.types.resolve_subset_base_type(subset) == "Str";
+        stringifies.then(|| self.stringified_type_object(subset, method))
+    }
+
     /// Answer a `Cool` string method called on a builtin `Cool` type object,
     /// or `None` when the call is not gated (see the module docs).
     // Cost: O(|method|), a scan of two short constant tables.
@@ -344,13 +375,7 @@ impl Interpreter {
             return Some(Err(refusal));
         }
         if type_name == "Str" && STR_UNDEFINED_STRINGIFIES.contains(&method) {
-            return Some(self.warn_type_object_string_context("Str", false).map(|_| {
-                if matches!(method, "chars" | "codes") {
-                    Value::int(0)
-                } else {
-                    Value::str(String::new())
-                }
-            }));
+            return Some(self.stringified_type_object(&type_name, method));
         }
         let profile = self.format_call_arg_profile(args);
         Some(Err(

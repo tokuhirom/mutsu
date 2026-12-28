@@ -3133,6 +3133,8 @@ impl Interpreter {
                     // range inside a list stays one stringified key, as in
                     // rakudo (#22136).
                     _ if v.is_range() => crate::value::to_list::value_to_list(&v),
+                    // A variable that has no value yet: no list at all.
+                    ValueView::Package(_) | ValueView::Nil => Vec::new(),
                     _ => vec![v.clone()],
                 };
                 // Flatten any Slips in the list
@@ -3156,6 +3158,9 @@ impl Interpreter {
                         _ => (item.to_str_context(), None::<Expr>),
                     })
                     .collect::<Vec<_>>();
+                if expanded.is_empty() {
+                    super::enum_without_values::worry(name, expr);
+                }
                 &expanded[..]
             } else {
                 variants

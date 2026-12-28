@@ -124,6 +124,11 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if let ValueView::Package(name) = subset.view()
+            && let Some(answer) = self.stringified_subset(name.as_str(), method, &args)
+        {
+            return answer;
+        }
         let base_object = Value::package(Symbol::intern(base));
         let err = match self.call_method_with_values(base_object.clone(), method, args.clone()) {
             Ok(value) => return Ok(value),
@@ -133,6 +138,11 @@ impl Interpreter {
             return Err(err);
         };
         let shown = crate::value::user_facing_type_name(name.as_str());
+        // Of a subset of a subset, the inner one was named first.
+        let uninitialized = RuntimeError::numeric_uninitialized;
+        if err.message == uninitialized(base).message {
+            return Err(uninitialized(&shown));
+        }
         let not_found = methods_signature_errors::make_method_not_found_error_quiet;
         let for_string = not_found(method, base, Some(""));
         let absent = not_found(method, base, None);
