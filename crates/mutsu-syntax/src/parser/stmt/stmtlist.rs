@@ -949,8 +949,10 @@ fn stmt_list_inner(
                     && !routine_decl_continuation_follows(&stmt, r, r_ws)
                     && !r_ws.starts_with([')', ']'])
                 {
-                    return Err(super::statement_boundary::text_after_block(
-                        &input_before_stmt[consumed.len()..],
+                    return Err(super::statement_boundary::text_after_brace(
+                        &stmt,
+                        input_before_stmt,
+                        consumed.len(),
                     ));
                 }
                 // A statement that stopped short of a separator on the same line

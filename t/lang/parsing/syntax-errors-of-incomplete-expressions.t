@@ -2,7 +2,7 @@ use Test;
 
 # An expression that breaks off, or a word that is no key: what rakudo says of
 # it (#25208). Checked with rakudo 2026.11 and 2026.12.
-plan 65;
+plan 78;
 
 # A word is the key of a pair only when the arrow follows on its line.
 is-deeply EVAL("(pi\n=> 5)"), Pair.new(pi, 5), 'pi, a newline and => is a pair with the number as the key';
@@ -54,6 +54,13 @@ refused $_, 'Confused' for 'say "abc" :1', 'my $x = 5 :3', 'say 5 :36<z>', 'my %
 
 # A parameter.
 my constant PARAMETER = 'Malformed parameter';
+# The first equals sign starts the default, even next to another equals sign.
+my constant EQUAL = 'Preceding context expects a term, but found infix = instead.';
+refused $_, EQUAL for 'sub f($a == 3)', 'sub f(:$a == 3) {}', 'sub f(\x == 3) {}',
+    'sub f(::T == 3) {}', 'sub f(:a($x) == 3) {}', 'sub f($a = = 3) {}';
+refused 'sub f($a === 3) {}', 'Preceding context expects a term, but found infix == instead.';
+refused 'sub f($a ==> 3) {}', ARROW;
+is-deeply EVAL('sub f($a = 2 == 3) { $a }; f()'), False, 'comparison within a default';
 refused $_, PARAMETER for 'sub f($a = ) { }', 'sub f($a =; $b) { }', 'sub f(:$a = ) { }', 'my ($a = ) = 1';
 refused 'sub f($a is default(1 +)) { }', MISSING;
 refused 'sub f($a is copy(1 +)) { }', MISSING;
@@ -62,6 +69,10 @@ my constant PLUS = 'Prefix + requires an argument, but no valid term found.'
     ~ '|Did you mean + to be an opening bracket for a declarator block?';
 refused 'sub f($a = +) { }', PLUS;
 refused 'my %h; %h<a> ++;', PLUS;
+refused 'my %h; %h{"a"} ++;', PLUS;
+refused 'my %h; say %h{"a"} ++;', PLUS;
+refused 'my %h; %h{"a"} --;', PLUS.subst('+', '-', :g);
+refused 'if 1 { } ++;', 'Strange text after block (missing semicolon or comma?)';
 
 # Two types.
 my constant TYPES = 'Multiple prefix constraints not yet implemented. Sorry.';
