@@ -37,6 +37,7 @@ pub use declared_scope::{DECLARED_BY, FULL_NAME, declared_lookup};
 mod dispatcher;
 mod installed;
 pub(super) use dispatcher::family_parts as derived_family_parts;
+mod outer_call;
 mod outer_shape;
 mod regex_lookup;
 mod scope;
@@ -73,6 +74,10 @@ struct Scopes<'a> {
     /// Whether the scope the tree is parsed in (the caller of `Str.AST`)
     /// declares this name, spelled with its sigil.
     outer: &'a dyn Fn(&str) -> bool,
+    /// Whether a type of that scope is a role.
+    outer_role: &'a dyn Fn(&str) -> bool,
+    /// Whether that scope has a sigilless term of a name.
+    outer_term: &'a dyn Fn(&str) -> bool,
     /// What the unit's packages hold, by its full name (`M::C`, `M::E::a`).
     installed: HashMap<String, Item>,
     /// The named packages enclosing the node being walked, innermost last.
@@ -98,6 +103,27 @@ struct Scopes<'a> {
     /// hoisted declares, body-less, in declaration order: the scope's
     /// dispatcher stub carries them (#17826).
     scope_candidates: HashMap<String, Vec<Item>>,
+}
+
+/// What `Str.AST` knows of the names of the scope it is called in.
+#[derive(Clone, Copy)]
+pub struct Outer<'a> {
+    /// Whether the scope declares a name, spelled with its sigil.
+    pub declares: &'a dyn Fn(&str) -> bool,
+    /// Whether a type of the scope is a role.
+    pub is_role: &'a dyn Fn(&str) -> bool,
+    /// Whether the scope has a constant, an enum value or another sigilless
+    /// term of a name.
+    pub is_term: &'a dyn Fn(&str) -> bool,
+}
+
+impl Outer<'_> {
+    /// A tree that is no part of a running scope.
+    pub(super) const NONE: Outer<'static> = Outer {
+        declares: &|_| false,
+        is_role: &|_| false,
+        is_term: &|_| false,
+    };
 }
 
 impl Scopes<'_> {
@@ -132,7 +158,7 @@ pub(super) fn annotate(
     node: &mut RakuAstNode,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
-    outer: &dyn Fn(&str) -> bool,
+    outer: Outer,
     keep_shape: bool,
 ) {
     // The routines this unit declares, not those of the last unit lowered.
@@ -161,7 +187,7 @@ pub(super) fn annotate_production(node: &mut RakuAstNode, shadowed: &dyn Fn(&str
         &|_| false,
         shadowed,
         shadowed,
-        &|_| false,
+        Outer::NONE,
         false,
     );
 }
@@ -173,7 +199,7 @@ fn annotate_with(
     imported_type: &dyn Fn(&str) -> bool,
     shadowed: &dyn Fn(&str) -> bool,
     declared_routine: &dyn Fn(&str) -> bool,
-    outer: &dyn Fn(&str) -> bool,
+    outer: Outer,
     keep_shape: bool,
 ) {
     let mut scopes = Scopes {
@@ -184,7 +210,9 @@ fn annotate_with(
         imported,
         imported_type,
         shadowed,
-        outer,
+        outer: outer.declares,
+        outer_role: outer.is_role,
+        outer_term: outer.is_term,
         installed: installed::members(node),
         packages: Vec::new(),
         package_kinds: Vec::new(),
@@ -275,6 +303,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         typed.origin = node.origin.clone();
         *node = typed;
     }
+    outer_call::reshape(node, scopes);
     outer_shape::retype(node, scopes);
     // `Tally.({ ... })` on a type a slang minted or the unit imported: the
     // parse read `Tally` as a call, rakudo's tree has the type.
@@ -567,6 +596,12 @@ fn hoist_child(child: &Item, scopes: &mut Scopes) {
             }
         }
     }
+    // `::T` is the type `T` in the scope of its signature.
+    if held.class == C::TypeCapture
+        && let Some(name) = type_node_name(held)
+    {
+        scopes.declare(name, child.clone());
+    }
     if matches!(held.class, C::TypeEnum | C::TypeSubset) {
         declared_scope::declare_enum_or_subset(child, held, scopes);
     }
@@ -811,7 +846,14 @@ fn visit_child(child: &mut Item, scopes: &mut Scopes) {
     walk(&mut node, scopes);
     let class = node.class;
     let name = declared_variable(&node);
+    // `my \y`, a parameter `\y`: the term `y`.
+    let term = matches!(class, C::VarDeclarationTerm | C::ParameterTargetTerm)
+        .then(|| type_node_name(&node))
+        .flatten();
     *child = Item::rakuast(Box::new(node));
+    if let Some(term) = term {
+        scopes.declare(term, child.clone());
+    }
     if let Some(name) = name
         && matches!(class, C::VarDeclarationSimple | C::ParameterTargetVar)
     {
@@ -1312,6 +1354,10 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
                 return Some(member);
             }
             if super::core_term_names::kind(&name).is_some() && !(scopes.shadowed)(&name) {
+                // `Bool::True` is found through its package.
+                if crate::qualified::is_qualified_str(&name) {
+                    return declared_scope::outer_type(&name);
+                }
                 return external("RakuAST::Declaration::External::Setting", &name);
             }
             declared_scope::outer_name(&name, scopes)
