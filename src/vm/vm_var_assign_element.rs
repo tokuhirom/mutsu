@@ -465,10 +465,9 @@ impl Interpreter {
                 return Some(Err(RuntimeError::assignment_ro_value(Value::NIL)));
             };
             let assigned = values.get(value_index).cloned().unwrap_or(Value::NIL);
-            // A `Proxy` element stores through its own STORE.
-            if slot.holds_proxy()
-                && let Some(stored) =
-                    self.assign_lvalue_container(&slot.deref_container(), assigned.clone())
+            // A Proxy or deferred hash entry owns its store, even inside a cell.
+            if slot.with_deref(|v| v.is_proxy_value() || v.is_hash_entry_ref_value())
+                && let Some(stored) = self.assign_lvalue_container(&slot, assigned.clone())
             {
                 match stored {
                     Ok(_) => continue,
@@ -559,8 +558,8 @@ impl Interpreter {
             // the store on it, same as the Seq twin above.
             return Ok(Some(Err(RuntimeError::assignment_ro_value(Value::NIL))));
         };
-        if slot.holds_proxy()
-            && let Some(stored) = self.assign_lvalue_container(&slot.deref_container(), val.clone())
+        if slot.with_deref(|v| v.is_proxy_value() || v.is_hash_entry_ref_value())
+            && let Some(stored) = self.assign_lvalue_container(&slot, val.clone())
         {
             return Ok(Some(stored.map(|_| ())));
         }
