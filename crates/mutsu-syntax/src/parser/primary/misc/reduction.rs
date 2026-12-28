@@ -240,6 +240,7 @@ fn is_valid_reduction_op(op: &str) -> bool {
     }
     if let Some(stripped) = s.strip_prefix('!')
         && (REDUCTION_OPS.contains(&stripped)
+            || (stripped.starts_with('R') && is_valid_reduction_op(stripped))
             || (stripped.starts_with(['(', '∈', '∋', '⊆', '⊇', '⊂', '⊃', '≡'])
                 && is_valid_reduction_op(stripped)))
     {
@@ -339,6 +340,11 @@ fn reduction_op_spelling(inner: &str) -> String {
         Some(base) => ("\\", base),
         None => ("", op.as_str()),
     };
+    // `[!R%%]` negates the reversed operator, as `[R!%%]` reverses the negated
+    // one: one answer, kept under the second spelling.
+    if let Some(inner) = base.strip_prefix("!R").filter(|inner| !inner.is_empty()) {
+        return format!("{scan}R!{inner}");
+    }
     match user_short_circuit_infix(base) {
         Some(name) => format!("{scan}&{name}"),
         None => op,

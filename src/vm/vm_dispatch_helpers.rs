@@ -36,6 +36,19 @@ impl Interpreter {
                 return Ok(v);
             }
         }
+        let threads = matches!(left.view(), ValueView::Junction { .. })
+            || matches!(right.view(), ValueView::Junction { .. });
+        // A short-circuit operator asks a junction one question and answers an
+        // operand whole; it never threads (#25255).
+        if threads && let Some(chosen) = self.short_circuit_choice(canonical, left, right)? {
+            return Ok(chosen);
+        }
+        // Nor does the item a list repetition repeats.
+        let threads =
+            threads && !(canonical == "xx" && !matches!(right.view(), ValueView::Junction { .. }));
+        if threads && matches!(canonical, "before" | "after") {
+            return self.eval_infix_with_junctions(op, left.clone(), right.clone());
+        }
         if Self::is_comparison_family_op(canonical) {
             if value_needs_stringy_bridge(left)
                 || value_needs_stringy_bridge(right)
@@ -73,9 +86,7 @@ impl Interpreter {
             return Ok(Value::truth(!self.try_match_element(left, right)?));
         }
         // Thread junctions through arithmetic/comparison reduction ops
-        if matches!(left.view(), ValueView::Junction { .. })
-            || matches!(right.view(), ValueView::Junction { .. })
-        {
+        if threads {
             return self.eval_infix_with_junctions(op, left.clone(), right.clone());
         }
         // The Unicode operator aliases (∘→o, ×→*, ÷→/, −(U+2212)→-, ≤→<=,
@@ -1768,7 +1779,7 @@ impl Interpreter {
     }
 
     /// Thread a reduction operator through junctions.
-    fn eval_infix_with_junctions(
+    pub(super) fn eval_infix_with_junctions(
         &mut self,
         op: crate::compiled_operator::InfixRef<'_>,
         left: Value,

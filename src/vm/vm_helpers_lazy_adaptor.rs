@@ -276,6 +276,14 @@ impl Interpreter {
                 let mut rest = row.into_iter();
                 let mut acc = rest.next().unwrap_or(Value::NIL);
                 for right in rest {
+                    // Two true operands settle an exclusive or: what follows
+                    // cannot make the `Nil` true again.
+                    if matches!(op, "^^" | "xor")
+                        && self.eval_truthy_result(&acc)?
+                        && self.eval_truthy_result(&right)?
+                    {
+                        return Ok(Value::NIL);
+                    }
                     acc = self.eval_infix_shape(shape, &acc, &right)?;
                 }
                 Ok(acc)

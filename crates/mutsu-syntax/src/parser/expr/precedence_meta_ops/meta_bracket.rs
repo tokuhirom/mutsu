@@ -387,7 +387,7 @@ pub fn cannot_meta_because(
 const NEGATABLE_META_BASES: &[&str] = &[
     "~~", "==", "===", "=:=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge", "eqv",
     "%%", "before", "after", "(elem)", "(cont)", "∈", "∋", "(<)", "(>)", "(<=)", "(>=)", "(==)",
-    "⊂", "⊃", "⊆", "⊇", "≡", "&&", "||", "^^", "and", "or", "xor",
+    "⊂", "⊃", "⊆", "⊇", "≡", "&&", "||", "^^", "and", "or", "xor", "?|", "?&", "?^",
 ];
 
 /// Whether `op` names an infix: a core one, a declared one, or either under
