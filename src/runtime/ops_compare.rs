@@ -1,10 +1,21 @@
 use super::*;
 
 impl Interpreter {
-    /// The list-context elements of `val` (`utils::value_to_list`).
+    /// The operand elements of `val`: its list-context elements
+    /// (`utils::value_to_list`), except that a shaped array gives its rows, not
+    /// its leaves (`@a[2;2] »+=» 1` keeps the shape), and a `Capture` is one
+    /// item.
     // Cost: O(n), n = elements.
     pub(crate) fn value_to_list(val: &Value) -> Vec<Value> {
-        crate::runtime::utils::value_to_list(val)
+        match val.view() {
+            ValueView::Capture { .. } => vec![val.clone()],
+            ValueView::Array(items, kind) if kind.is_shaped() && !kind.is_itemized() => {
+                let _read =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, val);
+                items.items_with_default(kind).into_owned()
+            }
+            _ => crate::runtime::utils::value_to_list(val),
+        }
     }
 
     pub(crate) fn compare(
