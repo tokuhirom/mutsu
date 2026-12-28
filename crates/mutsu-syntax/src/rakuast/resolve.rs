@@ -74,8 +74,8 @@ struct Scopes<'a> {
     /// Whether the scope the tree is parsed in (the caller of `Str.AST`)
     /// declares this name, spelled with its sigil.
     outer: &'a dyn Fn(&str) -> bool,
-    /// Whether a type of that scope is a role.
-    outer_role: &'a dyn Fn(&str) -> bool,
+    /// Check a subscripted outer name and report whether it parameterizes a role.
+    parameterize_role: &'a dyn Fn(&str) -> bool,
     /// Whether that scope has a sigilless term of a name.
     outer_term: &'a dyn Fn(&str) -> bool,
     /// What the unit's packages hold, by its full name (`M::C`, `M::E::a`).
@@ -110,7 +110,7 @@ struct Scopes<'a> {
 pub struct Outer<'a> {
     /// Whether the scope declares a name, spelled with its sigil.
     pub declares: &'a dyn Fn(&str) -> bool,
-    /// Whether a type of the scope is a role.
+    /// Check a subscripted outer name and report whether it parameterizes a role.
     pub is_role: &'a dyn Fn(&str) -> bool,
     /// Whether the scope has a constant, an enum value or another sigilless
     /// term of a name.
@@ -211,7 +211,7 @@ fn annotate_with(
         imported_type,
         shadowed,
         outer: outer.declares,
-        outer_role: outer.is_role,
+        parameterize_role: outer.is_role,
         outer_term: outer.is_term,
         installed: installed::members(node),
         packages: Vec::new(),
