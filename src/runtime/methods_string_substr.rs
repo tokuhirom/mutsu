@@ -153,9 +153,24 @@ impl Interpreter {
             && let Some((range_start, range_end)) =
                 self.substr_extract_range(first_arg, total_len)?
         {
-            let rs = range_start.min(total_len);
-            let re = range_end.min(total_len);
-            return Ok(slice(rs, re));
+            if range_start < 0 || range_start as usize > total_len {
+                return Ok(substr_out_of_range_failure(
+                    "Start argument to substr",
+                    range_start,
+                    &format!("0..{total_len}"),
+                ));
+            }
+            let start = range_start as usize;
+            let chars = range_end.saturating_sub(range_start);
+            return match chars {
+                // rakudo hands -1 on to the primitive, where it stands for the
+                // rest of the string: `substr(3..1)`.
+                -1 => Ok(slice(start, total_len)),
+                chars if chars < 0 => Err(RuntimeError::new(format!(
+                    "Substring length ({chars}) cannot be negative"
+                ))),
+                _ => Ok(slice(start, (range_end as usize).min(total_len))),
+            };
         }
 
         // First arg: start position
@@ -293,29 +308,27 @@ impl Interpreter {
         }
     }
 
-    /// Extract start/end indices from a Range value for substr.
-    /// Returns Some((start, end)) if the value is a Range, None otherwise.
+    /// The first position of a Range argument of `substr` and the one behind its
+    /// last, which may lie outside the string or ahead of the first; `None` for
+    /// any other value.
+    // Cost: O(1), plus the call of a `*-1` endpoint.
     pub(crate) fn substr_extract_range(
         &mut self,
         val: &Value,
         total_len: usize,
-    ) -> Result<Option<(usize, usize)>, RuntimeError> {
+    ) -> Result<Option<(i64, i64)>, RuntimeError> {
         // A `$`-held Range is itemized (`my $r = 1..3`), so the argument arrives
         // wrapped in a `Scalar`. Read through it before asking "is this a
         // Range?" — otherwise `$s.substr($r)` silently fell to the "not a Range"
         // default and took the whole rest of the string.
         let val = val.descalarize();
         match val.view() {
-            ValueView::Range(a, b) => {
-                let end = b.saturating_add(1).max(0) as usize;
-                Ok(Some((a as usize, end)))
-            }
-            ValueView::RangeExcl(a, b) => Ok(Some((a as usize, b as usize))),
+            ValueView::Range(a, b) => Ok(Some((a, b.saturating_add(1)))),
+            ValueView::RangeExcl(a, b) => Ok(Some((a, b))),
             ValueView::RangeExclStart(a, b) => {
-                let end = b.saturating_add(1).max(0) as usize;
-                Ok(Some(((a + 1) as usize, end)))
+                Ok(Some((a.saturating_add(1), b.saturating_add(1))))
             }
-            ValueView::RangeExclBoth(a, b) => Ok(Some(((a + 1) as usize, b as usize))),
+            ValueView::RangeExclBoth(a, b) => Ok(Some((a.saturating_add(1), b))),
             ValueView::GenericRange {
                 start,
                 end,
@@ -323,13 +336,13 @@ impl Interpreter {
                 excl_end,
             } => {
                 let s = self.substr_resolve_position(start, total_len)?;
-                let s = if excl_start { s + 1 } else { s };
-                let e_val = self.substr_resolve_position(end, total_len)?;
-                // For Inf end (e.g., 10..*), e_val will be very large; clamp later
-                let e = if excl_end { e_val } else { e_val + 1 };
-                let s = s.max(0) as usize;
-                let e = e.max(0) as usize;
-                Ok(Some((s, e)))
+                // An open end (`3..*`, `3..Inf`) resolves to a very large
+                // position; the callers clamp it to the string.
+                let e = self.substr_resolve_position(end, total_len)?;
+                Ok(Some((
+                    s.saturating_add(i64::from(excl_start)),
+                    e.saturating_add(i64::from(!excl_end)),
+                )))
             }
             _ => Ok(None),
         }
@@ -343,6 +356,16 @@ impl Interpreter {
 pub(super) fn substr_start_out_of_range(start: i64, len: usize) -> RuntimeError {
     let exception = substr_out_of_range("Start argument to substr", start, &format!("0..{len}"));
     RuntimeError::from_exception_value(exception)
+}
+
+/// The error of an assignment to a `substr` of a negative length.
+// Cost: O(1).
+pub(super) fn substr_length_out_of_range(length: i64) -> RuntimeError {
+    RuntimeError::from_exception_value(substr_out_of_range(
+        "Number of characters argument to substr",
+        length,
+        "0..^Inf",
+    ))
 }
 
 /// A Failure wrapping rakudo's X::OutOfRange for a substr argument

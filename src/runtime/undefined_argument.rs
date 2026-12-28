@@ -137,6 +137,9 @@ pub(super) fn reads_type_objects(method: Symbol) -> bool {
             | "exp"
             | "atan2"
             | "polymod"
+            | "tree"
+            | "rotor"
+            | "subbuf-rw"
     ) || super::undefined_receiver_argument::may_read(method)
 }
 
@@ -204,7 +207,7 @@ fn reading(method: Symbol, at: usize, invocant: Invocant) -> Option<Reading> {
         Some(Integer(OfInt::Native))
     } else if crate::sym_in!(method, "combinations" | "indent" | "base") {
         Some(Integer(OfInt::Operand))
-    } else if crate::sym_in!(method, "chop" | "roots") {
+    } else if crate::sym_in!(method, "chop" | "roots" | "tree" | "rotor" | "subbuf-rw") {
         Some(IntMethod)
     } else if crate::sym_in!(method, "split" | "join" | "fmt") {
         Some(Text)

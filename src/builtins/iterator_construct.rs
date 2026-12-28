@@ -168,7 +168,12 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
         ValueView::RangeExcl(a, b) => a < b,
         ValueView::RangeExclStart(a, b) => a < b,
         ValueView::RangeExclBoth(a, b) => a + 1 < b,
-        ValueView::GenericRange { .. } => !attrs_items_empty(&attrs),
+        // Single characters are counted up (`"a".."c"`); longer texts
+        // (`"1".."10"`) come from a list.
+        ValueView::GenericRange { start, end, .. } => {
+            let longer = |end: &Value| matches!(end.view(), ValueView::Str(text) if text.chars().nth(1).is_some());
+            !attrs_items_empty(&attrs) && !longer(start) && !longer(end)
+        }
         // `(1..*).lazy`: the range's `.succ` stepping list, or the identity
         // index pipe `Range.lazy` builds over it.
         ValueView::LazyList(ll) => {
