@@ -107,6 +107,14 @@ pub(crate) struct DispatchState {
     /// the probe with `mem::take`, so it only ever masks the one immediately
     /// following dispatch, never a nested subscript evaluated underneath it.
     pub(crate) skip_postcircumfix_overload: bool,
+    /// The containers that user `AT-KEY`/`AT-POS` answered to the reads of
+    /// read-modify-writes in progress (`$o<k> += f()`), for their stores
+    /// (`vm_element_read.rs`).
+    pub(crate) element_reads: Vec<crate::vm::vm_element_read::ElementRead>,
+    /// The next `$obj.attr<k> = v` builtin call writes the element's container
+    /// (`($obj.attr<k>) = v`) instead of calling `ASSIGN-KEY`. Every site of
+    /// the builtin sets it, and the builtin takes it.
+    pub(crate) writes_element_container: bool,
     /// The next `exec_index_op_with_positional` subscripts a type NAME
     /// (`Array[Int]`), so a type object target is parameterized. Set by
     /// `OpCode::TypeNameSubscript` around that one dispatch, which takes it.

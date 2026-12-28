@@ -11,12 +11,13 @@
 
 use super::*;
 
-/// What a marked store does with the value it reads (three low bits of a
+/// What a marked op does with an element (three low bits of a
 /// `compound_store_sites` entry; the op index is above them).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum CompoundStore {
-    /// `OP=`, `.=`, a hyper assignment, a list assignment's element.
+    /// A hyper assignment, a list assignment's element, `(@a[0]) = 1`: the
+    /// store asks for the element's container itself.
     Modify,
     PreIncrement,
     PreDecrement,
@@ -25,6 +26,12 @@ pub enum CompoundStore {
     /// The compiler's own store of an element a method call has just written
     /// (`$o[0].name = v`): no assignment to the subscript in the program.
     WriteBack,
+    /// The read of an [`Self::Update`], which is no store: the container it
+    /// finds is the one the store writes.
+    Read,
+    /// `OP=`, `.=`: writes the container that the [`Self::Read`] of the same
+    /// element found.
+    Update,
 }
 
 impl CompoundStore {
@@ -45,7 +52,7 @@ impl CompoundStore {
     // Cost: O(1).
     pub fn step_routine(self) -> Option<&'static str> {
         match self {
-            Self::Modify | Self::WriteBack => None,
+            Self::Modify | Self::WriteBack | Self::Read | Self::Update => None,
             Self::PreIncrement => Some("prefix:<++>"),
             Self::PreDecrement => Some("prefix:<-->"),
             Self::PostIncrement => Some("postfix:<++>"),
@@ -61,6 +68,8 @@ impl CompoundStore {
             3 => Self::PostIncrement,
             4 => Self::PostDecrement,
             5 => Self::WriteBack,
+            6 => Self::Read,
+            7 => Self::Update,
             _ => Self::Modify,
         }
     }
@@ -103,6 +112,19 @@ impl CompiledCode {
         let ops = self.ops.get(start..).unwrap_or(&[]);
         if let Some(at) = ops.iter().rposition(|op| self.is_element_store(op)) {
             self.note_store(start + at, kind);
+        }
+    }
+
+    /// Mark the last element read emitted since `start` as the read of a
+    /// read-modify-write.
+    // Cost: O(k), k = ops emitted since `start`.
+    pub fn mark_element_read(&mut self, start: usize) {
+        let ops = self.ops.get(start..).unwrap_or(&[]);
+        if let Some(at) = ops
+            .iter()
+            .rposition(|op| matches!(op, OpCode::Index { .. }))
+        {
+            self.note_store(start + at, CompoundStore::Read);
         }
     }
 

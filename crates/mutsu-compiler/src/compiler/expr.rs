@@ -1,10 +1,18 @@
 use super::*;
 use crate::compiled_operator::ReductionSpec;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
 use crate::value::RegexLitValueExt;
 
 impl Compiler {
+    /// Whether `index` is the temporary that holds a compound assignment's
+    /// subscript.
+    // Cost: O(1).
+    fn is_compound_index(index: &Expr) -> bool {
+        matches!(index, Expr::Var(name) if name.starts_with("__mutsu_idx_"))
+    }
+
     /// Lower a call to the assignment/bind operator used as a function
     /// (`infix:<=>(lvalue, val)` / `infix:<:=>(lvalue, val)`) into an ordinary
     /// assignment expression targeting `lvalue`.
@@ -2094,7 +2102,13 @@ impl Compiler {
                 spelling,
             } => {
                 let names_type = *spelling != crate::ast::IndexSpelling::DottedBareword;
+                let read_to_modify = std::mem::take(&mut self.compound_element_read)
+                    || Self::is_compound_index(index);
+                let start = self.code.ops.len();
                 self.compile_expr_index(target, index, *is_positional, names_type);
+                if read_to_modify {
+                    self.code.mark_element_read(start);
+                }
             }
             // Multi-dimensional indexing: @a[$x;$y;$z]
             Expr::MultiDimIndex {
@@ -2219,6 +2233,7 @@ impl Compiler {
                 self.dot_twigil_rmw_assign =
                     matches!(target.as_ref(), Expr::Var(n) if Self::is_dot_twigil_scalar(n));
                 self.compound_assign_target = true;
+                self.compound_element_read = matches!(target.as_ref(), Expr::Index { .. });
                 let start = self.code.ops.len();
                 self.compile_expr(expanded);
                 let hyper_method = op == ".="
@@ -2227,8 +2242,9 @@ impl Compiler {
                 if hyper_method {
                     self.code.mark_hyper_method_store(start);
                 } else {
-                    self.code.mark_compound_store(start);
+                    self.code.mark_store(start, CompoundStore::Update);
                 }
+                self.compound_element_read = false;
                 self.dot_twigil_rmw_assign = false;
                 self.compound_assign_target = false;
             }
@@ -2729,7 +2745,9 @@ impl Compiler {
                 self.compile_expr_index_assign(target, index, value, *is_positional, *spelling);
                 // A subscript held in a temporary is a compound assignment's
                 // (`@a[f()] += 1`, `@a[0] .= succ`).
-                if matches!(index.as_ref(), Expr::Var(name) if name.starts_with("__mutsu_idx_")) {
+                if Self::is_compound_index(index) {
+                    self.code.mark_store(start, CompoundStore::Update);
+                } else if *spelling == crate::ast::IndexSpelling::Grouped {
                     self.code.mark_compound_store(start);
                 }
             }

@@ -246,7 +246,9 @@ impl Compiler {
                 self.code.emit(OpCode::LocalHoldsContainer(slot));
                 self.code.emit(OpCode::JumpIfFalse(0))
             });
+        let start = self.code.ops.len();
         compile(self, &hoisted.read);
+        self.code.mark_element_read(start);
         self.code.emit(OpCode::ReplaceBelow(below));
         if let Some(skip) = skip {
             self.code.patch_jump(skip);

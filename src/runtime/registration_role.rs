@@ -392,6 +392,7 @@ impl Interpreter {
         compiled_fns: &crate::opcode::CompiledFns,
         role_id: u64,
         is_hoisted_shell: bool,
+        traits: Option<&crate::opcode::DeclTraits>,
     ) -> Result<(), RuntimeError> {
         self.caches.clear_private_zeroarg_method_cache();
         // Like a class, a role remembers the compilation unit that declared
@@ -487,7 +488,7 @@ impl Interpreter {
             .types.registry_mut()
             .declaring_role_ids
             .insert(name.to_string(), role_id);
-        let walked = self.walk_role_body(body_plan, &mut cx);
+        let walked = self.walk_role_body(body_plan, &mut cx, traits);
         {
             let mut reg = self.types.registry_mut();
             match previously_declaring {

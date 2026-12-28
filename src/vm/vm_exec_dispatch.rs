@@ -5698,7 +5698,7 @@ impl Interpreter {
                 }
                 if self.rw_return_context {
                     self.exec_index_autovivify_lazy_op(true, *is_positional)?;
-                } else {
+                } else if !self.read_element_to_modify(code, *ip, *is_positional)? {
                     self.with_key_site(code, *ip, 0, |vm| {
                         vm.exec_index_op_with_positional(*is_positional)
                     })?;
@@ -5730,9 +5730,11 @@ impl Interpreter {
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                self.with_key_site(code, *ip, 0, |vm| {
-                    vm.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)
-                })?;
+                if !self.read_element_to_modify(code, *ip, *is_positional)? {
+                    self.with_key_site(code, *ip, 0, |vm| {
+                        vm.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)
+                    })?;
+                }
                 *ip += 1;
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.

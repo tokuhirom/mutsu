@@ -34,7 +34,16 @@ impl Interpreter {
         extra: Vec<Value>,
     ) -> Result<Option<Value>, RuntimeError> {
         let visible = role_name.split('\u{0}').next().unwrap_or(role_name);
-        let how = [key, role_name, visible]
+        // Native type mixins and plain puns arrive with only the group
+        // name. A trait installed the hook on the individual declaration.
+        let candidate = if key == role_name {
+            self.types.registry().roles.get(role_name).map(|role| {
+                super::types::role_candidate_type_name(role_name, role.role_id)
+            })
+        } else {
+            None
+        };
+        let how = [candidate.as_deref().unwrap_or(key), role_name, visible]
             .into_iter()
             .filter_map(|k| self.types.registry().class_how_values.get(k).cloned())
             .find(|how| self.mixin_has_hook(how, hook));

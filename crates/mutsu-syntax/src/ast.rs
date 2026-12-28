@@ -1672,6 +1672,10 @@ pub enum IndexSpelling {
     /// dimensions into `IndexAssign.index`, so retain the separator here for
     /// RakuAST conversion. Used only by `IndexAssign`.
     SemicolonDimensions,
+    /// The parentheses of `(%h<k>) = v`: the assignment writes the container
+    /// that the subscript answers, where `%h<k> = v` calls `ASSIGN-KEY`. Used
+    /// only by `IndexAssign`.
+    Grouped,
 }
 
 /// Which contextualizer an [`Expr::Contextualizer`] spells.
@@ -4989,7 +4993,7 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
-    /// Number of parent clauses before each custom trait in a class header.
+    /// Number of parent clauses before each custom trait in a class or role header.
     #[serde(default)]
     pub custom_after: Vec<usize>,
     /// The representation a role's `is repr<...>` names, which its puns have.

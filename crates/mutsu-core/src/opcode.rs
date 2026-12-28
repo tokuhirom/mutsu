@@ -8198,6 +8198,8 @@ pub enum RoleBodyOp {
         /// shape at registration time.
         is_stub_marker: bool,
     },
+    /// An argument-bearing `is` consumes the next compiled trait.
+    CustomIs,
 }
 
 /// Lower a role body into its ordered, typed op mirror (ADR-0019 D7-4),
@@ -8216,6 +8218,7 @@ pub fn role_body_plan(body: &[Stmt]) -> Vec<RoleBodyOp> {
 
 fn classify_role_body_stmt(stmt: &Stmt) -> RoleBodyOp {
     match stmt {
+        _ if crate::ast::routine_trait::type_also_at(stmt).is_some() => RoleBodyOp::CustomIs,
         Stmt::HasDecl { name, sigil, .. } => RoleBodyOp::Attr {
             name: *name,
             sigil: *sigil,
@@ -18029,7 +18032,32 @@ impl CompiledCode {
         let is_stub = role_body_is_stub(body);
         let our_scope_violation = crate::ast::role_our_scope::first_our_scoped_in_role(body)
             .map(crate::static_str::StaticStr);
-        let body_plan = role_body_plan(body);
+        let mut body_plan = role_body_plan(body);
+        // Header parent ops lead the plan. Interleave the argument-bearing
+        // traits with them before the declaration walk consumes either list.
+        let custom = custom_traits
+            .iter()
+            .filter(|(name, _)| !name.starts_with("__"))
+            .count();
+        if custom > 0 {
+            let placed = body_plan
+                .iter()
+                .filter(|op| matches!(op, RoleBodyOp::CustomIs))
+                .count();
+            let header = custom.saturating_sub(placed);
+            if header > 0 {
+                let mut ops = body_plan.into_iter();
+                body_plan = Vec::with_capacity(ops.len() + header);
+                let mut parents = 0;
+                for i in 0..header {
+                    let after = marks.custom_after.get(i).copied().unwrap_or(0);
+                    body_plan.extend(ops.by_ref().take(after.saturating_sub(parents)));
+                    parents = after;
+                    body_plan.push(RoleBodyOp::CustomIs);
+                }
+                body_plan.extend(ops);
+            }
+        }
         let deferred_raw = || {
             body_plan.iter().filter_map(|op| match op {
                 RoleBodyOp::Deferred { raw, .. } => Some(raw.as_ref()),
