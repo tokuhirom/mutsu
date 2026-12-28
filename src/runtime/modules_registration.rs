@@ -53,6 +53,7 @@ mod composed_role_values;
 pub(crate) mod registration_sub;
 pub(crate) mod enum_auto_value;
 pub(crate) mod enum_role;
+mod enum_without_values;
 mod deferred_decl_name;
 mod registration_twins;
 mod registration_alias_twin;

@@ -115,7 +115,7 @@ impl Interpreter {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         let mut i = 0usize;
-        while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
+        while !src.satisfied(&mut out.produced, produced_base) && src.has(i + 1) {
             // The loop raises the error of a last group that is too short.
             if arity > 1 && !src.has(i + arity) {
                 return Ok(Some(i));

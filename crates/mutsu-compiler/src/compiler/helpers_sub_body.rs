@@ -1061,6 +1061,7 @@ impl Compiler {
             };
         }
         !self.rw_tail_elems_only
+            || Self::assigns_to_variable_element(expr)
             || matches!(
                 expr,
                 Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }

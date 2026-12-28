@@ -129,6 +129,13 @@ struct Survey<'ast> {
     /// of ([`args::written_kinds`]); `None` for one that is augmented or not
     /// judged.
     unit_types: HashMap<&'ast str, Option<Vec<&'ast str>>>,
+    /// The roles of the unit with type parameters.
+    generic_roles: HashSet<&'ast str>,
+    /// The types a package of the unit holds, by their qualified name
+    /// (`M::C`), with their own.
+    qualified_types: HashMap<String, &'ast str>,
+    /// The packages around the walk, outermost first.
+    packages: Vec<&'ast str>,
     /// Whether the unit augments a type.
     augments: bool,
     /// The base type of every `subset` of the unit.
@@ -225,6 +232,15 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                 self.unit_types
                     .entry(name.as_str())
                     .or_insert_with(|| args::written_kinds(stmt));
+                if let Stmt::RoleDecl { type_params, .. } = stmt
+                    && !type_params.is_empty()
+                {
+                    self.generic_roles.insert(name.as_str());
+                }
+                self.packages.push(name.as_str());
+                if self.packages.len() > 1 {
+                    self.qualified_types.insert(self.packages.join("::"), name.as_str());
+                }
             }
             Stmt::AugmentClass { name, .. } => {
                 self.unit_types.insert(name.as_str(), None);
@@ -239,6 +255,9 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             self.typed.push(typed);
         }
         walk_stmt(self, stmt);
+        if is_type_declaration(stmt) {
+            self.packages.pop();
+        }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -317,6 +336,18 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             _ => {}
         }
     }
+}
+
+/// Whether `stmt` declares a class, a role, an enum or a package.
+// Cost: O(1).
+fn is_type_declaration(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::EnumDecl { .. }
+            | Stmt::Package { .. }
+    )
 }
 
 /// The signature a judged `sub` was declared with.

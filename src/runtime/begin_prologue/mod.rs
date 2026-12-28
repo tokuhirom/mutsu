@@ -777,17 +777,8 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         // argument sees the unit's lexicals in their static state (#14146).
         // The values of an enum are computed when it is compiled (#25080). A
         // nameless one stays in place: nothing could read its value there.
-        Stmt::EnumDecl {
-            name,
-            custom_traits,
-            variants,
-            ..
-        } => {
-            !custom_traits.is_empty()
-                || !name.as_str().is_empty()
-                    && variants.iter().any(|(_, value)| {
-                        value.as_ref().is_some_and(|value| !is_written_value(value))
-                    })
+        Stmt::EnumDecl { custom_traits, .. } => {
+            !custom_traits.is_empty() || is_computed_enum(stmt)
         }
         // An `is default(...)` is computed when the class is compiled (#24339).
         Stmt::ClassDecl {
@@ -797,7 +788,7 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         } => {
             !custom_traits.is_empty()
                 || crate::ast::scope_members(body).any(|member| {
-                    matches!(
+                    is_computed_enum(member) || matches!(
                         member,
                         Stmt::HasDecl {
                             type_constraint: Some(_),
@@ -807,8 +798,12 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
                     )
                 })
         }
-        Stmt::Package { custom_traits, .. }
-        | Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
+        Stmt::Package {
+            custom_traits, body, ..
+        } => {
+            !custom_traits.is_empty() || crate::ast::scope_members(body).any(is_computed_enum)
+        }
+        Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in
         // their static state, like a unit-level `constant`.
@@ -830,6 +825,16 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `stmt` declares an enum by a name, with a value that is no literal.
+// Cost: O(v), v = values of the enum.
+fn is_computed_enum(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::EnumDecl { name, variants, .. }
+        if !name.as_str().is_empty()
+            && variants
+                .iter()
+                .any(|(_, value)| value.as_ref().is_some_and(|value| !is_written_value(value))))
 }
 
 /// The unit's own `trait_mod:<is>` routines and declared types, to tell which
