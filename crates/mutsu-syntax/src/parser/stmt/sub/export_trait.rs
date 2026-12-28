@@ -58,15 +58,29 @@ impl Refusal {
             PError::fatal_at(message, argument)
         };
         match self {
-            // rakudo looks a bare name up while it applies the trait, where
-            // no line is known.
-            Self::Undeclared(name, false) => PError::fatal(format!(
-                "X::Undeclared::Symbols: Undeclared routine:\n    &{name} used at line -1"
-            )),
-            Self::Undeclared(name, true) => PError::fatal(format!(
-                "X::Undeclared::Symbols: Undeclared routine:\n    {name} used at line {}",
-                crate::parser::primary::current_line_number(value)
-            )),
+            Self::Undeclared(name, sigiled) => {
+                use crate::ast::compile_error::CompileError;
+                // Applying the trait fails first. CHECK then reports the
+                // missing routine at its written line (#25039).
+                let line = crate::parser::primary::current_line_number(value);
+                let report = |symbol: &str, line: i64| {
+                    format!("Undeclared routine:\n    {symbol} used at line {line}\n")
+                };
+                let (first, sorrow) = if sigiled {
+                    let text = format!("Could not find a compile-time-value for lexical &{name}");
+                    let error = PError::adhoc_exception(&text);
+                    (text, error)
+                } else {
+                    let symbol = format!("&{name}");
+                    let text = report(&symbol, -1);
+                    let error = CompileError::undeclared_routine_symbols(&symbol, text.clone());
+                    (text, error)
+                };
+                let last = report(&name, line);
+                let message = format!("{first}\n{last}");
+                let panic = CompileError::undeclared_routine_symbols(&name, last);
+                PError::comp_group_with_panic(sorrow, false, panic, message)
+            }
             Self::Value(text, kind) => invalid(&text, kind),
             Self::Type(name) => invalid(&format!("({name})"), &name),
         }

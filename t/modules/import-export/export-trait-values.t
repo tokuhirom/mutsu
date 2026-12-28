@@ -3,7 +3,7 @@ use Test;
 # The argument of `is export` is a pair or a list of pairs, whose keys are the
 # tags; it is read alike on every declaration.
 
-plan 34;
+plan 43;
 
 use MONKEY-SEE-NO-EVAL;
 
@@ -52,4 +52,23 @@ for 'sub f() is export("a") { }' => "'a' of type 'Str'",
     'sub f() is export(&say) { }' => "'&say' of type 'Sub'",
     'class A is export<a> { }' => "'a' of type 'Str'" {
     throws-like .key, Exception, message => /"Invalid value {.value} in trait 'is export'"/, .key;
+}
+
+# Adjacent parentheses belong to the trait, including non-colonpair tags.
+lives-ok { EVAL 'enum TaggedPair is export(tag => 1) <alpha beta>' }, 'fat arrow tag';
+lives-ok { EVAL 'enum TaggedValue is export(:tag(1)) <gamma delta>' }, 'tag with a value';
+throws-like 'enum BadTag is export(3) <bad>', Exception,
+    message => /"Invalid value '3' of type 'Int'"/, 'a number is not a tag';
+throws-like 'enum BareTag is export(badtag) <bad>', X::Comp::Group,
+    message => /'&badtag used at line -1' .* 'badtag used at line 1'/,
+    'the bare name has a trait lookup and a CHECK diagnostic';
+{
+    try EVAL 'enum UnknownTag is export(&missing) <one two>';
+    my $error = $!;
+    isa-ok $error, X::Comp::Group, 'both failures are reported';
+    isa-ok $error.sorrows[0], X::Comp::AdHoc, 'the trait needs the compile-time value';
+    is $error.sorrows[0].message, 'Could not find a compile-time-value for lexical &missing',
+        'the missing lexical has its sigil';
+    isa-ok $error.panic, X::Undeclared::Symbols, 'CHECK names the missing routine';
+    like $error.panic.message, /'missing used at line 1'/, 'the routine has the source line';
 }
