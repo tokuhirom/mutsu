@@ -244,10 +244,12 @@ pub fn var_name(input: &str) -> PResult<'_, String> {
     {
         let r = &input[1..];
         // Detect Perl 5 special variables before parsing twigils.
-        if input.starts_with('$')
-            && let Some(err) = crate::parser::primary::var::detect_perl5_scalar_var(r)
+        // `-> %!, %! { }`: a parameter may have that name.
+        if let Some(sigil) = input.chars().next().filter(|c| *c != '&')
+            && !input.starts_with("%!")
+            && let Some(err) = crate::parser::primary::var::perl5_var_error(sigil, r)
         {
-            return Err(crate::parser::primary::var::perl5_scalar_var_error(err, r));
+            return Err(err);
         }
         // Handle twigils
         let (r, twigil) =

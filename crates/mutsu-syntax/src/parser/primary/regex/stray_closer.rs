@@ -192,7 +192,7 @@ fn starts_declaration(after: &str) -> bool {
 /// The length of the string at the start of `text`, or of its quote alone when
 /// the string has no end.
 // Cost: O(n), n = length of `text`.
-fn quoted_len(text: &str) -> usize {
+pub(super) fn quoted_len(text: &str) -> usize {
     let mut chars = text.char_indices();
     let Some((_, quote)) = chars.next() else {
         return 0;
@@ -210,7 +210,7 @@ fn quoted_len(text: &str) -> usize {
 /// The length of the bracketed text at the start of `text`: a code block, or
 /// an assertion, whose character classes hold brackets as plain characters.
 // Cost: as `mismatch`.
-fn nested_len(text: &str, open: char, close: char) -> usize {
+pub(super) fn nested_len(text: &str, open: char, close: char) -> usize {
     let mut depth = 0usize;
     let mut at = 0;
     let mut before = ' ';

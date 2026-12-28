@@ -158,7 +158,8 @@ fn parse_quote_word_list<'a>(
         ));
     }
     if quoted_words {
-        let items = split_quotish_words(content, Some((open, close)))?;
+        let items = split_quotish_words(content, Some((open, close)))
+            .map_err(|error| error.within(input, content))?;
         return Ok((
             rest,
             crate::rakuast::word_list_expr(
