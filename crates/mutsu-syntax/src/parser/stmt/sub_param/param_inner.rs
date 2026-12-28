@@ -613,8 +613,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     {
         let (r, _) = ws(after_capture)?;
         rest = r;
-        if rest.starts_with('=') && !rest.starts_with("==") {
-            let r = &rest[1..];
+        if let Some(r) = rest.strip_prefix('=') {
             let (r, _) = ws(r)?;
             let (r, default) = super::helpers::parse_param_default_expr(r)?;
             let mut p = ParamDef::bare_type_capture(&capture_name);
@@ -1028,8 +1027,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // default value: `\N where * > 0`, `\N where BIG`.
         let (r, sigilless_where) = super::where_constraint::parse_optional_where(r)?;
         // Default value
-        let (r, default) = if r.starts_with('=') && !r.starts_with("==") {
-            let r = &r[1..];
+        let (r, default) = if let Some(r) = r.strip_prefix('=') {
             let (r, _) = ws(r)?;
             let (r, expr) = super::helpers::parse_param_default_expr(r)?;
             (r, Some(expr))
@@ -1135,9 +1133,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                         };
                     p.where_constraint = where_constraint;
                     let (rest_ws, _) = ws(rest)?;
-                    let (rest, default) = if rest_ws.starts_with('=') && !rest_ws.starts_with("==")
-                    {
-                        let rest = &rest_ws[1..];
+                    let (rest, default) = if let Some(rest) = rest_ws.strip_prefix('=') {
                         let (rest, _) = ws(rest)?;
                         let (rest, expr) = super::helpers::parse_param_default_expr(rest)?;
                         (rest, Some(expr))
@@ -1167,8 +1163,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 };
                 p.where_constraint = where_constraint;
                 let (rest_ws, _) = ws(rest)?;
-                let (rest, default) = if rest_ws.starts_with('=') && !rest_ws.starts_with("==") {
-                    let rest = &rest_ws[1..];
+                let (rest, default) = if let Some(rest) = rest_ws.strip_prefix('=') {
                     let (rest, _) = ws(rest)?;
                     let (rest, expr) = super::helpers::parse_param_default_expr(rest)?;
                     (rest, Some(expr))
@@ -1207,8 +1202,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             };
             p.where_constraint = where_constraint;
             let (rest_ws, _) = ws(rest)?;
-            let (rest, default) = if rest_ws.starts_with('=') && !rest_ws.starts_with("==") {
-                let rest = &rest_ws[1..];
+            let (rest, default) = if let Some(rest) = rest_ws.strip_prefix('=') {
                 let (rest, _) = ws(rest)?;
                 let (rest, expr) = super::helpers::parse_param_default_expr(rest)?;
                 (rest, Some(expr))
@@ -1537,8 +1531,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Default value
     let mut default_src = String::new();
-    let (rest, mut default) = if rest.starts_with('=') && !rest.starts_with("==") {
-        let after_eq = &rest[1..];
+    let (rest, mut default) = if let Some(after_eq) = rest.strip_prefix('=') {
         let (expr_start, _) = ws(after_eq)?;
         let (rest, expr) = super::helpers::parse_param_default_expr(expr_start)?;
         default_src = expr_start[..expr_start.len() - rest.len()]
