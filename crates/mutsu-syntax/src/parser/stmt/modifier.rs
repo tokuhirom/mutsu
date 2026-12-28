@@ -127,7 +127,7 @@ pub(in crate::parser) fn is_stmt_modifier_after_trailing_comma(input: &str) -> b
     };
     let after = &input[kw.len()..];
     // `kw(` glued to a paren is a sub call (`say 1, with(1)`), not a modifier.
-    !after.starts_with('(') && !after.trim_start().starts_with_fat_arrow()
+    !after.starts_with('(') && !after.quotes_word_before()
 }
 
 /// The statement-modifier keyword at the start of `input`, if any.

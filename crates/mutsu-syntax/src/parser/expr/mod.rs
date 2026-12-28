@@ -276,7 +276,7 @@ pub(in crate::parser) fn tighter_than_assignment(input: &str) -> PResult<'_, Exp
     let (rest, expr) = precedence::conditional_no_assign(input, operators::ExprMode::Full)?;
     if matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name))
         && !input.starts_with('(')
-        && ws(rest)?.0.starts_with_fat_arrow()
+        && rest.quotes_word_before()
     {
         return expression_no_assign(input);
     }
@@ -601,19 +601,21 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
     let Some(r) = at_fat_arrow(r, expr).after_fat_arrow() else {
         return Ok(None);
     };
-    let (r, _) = ws(r)?;
     let consumed = consumed_span(input, rest).unwrap_or(input);
     // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
     // its value, not autoquoted (see the note in `expression`).
     let leading_colons = consumed.trim_start().starts_with("::");
-    let is_bareword =
-        !leading_colons && matches!(expr, Expr::BareWord(name) if fat_arrow_quotable(name));
+    // `Int`, a newline and `=> 5`: the key is the type.
+    let quotes = !leading_colons && rest.quotes_word_before();
+    let is_bareword = quotes && matches!(expr, Expr::BareWord(name) if fat_arrow_quotable(name));
+    if is_bareword {
+        crate::parser::fat_arrow::require_value(rest)?;
+    }
+    let (r, _) = ws(r)?;
     let (r, value) = fat_arrow_value(r, is_bareword)?;
     let left = match expr {
         Expr::BareWord(name)
-            if !consumed.trim_start().starts_with('(')
-                && !leading_colons
-                && fat_arrow_quotable(name) =>
+            if !consumed.trim_start().starts_with('(') && quotes && fat_arrow_quotable(name) =>
         {
             Expr::Literal(crate::ast::Literal::str(name.clone()))
         }

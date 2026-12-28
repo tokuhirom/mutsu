@@ -891,22 +891,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // multi infix:<->(e1, e2) { ... }
             return super::helpers::type_only_param(r2, tc, named, slurpy);
         } else {
-            // Check for multiple prefix type constraints (e.g. `Int Str $x`)
-            if let Some((r3, _second_tc)) = super::type_constraint::parse_type_constraint_expr(r2) {
-                let (r4, _) = ws(r3).unwrap_or((r3, ()));
-                if r4.starts_with('$')
-                    || r4.starts_with('@')
-                    || r4.starts_with('%')
-                    || r4.starts_with('&')
-                    || r4.starts_with('\\')
-                {
-                    return Err(PError::raw(
-                        "FATAL:X::Parameter::MultipleTypeConstraints: Multiple prefix type constraints are not supported. You may use a subset type instead."
-                            .to_string(),
-                        Some(r2.len()),
-                    ));
-                }
-            }
+            super::two_types::refuse(rest, &tc, r2)?;
         }
     }
 

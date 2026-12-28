@@ -318,9 +318,13 @@ pub fn refuse_c_operator(r: &str) -> Result<(), PError> {
     {
         return Ok(());
     }
+    if r == "!" {
+        let mut error = PError::fatal_at("Confused".to_string(), r);
+        error.remaining_len = Some(1 + crate::parser::primary::gap_before(r));
+        return Err(error);
+    }
     if let Some(after) = r.strip_prefix('!')
-        && (after.is_empty()
-            || after.starts_with(|c: char| c.is_whitespace() || ";)]}".contains(c)))
+        && after.starts_with(|c: char| c.is_whitespace() || ";)]}".contains(c))
     {
         return Err(PError::comp_adhoc_at(
             "Negation metaoperator not followed by valid infix".to_string(),

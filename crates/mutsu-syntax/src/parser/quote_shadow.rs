@@ -125,10 +125,7 @@ pub fn quote_lang_shadowed(input: &str) -> bool {
     if len == 0 {
         return false;
     }
-    if input[len..]
-        .trim_start_matches([' ', '\t'])
-        .starts_with_fat_arrow()
-    {
+    if input[len..].quotes_word_before() {
         return true;
     }
     // An adverb makes this unambiguously the quote language, declaration or not.

@@ -14,11 +14,16 @@ use crate::parser::stmt::{keyword, simple};
 // Cost: O(n), n = length of the names, each looked up as a type.
 pub(super) fn unreadable_declaration(scope: &str, declared: &str) -> PError {
     let mut name_at = declared;
+    let mut types_read = 0;
+    let mut types_end = declared;
     while let Ok((after, name)) = qualified_ident(name_at) {
         let next = ws(after).map_or(after, |(next, _)| next);
         let ended = next.is_empty()
             || next.starts_with([';', '}', ')', ']'])
             || is_stmt_modifier_keyword(next);
+        if types_read > 1 && matches!(name.as_str(), "sub" | "multi" | "method") {
+            break;
+        }
         if !is_type(&name) {
             let assigned = next.starts_with(":=")
                 || next.starts_with("::=")
@@ -46,11 +51,13 @@ pub(super) fn unreadable_declaration(scope: &str, declared: &str) -> PError {
                 Some(source_type),
             );
         }
+        types_read += 1;
+        types_end = after_type;
         let next = ws(after_type).map_or(after_type, |(next, _)| next);
-        if next.is_empty()
+        let ended = next.is_empty()
             || next.starts_with([';', '}', ')', ']'])
-            || is_stmt_modifier_keyword(next)
-        {
+            || is_stmt_modifier_keyword(next);
+        if ended && types_read == 1 {
             return PError::malformed(
                 &format!("{scope} (did you forget a variable after type?)"),
                 after_type,
@@ -60,6 +67,12 @@ pub(super) fn unreadable_declaration(scope: &str, declared: &str) -> PError {
             break;
         }
         name_at = next;
+    }
+    if types_read > 1 {
+        return PError::raw(
+            super::MULTIPLE_CONSTRAINTS.to_string(),
+            Some(types_end.len()),
+        );
     }
     PError::malformed(scope, declared)
 }

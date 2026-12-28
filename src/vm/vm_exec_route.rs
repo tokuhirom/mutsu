@@ -294,6 +294,7 @@ impl Interpreter {
             | OpCode::IndexTailElem { .. }
             | OpCode::IndexUpvalue { .. }
             | OpCode::IndexVarRef { .. }
+            | OpCode::IsShapedArray
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
             | OpCode::Last(..)

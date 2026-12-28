@@ -195,8 +195,7 @@ pub(super) fn parse_optional_type_constraint(rest: &str) -> PResult<'_, Option<S
                     || r4.starts_with('\\')
                 {
                     return Err(PError::raw(
-                        "FATAL:X::Comp::NYI: Multiple prefix constraints not yet implemented. Sorry."
-                            .to_string(),
+                        super::MULTIPLE_CONSTRAINTS.to_string(),
                         Some(r3.len()),
                     ));
                 }

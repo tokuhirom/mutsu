@@ -19,6 +19,7 @@ use crate::parser::primary::ident::predicates::balanced_paren_text;
 pub(super) fn refuse_behind_term(input: &str, rest: &str, expr: &Expr) -> Result<(), PError> {
     let (pair, _) = ws(rest)?;
     refuse_signature(input, pair)?;
+    refuse_number(input, rest, expr, pair)?;
     if !looks_like_colonpair_start(pair) || !takes_no_adverb(expr) {
         return Ok(());
     }
@@ -32,6 +33,29 @@ pub(super) fn refuse_behind_term(input: &str, rest: &str, expr: &Expr) -> Result
         return Ok(());
     }
     refuse(term, pair)
+}
+
+/// Refuses the `:3` at `pair` behind the term `expr`, which spans `input` up to
+/// `rest`: rakudo reads neither an adverb nor a radix number there.
+// Cost: O(d), d = the digits.
+fn refuse_number(input: &str, rest: &str, expr: &Expr, pair: &str) -> Result<(), PError> {
+    let after = pair
+        .strip_prefix(':')
+        .map(|text| text.trim_start_matches(|c: char| c.is_ascii_digit()));
+    let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '-' | '\'');
+    if after.is_none_or(|after| after.len() + 1 == pair.len() || after.starts_with(names))
+        || matches!(expr, Expr::BareWord(_))
+    {
+        return Ok(());
+    }
+    let term = &input[..input.len() - rest.len()];
+    let gap = &rest[..rest.len() - pair.len()];
+    let tight_name = gap.is_empty() && term.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+    let ends_statement = term.ends_with('}') && gap.contains('\n');
+    if tight_name || ends_statement {
+        return Ok(());
+    }
+    Err(PError::fatal_at("Confused".to_string(), rest))
 }
 
 /// Refuses the signature at `adverb` when one is written there, behind an

@@ -275,8 +275,7 @@ pub fn is_loose_not_or_so_prefix(input: &str) -> bool {
 /// `not => 1` / `so => 1`: a `=>` autoquotes the word before it, so the word
 /// is a Pair key, not the loose prefix operator.
 fn followed_by_fat_arrow(rest: &str) -> bool {
-    let trimmed = rest.trim_start();
-    trimmed.starts_with_fat_arrow() && !trimmed.starts_with("==>")
+    rest.quotes_word_before()
 }
 
 /// The right operand of a reversed `&&` or `||`: a loose `not`/`so`, or what

@@ -115,7 +115,12 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
 
         if let Ok((r_key, (key, written))) = parse_simple_hash_key(r) {
             let (after_key, _) = ws_inner(r_key);
-            if let Some(after_arrow) = after_key.after_fat_arrow() {
+            // `{ pi` and `=> 2 }` on the next line: the key is the term's value.
+            let is_key = written.is_some() || r_key.quotes_word_before();
+            if let Some(after_arrow) = after_key.after_fat_arrow().filter(|_| is_key) {
+                if written.is_none() {
+                    crate::parser::fat_arrow::require_value(r_key)?;
+                }
                 let (after_arrow, _) = ws_inner(after_arrow);
                 let (r_val, val) = pair_value(after_arrow, written.is_none())?;
                 let val = match &written {
@@ -374,6 +379,11 @@ fn hash_pair_from_expr(expr: &Expr) -> Result<Option<(String, Expr)>, PError> {
                 Ok(key) => Ok(Some((key, (**left).clone()))),
                 Err(_) => Ok(None),
             }
+        }
+        // A word that the arrow does not quote (`{ E::a => 1 }`) is a term, whose
+        // value is the key.
+        Expr::PositionalPair(inner) if matches!(&**inner, Expr::Binary { left, .. } if matches!(**left, Expr::BareWord(_))) => {
+            Ok(None)
         }
         // Both markers are transparent to a hash entry: `PositionalPair` says
         // the pair is not a named argument, and the inner `Grouped` says the
