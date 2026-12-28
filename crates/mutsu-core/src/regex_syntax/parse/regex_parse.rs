@@ -570,14 +570,7 @@ pub fn single_token_pattern(
     ignore_case: bool,
     ignore_mark: bool,
 ) -> RegexPattern {
-    RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens: vec![token],
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case,
-        ignore_mark,
-        exact_mark: false,
-    })
+    RegexPattern::of_tokens(vec![token], ignore_case, ignore_mark)
 }
 
 pub fn goal_text_for_token(token: &RegexToken) -> String {
@@ -763,34 +756,16 @@ pub fn rewrite_tilde_tokens(
                 inner_tokens.push(ws_tok.clone());
                 resume += 1;
             }
-            let inner_pattern = RegexPattern::from_syntax(RegexPatternSyntax {
-                tokens: inner_tokens,
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case,
-                ignore_mark,
-                exact_mark: false,
-            });
+            let inner_pattern = RegexPattern::of_tokens(inner_tokens, ignore_case, ignore_mark);
             out.push(RegexToken {
-                atom: RegexAtom::GoalMatch {
-                    goal: single_token_pattern(goal_token.clone(), ignore_case, ignore_mark),
-                    inner: inner_pattern,
-                    goal_text: goal_text_for_token(&goal_token),
-                },
-                quant: RegexQuant::One,
-                named_capture: None,
-                hash_capture: None,
-                secondary_named_capture: None,
-                force_list_capture: false,
                 // Preserve the inner atom's mode on the synthetic GoalMatch
                 // so token ratcheting can commit its choices before the goal.
                 ratchet: tokens[k].ratchet,
-                frugal: false,
-                separator: None,
-                from_runtime_interpolation: false,
-                subrule_call_capture: false,
-                sym_literal_capture: false,
-                keeps_backtracking: false,
+                ..RegexToken::new(RegexAtom::GoalMatch {
+                    goal: single_token_pattern(goal_token.clone(), ignore_case, ignore_mark),
+                    inner: inner_pattern,
+                    goal_text: goal_text_for_token(&goal_token),
+                })
             });
             if let Some(ws_tok) = post_goal_ws {
                 out.push(ws_tok);
@@ -887,34 +862,13 @@ pub fn regex_single_quote_atom(literal: String, ignore_case: bool) -> RegexAtom 
     } else {
         let tokens = lit_chars
             .into_iter()
-            .map(|ch| RegexToken {
-                atom: RegexAtom::Literal(ch),
-                quant: RegexQuant::One,
-                named_capture: None,
-                hash_capture: None,
-                secondary_named_capture: None,
-                force_list_capture: false,
-                ratchet: false,
-                frugal: false,
-                separator: None,
-                from_runtime_interpolation: false,
-                subrule_call_capture: false,
-                sym_literal_capture: false,
-                keeps_backtracking: false,
-            })
+            .map(|ch| RegexToken::new(RegexAtom::Literal(ch)))
             .collect();
         // `'क्ष'` inside a regex is one grapheme, not three codepoint atoms:
         // this token list is built here rather than by the tokenizer, so it
         // needs the same re-joining pass.
         let tokens = super::regex_parse_grapheme::merge_grapheme_literal_tokens(tokens, &[]);
-        RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
-            tokens,
-            anchor_start: false,
-            anchor_end: false,
-            ignore_case,
-            ignore_mark: false,
-            exact_mark: false,
-        }))
+        RegexAtom::Group(RegexPattern::of_tokens(tokens, ignore_case, false))
     }
 }
 

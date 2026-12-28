@@ -19,28 +19,7 @@ pub(super) fn casefold_eq(
 /// A level of the one plain (unquantified, uncaptured) token `atom`.
 // Cost: O(1).
 pub(super) fn one_atom_pattern(atom: RegexAtom, ignore_case: bool) -> RegexPattern {
-    RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens: vec![RegexToken {
-            atom,
-            quant: RegexQuant::One,
-            named_capture: None,
-            secondary_named_capture: None,
-            hash_capture: None,
-            force_list_capture: false,
-            ratchet: false,
-            frugal: false,
-            separator: None,
-            from_runtime_interpolation: false,
-            subrule_call_capture: false,
-            sym_literal_capture: false,
-            keeps_backtracking: false,
-        }],
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case,
-        ignore_mark: false,
-        exact_mark: false,
-    })
+    RegexPattern::of_tokens(vec![RegexToken::new(atom)], ignore_case, false)
 }
 
 #[cfg(test)]

@@ -118,17 +118,14 @@ fn negated_run(run: String) -> super::RegexAtom {
 /// The pattern that matches `atoms` one after the other.
 // Cost: O(n), n = number of atoms.
 pub fn sequence_of(atoms: impl IntoIterator<Item = super::RegexAtom>) -> super::RegexPattern {
-    super::RegexPattern::from_syntax(super::RegexPatternSyntax {
-        tokens: atoms
+    super::RegexPattern::of_tokens(
+        atoms
             .into_iter()
             .flat_map(|atom| super::RegexPattern::single_token(atom).tokens.clone())
             .collect(),
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case: false,
-        ignore_mark: false,
-        exact_mark: false,
-    })
+        false,
+        false,
+    )
 }
 
 /// Leave the error of a malformed escape for the parse's caller.
