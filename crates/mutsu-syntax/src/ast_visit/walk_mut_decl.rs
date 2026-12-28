@@ -9,7 +9,7 @@ use crate::ast::Stmt;
 /// `MethodDecl` and `RoleDecl`; `walk_stmt_mut`'s own match keeps the variant
 /// list exhaustive.
 // Cost: O(n), n = size of `s`'s subtree.
-pub(super) fn walk_type_member_decl_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
+pub(super) fn walk_type_member_decl_mut(v: &mut dyn VisitMut, s: &mut Stmt) {
     match s {
         Stmt::ClassDecl {
             spans: _,

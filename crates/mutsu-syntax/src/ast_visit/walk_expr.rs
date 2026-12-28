@@ -9,7 +9,7 @@ use crate::ast::Expr;
 /// Visits every child of `e` (statements, expressions, parameters, regex
 /// nodes) and reports every identifier `e` itself holds.
 // Cost: O(n), n = size of `e`'s subtree.
-pub fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
+pub fn walk_expr<'ast>(v: &mut dyn Visit<'ast>, e: &'ast Expr) {
     match e {
         Expr::Ast(node) => super::walk_parsed_expr(v, node),
         Expr::Literal(value) => walk_ast_literal(v, value),

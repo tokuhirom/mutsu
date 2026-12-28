@@ -20,30 +20,42 @@ use crate::regex_tree::{RegexNode, RegexTree, SubruleArgs};
 /// A mutable AST visitor. Every hook defaults to plain recursion, so an
 /// implementation overrides only the hooks it needs and calls the matching
 /// `walk_*_mut` function to keep descending.
-pub trait VisitMut {
+pub trait VisitMut: AsDynVisitMut {
     /// A statement list: a block, routine, loop or branch body, a regex code
     /// block. Every `walk_*_mut` hands a body here rather than to
     /// [`walk_stmts_mut`], so a pass that must see a body as a list — to
     /// insert, remove or reorder statements, or to look at a statement's
     /// neighbour — overrides this one hook (ADR-10499 §4).
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
-        walk_stmts_mut(self, body);
+        walk_stmts_mut(self.as_dyn_mut(), body);
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
-        super::walk_mut_stmt::walk_stmt_mut(self, stmt);
+        super::walk_mut_stmt::walk_stmt_mut(self.as_dyn_mut(), stmt);
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
-        walk_expr_mut(self, expr);
+        walk_expr_mut(self.as_dyn_mut(), expr);
     }
 
     fn visit_param_mut(&mut self, param: &mut ParamDef) {
-        walk_param_mut(self, param);
+        walk_param_mut(self.as_dyn_mut(), param);
     }
 
     fn visit_regex_node_mut(&mut self, node: &mut RegexNode) {
-        walk_regex_node_mut(self, node);
+        walk_regex_node_mut(self.as_dyn_mut(), node);
+    }
+}
+
+/// [`super::AsDynVisit`] for a [`VisitMut`]: the `walk_*_mut` functions take a
+/// trait object for the same reason.
+pub trait AsDynVisitMut {
+    fn as_dyn_mut(&mut self) -> &mut dyn VisitMut;
+}
+
+impl<T: VisitMut> AsDynVisitMut for T {
+    fn as_dyn_mut(&mut self) -> &mut dyn VisitMut {
+        self
     }
 }
 
@@ -52,7 +64,7 @@ pub trait VisitMut {
 /// `where` or shape expressions must not outlive a rewrite of them
 /// (ADR-0133, ADR-10499 §3).
 // Cost: O(n), n = size of the parameter's subtree.
-pub fn walk_param_mut<V: VisitMut + ?Sized>(v: &mut V, p: &mut ParamDef) {
+pub fn walk_param_mut(v: &mut dyn VisitMut, p: &mut ParamDef) {
     let ParamDef {
         trait_host: _,
         name: _,
@@ -104,7 +116,7 @@ pub fn walk_param_mut<V: VisitMut + ?Sized>(v: &mut V, p: &mut ParamDef) {
 }
 
 // Cost: O(n), n = size of the argument's subtree.
-pub fn walk_call_arg_mut<V: VisitMut + ?Sized>(v: &mut V, arg: &mut CallArg) {
+pub fn walk_call_arg_mut(v: &mut dyn VisitMut, arg: &mut CallArg) {
     match arg {
         CallArg::Positional(e) | CallArg::Slip(e) | CallArg::Invocant(e) => v.visit_expr_mut(e),
         CallArg::Named { name: _, value, .. } => {
@@ -116,7 +128,7 @@ pub fn walk_call_arg_mut<V: VisitMut + ?Sized>(v: &mut V, arg: &mut CallArg) {
 }
 
 // Cost: O(n), n = size of the spec's subtree.
-pub fn walk_handle_spec_mut<V: VisitMut + ?Sized>(v: &mut V, spec: &mut HandleSpec) {
+pub fn walk_handle_spec_mut(v: &mut dyn VisitMut, spec: &mut HandleSpec) {
     match spec {
         HandleSpec::Expr(e) => v.visit_expr_mut(e),
         HandleSpec::Name(_)
@@ -131,7 +143,7 @@ pub fn walk_handle_spec_mut<V: VisitMut + ?Sized>(v: &mut V, spec: &mut HandleSp
 }
 
 // Cost: O(n), n = size of the regex tree.
-pub fn walk_regex_tree_mut<V: VisitMut + ?Sized>(v: &mut V, tree: &mut RegexTree) {
+pub fn walk_regex_tree_mut(v: &mut dyn VisitMut, tree: &mut RegexTree) {
     let RegexTree {
         body,
         match_immediately: _,
@@ -142,7 +154,7 @@ pub fn walk_regex_tree_mut<V: VisitMut + ?Sized>(v: &mut V, tree: &mut RegexTree
     v.visit_regex_node_mut(body);
 }
 
-fn walk_subrule_args_mut<V: VisitMut + ?Sized>(v: &mut V, args: &mut SubruleArgs) {
+fn walk_subrule_args_mut(v: &mut dyn VisitMut, args: &mut SubruleArgs) {
     let SubruleArgs {
         args,
         source: _,
@@ -156,7 +168,7 @@ fn walk_subrule_args_mut<V: VisitMut + ?Sized>(v: &mut V, args: &mut SubruleArgs
 }
 
 // Cost: O(n), n = size of the node's subtree.
-pub fn walk_regex_node_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut RegexNode) {
+pub fn walk_regex_node_mut(v: &mut dyn VisitMut, node: &mut RegexNode) {
     match node {
         RegexNode::Literal(_) | RegexNode::Quote(_) => {}
         RegexNode::Sequence(nodes)
@@ -274,20 +286,20 @@ pub fn walk_regex_node_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut RegexNode
     }
 }
 
-pub(super) fn exprs_mut<V: VisitMut + ?Sized>(v: &mut V, items: &mut [Expr]) {
+pub(super) fn exprs_mut(v: &mut dyn VisitMut, items: &mut [Expr]) {
     for e in items {
         v.visit_expr_mut(e);
     }
 }
 
-pub(super) fn params_mut<V: VisitMut + ?Sized>(v: &mut V, items: &mut [ParamDef]) {
+pub(super) fn params_mut(v: &mut dyn VisitMut, items: &mut [ParamDef]) {
     for p in items {
         v.visit_param_mut(p);
     }
 }
 
 /// Custom traits: `(name, optional argument)`.
-pub(super) fn traits_mut<V: VisitMut + ?Sized>(v: &mut V, items: &mut [(String, Option<Expr>)]) {
+pub(super) fn traits_mut(v: &mut dyn VisitMut, items: &mut [(String, Option<Expr>)]) {
     for (_name, arg) in items {
         if let Some(e) = arg {
             v.visit_expr_mut(e);

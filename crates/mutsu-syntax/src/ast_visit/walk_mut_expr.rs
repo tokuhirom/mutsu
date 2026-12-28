@@ -7,7 +7,7 @@ use crate::ast::Expr;
 /// Visits every child of `e` (statements, expressions, parameters, regex
 /// nodes) mutably.
 // Cost: O(n), n = size of `e`'s subtree.
-pub fn walk_expr_mut<V: VisitMut + ?Sized>(v: &mut V, e: &mut Expr) {
+pub fn walk_expr_mut(v: &mut dyn VisitMut, e: &mut Expr) {
     match e {
         Expr::Ast(node) => super::walk_parsed_expr_mut(v, node),
         Expr::Literal(_value) => {}

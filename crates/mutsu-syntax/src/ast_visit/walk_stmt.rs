@@ -6,7 +6,7 @@ use crate::ast::{Stmt, VarTraitOp};
 
 /// Visits every statement of `body` through [`Visit::visit_stmt`].
 // Cost: O(n), n = size of `body`'s subtree.
-pub fn walk_stmts<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, body: &'ast [Stmt]) {
+pub fn walk_stmts<'ast>(v: &mut dyn Visit<'ast>, body: &'ast [Stmt]) {
     for stmt in body {
         v.visit_stmt(stmt);
     }
@@ -15,7 +15,7 @@ pub fn walk_stmts<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, body: &'ast [Stmt]) 
 /// Visits every child of `s` (statements, expressions, parameters, regex
 /// nodes) and reports every identifier `s` itself holds.
 // Cost: O(n), n = size of `s`'s subtree.
-pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
+pub fn walk_stmt<'ast>(v: &mut dyn Visit<'ast>, s: &'ast Stmt) {
     match s {
         Stmt::VarDecl {
             marks: _,
