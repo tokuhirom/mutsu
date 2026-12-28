@@ -31,7 +31,9 @@ mod walk_source;
 mod walk_stmt;
 pub use walk_source::{walk_routine_traits, walk_signature_decl, walk_signature_var};
 
-pub use visit_mut::{VisitMut, walk_param_mut, walk_regex_node_mut, walk_regex_tree_mut};
+pub use visit_mut::{
+    AsDynVisitMut, VisitMut, walk_param_mut, walk_regex_node_mut, walk_regex_tree_mut,
+};
 use visit_mut::{exprs_mut, params_mut, traits_mut};
 use visit_mut::{walk_call_arg_mut, walk_handle_spec_mut};
 pub use walk_expr::walk_expr;
@@ -130,13 +132,13 @@ pub enum NameKind {
 /// `&'ast Expr` references to the nodes it finds instead of cloning them.
 /// Names are reported as plain `&str` because some are computed (a resolved
 /// symbol) rather than borrowed from the tree.
-pub trait Visit<'ast> {
+pub trait Visit<'ast>: AsDynVisit<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        walk_stmt(self, stmt);
+        walk_stmt(self.as_dyn(), stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        walk_expr(self, expr);
+        walk_expr(self.as_dyn(), expr);
     }
 
     /// One statement list: the unit's top level, a block, a routine or closure
@@ -145,15 +147,15 @@ pub trait Visit<'ast> {
     /// their siblings (a duplicate declaration in one scope) overrides this.
     /// A block of a [`crate::ast::parsed::ParsedStmt`], its parameters included.
     fn visit_parsed_block(&mut self, block: &'ast crate::ast::parsed::ParsedBlock) {
-        walk_parsed::walk_parsed_block(self, block);
+        walk_parsed::walk_parsed_block(self.as_dyn(), block);
     }
 
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
-        walk_stmts(self, body);
+        walk_stmts(self.as_dyn(), body);
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
-        walk_param(self, param);
+        walk_param(self.as_dyn(), param);
     }
 
     /// The written routine traits are a compiler-inert duplicate. Ordinary
@@ -162,24 +164,39 @@ pub trait Visit<'ast> {
     fn visit_routine_traits(&mut self, _traits: &'ast [crate::ast::routine_trait::RoutineTrait]) {}
 
     fn visit_signature_decl(&mut self, declaration: &'ast crate::ast::SignatureDecl) {
-        walk_signature_decl(self, declaration);
+        walk_signature_decl(self.as_dyn(), declaration);
     }
 
     fn visit_signature_var(&mut self, variable: &'ast crate::ast::SignatureVar) {
-        walk_signature_var(self, variable);
+        walk_signature_var(self.as_dyn(), variable);
     }
 
     fn visit_regex_node(&mut self, node: &'ast RegexNode) {
-        walk_regex_node(self, node);
+        walk_regex_node(self.as_dyn(), node);
     }
 
     /// An identifier found at a position of kind `kind`. See [`NameKind`].
     fn visit_name(&mut self, _name: &str, _kind: NameKind) {}
 }
 
+/// Views a visitor as a trait object, so that [`Visit`]'s default hooks can
+/// call the `walk_*` functions. Those take `&mut dyn Visit` rather than a type
+/// parameter: a generic walker is compiled again for every visitor in every
+/// crate that has one, which was 8% of the `mutsu` crate's generated code.
+/// Implemented for every visitor; never implement it by hand.
+pub trait AsDynVisit<'ast> {
+    fn as_dyn(&mut self) -> &mut dyn Visit<'ast>;
+}
+
+impl<'ast, T: Visit<'ast>> AsDynVisit<'ast> for T {
+    fn as_dyn(&mut self) -> &mut dyn Visit<'ast> {
+        self
+    }
+}
+
 // Cost: O(n), n = size of the parameter's subtree (default, `where`, traits,
 // sub-signatures).
-pub fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast ParamDef) {
+pub fn walk_param<'ast>(v: &mut dyn Visit<'ast>, p: &'ast ParamDef) {
     let ParamDef {
         trait_host: _,
         name,
@@ -246,7 +263,7 @@ pub fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast ParamDef) {
 /// Reports the name an AST literal carries: a type object's, or the one a
 /// host value says it has. Literal data (strings, numbers, ...) is not a name.
 // Cost: O(1).
-pub fn walk_ast_literal<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, literal: &Literal) {
+pub fn walk_ast_literal<'ast>(v: &mut dyn Visit<'ast>, literal: &Literal) {
     match literal.view() {
         LitView::Package(name) => v.visit_name(name.as_str(), NameKind::Type),
         _ => {
@@ -259,7 +276,7 @@ pub fn walk_ast_literal<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, literal: &Lite
 
 /// Reports the name a host value carries.
 // Cost: O(1).
-pub fn walk_host<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, host: &HostValue) {
+pub fn walk_host<'ast>(v: &mut dyn Visit<'ast>, host: &HostValue) {
     match host.object().host_name() {
         Some(HostName::Type(name)) => v.visit_name(name.as_str(), NameKind::Type),
         Some(HostName::Routine(name)) => v.visit_name(name.as_str(), NameKind::LiteralRoutine),
@@ -268,7 +285,7 @@ pub fn walk_host<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, host: &HostValue) {
 }
 
 // Cost: O(n), n = size of the argument's subtree.
-pub fn walk_call_arg<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, arg: &'ast CallArg) {
+pub fn walk_call_arg<'ast>(v: &mut dyn Visit<'ast>, arg: &'ast CallArg) {
     match arg {
         CallArg::Positional(e) | CallArg::Slip(e) | CallArg::Invocant(e) => v.visit_expr(e),
         // The key of a named argument is data, like a hash-literal key.
@@ -281,7 +298,7 @@ pub fn walk_call_arg<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, arg: &'ast CallAr
 }
 
 // Cost: O(n), n = size of the spec's subtree.
-pub fn walk_handle_spec<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, spec: &'ast HandleSpec) {
+pub fn walk_handle_spec<'ast>(v: &mut dyn Visit<'ast>, spec: &'ast HandleSpec) {
     match spec {
         HandleSpec::Name(name) => v.visit_name(name, NameKind::Method),
         HandleSpec::Expr(e) => v.visit_expr(e),
@@ -296,7 +313,7 @@ pub fn walk_handle_spec<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, spec: &'ast Ha
 }
 
 // Cost: O(n), n = size of the regex tree.
-pub fn walk_regex_tree<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, tree: &'ast RegexTree) {
+pub fn walk_regex_tree<'ast>(v: &mut dyn Visit<'ast>, tree: &'ast RegexTree) {
     let RegexTree {
         body,
         match_immediately: _,
@@ -311,7 +328,7 @@ pub fn walk_regex_tree<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, tree: &'ast Reg
     }
 }
 
-fn walk_subrule_args<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, args: &'ast SubruleArgs) {
+fn walk_subrule_args<'ast>(v: &mut dyn Visit<'ast>, args: &'ast SubruleArgs) {
     let SubruleArgs {
         args,
         source,
@@ -326,7 +343,7 @@ fn walk_subrule_args<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, args: &'ast Subru
 }
 
 // Cost: O(n), n = size of the node's subtree.
-pub fn walk_regex_node<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast RegexNode) {
+pub fn walk_regex_node<'ast>(v: &mut dyn Visit<'ast>, node: &'ast RegexNode) {
     match node {
         RegexNode::Literal(_) | RegexNode::Quote(_) => {}
         RegexNode::Sequence(nodes)
@@ -464,20 +481,20 @@ pub fn walk_regex_node<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast Reg
     }
 }
 
-fn exprs<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'ast [Expr]) {
+fn exprs<'ast>(v: &mut dyn Visit<'ast>, items: &'ast [Expr]) {
     for e in items {
         v.visit_expr(e);
     }
 }
 
-fn params<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'ast [ParamDef]) {
+fn params<'ast>(v: &mut dyn Visit<'ast>, items: &'ast [ParamDef]) {
     for p in items {
         v.visit_param(p);
     }
 }
 
-fn names<'ast, 'a, V: Visit<'ast> + ?Sized>(
-    v: &mut V,
+fn names<'ast, 'a>(
+    v: &mut dyn Visit<'ast>,
     items: impl IntoIterator<Item = &'a String>,
     kind: NameKind,
 ) {
@@ -487,7 +504,7 @@ fn names<'ast, 'a, V: Visit<'ast> + ?Sized>(
 }
 
 /// Custom traits: `(name, optional argument)`.
-fn traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'ast [(String, Option<Expr>)]) {
+fn traits<'ast>(v: &mut dyn Visit<'ast>, items: &'ast [(String, Option<Expr>)]) {
     for (name, arg) in items {
         v.visit_name(name, NameKind::Trait);
         if let Some(e) = arg {

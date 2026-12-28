@@ -8,7 +8,7 @@ use crate::ast::{Stmt, VarTraitOp};
 
 /// Visits every statement of `body` through [`VisitMut::visit_stmt_mut`].
 // Cost: O(n), n = size of `body`'s subtree.
-pub fn walk_stmts_mut<V: VisitMut + ?Sized>(v: &mut V, body: &mut [Stmt]) {
+pub fn walk_stmts_mut(v: &mut dyn VisitMut, body: &mut [Stmt]) {
     for stmt in body {
         v.visit_stmt_mut(stmt);
     }
@@ -17,7 +17,7 @@ pub fn walk_stmts_mut<V: VisitMut + ?Sized>(v: &mut V, body: &mut [Stmt]) {
 /// Visits every child of `s` (statements, expressions, parameters, regex
 /// nodes) mutably.
 // Cost: O(n), n = size of `s`'s subtree.
-pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
+pub fn walk_stmt_mut(v: &mut dyn VisitMut, s: &mut Stmt) {
     match s {
         Stmt::VarDecl {
             marks: _,

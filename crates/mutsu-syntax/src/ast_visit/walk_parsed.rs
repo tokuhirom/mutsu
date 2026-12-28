@@ -8,7 +8,7 @@ use crate::ast::parsed::{BlockParams, ParsedBlock, ParsedExpr, ParsedStmt, WordI
 
 /// Visits every child of `node`.
 // Cost: O(n), n = size of `node`'s subtree.
-pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedStmt) {
+pub fn walk_parsed<'ast>(v: &mut dyn Visit<'ast>, node: &'ast ParsedStmt) {
     if let ParsedStmt::RoutineTraits(traits) = node {
         // Not code: the execution fields hold the same expressions.
         v.visit_routine_traits(traits);
@@ -164,7 +164,7 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
 
 /// Visits the parameters and the statements of a block.
 // Cost: O(n), n = size of the block.
-pub fn walk_parsed_block<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, b: &'ast ParsedBlock) {
+pub fn walk_parsed_block<'ast>(v: &mut dyn Visit<'ast>, b: &'ast ParsedBlock) {
     match &b.params {
         BlockParams::None => {}
         BlockParams::List(defs) => params(v, defs),
@@ -179,7 +179,7 @@ pub fn walk_parsed_block<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, b: &'ast Pars
 
 /// Visits every child of `node` mutably.
 // Cost: O(n), n = size of `node`'s subtree.
-pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
+pub fn walk_parsed_mut(v: &mut dyn VisitMut, node: &mut ParsedStmt) {
     match node {
         ParsedStmt::Lowered { stmt, .. } => v.visit_stmt_mut(stmt),
         ParsedStmt::Conditional(c) => {
@@ -305,7 +305,7 @@ pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
 }
 
 // Cost: O(n), n = size of the block.
-fn block_mut<V: VisitMut + ?Sized>(v: &mut V, b: &mut ParsedBlock) {
+fn block_mut(v: &mut dyn VisitMut, b: &mut ParsedBlock) {
     match &mut b.params {
         BlockParams::None => {}
         BlockParams::List(defs) => params_mut(v, defs),
@@ -320,7 +320,7 @@ fn block_mut<V: VisitMut + ?Sized>(v: &mut V, b: &mut ParsedBlock) {
 
 /// Visits every child of `node`, an expression kept in its RakuAST shape.
 // Cost: O(n), n = size of `node`'s subtree.
-pub fn walk_parsed_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedExpr) {
+pub fn walk_parsed_expr<'ast>(v: &mut dyn Visit<'ast>, node: &'ast ParsedExpr) {
     match node {
         ParsedExpr::Lowered { expr, .. } => v.visit_expr(expr),
         ParsedExpr::Assign(a) => {
@@ -369,7 +369,7 @@ pub fn walk_parsed_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast Pa
 
 /// Visits every child of `node` mutably.
 // Cost: O(n), n = size of `node`'s subtree.
-pub fn walk_parsed_expr_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedExpr) {
+pub fn walk_parsed_expr_mut(v: &mut dyn VisitMut, node: &mut ParsedExpr) {
     match node {
         ParsedExpr::Lowered { expr, .. } => v.visit_expr_mut(expr),
         ParsedExpr::Assign(a) => {
@@ -418,8 +418,8 @@ pub fn walk_parsed_expr_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedEx
 
 /// [`super::walk_source::walk_method_assign_decl`], mutably.
 // Cost: O(n), n = nodes of the declaration's call.
-fn walk_method_assign_decl_mut<V: VisitMut + ?Sized>(
-    v: &mut V,
+fn walk_method_assign_decl_mut(
+    v: &mut dyn VisitMut,
     form: &mut crate::ast::method_assign_decl::MethodAssignDecl,
 ) {
     super::traits_mut(v, &mut form.custom_traits);
@@ -441,7 +441,7 @@ fn walk_method_assign_decl_mut<V: VisitMut + ?Sized>(
 /// [`super::walk_signature_decl`], mutably: the expressions the declaration
 /// holds.
 // Cost: O(n), n = nodes of the declaration.
-fn walk_signature_decl_mut<V: VisitMut + ?Sized>(v: &mut V, decl: &mut crate::ast::SignatureDecl) {
+fn walk_signature_decl_mut(v: &mut dyn VisitMut, decl: &mut crate::ast::SignatureDecl) {
     for var in &mut decl.vars {
         for expr in [
             &mut var.default,

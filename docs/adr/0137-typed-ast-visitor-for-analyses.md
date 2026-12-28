@@ -114,6 +114,10 @@ a separate decision when the first rewriting pass wants one.
   `ast::scope_members` (any depth; `unit module` and keep-a-bind-group-whole as explicit
   options) (120 → 109). A role body now keeps a bind group whole like a class body; a `sub
   EXPORT` scan no longer collects from an earlier bare block of the hook.
+- **One copy of the walk** (2026-12-28): the `walk_*` functions take `&mut dyn Visit` /
+  `&mut dyn VisitMut`, not a type parameter. As generics they were compiled again for each of
+  about 110 visitors, which was 8% of the LLVM IR of the `mutsu` crate. A new `walk_*` function
+  takes the trait object too; a default hook reaches it through `as_dyn()`.
 - **`'ast` lifetime** (#10468): the trait is `Visit<'ast>` (hooks take `&'ast Stmt` etc.;
   `visit_name` stays `&str`), so an analysis collects borrows of the nodes it finds. The
   class body's nested-`has` collection became a visitor on it and now finds a `has` in any

@@ -63,7 +63,7 @@ pub fn is_scope_declaration(s: &Stmt) -> bool {
 /// loop's init/cond/step, a `whenever` supply. Not the body. Any other
 /// statement has no header and is not walked.
 // Cost: O(n), n = size of the header.
-pub fn walk_control_header<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast Stmt) {
+pub fn walk_control_header<'ast>(v: &mut dyn Visit<'ast>, stmt: &'ast Stmt) {
     match stmt.peel_parsed() {
         Stmt::If {
             cond, else_branch, ..
@@ -109,8 +109,8 @@ pub fn walk_control_header<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast
 
 /// [`walk_control_header`] for a statement kept in its RakuAST shape.
 // Cost: O(n), n = size of the header.
-pub fn walk_parsed_header<'ast, V: Visit<'ast> + ?Sized>(
-    v: &mut V,
+pub fn walk_parsed_header<'ast>(
+    v: &mut dyn Visit<'ast>,
     node: &'ast crate::ast::parsed::ParsedStmt,
 ) {
     if let crate::ast::parsed::ParsedStmt::Loop(l) = node
@@ -134,7 +134,7 @@ pub fn walk_parsed_header<'ast, V: Visit<'ast> + ?Sized>(
 /// thunked declarations (`enum`, `subset`, `has`, `use`) are not entered at
 /// all. Every other statement is walked in full.
 // Cost: O(n), n = size of the part of `stmt` that runs in the enclosing scope.
-pub fn walk_stmt_own_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast Stmt) {
+pub fn walk_stmt_own_scope<'ast>(v: &mut dyn Visit<'ast>, stmt: &'ast Stmt) {
     // A `for` a `.AST` parse keeps in its RakuAST shape is that loop.
     let stmt = stmt.peel_parsed();
     match stmt {

@@ -5,7 +5,7 @@ use crate::ast::routine_trait::{RoutineTrait, TraitArgument};
 use crate::ast::{SignatureDecl, SignatureInit, SignatureVar};
 
 // Cost: O(n), n = nodes of the written traits.
-pub fn walk_routine_traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'ast [RoutineTrait]) {
+pub fn walk_routine_traits<'ast>(v: &mut dyn Visit<'ast>, items: &'ast [RoutineTrait]) {
     {
         {
             for item in items {
@@ -51,8 +51,8 @@ pub fn walk_routine_traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'as
 
 /// The names and expressions of a written `.=` declaration.
 // Cost: O(n), n = nodes of the declaration's call.
-pub fn walk_method_assign_decl<'ast, V: Visit<'ast> + ?Sized>(
-    v: &mut V,
+pub fn walk_method_assign_decl<'ast>(
+    v: &mut dyn Visit<'ast>,
     declaration: &'ast crate::ast::method_assign_decl::MethodAssignDecl,
 ) {
     let crate::ast::method_assign_decl::MethodAssignDecl {
@@ -96,7 +96,7 @@ pub fn walk_method_assign_decl<'ast, V: Visit<'ast> + ?Sized>(
 }
 
 // Cost: O(n), n = declaring signature nodes.
-pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast SignatureDecl) {
+pub fn walk_signature_decl<'ast>(v: &mut dyn Visit<'ast>, decl: &'ast SignatureDecl) {
     let SignatureDecl {
         vars,
         params,
@@ -138,7 +138,7 @@ pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast
 }
 
 // Cost: O(n), n = parameter expression nodes.
-pub fn walk_signature_var<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, var: &'ast SignatureVar) {
+pub fn walk_signature_var<'ast>(v: &mut dyn Visit<'ast>, var: &'ast SignatureVar) {
     let SignatureVar {
         name,
         is_slurpy: _,

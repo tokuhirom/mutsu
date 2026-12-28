@@ -119,7 +119,7 @@ fn is_compile_time_declaration(stmt: &Stmt) -> bool {
 /// not entered. A variable's `where` thunk is: rakudo makes `$^a` in
 /// `{ my $x where $^a > 0 = 1 }` the block's parameter.
 // Cost: O(n), n = size of the part of `stmt` in the enclosing placeholder scope.
-pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast Stmt) {
+pub fn walk_stmt_placeholder_scope<'ast>(v: &mut dyn Visit<'ast>, stmt: &'ast Stmt) {
     match stmt {
         s if is_scope_declaration(s) || is_compile_time_declaration(s) => {}
         // A variable's type constraint and traits are compile-time; its
@@ -171,7 +171,7 @@ pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stm
 /// oracle says [`PlaceholderBodyKind::Transparent`] — a WhateverCode, a bare
 /// `{}` value, a `do {}` block.
 // Cost: O(n), n = size of the part of `expr` in the enclosing placeholder scope.
-pub fn walk_expr_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, expr: &'ast Expr) {
+pub fn walk_expr_placeholder_scope<'ast>(v: &mut dyn Visit<'ast>, expr: &'ast Expr) {
     if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
         for stmt in body {
             v.visit_stmt(stmt);
@@ -190,7 +190,7 @@ pub fn walk_expr_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, exp
 /// compile-time declarations. A `role` body is entered: it is a
 /// signature-capable nested block (ADR-0048 D7).
 // Cost: O(n), n = size of the part of `stmt` outside nested routines/packages.
-pub fn walk_stmt_deep_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast Stmt) {
+pub fn walk_stmt_deep_scope<'ast>(v: &mut dyn Visit<'ast>, stmt: &'ast Stmt) {
     match stmt {
         Stmt::RoleDecl { .. } => walk_stmt(v, stmt),
         s if is_scope_declaration(s) || is_compile_time_declaration(s) => {}
