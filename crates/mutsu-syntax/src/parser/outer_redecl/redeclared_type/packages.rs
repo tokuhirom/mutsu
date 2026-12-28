@@ -100,7 +100,14 @@ impl Ctx {
         for package in std::iter::once(&types.package).chain(types.enclosing.iter().rev()) {
             let key = qualify(package, head);
             if types.heads.contains(&key) || types.installed.contains_key(&key) {
-                return qualify(package, name);
+                let full = qualify(package, name);
+                // An enclosing declaration is still being composed. A
+                // same-named nested class can take over its written binding
+                // (class A::B { class A::B {} }), unlike a finished sibling.
+                if full == types.package || types.enclosing.contains(&full) {
+                    return qualify(&types.package, name);
+                }
+                return full;
             }
         }
         let key = qualify(&types.package, head);
