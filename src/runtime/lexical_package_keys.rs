@@ -300,11 +300,25 @@ impl Interpreter {
     /// `Foo::Log`.
     // Cost: O(d), d = depth of the running package (three probes for each).
     fn nested_package(&self, head: Symbol) -> Option<Symbol> {
+        self.enclosing_packages()
+            .map(|pkg| crate::qualified::qualified(pkg, head))
+            .find(|candidate| {
+                candidate.with_str(|text| {
+                    self.module.chain_declared_packages.contains(text)
+                        || self.types.is_known_package(text)
+                })
+            })
+    }
+
+    /// The current package and its enclosing bodies. A compound name
+    /// alone does not put its prefixes in scope (#24689).
+    // Cost: O(d) registry probes at depth d, plus an ancestor walk at a gap.
+    pub(crate) fn enclosing_packages(&self) -> impl Iterator<Item = Symbol> + '_ {
         // The package that the last one of the walk is declared in, when its
         // name says another.
         let mut declared_in: Option<Symbol> = None;
         crate::qualified::package_ancestors(self.current_package_sym())
-            .filter(|pkg| {
+            .filter(move |pkg| {
                 if declared_in.is_some_and(|outer| {
                     !crate::qualified::package_ancestors(outer).any(|p| p == *pkg)
                 }) {
@@ -320,13 +334,6 @@ impl Interpreter {
                 true
             })
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
-            .map(|pkg| crate::qualified::qualified(pkg, head))
-            .find(|candidate| {
-                candidate.with_str(|text| {
-                    self.module.chain_declared_packages.contains(text)
-                        || self.types.is_known_package(text)
-                })
-            })
     }
 
     /// Bind the short name of a package declared in the running package's
