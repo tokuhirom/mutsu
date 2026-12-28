@@ -458,13 +458,9 @@ impl Interpreter {
             return Ok(());
         }
         // `Pair.new(k, v)` on the built-in `Pair` (`vm_pair_new_lane`).
-        if let Some(result) = self.try_pair_new_lane(
-            name.sym,
-            arity,
-            modifier_idx.is_some(),
-            quoted,
-            arg_sources_idx,
-        ) {
+        if let Some(result) =
+            self.try_pair_new_lane(code, name.sym, arity, modifier_idx.is_some(), quoted, false)
+        {
             return result;
         }
         // `.elems` / `.end` on an array or hash the previous expression

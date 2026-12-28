@@ -83,7 +83,10 @@ fn lowest_decimal_terms(mut value: BigUint, fraction: usize) -> (BigUint, BigUin
     let mut fives = 0;
     while fives < fraction {
         let step = MOST_FIVES.min(u32::try_from(fraction - fives).unwrap_or(MOST_FIVES));
-        let rest = (&value % 5u64.pow(step)).iter_u64_digits().next().unwrap_or(0);
+        let rest = (&value % 5u64.pow(step))
+            .iter_u64_digits()
+            .next()
+            .unwrap_or(0);
         let mut found = 0;
         while found < step && rest % 5u64.pow(found + 1) == 0 {
             found += 1;
