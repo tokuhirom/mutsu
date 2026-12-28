@@ -3,7 +3,7 @@ use Test;
 # The name a "Use of uninitialized value" warning gives an element, and the
 # warnings and `Str` methods of undefined elements in a stringified collection
 # (#23062). Every expectation is Rakudo 2026.11's.
-plan 60;
+plan 73;
 
 sub warned(&code) {
     my @seen;
@@ -70,6 +70,14 @@ my $u = Int;
     my $v;
     my $w;
     my $c = \(:a($v), $w);
+    names { prefix:<->($v) }, '$v', 'negation as a routine';
+    names { prefix:<+>($v) }, '$v', 'numification as a routine';
+    names { prefix:<~>($v) }, '$v', 'stringification as a routine';
+    names { infix:<->($v, 1) }, '$v', 'the first argument of a named infix';
+    names { infix:<+>(1, $w) }, '$w', 'the second argument of a named infix';
+    names { $v R- 1 }, '$v', 'the second operand after reversal';
+    names { 1 R- $w }, '$w', 'the first operand after reversal';
+    names { $v R- $w }, '$w|$v', 'warnings follow reversed operand order';
     names { ($v, 1)[0] + 1 }, '$v', 'a variable in a list literal';
     names { (1, $v)[*-1].Str }, '$v', 'the last item in a list literal';
     names { \(:a($u), $v)[0] + 1 }, '$v', 'named arguments do not count as positions';
@@ -79,6 +87,11 @@ my $u = Int;
     my @holes;
     @holes[1] = 1;
     names { @holes[*-2] + 1 }, '@holes[0]', 'a hole counted from the end';
+    names { @holes>>.Str }, '@holes[0]', 'hyper Str names the missing slot';
+    names { @holes>>.Numeric }, '@holes[0]', 'hyper Numeric names the missing slot';
+    names { ($v, 1)>>.Str }, '$v', 'hyper Str sees a scalar in a list';
+    names { ($w, 1)>>.Int }, '$w', 'hyper Int sees a scalar in a list';
+    names { (Any, 1)>>.Str }, '', 'a later hyper has no stale descriptor';
     names { ($v, 1).sort }, '$v', 'sort compares the variable';
     names { ($v, 1).reduce(* + *) }, '$v', 'the first operand of reduce';
     names { (1, 2, $v).reduce(* + *) }, '$v', 'a later operand of reduce';

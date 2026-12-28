@@ -7819,7 +7819,7 @@ impl Interpreter {
             // Cost: `X` O(e_l * e_r), `Z` O(e_l + e_r) inner-op applications, e = elements of each operand (see exec_meta_op); a bare `X`/`Z` first probes the registry for a user `infix:<X>` once (O(1) when none is declared).
             OpCode::MetaOp { meta, op } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op(*meta, *op)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_meta_op(*meta, *op))?;
                 *ip += 1;
             }
 
