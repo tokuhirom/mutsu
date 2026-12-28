@@ -330,7 +330,12 @@ fn compare_plain_parts(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
     match (a.view(), b.view()) {
         (ValueView::Array(xs, xk), ValueView::Array(ys, yk)) if plain(xk) && plain(yk) => {
             for (x, y) in xs.iter().zip(ys.iter()) {
-                let order = plain_order(x, y)?;
+                // `.value` of a Pair and `is rw` accessors list their container.
+                let order = if x.is_container_ref() || y.is_container_ref() {
+                    plain_order(&x.deref_container(), &y.deref_container())
+                } else {
+                    plain_order(x, y)
+                }?;
                 if order.is_ne() {
                     return Some(order);
                 }

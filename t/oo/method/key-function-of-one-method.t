@@ -98,6 +98,16 @@ for @keys.kv -> $i, &key {
     is-deeply @w.sort(&by-length.assuming(1)).List, <fig pear kiwi apple>, 'a comparator with an assumed argument';
 }
 
+# Keys that are containers.
+{
+    my @p = b => 2, c => 1, a => 2;
+    is @p.sort({ .value, .key }).map(*.key).join, 'cab', 'the value of a Pair, then its key';
+    my ($x, $y) = 2, 1;
+    is ([$x, 1], [$y, 5]).sort.map(*.[1]).join, '51', 'elements of arrays';
+    my @c; @c[0] := $x; @c[1] := $y;
+    is @c.sort.join, '12', 'bound elements';
+}
+
 # The element as its own key.
 {
     my @n = 3, 1, 3, 2, 1;
