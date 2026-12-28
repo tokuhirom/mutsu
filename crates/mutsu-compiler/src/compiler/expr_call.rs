@@ -9,6 +9,28 @@ use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
+    /// An ordinary call of the routine `name`: its arguments, then `CallFunc`.
+    // Cost: O(n), n = AST nodes of the arguments.
+    fn emit_plain_call(&mut self, name: &Symbol, args: &[Expr]) {
+        let arg_sources_idx = self.add_arg_sources_constant(args);
+        self.expect_late_writes_in(args);
+        for arg in args {
+            self.note_slip_argument(arg);
+            self.compile_expr(arg);
+        }
+        let operands: Vec<&Expr> = args.iter().collect();
+        self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
+        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let static_arg_types = self.static_arg_types(*name, args);
+        self.code.emit(OpCode::CallFunc {
+            name_idx,
+            arity: args.len() as u32,
+            arg_sources_idx,
+            literal_native_args: self.literal_native_args_mask(name, args),
+            static_arg_types,
+        });
+    }
+
     /// Emit an assignment store to a named lvalue (value already on the stack).
     /// Under the §1.4 shadow-slot gate (`MUTSU_SHADOW_SLOTS`), prefers the
     /// compile-time-baked `AssignExprLocal(slot)` when the name resolves to a local
@@ -2587,24 +2609,7 @@ impl Compiler {
                     ]);
                     self.compile_expr(&cas_expr);
                 } else {
-                    let arity = args.len() as u32;
-                    let arg_sources_idx = self.add_arg_sources_constant(args);
-                    self.expect_late_writes_in(args);
-                    for arg in args {
-                        self.note_slip_argument(arg);
-                        self.compile_expr(arg);
-                    }
-                    let operands: Vec<&Expr> = args.iter().collect();
-                    self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
-                    let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                    let static_arg_types = self.static_arg_types(*name, args);
-                    self.code.emit(OpCode::CallFunc {
-                        name_idx,
-                        arity,
-                        arg_sources_idx,
-                        literal_native_args: self.literal_native_args_mask(name, args),
-                        static_arg_types,
-                    });
+                    self.emit_plain_call(name, args);
                 }
             }
         }
@@ -2765,24 +2770,7 @@ impl Compiler {
                     static_arg_types: crate::opcode::StaticArgTypes::NONE,
                 });
             } else {
-                let arity = args.len() as u32;
-                let arg_sources_idx = self.add_arg_sources_constant(args);
-                self.expect_late_writes_in(args);
-                for arg in args {
-                    self.note_slip_argument(arg);
-                    self.compile_expr(arg);
-                }
-                let operands: Vec<&Expr> = args.iter().collect();
-                self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
-                let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                let static_arg_types = self.static_arg_types(*name, args);
-                self.code.emit(OpCode::CallFunc {
-                    name_idx,
-                    arity,
-                    arg_sources_idx,
-                    literal_native_args: self.literal_native_args_mask(name, args),
-                    static_arg_types,
-                });
+                self.emit_plain_call(name, args);
             }
         } else {
             // Rewrite VAR($var)/VAR(@var)/VAR(%var)/VAR(&var) -> $var.VAR, etc.

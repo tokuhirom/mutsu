@@ -348,7 +348,11 @@ impl Interpreter {
             // call-frame handling further up the stack.
             let dead_return =
                 e.is_return() && self.routine_stack().is_empty() && self.nested_run_depth == 0;
-            let e = if dead_return { self.dead_return_error() } else { e };
+            let e = if dead_return {
+                self.dead_return_error()
+            } else {
+                e
+            };
             // Wrap only an error leaving a BEGIN/CHECK region this run
             // entered. A nested run inside one (an `EVAL` the phaser body
             // calls, `throws-like 'code', ...`) hands its error back to that
