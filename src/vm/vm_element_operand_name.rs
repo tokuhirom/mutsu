@@ -362,6 +362,9 @@ impl Interpreter {
         }
         let name = |side: usize| {
             list_element_name(sources[side], pair[side], at[side]).or_else(|| {
+                if let Some(name) = self.slice_operand_name(side, at[side]) {
+                    return Some(name);
+                }
                 // An operand that is no list: `@a »+» $p`.
                 sources[side]
                     .with_deref(Value::is_package_value)

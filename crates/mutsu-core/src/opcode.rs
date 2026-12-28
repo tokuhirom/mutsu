@@ -10280,8 +10280,8 @@ pub struct CompiledCode {
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
     /// [`Self::ops`] and sorted by it. Recorded only when some part is a plain
     /// variable or a literal-subscript element, so most chunks hold nothing.
-    /// Read on the cold path alone: the "Use of uninitialized value %h{'k'} of
-    /// type Any in string context" warning names the part.
+    /// A hyper op with sliced operands uses the same table for the paths
+    /// of its parts, interleaving the left and right names at each index.
     pub interp_part_names: Vec<(u32, Vec<Option<Symbol>>)>,
     /// Free variables this code or a nested closure REBINDS with `:=` (#9307).
     /// Folded up by `compute_free_vars` until it reaches the chunk that
@@ -11854,7 +11854,7 @@ impl CompiledCode {
         }
     }
 
-    /// The part names recorded for the `StringConcat` at `ip` (empty when none).
+    /// The part names recorded for the op at `ip` (empty when none).
     // Cost: O(log n), n = interpolations with a named part in this chunk.
     pub fn interp_part_names_at(&self, ip: usize) -> &[Option<Symbol>] {
         match self

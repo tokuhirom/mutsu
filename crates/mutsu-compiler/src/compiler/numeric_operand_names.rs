@@ -5,6 +5,7 @@
 //! from the source; see `CompiledCode::numeric_operand_names`.
 use super::*;
 mod literal;
+mod slice;
 use literal::literal_item;
 use mutsu_core::operand_path::{self, OperandKey};
 
@@ -339,6 +340,7 @@ impl Compiler {
     pub(super) fn note_hyper_operands(&mut self, left: &Expr, right: &Expr) {
         if matches!(self.code.ops.last(), Some(OpCode::HyperOp { .. })) {
             self.note_fused_operands(left, right);
+            self.note_slice_operands(left, right);
         }
     }
 
@@ -357,7 +359,14 @@ impl Compiler {
     /// computed.
     // Cost: O(d + n), d = subscripts, n = items of a literal root.
     fn element_operand_path(&self, element: &Expr) -> Option<Symbol> {
-        let mut steps = Vec::new();
+        self.operand_path_from(element, Vec::new())
+    }
+
+    fn operand_path_from(
+        &self,
+        element: &Expr,
+        mut steps: Vec<(bool, OwnedKey)>,
+    ) -> Option<Symbol> {
         let mut at = element.peel_parens();
         let root = loop {
             match at {
