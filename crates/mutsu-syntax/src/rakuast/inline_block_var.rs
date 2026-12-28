@@ -273,10 +273,7 @@ fn default_method(written: &Expr) -> Expr {
         type_constraint: Some("Mu".to_string()),
         ..ParamDef::blank("_".to_string())
     };
-    let named = ParamDef {
-        slurpy: true,
-        ..ParamDef::blank("%_".to_string())
-    };
+    let named = ParamDef::slurpy("%_");
     Expr::AnonSubParams {
         params: ["self", "_", "%_"].map(str::to_string).to_vec(),
         param_defs: vec![invocant, topic, named],

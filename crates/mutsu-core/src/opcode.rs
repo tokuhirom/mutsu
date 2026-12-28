@@ -7235,10 +7235,10 @@ pub fn compiled_routine_metadata(
     let mut implicit_param_defs = Vec::new();
     if param_defs.is_empty() && params.is_empty() {
         if uses_positional {
-            implicit_param_defs.push(implicit_legacy_param("@_"));
+            implicit_param_defs.push(ParamDef::slurpy("@_"));
         }
         if uses_named {
-            implicit_param_defs.push(implicit_legacy_param("%_"));
+            implicit_param_defs.push(ParamDef::slurpy("%_"));
         }
         crate::ast::slurpy_elems::mark_exposed_slurpies(&mut implicit_param_defs, body);
     }
@@ -7295,43 +7295,6 @@ pub fn compiled_routine_metadata(
 // Cost: O(n), n = size of `stmts` outside nested code objects.
 pub fn body_uses_return_rw(stmts: &[Stmt]) -> bool {
     crate::routine_scans::uses_return_rw(stmts)
-}
-
-fn implicit_legacy_param(name: &str) -> ParamDef {
-    ParamDef {
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: true,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
-    }
 }
 
 fn is_stub_routine_body(body: &[Stmt]) -> bool {
