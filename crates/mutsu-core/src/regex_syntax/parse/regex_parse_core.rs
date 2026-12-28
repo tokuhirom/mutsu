@@ -1742,7 +1742,7 @@ impl RegexParser<'_> {
                     backref_atom = Some(RegexAtom::Backref(idx));
                 }
             }
-            if backref_atom.is_none() && c == '$' && chars.peek() == Some(&'<') {
+            if backref_atom.is_none() && matches!(c, '$' | '@') && chars.peek() == Some(&'<') {
                 chars.next();
                 let mut capture_name = String::new();
                 for ch in chars.by_ref() {
@@ -1761,10 +1761,11 @@ impl RegexParser<'_> {
                             chars.next();
                         }
                         pending_named_capture = Some(capture_name);
+                        pending_named_capture_is_array = c == '@';
                         continue;
                     }
                 }
-                // $<name> without `=` is a backreference to a named capture
+                // Both sigils denote the same named backreference without '='.
                 crate::regex_syntax::parse_state::note_regex_backref_lowered();
                 backref_atom = Some(RegexAtom::NamedBackref(capture_name));
             }
@@ -1850,42 +1851,6 @@ impl RegexParser<'_> {
                         backref_atom = Some(RegexAtom::VarInterp(var_name));
                         break 'pre_atom;
                     }
-                }
-                // `@<name>=(...)` — array capture alias. Behaves like the scalar
-                // `$<name>=` alias (routes the following atom's capture to `name`),
-                // but the `@` sigil is the list-context form: applied to a capturing
-                // group (`@<foo>=(.(.))+`) it yields a List of the group's Matches,
-                // one per iteration. This is recognized only when a trailing `=`
-                // follows `<name>`; a bare `@var` is array interpolation (handled
-                // below / during interpolation).
-                if c == '@' && chars.peek() == Some(&'<') {
-                    let mut probe = chars.clone();
-                    probe.next(); // consume '<'
-                    let mut capture_name = String::new();
-                    let mut closed = false;
-                    for ch in probe.by_ref() {
-                        if ch == '>' {
-                            closed = true;
-                            break;
-                        }
-                        capture_name.push(ch);
-                    }
-                    if closed && !capture_name.is_empty() {
-                        while probe.peek().is_some_and(|ch| ch.is_whitespace()) {
-                            probe.next();
-                        }
-                        if probe.peek() == Some(&'=') {
-                            probe.next(); // consume '='
-                            while probe.peek().is_some_and(|ch| ch.is_whitespace()) {
-                                probe.next();
-                            }
-                            chars = probe;
-                            pending_named_capture = Some(capture_name);
-                            pending_named_capture_is_array = true;
-                            continue 'atoms;
-                        }
-                    }
-                    // Not an alias — fall through to generic `@` handling below.
                 }
                 // A bare `$` end-of-string anchor is not an interpolation, so Match
                 // mode's interpolation pass never substitutes it and it reaches the

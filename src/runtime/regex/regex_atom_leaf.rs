@@ -508,10 +508,10 @@ fn backref_end(idx: usize, caps: &RegexCaptures, chars: &[char], pos: usize) -> 
     ok.then_some(cursor)
 }
 
-/// The end of the named backreference `$<name>` matched at `pos`: its last
-/// node's span, read through to the enclosing level as [`backref_end`] does
+/// The end of a named backreference (`$<name>` or `@<name>`) at `pos`,
+/// read through to the enclosing level as [`backref_end`] does
 /// (`/ $<x>=(\w) [ $<x> ] /`).
-// Cost: O(n), n = the characters compared.
+// Cost: O(n + k + d), n = characters compared, k = adjacent captures, d = levels visited.
 fn named_backref_end(
     name: &str,
     caps: &RegexCaptures,
@@ -519,16 +519,13 @@ fn named_backref_end(
     pos: usize,
 ) -> Option<usize> {
     let sym = Symbol::intern(name);
-    let node = caps
+    let (from, to) = caps
         .named
         .get(&sym)
-        .and_then(|slot| slot.nodes.last())
-        .or_else(|| {
-            caps.outer_backref()
-                .as_ref()
-                .and_then(|outer| outer.lookup_named(&sym))
-        })?;
-    span_repeats_at(chars, node.from, node.to, pos, StrippedOrigin::of(chars).as_ref())
+        .filter(|slot| !slot.nodes.is_empty())
+        .or_else(|| caps.outer_backref()?.lookup_named_slot(&sym))?
+        .backref_span()?;
+    span_repeats_at(chars, from, to, pos, StrippedOrigin::of(chars).as_ref())
 }
 
 /// Where `chars` sits in the current match target when it is (a suffix of)
