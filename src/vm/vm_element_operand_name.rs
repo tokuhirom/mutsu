@@ -69,7 +69,7 @@ impl Interpreter {
     /// still warns with the argument's descriptor. Keep that name on a
     /// private readonly cell, leaving raw bindings and defined values alone.
     // Cost: O(p), p = parameters.
-    pub(super) fn finish_closure_capture(
+    pub(super) fn finish_closure_argument_binding(
         &mut self,
         code: &CompiledCode,
         params: &[crate::symbol::Symbol],

@@ -868,7 +868,7 @@ impl Interpreter {
             }
         };
         self.arm_rw_param_rebinds(cc, &rw_bindings);
-        self.finish_closure_capture(cc, &param_name_syms.params, &args);
+        self.finish_closure_argument_binding(cc, &param_name_syms.params, &args);
 
         // Placeholder parameters (`{ $^x = ... }`) are readonly aliases in
         // Raku, just like ordinary non-rw scalar parameters. They use the
