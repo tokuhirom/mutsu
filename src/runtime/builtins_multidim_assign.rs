@@ -80,6 +80,7 @@ impl Interpreter {
         args: &[Value],
         positional: bool,
     ) -> Result<Value, RuntimeError> {
+        let container = std::mem::take(&mut self.dispatch.writes_element_container);
         let stored = if positional {
             self.try_accessor_array_elem_store_lane(args)
         } else {
@@ -96,7 +97,7 @@ impl Interpreter {
             ));
         };
         let mut vivified = None;
-        let stored = self.store_under_accessor(args, &call, positional, &mut vivified);
+        let stored = self.store_under_accessor(args, &call, (positional, container), &mut vivified);
         if let (Err(_), Some(before)) = (&stored, vivified) {
             let target = call.invocant.deref_container();
             let method = call.method.to_string_value();
@@ -108,13 +109,15 @@ impl Interpreter {
 
     /// The general path of [`Self::builtin_index_assign_method_lvalue`], whose
     /// `args` are `call`. `vivified` receives the type object the accessor
-    /// answered, when the store made a container for it.
+    /// answered, when the store made a container for it. With `container` the
+    /// store writes the element's container, whatever `ASSIGN-KEY` the
+    /// aggregate's class has.
     // Cost: O(n + t), n = copied aggregate elements, t = key validation/coercion cost.
     fn store_under_accessor(
         &mut self,
         args: &[Value],
         call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
-        positional: bool,
+        (positional, container): (bool, bool),
         vivified: &mut Option<Value>,
     ) -> Result<Value, RuntimeError> {
         // The invocant is read as a value: a `for` topic arrives as the
@@ -127,7 +130,7 @@ impl Interpreter {
             && let Some(keys) =
                 crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index)
         {
-            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, positional);
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, (positional, container));
         }
         let index = call.index.clone();
         let raw_value = call.value.clone();
@@ -278,7 +281,7 @@ impl Interpreter {
         // is known only now. `*` and an open Range name several elements.
         let index = self.length_relative_store_index(index, &current);
         if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(&index) {
-            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, positional);
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, (positional, container));
         }
         // A Slip's element is stored to through its own container, or refused.
         if !is_bind
@@ -340,7 +343,18 @@ impl Interpreter {
         // with its own ASSIGN-POS, a `CArray[T]` mixin) takes the store through
         // it, as rakudo does; the accessor's container paths below would
         // replace it with a fresh aggregate.
+        let container = (container && !is_bind)
+            .then(|| self.store_into_element_container(&current, &index, &value, positional))
+            .flatten();
+        let in_storage = match container {
+            Some(stored) => match stored? {
+                Some(stored) => return Ok(stored),
+                None => true,
+            },
+            None => false,
+        };
         if !is_bind
+            && !in_storage
             && let Some(result) = self.assign_through_object_location(
                 &current,
                 &index,

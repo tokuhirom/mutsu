@@ -53,6 +53,10 @@ impl Interpreter {
         // ADR-17790/ADR-19820: a parkable frame's `await`, or a call of a
         // routine that may join the chain of parkable frames.
         self.arm_task_root_await(code, ip);
+        let writes_container = self.element_write_at(code, ip).is_some();
+        if writes_container {
+            self.dispatch.writes_element_container = true;
+        }
         let r = match &code.ops[ip] {
             OpCode::CallFunc {
                 name_idx,
@@ -101,6 +105,9 @@ impl Interpreter {
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
         self.async_state.disarm_task_root_call();
+        if writes_container {
+            self.dispatch.writes_element_container = false;
+        }
         let r = match r {
             Err(_) => self.worded_store_result(code, ip, r),
             done => done,

@@ -454,6 +454,7 @@ pub(crate) use vm_light_map_front::{LightGrepRun, signature_block_runs_light};
 pub(crate) use vm_light_mapper::LightMapper;
 mod vm_accessor_element_store;
 mod vm_bind_own_topic;
+pub(crate) mod vm_element_read;
 mod vm_for_value_sequence;
 pub(crate) mod vm_gather_seq;
 mod vm_gist_prefix;

@@ -2710,6 +2710,9 @@ pub struct Compiler {
     /// expansion emits: a read-modify-write, whose read-only refusal names
     /// an immutable binding's value (#18986).
     compound_assign_target: bool,
+    /// Set while an `OP=` on an element compiles, until its first subscript:
+    /// the read of that element.
+    compound_element_read: bool,
     /// True while compiling the body of an `our`-scoped named sub. An `our sub` is
     /// installed into the package registry and stays callable after its declaring
     /// block exits, so the lexicals it reads/writes must be boxed into shared cells
@@ -3170,6 +3173,7 @@ impl Compiler {
             escaping_position: false,
             dot_twigil_rmw_assign: false,
             compound_assign_target: false,
+            compound_element_read: false,
             compiling_our_sub: false,
             is_mainline: false,
             lexical_scope_known: false,

@@ -173,10 +173,19 @@ impl Interpreter {
             return self.store_into_accessor_answer(object, accessor, idx.clone(), value);
         };
         let mut values = crate::runtime::value_to_list(&value).into_iter();
-        let mut assigned = Vec::with_capacity(keys.len());
+        // Every element is asked for before the first is written.
+        let mut answers = Vec::with_capacity(keys.len());
         for key in keys {
+            answers.push(self.try_compiled_method_or_interpret(
+                object.clone(),
+                accessor,
+                vec![key],
+            )?);
+        }
+        let mut assigned = Vec::with_capacity(answers.len());
+        for held in answers {
             let value = values.next().unwrap_or(Value::NIL);
-            assigned.push(self.store_into_accessor_answer(object, accessor, key, value)?);
+            assigned.push(self.store_into_answer(held, value)?);
         }
         Ok(Value::array(assigned))
     }
@@ -197,17 +206,24 @@ impl Interpreter {
             _ => key,
         };
         let held = self.try_compiled_method_or_interpret(object.clone(), accessor, vec![key])?;
+        self.store_into_answer(held, value)
+    }
+
+    /// Assign `value` to `held`, what an accessor answered.
+    // Cost: O(1), or O(n) for an Array/Hash, n = elements stored.
+    fn store_into_answer(&mut self, held: Value, value: Value) -> Result<Value, RuntimeError> {
         match self.assign_lvalue_container(&held, value.clone()) {
             Some(stored) => stored,
             None => self.assign_to_accessor_value(held, value),
         }
     }
 
-    /// The store of a read-modify-write (`$o<k> += 1`) or of a list
-    /// assignment's element, into an object that has its own
+    /// The store of a read-modify-write (`$o<k> += 1`), of a list
+    /// assignment's element, or of a positional slice, which goes through
+    /// `AT-POS` in rakudo, into an object that has its own
     /// `ASSIGN-KEY`/`ASSIGN-POS` beside its accessor. `None` for any other
     /// store, which the ordinary path serves.
-    // Cost: O(1) for a chunk without marked sites; else O(log s + m) to
+    // Cost: O(1) for one element in a chunk without marked sites; else O(log s + m) to
     // decline, s = marked sites, m = classes in the MRO.
     pub(super) fn compound_store_through_accessor(
         &mut self,
@@ -217,22 +233,51 @@ impl Interpreter {
         is_positional: bool,
         index_first: bool,
     ) -> Option<Result<(), RuntimeError>> {
-        if code.compound_store_sites.is_empty()
-            || code.compound_store_at(ip) != Some(CompoundStore::Modify)
-        {
-            return None;
+        let site = self.element_write_at(code, ip);
+        if site.is_none() {
+            let at = self.stack.len().checked_sub(1 + usize::from(index_first))?;
+            if !is_positional
+                || !crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(&self.stack[at])
+            {
+                return None;
+            }
         }
         let target = self.element_store_root(code, name_idx, slot)?;
         let target = target.descalarize();
-        let home = self.modified_element_home(target, is_positional)?;
+        let Some(home) = self.modified_element_home(target, is_positional) else {
+            // The accessor of a class without `ASSIGN-KEY`, which has been asked.
+            let read = if is_positional { "AT-POS" } else { "AT-KEY" };
+            let at = self.stack.len().checked_sub(1 + usize::from(index_first))?;
+            let idx = self.stack[at].clone();
+            let held = (site == Some(CompoundStore::Update))
+                .then(|| self.take_element_read(code, ip, target, &idx))
+                .flatten()
+                .filter(|held| {
+                    held.is_container_ref()
+                        || held.is_proxy_value()
+                        || matches!(held.view(), ValueView::HashEntryRef { .. })
+                        || self.accessor_answers_values(target, read)
+                })?;
+            let (value, _) = self.pop_store_operands(index_first)?;
+            return Some(self.store_into_answer(held, value).map(|stored| {
+                self.apply_pending_rw_writeback(code);
+                self.stack.push(stored);
+            }));
+        };
+        let (value, idx) = self.pop_store_operands(index_first)?;
+        Some(self.run_store_into_accessor(code, ip, target, (home, is_positional), idx, value))
+    }
+
+    /// The value and the index of a named element store, off the stack.
+    // Cost: O(1).
+    fn pop_store_operands(&mut self, index_first: bool) -> Option<(Value, Value)> {
         let top = self.stack.pop()?;
         let below = self.stack.pop()?;
-        let (idx, value) = if index_first {
-            (below, top)
-        } else {
+        Some(if index_first {
             (top, below)
-        };
-        Some(self.run_store_into_accessor(code, target, (home, is_positional), idx, value))
+        } else {
+            (below, top)
+        })
     }
 
     /// [`Self::compound_store_through_accessor`] for the store of a nested
@@ -278,7 +323,7 @@ impl Interpreter {
         self.stack.pop();
         let idx = self.stack.pop()?;
         let value = self.stack.pop()?;
-        Some(self.run_store_into_accessor(code, object, (home, outer_positional), idx, value))
+        Some(self.run_store_into_accessor(code, ip, object, (home, outer_positional), idx, value))
     }
 
     /// [`Self::compound_store_through_accessor`] for a computed target
@@ -300,7 +345,18 @@ impl Interpreter {
         let value = self.stack.pop()?;
         let idx = self.stack.pop()?;
         self.stack.pop();
-        Some(self.run_store_into_accessor(code, target, (home, is_positional), idx, value))
+        Some(self.run_store_into_accessor(code, ip, target, (home, is_positional), idx, value))
+    }
+
+    /// How the store at `ip` writes the container of its element; `None` for a
+    /// plain assignment, a step and a compiler's write-back.
+    // Cost: O(log s), s = marked sites in the chunk.
+    pub(super) fn element_write_at(&self, code: &CompiledCode, ip: usize) -> Option<CompoundStore> {
+        if code.compound_store_sites.is_empty() {
+            return None;
+        }
+        code.compound_store_at(ip)
+            .filter(|site| matches!(site, CompoundStore::Modify | CompoundStore::Update))
     }
 
     /// Whether the store at `ip` modifies the element it read, or is a list
@@ -334,8 +390,12 @@ impl Interpreter {
         if let Some(read) = self.step_accessor(object, is_positional) {
             return Some(ElementHome::Accessor(read));
         }
+        // The accessor of a class with native storage, which is rw.
         let read = if is_positional { "AT-POS" } else { "AT-KEY" };
-        if !has_assign || self.has_user_method_including_role(class, read) {
+        if self.has_user_method_including_role(class, read) {
+            return Some(ElementHome::Accessor(read));
+        }
+        if !has_assign {
             return None;
         }
         crate::vm::vm_storage_backed_instance::storage_backed_write_target(object, is_positional)
@@ -346,19 +406,26 @@ impl Interpreter {
     fn run_store_into_accessor(
         &mut self,
         code: &CompiledCode,
+        ip: usize,
         object: &Value,
         (home, is_positional): (ElementHome, bool),
         idx: Value,
         value: Value,
     ) -> Result<(), RuntimeError> {
-        let idx = if is_positional && crate::vm::vm_var_assign_ops::index_has_code(&idx) {
-            self.resolve_whatever_index_for_target(idx, Some(object))
+        let idx = if is_positional {
+            self.accessor_index(idx, object)
         } else {
             idx
         };
         match home {
             ElementHome::Accessor(read) => {
-                let stored = self.store_into_accessor_answers(object, read, &idx, value)?;
+                let found = (self.element_write_at(code, ip) == Some(CompoundStore::Update))
+                    .then(|| self.take_element_read(code, ip, object, &idx))
+                    .flatten();
+                let stored = match found {
+                    Some(held) => self.store_into_answer(held, value)?,
+                    None => self.store_into_accessor_answers(object, read, &idx, value)?,
+                };
                 self.apply_pending_rw_writeback(code);
                 self.stack.push(stored);
                 Ok(())
@@ -370,6 +437,29 @@ impl Interpreter {
                 self.exec_index_assign_generic_op(code, is_positional)
             }
         }
+    }
+
+    /// `($obj.attr<k>) = value`, for `object`, the value of `$obj.attr`: writes
+    /// the container that the object's own accessor answers. `Ok(None)` when
+    /// the element is in the inherited Array or Hash, which the caller writes
+    /// without the object's `ASSIGN-KEY`; `None` for an object whose ordinary
+    /// store writes the container.
+    // Cost: as `store_into_accessor_answers`.
+    pub(crate) fn store_into_element_container(
+        &mut self,
+        object: &Value,
+        idx: &Value,
+        value: &Value,
+        is_positional: bool,
+    ) -> Option<Result<Option<Value>, RuntimeError>> {
+        let object = object.deref_container();
+        let object = object.descalarize();
+        Some(match self.modified_element_home(object, is_positional)? {
+            ElementHome::Accessor(read) => self
+                .store_into_accessor_answers(object, read, idx, value.clone())
+                .map(Some),
+            ElementHome::Storage(_) => Ok(None),
+        })
     }
 
     /// The value of the variable a named element store writes into.

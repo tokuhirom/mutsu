@@ -1672,6 +1672,10 @@ pub enum IndexSpelling {
     /// dimensions into `IndexAssign.index`, so retain the separator here for
     /// RakuAST conversion. Used only by `IndexAssign`.
     SemicolonDimensions,
+    /// The parentheses of `(%h<k>) = v`: the assignment writes the container
+    /// that the subscript answers, where `%h<k> = v` calls `ASSIGN-KEY`. Used
+    /// only by `IndexAssign`.
+    Grouped,
 }
 
 /// Which contextualizer an [`Expr::Contextualizer`] spells.
