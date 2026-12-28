@@ -17,6 +17,18 @@ pub(crate) fn key_or_comparator(params: &[String], defs: &[ParamDef]) -> usize {
     defs.iter().filter(needed).count().max(1)
 }
 
+/// [`key_or_comparator`] of `data`, less the positionals `.assuming` has given.
+// Cost: O(p + a), p = parameters, a = assumed positionals.
+pub(crate) fn key_or_comparator_sub(data: &crate::value::SubData) -> usize {
+    let needed = key_or_comparator(&data.params, &data.param_defs);
+    if data.assumed_positional.is_empty() {
+        return needed;
+    }
+    let left_open = super::assuming_surplus::left_open(data);
+    let given = left_open.iter().filter(|open| !**open).count();
+    needed.saturating_sub(given).max(1)
+}
+
 impl Interpreter {
 
 
@@ -25,11 +37,11 @@ impl Interpreter {
     pub(crate) fn extrema_callable_arity(&self, callable: &Value) -> usize {
         match callable.view() {
             ValueView::Sub(data) => {
-                key_or_comparator(&data.params, &data.param_defs)
+                key_or_comparator_sub(&data)
             }
             ValueView::WeakSub(weak) => {
                 if let Some(data) = weak.upgrade() {
-                    key_or_comparator(&data.params, &data.param_defs)
+                    key_or_comparator_sub(&data)
                 } else {
                     2
                 }
@@ -363,19 +375,14 @@ fn extrema_from_values_generic(
     // What a one-argument `by` answers for the best value so far: it is a key
     // function, called once for each value.
     let mut best: Option<(Value, Option<Value>)> = None;
-    let key_function = by.filter(|_| by_arity == Some(1));
-    let key_method = key_function.and_then(|by| key_method_name(interp, by, &expanded));
-    let mut light = interp.light_mapper(key_function);
+    let mut light = interp.light_mapper(by.filter(|_| by_arity == Some(1)));
     for value in expanded {
         if !crate::runtime::types::value_is_defined(&value) {
             continue;
         }
         let key = match by {
             Some(by) if by_arity == Some(1) => {
-                let known = key_method
-                    .and_then(|method| interp.plain_accessor_value(&value, method))
-                    .or_else(|| interp.call_light_mapper(&mut light, &value));
-                Some(match known {
+                Some(match interp.call_light_mapper(&mut light, &value) {
                     Some(key) => key?,
                     None => interp.call_sub_value(by.clone(), vec![value.clone()])?,
                 })
@@ -403,26 +410,6 @@ fn extrema_from_values_generic(
     }
     // Nothing but undefined values is an empty list to the fold.
     Ok(best.map_or_else(|| no_extremum(want_max), |(value, _)| value))
-}
-
-/// The method `m` of a key function `{ .m }`, `*.m` or `-> $x { $x.m }` that
-/// takes every one of `items` and is not wrapped.
-// Cost: as `parameters_take_all`.
-fn key_method_name(
-    interp: &Interpreter,
-    by: &Value,
-    items: &[Value],
-) -> Option<crate::symbol::Symbol> {
-    use crate::runtime::methods_collection_ops::sort::{
-        detect_simple_mapper_block, parameters_take_all,
-    };
-    let ValueView::Sub(data) = by.view() else {
-        return None;
-    };
-    if interp.has_wrap_chain(&data) || !parameters_take_all(&data, items) {
-        return None;
-    }
-    detect_simple_mapper_block(&data).map(|name| crate::symbol::Symbol::intern(&name))
 }
 
 /// Whether the value of a `:by` can be called.
