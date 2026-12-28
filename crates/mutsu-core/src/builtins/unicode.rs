@@ -3,10 +3,24 @@ pub use crate::ucd::numeric::{
     unicode_decimal_digit_value, unicode_numeric_int_value, unicode_rat_value,
 };
 
+/// ASCII text with its first character in upper case. (No ASCII character
+/// changes under NFC or maps to more than one, so the functions below take
+/// ASCII text through its bytes.)
+// Cost: O(1).
+fn ascii_capitalized(mut s: String) -> String {
+    if let Some(first) = s.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    s
+}
+
 pub fn titlecase_string(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
+    if s.is_ascii() {
+        return ascii_capitalized(s.to_owned());
+    }
     let mut result = String::new();
     let mut graphemes = s.graphemes(true);
     if let Some(first_grapheme) = graphemes.next() {
@@ -23,6 +37,9 @@ pub fn titlecase_string(s: &str) -> String {
 pub fn tclc_str(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
 
+    if s.is_ascii() {
+        return ascii_capitalized(s.to_ascii_lowercase());
+    }
     let Some(first) = s.graphemes(true).next() else {
         return String::new();
     };
@@ -46,6 +63,9 @@ pub fn grapheme_uppercase(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
+    if s.is_ascii() {
+        return s.to_ascii_uppercase();
+    }
     let mut result = String::new();
     for g in s.graphemes(true) {
         result.push_str(&case_convert_grapheme(g, CaseOp::Upper));
@@ -58,6 +78,9 @@ pub fn grapheme_uppercase(s: &str) -> String {
 /// correctly handles context-sensitive rules like Greek final sigma.
 pub fn grapheme_lowercase(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     s.to_lowercase().nfc().collect()
 }
 
@@ -455,6 +478,9 @@ pub fn grapheme_foldcase(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     let mut result = String::new();
     for g in s.graphemes(true) {
         result.push_str(&foldcase_grapheme(g));
