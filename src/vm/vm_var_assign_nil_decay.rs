@@ -72,7 +72,8 @@ impl Interpreter {
         if let Some(def) = self.var_default(name) {
             return Ok(def.clone());
         }
-        if let Some(constraint) = self.decl_type_constraint(decl, name) {
+        let declared = self.decl_type_constraint(decl, name);
+        if let Some(constraint) = self.declared_element_type(name, declared) {
             if let Some(native) = NativeNilStore::for_type(&constraint) {
                 return Err(native);
             }

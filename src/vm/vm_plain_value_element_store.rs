@@ -210,9 +210,7 @@ impl Interpreter {
             if matches!(idx.view(), ValueView::Whatever)
                 && matches!(held.view(), ValueView::Hash(_))
             {
-                return Err(RuntimeError::new(
-                    "Cannot assign to *, as the order of keys is non-deterministic",
-                ));
+                return Err(every_key_store_error());
             }
             return Ok(idx);
         }
@@ -333,5 +331,31 @@ fn single_position(index: &Value) -> Option<i64> {
         ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => None,
         _ if index.is_range() => None,
         _ => Some(crate::runtime::to_int(&index)),
+    }
+}
+
+/// What `%h{*} = ...` dies with: the keys of a hash have no order to assign
+/// across.
+// Cost: O(1).
+pub(super) fn every_key_store_error() -> RuntimeError {
+    RuntimeError::new("Cannot assign to *, as the order of keys is non-deterministic")
+}
+
+impl Interpreter {
+    /// Refuse the store `...{*} = v` whose last subscript is `leaf`, with `v`
+    /// on top of the stack; `:=` names the key `*`.
+    // Cost: O(1).
+    pub(super) fn refuse_every_key_store(
+        &self,
+        leaf: &Value,
+        positional: bool,
+    ) -> Result<(), RuntimeError> {
+        if !positional
+            && matches!(leaf.view(), ValueView::Whatever)
+            && !self.stack.last().is_some_and(Self::is_bind_index_value)
+        {
+            return Err(every_key_store_error());
+        }
+        Ok(())
     }
 }
