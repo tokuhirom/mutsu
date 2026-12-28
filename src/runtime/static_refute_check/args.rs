@@ -154,7 +154,7 @@ pub(super) struct UnitTypes<'a> {
     generic_roles: HashSet<&'a str>,
     /// The types judged that a package of the unit holds, by their qualified
     /// name (`M::C`), with their own.
-    qualified: HashMap<&'a str, &'a str>,
+    qualified: HashMap<&'a str, (&'a str, Vec<Value>)>,
 }
 
 impl<'a> UnitTypes<'a> {
@@ -184,8 +184,10 @@ impl<'a> UnitTypes<'a> {
         if self.generic_roles.contains(ty.split('[').next()?) {
             return Some((ty, &[]));
         }
-        let own = self.qualified.get(ty).copied().unwrap_or(ty);
-        Some((own, self.parents_of(own)?))
+        if let Some((own, kinds)) = self.qualified.get(ty) {
+            return Some((own, &kinds[1..]));
+        }
+        Some((ty, self.parents_of(ty)?))
     }
 }
 
@@ -214,7 +216,12 @@ impl Survey<'_> {
             qualified: self
                 .qualified_types
                 .iter()
-                .map(|(path, name)| (path.as_str(), *name))
+                .filter_map(|(path, entry)| {
+                    let (name, stmt) = (*entry)?;
+                    let written = written_kinds(stmt)?;
+                    let kinds = self.header_kinds(name, &written, KIND_DEPTH)?;
+                    Some((path.as_str(), (name, kinds)))
+                })
                 .collect(),
         }
     }
@@ -234,6 +241,12 @@ impl Survey<'_> {
         if depth == 0 || self.decls.get(name) != Some(&1) {
             return None;
         }
+        self.header_kinds(name, written, depth)
+    }
+
+    /// A unique qualified path identifies a header even when several
+    /// packages declare the same short name. Parents still need unique names.
+    fn header_kinds(&self, name: &str, written: &[&str], depth: usize) -> Option<Vec<Value>> {
         let mut kinds = vec![Value::package(crate::symbol::Symbol::intern(name))];
         for parent in written {
             if self.type_decls.contains(*parent) {

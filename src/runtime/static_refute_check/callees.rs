@@ -70,7 +70,11 @@ impl<'ast> Survey<'ast> {
     fn judged_family(&self, scope: u32, here: &[&InnerSub<'ast>]) -> Option<Callee<'ast>> {
         let judged: Vec<(bool, Declared<'ast>, bool)> = here
             .iter()
-            .map(|sub| judgeable_sub(sub.stmt))
+            .map(|sub| {
+                let (multi, mut declared, traited) = judgeable_sub(sub.stmt)?;
+                self.qualify_signature(&sub.package, &mut declared);
+                Some((multi, declared, traited))
+            })
             .collect::<Option<_>>()?;
         if judged.iter().any(|(_, _, traited)| *traited) {
             return None;
@@ -85,6 +89,26 @@ impl<'ast> Survey<'ast> {
         let untraited = vec![false; judged.len()];
         let declared = judged.into_iter().map(|(_, declared, _)| declared);
         Some((rules, declared.collect(), untraited))
+    }
+
+    /// Resolve a relative package name where the sub was declared, including
+    /// for a call in a nested scope. Keep the spelling if the head is ambiguous.
+    fn qualify_signature(&self, package: &str, declared: &mut Declared<'_>) {
+        if package.is_empty() || self.qualified_types.is_empty() {
+            return;
+        }
+        for index in 0..declared.params.len() {
+            let Some(ty) = declared.params[index].type_constraint.as_deref() else { continue };
+            let Some((head, _)) = crate::qualified::split_first(crate::qualified::known_symbol(ty))
+            else { continue };
+            if self.decls.get(head) != Some(&1) {
+                continue;
+            }
+            let path = crate::qualified::qualified_text(package, ty);
+            if self.qualified_types.get(path.as_str()).is_some_and(Option::is_some) {
+                declared.params.to_mut()[index].type_constraint = Some(path.to_string());
+            }
+        }
     }
 }
 
