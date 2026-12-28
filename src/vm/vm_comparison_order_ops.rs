@@ -458,6 +458,9 @@ impl Interpreter {
         if let Some((left, right)) = crate::value::compare::as_pair_lists(&left, &right) {
             return self.cmp_value(left, right);
         }
+        if let Some((left, right)) = self.iterable_object_items(&left, &right)? {
+            return self.cmp_value(left, right);
+        }
         // An object of a list class is compared as the list it holds.
         let left = left.list_subclass_storage().unwrap_or(left);
         let right = right.list_subclass_storage().unwrap_or(right);
@@ -545,14 +548,60 @@ impl Interpreter {
         Ok(runtime::make_order(ord))
     }
 
-    /// Whether `value` is an object with a `Numeric` of its own whose class is no
+    /// The two operands of `cmp` as lists, when both are `Iterable` and at
+    /// least one is an object of a class that declares its own `iterator`:
+    /// rakudo compares what the iterators give.
+    // Cost: O(1) to decline (memoized probes); else O(n), n = items of the
+    // objects' iterators.
+    fn iterable_object_items(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        if !self.is_own_iterable_object(left) && !self.is_own_iterable_object(right) {
+            return Ok(None);
+        }
+        if !self.type_matches_value("Iterable", left) || !self.type_matches_value("Iterable", right)
+        {
+            return Ok(None);
+        }
+        // One object beside itself is not read at all.
+        if crate::value::identity::values_same_object(left, right) {
+            let empty = || Value::array(Vec::new());
+            return Ok(Some((empty(), empty())));
+        }
+        let mut items = |side: &Value| -> Result<Value, RuntimeError> {
+            if self.is_own_iterable_object(side) {
+                return self.drive_user_iterator_items(side).map(Value::array);
+            }
+            if matches!(side.view(), ValueView::Hash(_)) {
+                return self.try_compiled_method_or_interpret(side.clone(), "sort", Vec::new());
+            }
+            Ok(side.clone())
+        };
+        Ok(Some((items(left)?, items(right)?)))
+    }
+
+    /// Whether `value` is an object of a user class that does `Iterable` with
+    /// an `iterator` of its own.
+    // Cost: O(1), two memoized probes.
+    fn is_own_iterable_object(&mut self, value: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        self.has_user_method(class_name.as_str(), "iterator")
+            && self.class_does_role(class_name.as_str(), "Iterable")
+    }
+
+    /// Whether `value` is an object with a `Numeric` or an `elems` of its own whose class is no
     /// number: `cmp` asks a `Real` for its number, and no other object.
     // Cost: one method lookup and one memoized role lookup.
     fn is_unreal_with_number(&mut self, value: &Value) -> bool {
         let ValueView::Instance { class_name, .. } = value.view() else {
             return false;
         };
-        self.has_user_method(class_name.as_str(), "Numeric")
+        (self.has_user_method(class_name.as_str(), "Numeric")
+            || self.has_user_method(class_name.as_str(), "elems"))
             && !crate::builtins::method_table::is_user_real_instance(self, value)
             && crate::value::numeric_payload::numeric_subclass_payload(value).is_none()
     }

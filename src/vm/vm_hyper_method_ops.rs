@@ -700,6 +700,9 @@ impl Interpreter {
         // One spelling for the whole target: rewrite and intern it once, not
         // per element (#8998).
         let method = crate::vm::vm_call_helpers::rewrite_method_name(method_raw, modifier);
+        // The name says that `».!m` calls a private method; the call is that of
+        // `».m`, one answer for each element.
+        let modifier = modifier.filter(|modifier| *modifier != "!");
         let method_sym = if method == name.raw {
             name.sym
         } else {

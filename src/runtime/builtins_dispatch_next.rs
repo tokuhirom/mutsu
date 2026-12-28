@@ -227,6 +227,11 @@ impl Interpreter {
                 return self.call_method_with_values(inv, &ctx.name, args.to_vec());
             } else {
                 // Sub dispatch: re-call the function by name
+                // A routine of the program takes its Seqs unread, which the
+                // front of the core routines' arms would read.
+                if !Self::is_builtin_routine_name(&ctx.name) {
+                    return self.call_function_fallback(&ctx.name, args);
+                }
                 return self.call_function(&ctx.name, args.to_vec());
             }
         }

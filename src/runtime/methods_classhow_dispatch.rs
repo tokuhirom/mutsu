@@ -276,14 +276,16 @@ impl Interpreter {
             return None;
         };
         let name = name.as_str();
-        let (absent, is_subset) = {
+        let (absent, is_subset, is_package) = {
             let registry = self.types.registry();
             let kind = registry.package_kinds.get(name);
             let is_package = matches!(kind, Some(crate::ast::PackageKind::Package));
             let is_module = matches!(kind, Some(crate::ast::PackageKind::Module));
             let is_subset = registry.subsets.contains_key(name);
+            // A class once called like the module (`set_name`) leaves an entry
+            // behind; `.HOW` asks for the package first, too.
             if !(is_package || is_module || is_subset)
-                || registry.classes.contains_key(name)
+                || (is_subset && registry.classes.contains_key(name))
                 || registry.roles.contains_key(name)
                 || registry.enum_types.contains_key(name)
             {
@@ -295,7 +297,7 @@ impl Interpreter {
                 "is_composed" | "compose" => is_subset,
                 _ => ONLY_ON_CLASS_LIKE_HOWS.contains(&method),
             };
-            (absent, is_subset)
+            (absent, is_subset, is_package)
         };
         if !absent {
             return match (method, args) {
@@ -305,6 +307,17 @@ impl Interpreter {
                     super::types::arity_message::too_many_positionals(2, 2, 3),
                 ))),
                 ("compose", [_]) => Some(Ok(Value::int(1))),
+                // Only `Mu.isa` is left to ask, which takes one argument less.
+                ("isa", [_, _]) if !is_subset => {
+                    let how = if is_package { "PackageHOW" } else { "ModuleHOW" };
+                    let call = super::dispatch_proto_call::multi_call_profile("isa", args);
+                    let call = call.trim_start_matches("isa(");
+                    Some(Err(super::methods_signature_errors::make_no_match_error_with_message(format!(
+                        "Cannot resolve caller isa(Metamodel::{how}:D: {call}; none of these signatures matches:\n    \
+                         (Mu \\SELF:: Mu $type, *%_ --> Bool)\n    \
+                         (Mu \\SELF:: Str:D $name, *%_ --> Bool)"
+                    ))))
+                }
                 ("isa", [_, other]) if is_subset => {
                     let own = matches!(other.view(), ValueView::Package(other) if other.as_str() == name);
                     let base = self.types.registry().subsets.get(name).map(|def| def.base.clone())?;
