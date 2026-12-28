@@ -4,7 +4,7 @@ use Test;
 # an Array or an undefined container (#24121). Everything else is refused, where
 # mutsu once went on as if an element had been taken.
 
-plan 30;
+plan 42;
 
 sub refused(&code, Exception:U $type, Str $text, Str $what) {
     my $error;
@@ -43,6 +43,28 @@ is shift(Buf.new(1, 2)), 1, 'shift of a Buf';
 is pop([1, 2]), 2, 'pop of an array no variable holds';
 class Stack does Positional { method pop { 42 } }
 is pop(Stack.new), 42, 'pop calls the method of a Positional class';
+
+{
+    my $number = 5;
+    refused { pop($number) }, X::Multi::NoMatch, 'Cannot resolve caller pop(Int:D)', 'pop binds a scalar';
+    refused { shift $number }, X::Multi::NoMatch, 'Cannot resolve caller shift(Int:D)', 'shift in list form';
+    refused { splice($number, 0, 1) }, X::Multi::NoMatch, 'Cannot resolve caller splice(Int:D, Int:D, Int:D)', 'splice binds a scalar';
+    class NotAStack { method pop { 7 } }
+    my $obj = NotAStack.new;
+    refused { pop($obj) }, X::Multi::NoMatch, 'Cannot resolve caller pop(NotAStack:D)', 'a method alone does not satisfy Positional';
+    is $obj.pop, 7, 'method syntax still calls the method';
+    my $stack = Stack.new;
+    is pop($stack), 42, 'a Positional held in a scalar binds';
+    my $a = [1, 2, 3, 4];
+    is pop($a), 4, 'pop mutates an array in a scalar';
+    is shift($a), 1, 'shift mutates the same array';
+    is-deeply splice($a, 0, 1), [2], 'splice returns removed elements';
+    is-deeply $a, [3], 'all mutations are visible';
+    my %slots = a => [5, 6], b => 7;
+    splice(%slots<a>, 0, 1);
+    is-deeply %slots<a>, [6], 'an indexed array is mutated in place';
+    refused { splice(%slots<b>, 0, 1) }, X::Multi::NoMatch, 'Cannot resolve caller splice(Int:D, Int:D, Int:D)', 'an indexed scalar must bind too';
+}
 
 {
     my @a = 1, 2, 3;
