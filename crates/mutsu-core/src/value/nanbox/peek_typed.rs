@@ -284,8 +284,9 @@ impl NanBox {
     }
 
     /// The built-in type of an `Int` (inline, boxed or big), `Num`, `Str`,
-    /// `Bool`, `Rat`, `FatRat` (machine-sized) or `Complex` word, from the tag
-    /// alone; `None` for anything else.
+    /// `Bool`, `Rat`, `FatRat` (of any size) or `Complex` word, from the tag
+    /// alone (a big rational's box says which of the two it is); `None` for
+    /// anything else.
     // Cost: O(1).
     #[inline]
     pub(in crate::value) fn builtin_scalar_type(&self) -> Option<Symbol> {
@@ -297,6 +298,8 @@ impl NanBox {
             Classified::Kind(Kind::Bool) => wk::bool_type(),
             Classified::Kind(Kind::Rat) => wk::rat_type(),
             Classified::Kind(Kind::FatRat) => wk::fat_rat(),
+            Classified::Kind(Kind::BigRat) if self.is_bigfatrat() => wk::fat_rat(),
+            Classified::Kind(Kind::BigRat) => wk::rat_type(),
             Classified::Kind(Kind::Complex) => wk::complex_type(),
             _ => return None,
         })
@@ -318,6 +321,7 @@ impl NanBox {
                         | Kind::Bool
                         | Kind::Rat
                         | Kind::FatRat
+                        | Kind::BigRat
                         | Kind::Complex
                 )
         )
