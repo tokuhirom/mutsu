@@ -142,7 +142,7 @@ impl Interpreter {
             } else {
                 ValueMap::default()
             };
-            return Self::make_stash_instance(package, tags);
+            return self.package_stash_instance(package, tags);
         }
         let package_name = Self::normalize_stash_package(package);
         // Classified once for the whole build (every member loop below asks).
@@ -153,7 +153,7 @@ impl Interpreter {
         // (`&print`, `&say`, ...); the routine values resolve through the
         // same lazy `CORE::name` lookup `CORE::.<&not>` uses.
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
-            return Self::make_stash_instance(package, self.core_stash_symbols());
+            return self.package_stash_instance(package, self.core_stash_symbols());
         }
 
         // PROCESS:: pseudo-package: exposes process-level dynamic variables
@@ -170,7 +170,7 @@ impl Interpreter {
         // dropped every outer-frame dynamic once called from a sub.
         if package_name == "PROCESS" {
             let symbols = self.process_stash_entries();
-            return Self::make_stash_instance(package, symbols);
+            return self.package_stash_instance(package, symbols);
         }
 
         // Bool is a built-in enum whose members are not registered through the
@@ -179,7 +179,7 @@ impl Interpreter {
             let mut symbols: ValueMap = ValueMap::default();
             symbols.insert("False".to_string(), Value::FALSE);
             symbols.insert("True".to_string(), Value::TRUE);
-            return Self::make_stash_instance(package, symbols);
+            return self.package_stash_instance(package, symbols);
         }
 
         if let Some((module, tag)) = crate::runtime::accessors_stash::package_export_tag_parts(package) {
@@ -239,13 +239,13 @@ impl Interpreter {
                     symbols.insert(self.exported_var_stash_key(module, name), val);
                 }
             }
-            return Self::make_stash_instance(package, symbols);
+            return self.package_stash_instance(package, symbols);
         }
 
         if let Some(module) = crate::runtime::accessors_stash::package_export_module(&package_name)
         {
             let tags = self.export_tag_packages(&package_name, module);
-            return Self::make_stash_instance(package, tags);
+            return self.package_stash_instance(package, tags);
         }
 
         let mut symbols: ValueMap = ValueMap::default();
@@ -843,7 +843,7 @@ impl Interpreter {
         for (key, value) in self.lexicals.our_table().literal_members(&package_name) {
             symbols.insert(key.to_string(), value.clone());
         }
-        Self::make_stash_instance(package, symbols)
+        self.package_stash_instance(package, symbols)
     }
 
     /// Every interned name that can be a member of the named (non-GLOBAL)

@@ -30,6 +30,9 @@ pub(crate) type WorldTable<T> = crate::runtime::world_cell::WorldCell<std::sync:
 /// import state of [`ModuleState`], so it can be shared by every thread.
 #[derive(Default)]
 pub(crate) struct ModuleWorld {
+    /// A package's Stash has one identity across materializations and
+    /// worker threads. Only ids are retained, never snapshots of symbols.
+    pub(crate) stash_ids: Arc<std::sync::Mutex<FxHashMap<Symbol, u64>>>,
     /// Which thread is loading which module right now, so two threads asking
     /// for one module at once load it once (`module_load_claims`).
     pub(crate) load_claims: Arc<super::module_load_claims::ModuleLoadClaims>,
@@ -303,6 +306,7 @@ impl ModuleWorld {
     pub(crate) fn share(&self) -> Self {
         Self {
             load_claims: Arc::clone(&self.load_claims),
+            stash_ids: Arc::clone(&self.stash_ids),
             loaded_modules: self.loaded_modules.share(),
             second_units: self.second_units.share(),
             loaded_unit_pads: self.loaded_unit_pads.share(),

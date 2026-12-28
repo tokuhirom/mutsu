@@ -227,7 +227,29 @@ impl Interpreter {
 
 
     // Cost: O(1), plus O(t) when `package` is CORE / SETTING, t = builtin types.
-    pub(crate) fn make_stash_instance(package: &str, mut symbols: ValueMap) -> Value {
+    pub(crate) fn make_stash_instance(package: &str, symbols: ValueMap) -> Value {
+        Value::make_instance(
+            Symbol::intern(stash_class_for_package(package)),
+            Self::stash_attributes(package, symbols),
+        )
+    }
+
+    /// A fresh view of a named package has the identity of its stash.
+    /// Pseudo-stashes depend on the caller's frame and remain independent.
+    // Cost: as make_stash_instance plus O(n), n = package name length.
+    pub(super) fn package_stash_instance(&self, package: &str, symbols: ValueMap) -> Value {
+        if stash_class_for_package(package) != "Stash" {
+            return Self::make_stash_instance(package, symbols);
+        }
+        let name = Symbol::intern(&Self::normalize_stash_package(package));
+        let id = *self.module.world.stash_ids.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(name)
+            .or_insert_with(crate::value::next_instance_id);
+        Value::make_instance_with_id(crate::sym!("Stash"), Self::stash_attributes(package, symbols), id)
+    }
+
+    fn stash_attributes(package: &str, mut symbols: ValueMap) -> HashMap<String, Value> {
         // `CORE::` / `SETTING::` list the core types as type objects (the
         // routines are in `symbols`).
         if matches!(package.trim_end_matches("::"), "CORE" | "SETTING") {
@@ -250,10 +272,7 @@ impl Interpreter {
         // A stash is a `Map` of symbols, not a `Hash` of element containers:
         // `Pkg::<@a>` is the Array itself (`[1, 2]`, not `$[1, 2]`), #10757.
         attrs.insert("symbols".to_string(), Value::hash_bare_values(symbols));
-        Value::make_instance(
-            Symbol::intern(stash_class_for_package(package)),
-            attrs,
-        )
+        attrs
     }
 
 
