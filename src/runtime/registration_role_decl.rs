@@ -136,6 +136,7 @@ impl Interpreter {
         &mut self,
         body_plan: &[crate::opcode::RoleBodyOp],
         cx: &mut RoleDeclCx<'_>,
+        traits: Option<&crate::opcode::DeclTraits>,
     ) -> Result<(), RuntimeError> {
         // Attribute names, `use`d/`need`ed module names, and body-declared
         // types are precomputed by the compiler at plan lowering (ADR-0019
@@ -152,13 +153,28 @@ impl Interpreter {
         // while the role's method signatures are validated, so the
         // precomputed names are accepted as parameter/attribute constraints;
         // the real registration happens when the role body runs below.
+        let mut custom = traits.unwrap_or_default().iter().filter(|(n, _)| !n.starts_with("__"));
         for op in body_plan {
             match op {
+                crate::opcode::RoleBodyOp::CustomIs => {
+                    if let Some(entry) = custom.next() {
+                        self.run_role_is_trait(cx, entry)?;
+                    }
+                }
                 crate::opcode::RoleBodyOp::Attr { name, sigil } => {
                     self.role_body_has_decl(cx, *name, *sigil)?;
                 }
                 crate::opcode::RoleBodyOp::Parent => {
+                    let before = cx.role_def.deferred_custom_traits.len();
                     self.role_body_does_decl(cx)?;
+                    if traits.is_some()
+                        && let Some(name) = cx.role_def.deferred_custom_traits.get(before)
+                        && crate::ast::routine_trait::does_type(name).is_none()
+                    {
+                        let op = &cx.parent_ops[cx.parent_op_idx - 1];
+                        let arg = self.deferred_trait_argument(name, op.args.as_deref())?;
+                        self.dispatch_role_is_trait(cx, name, arg)?;
+                    }
                 }
                 crate::opcode::RoleBodyOp::Method => {
                     self.role_body_method_decl(cx)?;
