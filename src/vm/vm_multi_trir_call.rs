@@ -52,7 +52,7 @@ impl Interpreter {
         let start = self.stack.len() - arity;
         if self.stack[start..]
             .iter()
-            .any(|v| v.is_junction_value() || v.is_any_pair_value())
+            .any(|v| v.passes_junction() || v.is_any_pair_value())
         {
             return None;
         }

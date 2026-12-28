@@ -177,6 +177,7 @@ impl Encode for CompiledCode {
             captures_own_declaration,
             outer_code_var_names,
             type_term_names,
+            constants_over_terms,
             eval_scopes,
             eval_routine_scoped_names,
             unscoped_amp_reads,
@@ -422,6 +423,7 @@ impl Encode for CompiledCode {
         captures_own_declaration.encode(encoder)?;
         encode_string_set(outer_code_var_names, encoder)?;
         encode_string_set(type_term_names, encoder)?;
+        constants_over_terms.encode(encoder)?;
         eval_scopes.encode(encoder)?;
         eval_routine_scoped_names.encode(encoder)?;
         unscoped_amp_reads.encode(encoder)?;
@@ -629,6 +631,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             captures_own_declaration: Decode::decode(decoder)?,
             outer_code_var_names: decode_set(decoder)?,
             type_term_names: decode_set(decoder)?,
+            constants_over_terms: Decode::decode(decoder)?,
             eval_scopes: Decode::decode(decoder)?,
             eval_routine_scoped_names: Decode::decode(decoder)?,
             unscoped_amp_reads: Decode::decode(decoder)?,

@@ -222,15 +222,16 @@ pub(super) fn generic_range_to_list(
             // `-17..^Inf`, falls through to the normal branch, which
             // expands up to the cap.)
             //   * Empty when the start strictly exceeds the end
-            //     (`Inf..0`); NaN comparisons are false, so NaN ranges
-            //     are not empty. `(Inf..0).elems == 0`.
+            //     (`Inf..0`): `(Inf..0).elems == 0`.
             //   * A `+Inf` start yields no usable values (Rakudo:
             //     `(Inf..Inf)[^5]` / `(Inf..NaN)[^5]` are all Nil), so it
             //     is empty too.
             //   * A `-Inf`/`NaN` start never advances under `.succ`
             //     (`-Inf+1 == -Inf`, `NaN+1 == NaN`), so the range yields
             //     its start ad infinitum — materialize up to the cap.
-            if s_f > e_f || s_f == f64::INFINITY {
+            //   * `NaN` is not below any other end, so a range from it to
+            //     anything but `NaN` is empty.
+            if s_f > e_f || s_f == f64::INFINITY || (s_f.is_nan() && !e_f.is_nan()) {
                 Vec::new()
             } else {
                 let limit = MAX_RANGE_EXPAND as usize;

@@ -47,6 +47,17 @@ impl Interpreter {
                     .is_some_and(|next| self.is_reversed_operator(inner, next, code)))
     }
 
+    /// What a scan with `min` or `max` starts with: `[\max] (1, 5), 3` hands
+    /// out the 5 of its first list.
+    // Cost: O(e), e = elements of `value`.
+    pub(super) fn extreme_of_one(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
+        match value.view() {
+            ValueView::Array(_, kind) if !kind.is_itemized() => self.reduce_operands(op, &[value]),
+            _ if value.is_range() => self.reduce_operands(op, &[value]),
+            _ => Ok(value),
+        }
+    }
+
     /// Cost: O(e) operator applications, e = elements of the operand (copied into
     /// a Vec first; a deferred `.map` operand is mapped whole), so `[+]`, `[*]`,
     /// `[max]`, `[,]` are O(e). The left fold of `~` moves its accumulator into
@@ -114,8 +125,16 @@ impl Interpreter {
             if !list.is_genuinely_lazy() && list.draws_on_open_source());
         // An operator that folds from the right, or all its operands at once,
         // needs them all.
+        let forward = !reverse
+            || op_callable.is_none()
+                && super::vm_misc_reduction_reversed::reversed_scan_goes_forward(base_op);
+        if reverse && input_is_lazy && !(scan && forward) {
+            return Err(RuntimeError::from_exception_value(
+                runtime::utils::cannot_lazy_exception(".elems", ""),
+            ));
+        }
         let streams = if unread {
-            !reverse && !matches!(base_op, "**" | "," | "=>" | "⇒")
+            forward && !matches!(base_op, "**" | "," | "=>" | "⇒")
         } else {
             input_is_lazy
         };
@@ -128,7 +147,14 @@ impl Interpreter {
             if unread {
                 self.pull_source_element(&list_value, 0)?;
             }
-            self.exec_lazy_scan_reduction(base_op, negate, &list_value, callable)?;
+            let reversed;
+            let stream_op = if reverse {
+                reversed = format!("R{base_op}");
+                reversed.as_str()
+            } else {
+                base_op
+            };
+            self.exec_lazy_scan_reduction(stream_op, negate, &list_value, callable)?;
             if unread && let Some(stage) = self.stack.pop() {
                 self.stack
                     .push(Value::seq_deferred(crate::value::SeqSource::Gather(stage)));
@@ -281,6 +307,16 @@ impl Interpreter {
         // `ReductionSpec::lower` already folded the prefixes whose inner is a
         // builtin operator into `spec.reverse` (an even count cancels), so for
         // those only the operand reversal is left here.
+        if reverse && scan && forward {
+            let rows = self.reversed_prefix_reductions(
+                code,
+                spec,
+                &list,
+                runtime::is_chain_comparison_op(base_op),
+            )?;
+            self.stack.push(Value::seq(rows));
+            return Ok(());
+        }
         if reverse {
             list.reverse();
         }
@@ -298,6 +334,20 @@ impl Interpreter {
         while let Some(inner) = base_op.strip_prefix('R')
             && self.is_reversed_operator(base_op, inner, code)
         {
+            if scan
+                && let assoc @ (ReductionAssoc::Chain | ReductionAssoc::List) =
+                    self.reduction_op_associativity(inner)
+            {
+                let spec = crate::compiled_operator::ReductionSpec {
+                    base: Symbol::intern(inner),
+                    reverse: true,
+                    ..spec
+                };
+                let chains = matches!(assoc, ReductionAssoc::Chain);
+                let rows = self.reversed_prefix_reductions(code, spec, &list, chains)?;
+                self.stack.push(Value::seq(rows));
+                return Ok(());
+            }
             list.reverse();
             base_op = inner;
         }
@@ -537,13 +587,15 @@ impl Interpreter {
                 return Ok(());
             }
             if list.len() == 1 {
-                let is_chain = runtime::is_chain_comparison_op(base_op);
+                let is_chain = matches!(assoc, ReductionAssoc::Chain);
                 let val = if is_chain {
                     Value::TRUE
                 } else if is_set_op && callable.is_none() {
                     self.set_reduction_one_arg(base_op, list[0].clone())?
                 } else if base_op == "minmax" && callable.is_none() {
                     self.minmax_of(std::iter::once(&list[0]))?
+                } else if matches!(base_op, "min" | "max") && callable.is_none() {
+                    self.extreme_of_one(base_op, list[0].clone())?
                 } else {
                     list[0].clone()
                 };
@@ -572,7 +624,7 @@ impl Interpreter {
                     out
                 }
                 _ => {
-                    let is_chain = runtime::is_chain_comparison_op(base_op);
+                    let is_chain = matches!(assoc, ReductionAssoc::Chain);
                     let is_xor = matches!(base_op, "^^" | "xor");
                     let mut out = Vec::new();
                     if is_chain {
@@ -632,7 +684,13 @@ impl Interpreter {
                                 acc = self.minmax_of(std::iter::once(&acc))?;
                             }
                         }
-                        out.push(acc.clone());
+                        // The fold goes on with the first list itself.
+                        out.push(match base_op {
+                            "min" | "max" if callable.is_none() => {
+                                self.extreme_of_one(base_op, acc.clone())?
+                            }
+                            _ => acc.clone(),
+                        });
                         let mut idx = 1usize;
                         while idx + step <= list.len() {
                             // Sized for the accumulator plus the step: `vec![acc]` has

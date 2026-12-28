@@ -7,11 +7,15 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// coercions and fails for `.Int`. `target` is a Range.
 // Cost: O(1) for an Int range or Int/BigInt endpoints, O(e) otherwise.
 pub(crate) fn numeric_coercion(target: &Value, method: &str) -> Result<Value, RuntimeError> {
-    if crate::builtins::methods_0arg::is_infinite_range(target) {
+    let endless = crate::value::flat::endless_range_number(target).or_else(|| {
+        crate::builtins::methods_0arg::is_infinite_range(target).then_some(f64::INFINITY)
+    });
+    if let Some(count) = endless {
         return if method == "Int" {
-            Err(RuntimeError::new("Cannot convert Inf to Int".to_string()))
+            let name = if count.is_nan() { "NaN" } else { "Inf" };
+            Err(RuntimeError::new(format!("Cannot convert {name} to Int")))
         } else {
-            Ok(Value::num(f64::INFINITY))
+            Ok(Value::num(count))
         };
     }
     if let ValueView::GenericRange { start, end, .. } = target.view()

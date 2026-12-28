@@ -59,6 +59,24 @@ pub(crate) fn list_count(arg: &Value) -> Option<Value> {
     }
 }
 
+/// What `.pick` and `.roll` answer for a range without an end: there is no
+/// even choice among its elements, so nothing is chosen. `None` for any other
+/// receiver, and for a count that is code.
+// Cost: O(1).
+fn sample_of_endless_range(target: &Value, args: &[Value]) -> Option<Value> {
+    if !target.is_range() {
+        return None;
+    }
+    crate::value::flat::endless_range_number(target)?;
+    match args {
+        [] => Some(Value::NIL),
+        [count] if !matches!(count.view(), ValueView::Sub(_) | ValueView::WeakSub(_)) => {
+            Some(Value::seq(Vec::new()))
+        }
+        _ => None,
+    }
+}
+
 /// `.pick` / `.pick($count)`; `None` declines (a Callable count, a receiver the
 /// pure path cannot sample).
 // Cost: see `pick::pick_one` and `pick::pick_n`.
@@ -66,6 +84,9 @@ pub(crate) fn pick(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     let target = target.descalarize();
     if matches!(target.view(), ValueView::Bool(_)) {
         return Some(Err(bool_defined_error("pick", args.first())));
+    }
+    if let Some(nothing) = sample_of_endless_range(target, args) {
+        return Some(Ok(nothing));
     }
     let result = match args {
         [] => pick::pick_one(target),
@@ -87,6 +108,9 @@ pub(crate) fn roll(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     let target = target.descalarize();
     if matches!(target.view(), ValueView::Bool(_)) {
         return Some(Err(bool_defined_error("roll", args.first())));
+    }
+    if let Some(nothing) = sample_of_endless_range(target, args) {
+        return Some(Ok(nothing));
     }
     match args {
         [] => roll::roll_one(target),

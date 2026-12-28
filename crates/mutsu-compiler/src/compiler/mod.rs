@@ -1103,6 +1103,7 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
+mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
@@ -1209,6 +1210,7 @@ mod helpers_sub_body;
 mod hoist_nested_types;
 mod lazy_body_env_sync;
 mod lazy_body_reads;
+mod lexical_type_shells;
 mod loop_last_state;
 mod phaser_import_scope;
 mod used_ahead;
@@ -1661,6 +1663,9 @@ pub struct Compiler {
     /// The address of the unit's last leading `use` (see
     /// `deferred_type_shells`); 0 when no shells are pending.
     type_shells_after: usize,
+    /// The shells of lexical types that register ahead of a statement, by the
+    /// address of that statement (`lexical_type_shells`).
+    lexical_type_shells: Vec<(usize, Vec<Stmt>)>,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
     /// The typed parameters of this chunk whose name can be bound again
@@ -1767,7 +1772,7 @@ pub struct Compiler {
     /// code declares in another chunk, as spelled. This chunk must not take an
     /// outer constant of the same name for one of them
     /// (`Compiler::type_body_constant`).
-    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
+    pub type_body_constants: std::sync::Arc<HashMap<String, body_constants::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -2956,6 +2961,7 @@ impl Compiler {
             pending_type_shells: Vec::new(),
             slot_constants: Vec::new(),
             type_shells_after: 0,
+            lexical_type_shells: Vec::new(),
             local_types: HashMap::new(),
             rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
@@ -3200,12 +3206,22 @@ impl Compiler {
 
     /// Resolve a constant type alias for compiler decisions that depend on the
     /// representation of the type. Keep an optional definedness smiley on the
-    /// resolved target; runtime checks still receive the original alias.
+    /// resolved target; runtime checks still receive the original alias. `L` of
+    /// `L[Int]` is resolved too.
+    // Cost: O(n + a), n = length of the constraint, a = length of the alias
+    // chain, at most 16.
     pub(super) fn resolve_type_alias_constraint(&self, constraint: &str) -> String {
         let (base, suffix) = [":D", ":U", ":_"]
             .iter()
             .find_map(|smiley| constraint.strip_suffix(smiley).map(|base| (base, *smiley)))
             .unwrap_or((constraint, ""));
+        if let Some((generic, _)) = base.split_once('[') {
+            let target = self.resolve_type_alias_constraint(generic);
+            return match target == generic {
+                true => constraint.to_string(),
+                false => target + &constraint[generic.len()..],
+            };
+        }
         let mut current = base.to_string();
         for _ in 0..16 {
             let Some(target) = self
@@ -4325,7 +4341,7 @@ impl Compiler {
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.outside_eval_names.clone_from(&self.outside_eval_names);
-        sub.type_body_constants = self.visible_type_body_constants();
+        sub.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);

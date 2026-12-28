@@ -1,4 +1,5 @@
 use super::super::super::expr::expression;
+use super::super::super::expr::precedence::brace_goal::with_comma_goal;
 use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult, opt_char, parse_char, take_while1};
 use super::super::assign::{parse_assign_expr_or_comma, parse_compound_assign_op};
@@ -89,7 +90,10 @@ fn has_decl_list<'a>(
                 rest = r;
             } else if let Some(r) = keyword("default", r) {
                 let written = super::default_trait::written_trait(r)?;
-                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                let (after, default_expr) = super::default_trait::attribute_argument(
+                    r,
+                    declared.first().copied().unwrap_or(rest),
+                )?;
                 // Apply the default to all attributes in the list
                 for (stmt, declared) in stmts.iter_mut().zip(&declared) {
                     if let Stmt::HasDecl {
@@ -679,7 +683,7 @@ fn attribute<'a>(
                 }
             } else if trait_name == "default" {
                 // `is default(expr)` — set the attribute's default value
-                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                let (after, default_expr) = super::default_trait::attribute_argument(r, declared)?;
                 if is_default_trait.replace(default_expr).is_some() {
                     super::duplicate_trait::warn("default", declared);
                 }
@@ -709,16 +713,20 @@ fn attribute<'a>(
                             .to_string()
                     });
                     if constant_string(&reason).is_none() {
-                        let (_, value) = crate::parser::primary::ident::begin_value(
-                            inner,
-                            after,
-                            vec![Stmt::Expr(reason)],
-                            true,
-                            |body| Expr::PhaserExpr {
-                                kind: crate::ast::PhaserKind::Begin,
-                                body,
-                            },
-                        )?;
+                        let target = super::default_trait::attribute_target(declared);
+                        let run = || {
+                            crate::parser::primary::ident::begin_value(
+                                inner,
+                                after,
+                                vec![Stmt::Expr(reason)],
+                                true,
+                                |body| Expr::PhaserExpr {
+                                    kind: crate::ast::PhaserKind::Begin,
+                                    body,
+                                },
+                            )
+                        };
+                        let (_, value) = crate::parser::stmt::simple::for_trait_of(target, run)?;
                         match constant_string(&value) {
                             Some(folded) => is_required = Some(Some(folded)),
                             None => {
@@ -738,61 +746,13 @@ fn attribute<'a>(
             } else if trait_name == "DEPRECATED" {
                 // `is DEPRECATED` or `is DEPRECATED("message")`
                 let (r_ws, _) = ws(r)?;
-                if let Some(inner) = r_ws.strip_prefix('(') {
-                    let (inner, _) = ws(inner)?;
-                    // Parse the message string
-                    if let Some(double_quoted) = inner.strip_prefix('"') {
-                        let end = double_quoted.find('"').ok_or_else(|| {
-                            PError::expected("closing quote in is DEPRECATED message")
-                        })?;
-                        let msg = double_quoted[..end].to_string();
-                        let after = &double_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
-                        deprecated_message = Some(msg);
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    } else if let Some(single_quoted) = inner.strip_prefix('\'') {
-                        let end = single_quoted.find('\'').ok_or_else(|| {
-                            PError::expected("closing quote in is DEPRECATED message")
-                        })?;
-                        let msg = single_quoted[..end].to_string();
-                        let after = &single_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
-                        deprecated_message = Some(msg);
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    }
-                    // Non-string expression in parens — find closing paren
-                    let mut depth = 1u32;
-                    let mut idx = 0;
-                    for (i, ch) in inner.char_indices() {
-                        match ch {
-                            '(' => depth += 1,
-                            ')' => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    idx = i;
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    let after = &inner[idx + 1..];
-                    deprecated_message = Some(String::new());
-                    rest = after;
-                    let (r2, _) = ws(rest)?;
-                    rest = r2;
+                if r_ws.starts_with('(') {
+                    let (after, message) = super::default_trait::deprecation_message(
+                        r_ws,
+                        super::default_trait::attribute_target(declared),
+                    )?;
+                    deprecated_message = Some(message);
+                    rest = ws(after)?.0;
                     continue;
                 }
                 deprecated_message = Some("something else".to_string());
@@ -1054,7 +1014,7 @@ fn attribute<'a>(
     } else if rest.starts_with('=') && !rest.starts_with("==") {
         let rest = &rest[1..];
         let (rest, _) = ws(rest)?;
-        let (rest, expr) = expression(rest)?;
+        let (rest, expr) = with_comma_goal(sigil == b'$', || expression(rest))?;
         let expr = if sigil == b'$' {
             crate::parser::stmt::assign::item_initializer(expr)
         } else {
@@ -1632,7 +1592,7 @@ fn take_nested_modifiers(stmts: &mut [Stmt]) -> Option<MovedModifiers> {
 /// The value of a constant string expression: a string literal or a `~`
 /// concatenation of them (`is required("a" ~ "b")`, #22962).
 // Cost: O(n), n = size of the expression.
-fn constant_string(expr: &Expr) -> Option<String> {
+pub(in crate::parser::stmt) fn constant_string(expr: &Expr) -> Option<String> {
     let mut out = String::new();
     let mut pending = vec![expr];
     while let Some(next) = pending.pop() {

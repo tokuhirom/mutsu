@@ -63,6 +63,11 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
             "statement (postfix operator on declarator requires expression context)",
         ));
     }
+    // `my method m() { ... }(5)` calls the method on the spot: the declaration
+    // is a term too, and the brackets are its postfix.
+    if rest.starts_with('(') && matches!(&stmt, Stmt::MethodDecl { .. }) {
+        return Err(PError::expected("statement end after a method declaration"));
+    }
     // A declaration with no initializer is a term, so an infix after it
     // applies to the declared variable: `my $*dyn //* 42` (Operator::DynvarOr),
     // `my $x // 5`, `my $s ?? 1 !! 2`. Leave the statement to the expression
@@ -884,7 +889,12 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(
+                        argument,
+                        r3,
+                        trait_arg,
+                        crate::compile_time_loader::TraitTarget::Variable,
+                    )?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;
@@ -1051,7 +1061,12 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(
+                        argument,
+                        r3,
+                        trait_arg,
+                        crate::compile_time_loader::TraitTarget::Variable,
+                    )?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;

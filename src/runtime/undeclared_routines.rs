@@ -786,12 +786,14 @@ impl Interpreter {
     }
 
     /// Whether `name`, which the unit declares as a term only elsewhere, comes
-    /// with one of the modules it loads: a key of an enum, or a type, constant
-    /// or enum the module exports. It does when a module is not loaded, whose
+    /// with one of the modules it loads: a key of an enum, a type (`unit class
+    /// C` is no export), or a type, constant or enum the module exports. It
+    /// does when a module is not loaded, whose
     /// names nothing can tell.
     // Cost: as `loaded_use_imports`.
     pub(crate) fn loaded_uses_bring(&self, name: &str, uses: &[LoadedUse]) -> bool {
         self.module.module_toplevel.enum_keys.read().contains_name(name)
+            || self.has_type(name)
             || self
                 .loaded_use_imports(uses)
                 .is_none_or(|imports| imports.contains(name))

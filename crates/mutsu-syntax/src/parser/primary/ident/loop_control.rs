@@ -40,6 +40,7 @@ pub(in crate::parser) fn control_flow_slip_args(input: &str) -> PResult<'_, Opti
 /// `last VALUE`. An empty `next()` stays the plain control flow term (the
 /// caller's ordinary path), as does every other form.
 pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<'a, Option<Expr>> {
+    super::infix_after_listop::refuse_spaced_comma(input)?;
     if let (rest, Some(slip)) = control_flow_slip_args(input)? {
         return Ok((rest, Some(loop_control_call(name, vec![slip]))));
     }

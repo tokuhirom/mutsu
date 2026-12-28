@@ -30,6 +30,7 @@ mod attribute_decl;
 mod attribute_group;
 mod bare_prefix;
 mod bareword;
+pub(crate) use bareword::written_word;
 pub mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;
@@ -1742,6 +1743,13 @@ pub fn is_expression_assign_target(target: &crate::ast::Expr) -> bool {
 // Cost: O(d), d = levels of parentheses around the target.
 pub fn is_callable_lvalue_assign_target(target: &crate::ast::Expr) -> bool {
     assign_lower::is_callable_lvalue_target(target)
+}
+
+/// Whether `target` is a block behind a prefix, whose answer is assigned to
+/// (`do { $x } = 5`).
+// Cost: O(1).
+pub fn is_block_answer(target: &crate::ast::Expr) -> bool {
+    assign_lower::is_block_answer(target)
 }
 
 /// Whether `target` is written as a value that nothing can be assigned to

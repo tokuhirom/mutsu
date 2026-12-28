@@ -26,6 +26,17 @@ A change that touches only documentation skips the builds.
 
 ## What the choices rest on
 
+**An ordinary week is the baseline.** That is four to seven agent threads at once. 2026-12-16 to
+12-20 was one: five threads, 88 merges a day, about 3,500 runner minutes a day of pull request runs,
+and no test file that failed on three or more branches. 2026-12-25 to 12-27 was not: twice the usual
+token budget and an extra reset gave about 230 merges a day. Numbers from those days below show how
+CI fails under load; do not measure a change against them unless the "after" days were as busy.
+
+**The suites run on a release build because a debug build runs them too slowly.** A debug run of a
+heavy file takes about 3.3 times as long. So the cost to compare is the build plus the longest suite
+job, since the suites run side by side: a build that saves two minutes and slows the longest suite
+by one saves one.
+
 **Runners are scarce, minutes are not.** The repository is public, so minutes are free, but the
 account runs at most 20 jobs at a time. A pull request that builds costs about 50 runner minutes, and
 about 230 were merged a day in the last week of December 2026. On a quiet day a job starts at once; on 2026-12-25
@@ -38,7 +49,7 @@ one in ten waited seven minutes or more.
 failed in `t/`; in 101 of them every failing file was outside the pull request's diff, and in only
 11 of those was a failing file in the directory of a test the pull request did touch.
 
-**A broken `main` costs more than a red pull request.** In the same three days one test file at a
+**A broken `main` costs more than a red pull request.** In the same three (unusual) days one test file at a
 time failed on 9 to 14 branches within 30 to 70 minutes, four times over, in 55 of the 215 failed
 runs. Every pull request behind them had been green alone. The fixes of three name code merged just
 before the window (`scope-shapes-our-scalar.t`, `qualified-types-of-a-called-scope.t`,
@@ -61,7 +72,10 @@ shape and was not traced. No run on
 | `opt-level = 2` for the CI build | Under half a minute (#23888) | 2026-12-25 |
 | More codegen units without LTO | 640 s for 64 units, 594 s for 16 | 2026-12-27 |
 | `cargo build -j8` on four cores | No faster | 2026-12-27 |
-| Keep rustc's incremental state between runs | After one pull request's change the release build took 634 s, where a full build takes 581 s; the state is 2.9 GB, and GitHub keeps 10 GB of caches in all | 2026-12-28 |
+| `-Zthreads=4` (rustc's parallel front end) | No faster on CI: 703 s against 691 s on one runner, 563 s against 541 s on another | 2026-12-28 |
+| Keep rustc's incremental state between runs | On one CI runner, seven merges after the state was saved: 676 s against 855 s, both including the dependencies that CI already caches (about a minute). That leaves about 1.5 minutes after the download. The state is 1.3 GB compressed, and one saved every hour would push the other caches out of the 10 GB GitHub keeps | 2026-12-28 |
+| `opt-level = 1` for our crates, no LTO | On a local container: build 641 s against at most 919 s (that run shared the machine with other work, so the gain is smaller), but `t/` takes 38% longer, roast 20%, the `EVAL` ratchet 6%. Build plus longest suite job gains 1.5 minutes at best, and the tests and `footprint` would no longer see the code that ships | 2026-12-28 |
+| Split the `mutsu` crate to build faster ([ADR-22566](adr/22566-evaluator-split-prims-and-vm-crates.md)) | Estimated from `cargo build --timings`: only the crate's front end (174 of about 900 s) leaves cores idle, so a separate VM crate gains about 5%, and no split more than 15%. Still wanted for layering | 2026-12-28 |
 | GitHub's merge queue | Needs the repository to belong to an organization. It would stop the breakages above | open |
 | Batched merges by our own script: every 30 minutes, merge the waiting pull requests into one branch, test it once, merge them together | See "Batched merges" below. Not worth it at 50 merges a day | 2026-12-28 |
 | Self-hosted or paid runners | Cost and security ([ADR-11581](adr/11581-ci-runner-budget.md)) | 2026-10-03 |
@@ -72,22 +86,23 @@ The split below is such a case: it was rejected on 12-25 and adopted on 12-27.
 ### Batched merges
 
 The one idea that stops two green pull requests from breaking `main` together, without an
-organization. Estimated from the merge times of 12-25 to 12-27 (674 merges; the lower rate is a random
-sample of them), with a build and the suites at 18 minutes and 28 runner minutes a batch, one batch
+organization. Estimated from the merge times of 12-25 to 12-27 (674 merges; the lower rates are random
+samples of them), with a build and the suites at 18 minutes and 28 runner minutes a batch, one batch
 at a time, one every 30 minutes at most:
 
-| | 230 merges a day | 50 merges a day |
-| --- | --- | --- |
-| Pull requests in a batch | 4.8 | 1.4 |
-| Runner minutes a day | 1,340 | 1,000 |
-| Added wait for a merge, median | 33 min | 28 min |
-| Times `main` breaks without it | 4 in three days (seen) | 0.4 to 2 a week (estimate) |
+| | 50 merges a day | 88 (five threads) | 120 | 230 (12-25 to 12-27) |
+| --- | --- | --- | --- | --- |
+| Pull requests in a batch | 1.4 | 2.0 | 2.6 | 4.8 |
+| Runner minutes a day | 1,000 | 1,220 | 1,290 | 1,340 |
+| Added wait for a merge, median | 28 min | 32 min | 33 min | 33 min |
+| Times `main` broke without it | not seen yet | 0 in five days | not seen yet | 4 in three days |
 
-The estimate's lower end assumes that breakages follow the number of pairs of pull requests merged
-within 30 minutes of each other, the upper end that they follow the number of merges. At 50 a day a
-batch is nearly always one pull request, so everyone waits half an hour to avoid a breakage or two a
-week. Build it when `main` breaks this way more than twice a week, two weeks running. A batch that
-fails is halved and tested again until the pull request at fault is out.
+At the ordinary pace a batch is two pull requests, and every merge waits half an hour to avoid
+something that did not happen in the week looked at. Breakages should grow with the number of pairs
+of pull requests in flight together, so much faster than the merges: from the four of 12-25 to 12-27
+that makes 1 to 2 a week at 88 merges a day and 2 to 3 at 120. Build it when `main` breaks this way
+more than twice a week, two weeks running; busy days alone are no reason. A batch that fails is
+halved and tested again until the pull request at fault is out.
 
 ## How to review
 
@@ -100,14 +115,15 @@ Compare days with a similar number of runs. The hosted runners differ by up to 2
 the median of a day, not single runs; to compare the size of the work across weeks, divide by the time
 roast takes, which hardly changes. To compare two builds, run both in one job on one runner.
 
-The numbers to watch, with the level that asks for a change:
+Review once a week, and add the week's numbers here when they differ from the ordinary column. The
+numbers to watch, with the level that asks for a change:
 
-| Number | 2026-12-27 | Act when |
-| --- | --- | --- |
-| Creation of a run to its last job, green runs that build | median 25.1, p90 31.8 min | the median passes 25 |
-| Longest job, p90 | 28.0 min of a limit of 30 | it passes two thirds of its limit |
-| Wait for a runner, p90 by hour | 0 min | it passes 5 for several hours |
-| Test files that fail on three or more branches in one window | 4 in three days | more than two a week, two weeks running: batched merges |
+| Number | Ordinary (12-16 to 12-20) | 2026-12-27 | Act when |
+| --- | --- | --- | --- |
+| Creation of a run to its last job, green runs that build | median 19 to 22, p90 27 to 29 min | median 25.1, p90 31.8 min | the median passes 25 |
+| Longest job, p90 | 23.2 min of a limit of 30 | 28.0 min | it passes two thirds of its limit |
+| Wait for a runner, p90 by hour | not read | 0 min | it passes 5 for several hours |
+| Test files that fail on three or more branches in one window | 0 in five days | 0 (4 in 12-25 to 12-27) | more than two a week, two weeks running: batched merges |
 
 ## Log
 
@@ -125,8 +141,11 @@ why. An entry without an "After" is open; whoever makes the next CI change fills
   spell. `ci-main-report.yml` reports a red run of either kind.
 - **Before** (12-25 to 12-27 UTC): 11 scheduled runs in 72 hours; `main` broke four times and no run
   saw it.
-- **After.** Open: the number of runs a day, the longest gap between two runs with a merge in it, and
-  whether a red run started by the workflow reaches the `ci:main` issue.
+- **After.** First run: the merge of the change itself started CI on `main` 6 seconds later
+  (22:33:57 UTC, 12-27; the last run was 3.6 hours old) and was green. `ci-main-report.yml` did not
+  see it: a run started with the workflow's own token triggers no `workflow_run`. #25258 moves the
+  report into `ci-main-hourly.yml`. Open: the number of runs a day, the longest gap between two runs
+  with a merge in it, and a red run that reaches the `ci:main` issue.
 - **Verdict.** Open.
 
 ### 2026-12-28: the suites run in three jobs (#25044)

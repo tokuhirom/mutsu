@@ -117,6 +117,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         is_rw: clauses_is_rw,
         custom_traits: mut clause_traits,
         written,
+        repr,
     } = clauses;
     // Same `also is Parent` / `also is rw` extraction the statement path does:
     // `PDF::COS.loader = class PDF::Class::Loader { also is PDF::COS::Loader; … }`
@@ -163,7 +164,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
             is_lexical,
             hidden_parents,
             does_parents: does_roles,
-            repr: None,
+            repr,
             body,
             language_version: crate::parser::current_language_version(),
             custom_traits: clause_traits,
@@ -197,6 +198,8 @@ struct AnonClassClauses {
     custom_traits: Vec<(String, Option<Expr>)>,
     /// The clauses as written, for a parse that keeps spellings.
     written: Vec<crate::ast::routine_trait::RoutineTrait>,
+    /// The representation `is repr(...)` names.
+    repr: Option<String>,
 }
 
 /// The argument of a lowercase class trait: `(expr)` or `<word>`, as the
@@ -240,6 +243,13 @@ fn parse_anon_class_clauses(mut r: &str) -> PResult<'_, AnonClassClauses> {
             if parent == "rw" {
                 clauses.is_rw = true;
                 crate::parser::stmt::class::note_is(&mut clauses.written, &parent, None);
+            } else if parent == "repr" {
+                let source = parse_trait_argument(r2).map(|(_, _, source)| source);
+                crate::parser::stmt::class::note_is(&mut clauses.written, &parent, source);
+                let (after, repr) = crate::parser::stmt::class::repr_name(r2)?;
+                clauses.repr = repr.or(clauses.repr);
+                r = after;
+                continue;
             } else if parent.starts_with(|c: char| c.is_ascii_lowercase())
                 && let Some((after, arg, source)) = parse_trait_argument(r2)
             {
@@ -337,6 +347,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
         is_rw: mut class_is_rw,
         mut custom_traits,
         written,
+        repr,
     } = clauses;
     // As in the statement form, Grammar is the parent unless an `is` clause
     // names one; a `does` role is not an `is` parent. The composed roles
@@ -392,7 +403,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
             is_lexical: false,
             hidden_parents,
             does_parents: does_roles,
-            repr: None,
+            repr,
             body,
             language_version: crate::parser::current_language_version(),
             custom_traits,

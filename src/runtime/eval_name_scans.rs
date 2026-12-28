@@ -761,12 +761,19 @@ impl Interpreter {
         declared.extend(self.module.eval_unit_hook_terms(stmts));
         let mut computed = ComputedEnum::default();
         walk_stmts(&mut computed, stmts);
-        let undeclared = match computed.body {
+        let mut undeclared = match computed.body {
             Some(body) => {
                 self.undeclared_names(&[Stmt::Expr(body.clone())], &declared, false, true)
             }
             None => self.undeclared_names(stmts, &declared, false, true),
         };
+        // The types the code of the call declares: a caller's own one of the
+        // same name may be bound while it runs.
+        let scopes = self.eval_scope_names();
+        undeclared.retain(|(name, _)| {
+            let mut packages = scopes.iter().flat_map(|scope| &scope.packages);
+            !packages.any(|package| package.name == *name)
+        });
         // A bareword term is a routine call to rakudo, so it is reported in one
         // "Undeclared routine(s):" list with the snippet's undeclared calls,
         // sorted by name (#20060).
