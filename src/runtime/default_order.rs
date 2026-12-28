@@ -9,11 +9,18 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
     /// Whether `value` is, or holds in a pair or a list, an object that only
-    /// `cmp_value` can order.
+    /// `cmp_value` can order. A value nested deeper than the bound, which may
+    /// contain itself, is taken to hold one: `cmp_value` guards the stack.
     // Cost: O(n), n = nested values, with one memoized method probe an object.
     pub(crate) fn needs_dispatched_order(&mut self, value: &Value) -> bool {
-        if !may_hold_object(value) {
-            return false;
+        may_hold_object(value) && self.holds_dispatched_order(value, 32)
+    }
+
+    /// [`Self::needs_dispatched_order`] down to `depth` levels.
+    // Cost: as there.
+    fn holds_dispatched_order(&mut self, value: &Value, depth: u8) -> bool {
+        if depth == 0 {
+            return true;
         }
         let value = value.deref_container();
         let value = value.descalarize();
@@ -25,13 +32,13 @@ impl Interpreter {
                         .any(|name| self.has_user_method(class_name.as_str(), name))
                         && self.is_real_role_object(value)
             }
-            ValueView::Pair(_, held) => self.needs_dispatched_order(held),
+            ValueView::Pair(_, held) => self.holds_dispatched_order(held, depth - 1),
             ValueView::ValuePair(key, held) => {
-                self.needs_dispatched_order(key) || self.needs_dispatched_order(held)
+                self.holds_dispatched_order(key, depth - 1) || self.holds_dispatched_order(held, depth - 1)
             }
             _ => value
                 .as_list_items()
-                .is_some_and(|items| items.iter().any(|item| self.needs_dispatched_order(item))),
+                .is_some_and(|items| items.iter().any(|item| self.holds_dispatched_order(item, depth - 1))),
         }
     }
 
