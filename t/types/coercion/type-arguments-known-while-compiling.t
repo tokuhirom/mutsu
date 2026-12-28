@@ -3,7 +3,7 @@ use Test;
 # The arguments of a declaration's type are read while it is compiled: literals,
 # types and lists of them have a value, anything to compute is refused.
 
-plan 32;
+plan 35;
 
 role P[$a] { method a { $a } }
 
@@ -50,6 +50,9 @@ refused 'my P[{a => 1}] $v', 'a hash';
 refused 'my P[()] $v', 'an empty list';
 refused 'my P[(a => 1)] $v', 'a pair in parentheses';
 refused 'my P[*] $v', 'a Whatever';
+refused 'my P[now] $v', 'a term that runs';
+refused 'my P[1i] $v', 'a complex number';
+refused 'my P[(1, 2i)] $v', 'a complex number in a list';
 refused 'my P[(1, 1 + 2)] $v', 'an element of a list';
 refused 'our P[1 + 2] $v', 'of an our variable';
 refused 'my (Int $u, P[1 + 2] $v)', 'of a variable in a list';

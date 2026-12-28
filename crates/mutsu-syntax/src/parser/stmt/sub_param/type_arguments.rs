@@ -48,9 +48,11 @@ fn is_computed(argument: &Expr) -> bool {
         | Expr::MethodCall { .. }
         | Expr::PositionalPair(_)
         | Expr::Whatever
+        | Expr::StringInterpolation(_)
         | Expr::BracketArray(..)
         | Expr::Hash(..) => true,
-        Expr::Literal(value) => is_negative(value),
+        Expr::Call { name, .. } => matches!(name.as_str(), "now" | "time" | "rand"),
+        Expr::Literal(value) => is_negative(value) || matches!(value.view(), LitView::Complex(..)),
         Expr::Grouped(inner) => is_computed(inner),
         Expr::Spelled(spelled) => is_computed(&spelled.expr),
         Expr::ArrayLiteral(elements) => elements.is_empty() || elements.iter().any(is_computed),
