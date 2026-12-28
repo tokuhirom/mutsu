@@ -101,6 +101,9 @@ impl Interpreter {
         if !value.with_deref(Value::is_package_value) {
             return None;
         }
+        if let Some(name) = super::scalar_container_name::operand_name(value) {
+            return Some(name);
+        }
         if let Some(name) = super::scalar_container_name::declared_name(value) {
             return Some(name.resolve());
         }

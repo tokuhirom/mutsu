@@ -3,7 +3,7 @@ use Test;
 # The name a "Use of uninitialized value" warning gives an element, and the
 # warnings and `Str` methods of undefined elements in a stringified collection
 # (#23062). Every expectation is Rakudo 2026.11's.
-plan 73;
+plan 90;
 
 sub warned(&code) {
     my @seen;
@@ -87,6 +87,30 @@ my $u = Int;
     my @holes;
     @holes[1] = 1;
     names { @holes[*-2] + 1 }, '@holes[0]', 'a hole counted from the end';
+    names { for @holes { .Str } }, '@holes[0]', 'for names the hole';
+    names { @holes.map({ .Str }).sink }, '@holes[0]', 'map names the hole';
+    names { @holes.map(* + 1).sink }, '@holes[0]', 'a WhateverCode names the hole';
+    names { @holes.reduce(* + *) }, '@holes[0]', 'reduce names a missing initial operand';
+    names { reduce * + *, @holes }, '@holes[0]', 'routine reduce keeps the source';
+    my @owners;
+    for @holes { @owners.push(.VAR.name) }
+    is @owners.join('|'), '@holes[0]|@holes', 'for restores the array descriptor';
+    names { for @holes { for 1 { .Str }; .Str } }, '@holes[0]', 'nested for restores the hole';
+    my @later = 1, 2;
+    @later[3] = 4;
+    names { @later.reduce(* + *) }, '@later[2]', 'reduce names a missing later operand';
+    names { @later.reduce(&[+]) }, '@later[2]', 'an infix routine sees the same hole';
+    my @present = Any, 1;
+    names { @present.reduce(* + *) }, '@present', 'a present type object has the array name';
+    names { @holes.grep({ .Str }).sink }, '@holes[0]', 'grep names the hole';
+    names { @holes.first({ .Str }).sink }, '@holes[0]', 'first names the hole';
+    nok @holes[0]:exists, 'reading the hole leaves it absent';
+    my @s = 1 xx 18;
+    @s[19] = Any;
+    names { @s.first({ .Str; False }) }, '@s[18]|@s', 'first keeps the chunk offset';
+    names { @s.first({ .Str; False }, :end) }, '@s|@s[18]', 'first scans backwards';
+    names { @s.map({ .Str }).sink }, '@s[18]|@s', 'map restores the owner for a present Any';
+    names { @s.grep({ .Str }).sink }, '@s[18]|@s', 'grep restores the owner for a present Any';
     names { @holes>>.Str }, '@holes[0]', 'hyper Str names the missing slot';
     names { @holes>>.Numeric }, '@holes[0]', 'hyper Numeric names the missing slot';
     names { ($v, 1)>>.Str }, '$v', 'hyper Str sees a scalar in a list';

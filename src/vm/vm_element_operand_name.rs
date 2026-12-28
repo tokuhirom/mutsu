@@ -6,7 +6,93 @@ use super::vm_comparison_ops::{cmp_values, is_neg_inf, is_pos_inf, is_range_valu
 use super::*;
 use mutsu_core::operand_path::{self, OperandKey, OperandStep};
 
+/// A loop uses the array's descriptor throughout a run of present elements.
+/// A hole temporarily substitutes its indexed name until the next iteration.
+#[derive(Default)]
+pub(crate) struct ArrayTopic {
+    saved: Option<Option<std::sync::Arc<str>>>,
+}
+
+impl ArrayTopic {
+    // Cost: O(1), plus the length of a missing element's name.
+    #[inline]
+    pub(crate) fn bind(
+        &mut self,
+        vm: &mut Interpreter,
+        source: Option<(&Value, usize)>,
+        item: &Value,
+    ) {
+        if let Some(saved) = self.saved.take() {
+            vm.topic_state.topic_owner = saved;
+        }
+        if let Some((array, at)) = source
+            && (item.is_package_value()
+                || item.is_container_ref() && item.with_deref(Value::is_package_value))
+        {
+            self.bind_undefined(vm, array, at);
+        }
+    }
+
+    // Cost: O(n), n = length of the name.
+    fn bind_undefined(&mut self, vm: &mut Interpreter, array: &Value, at: usize) {
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        if let ValueView::Array(items, kind) = array.view()
+            && kind.is_real_array()
+            && let Some(name) = hole_name(&items, at)
+        {
+            self.saved = Some(vm.topic_state.topic_owner.replace(name.into()));
+        }
+    }
+}
+
+// Cost: O(n), n = length of the name.
+fn hole_name(items: &crate::value::ArrayData, index: usize) -> Option<String> {
+    items.hole_at(index).then(|| {
+        let base = items.descriptor_name.as_deref().unwrap_or("element");
+        format!("{base}[{index}]")
+    })
+}
+
 impl Interpreter {
+    /// Carry array descriptors only for reductions that can coerce their
+    /// operands directly. A user-defined operator receives its usual values.
+    // Cost: O(1) plus the operator lookup.
+    pub(crate) fn reduction_source<'a>(
+        &self,
+        callable: &Value,
+        list: &'a Value,
+    ) -> Option<&'a Value> {
+        if !matches!(list.view(), ValueView::Array(_, kind) if kind.is_real_array() && !kind.is_itemized() && !kind.is_shaped())
+        {
+            return None;
+        }
+        let numeric = matches!(callable.view(), ValueView::Routine {name, ..}
+            if name.as_str().strip_prefix("infix:<").and_then(|s| s.strip_suffix('>'))
+                .is_some_and(super::vm_undefined_operands::numifies_operands)
+                && !self.user_infix_override(name.as_str()));
+        (numeric || Self::is_whatever_code_value(callable)).then_some(list)
+    }
+
+    /// Keep only the current arguments alive, leaving the array's holes intact.
+    // Cost: O(1) plus the length of an undefined operand's name.
+    pub(crate) fn named_reduction_item(source: Option<&Value>, value: &Value, idx: usize) -> Value {
+        if let Some(array) = source
+            && value.with_deref(Value::is_package_value)
+        {
+            let name = {
+                let _guard =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+                list_element_name(array, value, idx)
+            };
+            if let Some(name) = name {
+                let cell =
+                    crate::value::ContainerCell::named_operand(value.deref_container(), name);
+                return Value::container_ref(crate::gc::Gc::new(cell));
+            }
+        }
+        value.clone()
+    }
+
     /// Keep the source cells of a default-order comparison for warnings.
     // Cost: as FETCH and cmp.
     pub(crate) fn cmp_sort_elements(
@@ -81,14 +167,17 @@ impl Interpreter {
         }
         for (&param, arg) in params.iter().zip(args) {
             if let ValueView::ContainerRef(source) = arg.view()
-                && let Some(name) = source.descriptor_name()
                 && let Some(value) = self.env().get_sym_in_frame(param)
                 && value.is_package_value()
             {
-                let cell = crate::value::ContainerCell::new_readonly(value.clone());
-                cell.name_once(name);
-                self.env_mut()
-                    .insert_sym(param, Value::container_ref(crate::gc::Gc::new(cell)));
+                if source.operand_name().is_some() {
+                    self.env_mut().insert_sym(param, arg.clone());
+                } else if let Some(name) = source.descriptor_name() {
+                    let cell = crate::value::ContainerCell::new_readonly(value.clone());
+                    cell.name_once(name);
+                    self.env_mut()
+                        .insert_sym(param, Value::container_ref(crate::gc::Gc::new(cell)));
+                }
             }
         }
     }
@@ -323,11 +412,7 @@ pub(crate) fn list_element_name(source: &Value, element: &Value, index: usize) -
     match source.view() {
         ValueView::Array(items, kind) if kind.is_real_array() => {
             let base = items.descriptor_name.as_deref().unwrap_or("element");
-            Some(if items.hole_at(index) {
-                format!("{base}[{index}]")
-            } else {
-                base.to_string()
-            })
+            Some(hole_name(&items, index).unwrap_or_else(|| base.to_string()))
         }
         ValueView::Hash(map) => map.descriptor_name.as_deref().map(str::to_string),
         _ => match element.view() {

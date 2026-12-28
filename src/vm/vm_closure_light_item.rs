@@ -351,10 +351,11 @@ impl Interpreter {
         };
         // A destructured element is taken apart, whatever container holds it.
         let taken_apart = block.data.param_name_syms().light_parts_params.is_some();
-        let out = if items
-            .iter()
-            .any(|v| v.is_container_ref() || !taken_apart && v.needs_element_itemization())
-        {
+        let out = if items.iter().any(|v| {
+            v.is_container_ref()
+                || block.cc.is_whatever_code && v.is_package_value()
+                || !taken_apart && v.needs_element_itemization()
+        }) {
             None
         } else {
             self.try_call_closure_light(&block.data, &block.cc, items, &block.fns, true)

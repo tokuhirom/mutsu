@@ -1454,6 +1454,20 @@ impl ContainerCell {
         cell_meta::name_of(self.meta.bits())
     }
 
+    /// A read-only argument with a computed diagnostic name. Interning
+    /// every possible subscript would retain them for the process lifetime.
+    // Cost: O(1).
+    pub fn named_operand(value: Value, name: String) -> Self {
+        let cell = Self::new_readonly(value);
+        let _ = cell.meta.extras_or_init().operand_name.set(name);
+        cell
+    }
+
+    // Cost: O(1).
+    pub fn operand_name(&self) -> Option<&str> {
+        self.meta.extras()?.operand_name.get().map(String::as_str)
+    }
+
     /// A cell holding a bare value bound into an element (see `readonly`).
     pub fn new_readonly(value: Value) -> Self {
         READONLY_CELL_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);

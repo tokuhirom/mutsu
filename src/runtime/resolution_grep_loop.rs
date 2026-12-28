@@ -191,7 +191,7 @@ impl Interpreter {
         slot: &mut MapGrepPlanSlot,
     ) -> Result<GrepOutcome, RuntimeError> {
         let mut out = PullOut::default();
-        let (items, matched) = self.eval_grep_loop(func, list_items, None, slot, &mut out)?;
+        let (items, matched) = self.eval_grep_loop(func, list_items, None, slot, &mut out, None)?;
         Ok((Value::array(out.produced), items, matched))
     }
 
@@ -209,7 +209,7 @@ impl Interpreter {
         slot: &mut MapGrepPlanSlot,
         out: &mut PullOut,
     ) -> Result<(Vec<Value>, Option<Vec<usize>>), RuntimeError> {
-        self.eval_grep_loop(func, list_items, None, slot, out)
+        self.eval_grep_loop(func, list_items, None, slot, out, None)
     }
 
     /// [`Self::eval_grep_over_items_into`] over the source elements `feed`
@@ -226,7 +226,7 @@ impl Interpreter {
         slot: &mut MapGrepPlanSlot,
         out: &mut PullOut,
     ) -> Result<(Vec<Value>, Option<Vec<usize>>), RuntimeError> {
-        self.eval_grep_loop(func, Vec::new(), Some(feed), slot, out)
+        self.eval_grep_loop(func, Vec::new(), Some(feed), slot, out, None)
     }
 
     /// The grep loop: over `list_items`, or — with `feed` — over the elements
@@ -234,13 +234,14 @@ impl Interpreter {
     /// matches go into `out.produced` and the elements taken are counted in
     /// `out.consumed`, both as the loop goes (#12401).
     // Cost: see the callers.
-    fn eval_grep_loop(
+    pub(super) fn eval_grep_loop(
         &mut self,
         func: Option<Value>,
         mut list_items: Vec<Value>,
         mut feed: Option<LoopFeed<'_>>,
         slot: &mut MapGrepPlanSlot,
         out: &mut PullOut,
+        elements: Option<(&Value, usize)>,
     ) -> Result<(Vec<Value>, Option<Vec<usize>>), RuntimeError> {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
@@ -521,6 +522,7 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 vm.topic_state.topic_owner = slot.topic_owner.clone();
+                let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
                 slot.take_first_phaser(has_first);
                 // A closed integer predicate runs natively for a plain `Int`
                 // element (`vm_map_kernel`); anything else runs the body.
@@ -563,6 +565,7 @@ impl Interpreter {
                     // The topic element, and (arity > 1 only) the whole chunk: an
                     // arity-1 callback takes no per-element `Vec` (#19323).
                     let first = list_items[i].clone();
+                    array_topic.bind(vm, elements.map(|(a, start)| (a, start + i)), &first);
                     let chunk: Vec<Value> = if arity == 1 {
                         Vec::new()
                     } else {
