@@ -56,8 +56,7 @@ impl Interpreter {
         method: &KeyMethod,
         value: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        self.try_plain_accessor_value(value, method.name)
+        self.plain_accessor_value(value, method.name)
             .or_else(|| self.trir_scalar_row_lane(&method.row, 1, 0, value, method.name))
-            .or_else(|| self.pair_accessor_by_value(value, method.name))
     }
 }
