@@ -21,11 +21,8 @@ impl Interpreter {
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         // A `Map`'s `.values` Seq holds the values, not containers, so a
         // matcher that assigns its topic dies as on an immutable List (#19839).
-        let source = crate::runtime::resolution_map_grep::FirstSource {
-            bare_values: holds_bare_items(target),
-            one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
-            owner: crate::vm::vm_map_grep_pull::array_topic_owner(target),
-        };
+        let bare_values = holds_bare_items(target);
+        let one_value = crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize());
         // A matcher that assigns the array wholesale leaves the scan on the
         // elements it held (#23222).
         let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(target.clone()));
@@ -33,7 +30,12 @@ impl Interpreter {
             crate::vm::LightFirst::Done(found) => return Ok(found),
             crate::vm::LightFirst::From(position) => position,
         };
-        self.find_first_match_chunked_from(target, &live, from, from_end, |interp, items, from_end| {
+        self.find_first_match_chunked_from(target, &live, from, from_end, |interp, items, from_end, elements| {
+            let source = crate::runtime::resolution_map_grep::FirstSource {
+                bare_values,
+                one_value,
+                elements: Some(elements),
+            };
             interp.find_first_match_over_items_in(func.clone(), items, from_end, &source)
         })
     }
@@ -49,7 +51,7 @@ impl Interpreter {
         live: &crate::vm::LiveItems,
         from: Option<usize>,
         from_end: bool,
-        mut scan: impl FnMut(&mut Self, &[Value], bool) -> Result<Option<(usize, Value)>, RuntimeError>,
+        mut scan: impl FnMut(&mut Self, &[Value], bool, (&Value, usize)) -> Result<Option<(usize, Value)>, RuntimeError>,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         let as_cells = Self::promotable_array_len(target).is_some();
         let current_len = |t: &Value| {
@@ -79,7 +81,7 @@ impl Interpreter {
                 let target = &live.array_or(target);
                 let lo = hi.saturating_sub(chunk);
                 let items = fetch(target, lo, hi);
-                if let Some((i, v)) = scan(self, &items, true)? {
+                if let Some((i, v)) = scan(self, &items, true, (target, lo))? {
                     return Ok(Some((lo + i, v)));
                 }
                 hi = lo.min(current_len(&live.array_or(target)));
@@ -95,7 +97,7 @@ impl Interpreter {
                 }
                 let hi = lo.saturating_add(chunk).min(len);
                 let items = fetch(target, lo, hi);
-                if let Some((i, v)) = scan(self, &items, false)? {
+                if let Some((i, v)) = scan(self, &items, false, (target, lo))? {
                     return Ok(Some((lo + i, v)));
                 }
                 lo = hi;

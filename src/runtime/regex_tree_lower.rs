@@ -48,19 +48,9 @@ impl RegexTreeLowerExt for RegexTree {
             ratchet: bool,
         ) -> crate::regex_syntax::types::RegexToken {
             crate::regex_syntax::types::RegexToken {
-                atom,
                 quant,
-                named_capture: None,
-                secondary_named_capture: None,
-                hash_capture: None,
-                force_list_capture: false,
                 ratchet,
-                frugal: false,
-                separator: None,
-                from_runtime_interpolation: false,
-                subrule_call_capture: false,
-                sym_literal_capture: false,
-                keeps_backtracking: false,
+                ..crate::regex_syntax::types::RegexToken::new(atom)
             }
         }
 
@@ -69,16 +59,7 @@ impl RegexTreeLowerExt for RegexTree {
             ignore_case: bool,
             ignore_mark: bool,
         ) -> crate::regex_syntax::types::RegexPattern {
-            crate::regex_syntax::types::RegexPattern::from_syntax(
-                crate::regex_syntax::types::RegexPatternSyntax {
-                    tokens,
-                    anchor_start: false,
-                    anchor_end: false,
-                    ignore_case,
-                    ignore_mark,
-                    exact_mark: false,
-                },
-            )
+            crate::regex_syntax::types::RegexPattern::of_tokens(tokens, ignore_case, ignore_mark)
         }
 
         /// A combining mark (or a `\r`, which joins a following `\n`) means the

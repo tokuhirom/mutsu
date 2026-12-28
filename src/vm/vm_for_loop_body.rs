@@ -903,6 +903,7 @@ impl Interpreter {
         // read.
         let mut writes_back_loop_var;
         // The iteration's item, kept for the source variables' writeback.
+        let mut array_topic = super::vm_element_operand_name::ArrayTopic::default();
         let mut source_item: Option<Value> = None;
         let mut loop_items = match (live, stream) {
             (Some(array), _) => ForItemIter::Live {
@@ -1380,6 +1381,11 @@ impl Interpreter {
                 // Only set $_ when no named parameter is given (for @list { ... })
                 // When -> $k is used, $_ should remain from the enclosing scope
                 if param_name.is_none() {
+                    let array = match &loop_items {
+                        ForItemIter::Live { array, .. } => Some(array),
+                        _ => element_alias.indexed_array(),
+                    };
+                    array_topic.bind(self, array.map(|a| (a, idx)), &item);
                     self.set_loop_topic(topic_local, chunk_mode, item.clone());
                 }
                 // A plain `$`-sigiled loop parameter is an item binding: the bound

@@ -1,6 +1,6 @@
 # ADR-15519: Support the core Awaitable::Handle protocol
 
-- **Status**: Accepted (maintainer decision 2026-11-08: the undocumented-protocol exception is granted for this role only)
+- **Status**: Accepted (maintainer decision 2026-11-08: the undocumented-protocol exception is granted for this role only); amended 2026-12-28 (§6, `$*AWAITER` and `Awaiter`)
 - **Date**: 2026-11-01
 - **Issue**: [#15519](https://github.com/tokuhirom/mutsu/issues/15519)
 - **Related**: `AGENTS.md`'s core-routine documentation rule; the existing native Promise/Channel await paths.
@@ -122,3 +122,31 @@ Risk accepted: the protocol is an implementation detail that rakudo could change
 language-level deprecation. Mitigation: the implementation keeps the contract measured in §2, and
 the real-distribution load (Async::Workers) stays the acceptance test, so a rakudo change shows up
 in the ecosystem sweep as a baseline difference.
+
+## 6. Amendment 1 (2026-12-28): `$*AWAITER` and the `Awaiter` role
+
+Maintainer decision 2026-12-28: the undocumented-protocol exception also covers the dynamic
+variable `$*AWAITER`, the `Awaiter` role with its two required methods `await` and `await-all`, and
+the two built-in awaiters `Awaiter::Blocking` and `ThreadPoolScheduler::ThreadPoolAwaiter`. The
+implementation is [#25265](https://github.com/tokuhirom/mutsu/pull/25265). It remains an exception
+for these names, not an admission rule for undocumented functions.
+
+Why:
+
+- It is the other half of the protocol of §2: Rakudo's `await` hands its argument to
+  `$*AWAITER.await`, and the awaiter asks the `Awaitable` for its handle. A program that runs its
+  tasks on one thread with a scheduler of its own can only wait through an awaiter of its own; a
+  blocking `await` there never returns.
+- Rakudo 2026.12 still ships and uses it, in `src/core.d/await.rakumod`. Like the handle, it has no
+  entry in `raku-doc`.
+
+What was weighed against it:
+
+- No published module was found to bind `$*AWAITER` (a GitHub code search on 2026-12-28), so the
+  gain is compatibility, not a distribution that starts to work.
+- A program that binds no awaiter pays one probe of the dynamic scope for each `await`: 1 to 2 %
+  more instructions for a plain `await` on a debug build. `await` keeps waiting natively for the
+  built-in awaiters, so the parking of ADR-17790 is unchanged.
+
+Known differences, open for later work: `react` does not ask a bound awaiter, and
+`PROCESS::<$AWAITER>` reads as `Any` where the program has not set it.

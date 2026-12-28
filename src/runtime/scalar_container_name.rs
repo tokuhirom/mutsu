@@ -6,6 +6,14 @@ use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
+// Cost: O(n), n = length of the computed name.
+pub(crate) fn operand_name(value: &Value) -> Option<String> {
+    if let ValueView::ContainerRef(cell) = value.view() {
+        return cell.operand_name().map(str::to_owned);
+    }
+    None
+}
+
 /// The declared name of the container `v` holds, the aliased (inner)
 /// container winning over a `:=` binding cell that wraps it.
 // Cost: O(d), d = depth of nested binding cells.
@@ -46,6 +54,9 @@ impl Interpreter {
             {
                 return Some(format!("${source}"));
             }
+        }
+        if let Some(name) = operand_name(target).or_else(|| self.env.get(target_var).and_then(operand_name)) {
+            return Some(name);
         }
         declared_name(target)
             .or_else(|| self.env.get(target_var).and_then(declared_name))

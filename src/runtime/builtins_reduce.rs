@@ -164,12 +164,13 @@ impl Interpreter {
             {
                 items.push(arg.clone());
             } else {
-                items.extend(self.reduced_items(&callable, arg));
+                let items = self.reduced_items(&callable, arg);
+                return self.reduce_list(callable, items, Some(arg));
             }
         } else {
             items.extend(args.iter().skip(1).cloned());
         }
-        self.reduce_list(callable, items)
+        self.reduce_list(callable, items, None)
     }
 
     /// The items of `list` for the reducer `callable`: the elements' containers
@@ -209,12 +210,13 @@ impl Interpreter {
         &mut self,
         callable: Value,
         items: Vec<Value>,
+        source: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         if items.len() < 2 && self.reducer_is_user_code(&callable) {
             let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
             return self.reduce_call_step(&callable, items);
         }
-        self.reduce_items(callable, items)
+        self.reduce_items(callable, items, source)
     }
 
     /// Whether `callable` is code the program wrote, not a built-in routine.
@@ -245,6 +247,7 @@ impl Interpreter {
         &mut self,
         callable: Value,
         items: Vec<Value>,
+        source: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -343,15 +346,17 @@ impl Interpreter {
         let step = arity.saturating_sub(1).max(1);
         let assoc = self.callable_reduce_assoc(&callable);
         let is_thunky = is_thunky_reduce_op(&callable);
+        let array = source.and_then(|list| self.reduction_source(&callable, list));
+        let operand = |i: usize| Self::named_reduction_item(array, &items[i], i);
 
         match assoc {
             OpAssoc::Right => {
-                let mut acc = items.last().cloned().unwrap();
+                let mut acc = operand(items.len() - 1);
                 let mut right_edge = items.len().saturating_sub(1);
                 let mut out = Ok(());
                 while right_edge >= step {
                     let start = right_edge - step;
-                    let mut call_args = items[start..right_edge].to_vec();
+                    let mut call_args: Vec<_> = (start..right_edge).map(operand).collect();
                     call_args.push(acc.clone());
                     right_edge = start;
                     // `last` inside the reduce block stops and keeps the current
@@ -385,7 +390,7 @@ impl Interpreter {
                 for i in 0..items.len() - 1 {
                     let v = self.reduce_call_step(
                         &callable,
-                        vec![items[i].clone(), items[i + 1].clone()],
+                        vec![operand(i), operand(i + 1)],
                     )?;
                     if !v.truthy() {
                         result = false;
@@ -414,7 +419,7 @@ impl Interpreter {
                 {
                     return Ok(product);
                 }
-                let mut acc = items[0].clone();
+                let mut acc = operand(0);
                 let mut idx = 1usize;
                 let mut out = Ok(());
                 if builtin_concat {
@@ -432,7 +437,7 @@ impl Interpreter {
                 }
                 while idx + step <= items.len() {
                     let mut call_args = vec![acc.clone()];
-                    call_args.extend(items[idx..idx + step].iter().cloned());
+                    call_args.extend((idx..idx + step).map(operand));
                     idx += step;
                     // `last` inside the reduce block stops and keeps the current
                     // accumulator; `next` skips this step, also keeping the accumulator.
