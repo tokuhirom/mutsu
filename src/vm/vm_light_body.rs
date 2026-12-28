@@ -66,8 +66,7 @@ impl Interpreter {
             let step = if ip == 0
                 && !is_task_root
                 && !spec_resumed
-                && let Some(r) =
-                    crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
+                && let Some(r) = crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
             {
                 ip = cf.code.ops.len();
                 r
@@ -126,7 +125,7 @@ impl Interpreter {
                         }
                     }
                     explicit_origin = e.return_origin();
-                    let ret_val = e.return_value.unwrap();
+                    let ret_val = e.return_value.unwrap_or(Value::NIL);
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
                     self.stack.push(ret_val.clone());
