@@ -670,10 +670,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // key regardless of whether it would otherwise be a declarator keyword.
     // e.g., `(my => 1)`, `(sub => 1)`, `(class => 1)` are all valid pairs.
     {
-        let after_ws = rest.trim_start();
-        if after_ws.starts_with_fat_arrow() {
+        if rest.quotes_word_before() {
             let (r, _) = ws(rest)?;
-            let (r2, _) = ws(r.after_fat_arrow().unwrap_or(r))?;
+            let after = r.after_fat_arrow().unwrap_or(r);
+            crate::parser::fat_arrow::require_value(rest)?;
+            let (r2, _) = ws(after)?;
             let value_start = r2;
             let (r2, mut value) = quoted_pair_value(r2)?;
             // Wrap WhateverCode in the pair value (e.g. `foo => |*` should have
@@ -780,6 +781,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     }
 
     // Handle special expression keywords before qualified name resolution
+    if let Some(call) = super::lone_keyword::as_operand(&name, input, rest) {
+        return Ok(call);
+    }
     match name.as_str() {
         "infix" | "prefix" | "postfix" | "circumfix" | "postcircumfix" | "trait_mod" => {
             // `infix:(...)` adverbs the operator declarator with a signature
@@ -1886,7 +1890,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return parse_require_expr(input, rest);
         }
         "last" if !crate::parser::stmt::simple::is_user_declared_sub("last") => {
-            if rest.trim_start().starts_with_fat_arrow() {
+            if rest.quotes_word_before() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("last", rest)? {
@@ -1904,7 +1908,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "next" if !crate::parser::stmt::simple::is_user_declared_sub("next") => {
-            if rest.trim_start().starts_with_fat_arrow() {
+            if rest.quotes_word_before() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("next", rest)? {
@@ -1922,7 +1926,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "redo" if !crate::parser::stmt::simple::is_user_declared_sub("redo") => {
-            if rest.trim_start().starts_with_fat_arrow() {
+            if rest.quotes_word_before() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("redo", rest)? {
@@ -1962,7 +1966,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `FOO(...)`, `FOO::Bar` and `FOO => ...` are not label references.
     if !rest.starts_with('(')
         && !rest.starts_with("::")
-        && !rest.trim_start().starts_with_fat_arrow()
+        && !rest.quotes_word_before()
         && let Some(label) = crate::parser::stmt::simple::declared_loop_label_value(&name)
     {
         return Ok((
@@ -2383,7 +2387,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             "X::Comp: Unspace is not allowed in the middle of an identifier".to_string(),
         ));
     }
-    if let Some(r2) = r.after_fat_arrow().filter(|_| !name.contains("::")) {
+    if rest.quotes_word_before()
+        && !name.contains("::")
+        && let Some(r2) = r.after_fat_arrow()
+    {
+        crate::parser::fat_arrow::require_value(rest)?;
         let (r2, _) = ws(r2)?;
         // Use quoted_pair_value for right-associative chaining:
         // a => b => c parses as a => (b => c)

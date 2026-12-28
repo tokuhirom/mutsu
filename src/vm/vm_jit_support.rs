@@ -259,6 +259,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DecontListElems
             | OpCode::Index { .. }
             | OpCode::TypeNameSubscript { .. }
+            | OpCode::IsShapedArray
             | OpCode::IndexVarRef { .. }
             | OpCode::IndexInvocantRef { .. }
             | OpCode::IndexArgRef(..)

@@ -179,8 +179,7 @@ fn keyword_declaration(
             let (declarator, _) = ws(after_second_type)?;
             if keyword("sub", declarator).is_some() || keyword("multi", declarator).is_some() {
                 return Err(PError::raw(
-                    "FATAL:X::Comp::NYI: Multiple prefix constraints not yet implemented. Sorry."
-                        .to_string(),
+                    super::MULTIPLE_CONSTRAINTS.to_string(),
                     Some(after_second_type.len()),
                 ));
             }

@@ -11,6 +11,30 @@ pub(in crate::parser) enum Gobbler {
     Expression,
     /// A routine called without parentheses: `if say { }`.
     Function(String),
+    /// A name declared nowhere, which rakudo takes for a routine: `if foo { }`.
+    Undeclared(String),
+}
+
+/// Whether an undeclared `name` may stand for a class that is not there:
+/// `Foo`, `foo::bar`.
+// Cost: O(n), n = length of the name.
+fn may_name_type(name: &str) -> bool {
+    name.starts_with(char::is_uppercase) || crate::qualified::is_qualified_str(name)
+}
+
+/// The block of a statement whose header ends in a subscript, `if foo{ }`.
+const SUBSCRIPT_BLOCK: &str =
+    "Missing block (whitespace needed before curlies taken as a hash subscript?)";
+
+/// The `X::Syntax::Missing` of a block with its `message`.
+// Cost: O(n), n = length of `message`.
+fn missing_block(message: &str) -> PError {
+    let attrs = [
+        ("what", ErrAttr::str("block".to_string())),
+        ("message", ErrAttr::str(message.to_string())),
+    ];
+    let exception = CompileError::make_exception("X::Syntax::Missing", &attrs);
+    PError::fatal_with_exception(message.to_string(), Box::new(exception))
 }
 
 /// Require that the block of a control statement follows `header`, the
@@ -30,6 +54,11 @@ pub(super) fn require_block(input: &str, header: &Expr, rest: &str) -> Result<()
         Some(_) => &input[input[..input.len() - rest.len()].trim_end().len()..],
         None => next,
     };
+    // `if foo{ }`
+    let subscript = input[..input.len() - next.len()].ends_with('}');
+    if gobbler.is_none() && subscript {
+        return Err(missing_block(SUBSCRIPT_BLOCK).or_at(next));
+    }
     Err(missing_block_error(gobbler, at))
 }
 
@@ -88,25 +117,36 @@ pub(in crate::parser) fn missing_block_error(gobbler: Option<Gobbler>, rest: &st
             Box::new(missing("Missing block")),
         ),
         Some(gobbler) => {
+            let hint = match &gobbler {
+                Gobbler::Undeclared(name) if may_name_type(name) => {
+                    " (or perhaps it's a class that's not declared or available in this scope?)"
+                }
+                _ => "",
+            };
             let (needs, claimed, what) = match gobbler {
                 Gobbler::Expression => (
                     "Expression needs parens to avoid gobbling block".to_string(),
                     "Missing block (apparently claimed by expression)".to_string(),
                     None,
                 ),
-                Gobbler::Function(name) => (
-                    format!("Function '{name}' needs parens to avoid gobbling block"),
+                Gobbler::Function(name) | Gobbler::Undeclared(name) => (
+                    format!("Function '{name}' needs parens to avoid gobbling block{hint}"),
                     format!("Missing block (apparently claimed by '{name}')"),
                     Some(name),
                 ),
             };
+            // The block is missed where the statement would go on, or right
+            // behind what took it when another word follows.
+            let next = ws(rest).map_or(rest, |(next, _)| next);
+            let ends = next.is_empty() || next.starts_with('}');
+            let missed = if ends { next.len() } else { rest.len() };
             let mut attrs = vec![("message", ErrAttr::str(needs.clone()))];
             attrs.extend(what.map(|name| ("what", ErrAttr::str(name))));
             let sorrow = CompileError::make_exception("X::Syntax::BlockGobbled", &attrs);
             let message = format!("{needs}\n{claimed}");
             let group = CompileError::make_comp_group(
                 message.clone(),
-                Some(missing(&claimed).ahead_of_end(rest.len())),
+                Some(missing(&claimed).ahead_of_end(missed)),
                 vec![sorrow.ahead_of_end(rest.len())],
                 vec![],
             );

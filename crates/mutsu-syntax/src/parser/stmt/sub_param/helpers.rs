@@ -66,6 +66,15 @@ pub fn after_default_error(kind: &str, modifier: &str, default: &str) -> PError 
 // Cost: O(n), n = length of the expression.
 pub fn parse_param_default_expr(input: &str) -> PResult<'_, Expr> {
     let _guard = ParamDefaultGuard::enter();
+    // `sub f($a = ) { }`: rakudo stops in front of the `=`.
+    if input.is_empty() || input.starts_with([')', ';', ']']) {
+        let mut error = PError::malformed("parameter", input);
+        error.remaining_len = Some(input.len() + crate::parser::primary::gap_before(input) + 1);
+        return Err(error);
+    }
+    if let Some(refused) = crate::parser::dangling_prefix::error_at(input, 0) {
+        return Err(refused);
+    }
     match crate::parser::expr::tighter_than_assignment(input) {
         // The expression's own compile error says what is wrong with it.
         Err(error) if !error.is_fatal() => {

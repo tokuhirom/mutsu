@@ -167,8 +167,23 @@ impl Compiler {
             split(self, &scalar);
         } else if self.compile_accessor_assign_container(arg) {
             // Its container is what the callee binds.
-        } else if let Some(element) = self.run_element_assign(arg) {
-            split(self, &element);
+        } else if let Some(element) = self.stored_element(arg) {
+            if let Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } = element
+            {
+                self.compile_expr(&cond);
+                let ordinary_element = self.code.emit(OpCode::JumpIfFalse(0));
+                self.compile_expr(&then_expr);
+                let end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(ordinary_element);
+                split(self, &else_expr);
+                self.code.patch_jump(end);
+            } else {
+                split(self, &element);
+            }
         } else {
             self.compile_expr(arg);
         }

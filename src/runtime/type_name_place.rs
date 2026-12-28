@@ -297,7 +297,12 @@ pub(crate) fn infix_behind_undeclared(
         .iter()
         .filter_map(|&at| Some((at, crate::parser::error_behind_unknown_name(source, at)?)));
     if let Some((_, failure)) = refused.min_by_key(|(at, _)| *at) {
-        return failure.into();
+        let err: RuntimeError = failure.into();
+        let parts = err.exception.as_deref().map(placed_parts);
+        return match parts {
+            Some(parts) if !parts.is_empty() => place_parts(err, parts, source),
+            _ => err,
+        };
     }
     let words: Vec<_> = behind
         .iter()

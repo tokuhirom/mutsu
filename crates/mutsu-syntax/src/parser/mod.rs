@@ -1579,7 +1579,9 @@ fn place_of_missing_block(error: &PError, source: &str, at: usize) -> Option<(us
     let message = error.messages.first()?;
     let block = message.ends_with("Missing block")
         || message.contains("Unable to parse ") && message.ends_with(" definition")
-        || message.ends_with("Malformed parameter") && !source[at..].starts_with(',');
+        || message.ends_with("Malformed parameter")
+            && !source[at..].starts_with(',')
+            && !misses_default(&source[at..]);
     // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
     if !block || stmt::is_stmt_modifier_keyword(&source[at..]) {
         return None;
@@ -1620,6 +1622,14 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
     source[..at].trim_end_matches([' ', '\t']).len()
 }
 
+/// Whether `tail` starts with the `=` of a parameter that has no default
+/// (`sub f($a = ) { }`), where rakudo stops.
+// Cost: O(w), w = white space behind the `=`.
+fn misses_default(tail: &str) -> bool {
+    tail.strip_prefix('=')
+        .is_some_and(|after| after.trim_start().starts_with([')', ';', ']']))
+}
+
 /// Where rakudo shows the typed failure `message` found at byte `at` of
 /// `source`: a conditional without its `!!` at the `??`.
 // Cost: O(n), n = the length of the conditional, for that failure.
@@ -1631,7 +1641,7 @@ fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
     {
         return question_before(before).unwrap_or(at);
     }
-    if message.ends_with("Malformed parameter") && !tail.starts_with(',') {
+    if message.ends_with("Malformed parameter") && !tail.starts_with(',') && !misses_default(tail) {
         return before.trim_end().len();
     }
     at

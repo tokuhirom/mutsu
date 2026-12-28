@@ -706,7 +706,10 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
     // Check: identifier followed by =>
     if let Ok((r, name)) = ident(input) {
         let (r2, _) = ws(r)?;
-        if let Some(stripped) = r2.after_fat_arrow() {
+        if r.quotes_word_before()
+            && let Some(stripped) = r2.after_fat_arrow()
+        {
+            crate::parser::fat_arrow::require_value(r)?;
             let (r2, _) = ws(stripped)?;
             let (r2, val) = expression(r2).map_err(|err| PError {
                 messages: merge_expected_messages(

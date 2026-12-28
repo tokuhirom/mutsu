@@ -70,6 +70,10 @@ use super::{
     class_decl_body, method_decl_body, method_decl_body_my, parse_comma_or_expr, sub_decl_body,
 };
 
+/// The refusal of a declaration with two types: `my Int Str $x`.
+const MULTIPLE_CONSTRAINTS: &str =
+    "FATAL:X::Comp::NYI: Multiple prefix constraints not yet implemented. Sorry.";
+
 fn parse_decl_type_constraint(input: &str) -> Option<(&str, String)> {
     let (mut rest, mut type_name) = parse_type_constraint_expr(input)?;
     loop {
