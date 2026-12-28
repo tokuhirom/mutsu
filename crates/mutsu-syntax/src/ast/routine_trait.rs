@@ -61,6 +61,10 @@ pub enum TraitArgument {
 pub const PURE_MARK: &str = "__is_pure";
 pub const NODAL_MARK: &str = "__is_nodal";
 
+/// A compiled BEGIN between two routine trait applications. The space
+/// keeps this registration step outside the syntax of an `is` name.
+pub const BEGIN_EFFECT: &str = "__begin effect";
+
 /// The entry the parser keeps for the core trait `name`, if it keeps one.
 // Cost: O(1).
 pub fn core_mark(name: &str) -> Option<&'static str> {

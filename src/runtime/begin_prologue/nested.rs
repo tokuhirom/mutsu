@@ -84,11 +84,13 @@ mod phasers;
 mod pragmas;
 mod routine_copy;
 mod routines;
+mod routine_order;
 mod scan;
 mod token_reads;
 mod type_names;
 pub(super) mod var_traits;
 mod walk;
+mod walk_stmt;
 
 use super::package_phasers::Enclosing;
 use crate::ast::{Expr, PhaserKind, Stmt};
