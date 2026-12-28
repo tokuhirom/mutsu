@@ -37,8 +37,17 @@ impl Compiler {
         // which element the store addresses (`remap_index_through_user_postcircumfix`).
         self.emit_lex_import_subscript(is_positional);
         self.note_subscript_key(key, is_positional);
+        let held_key = match key {
+            Expr::Var(name)
+                if !is_positional && name.starts_with(crate::opcode::STASH_KEY_SLOT) =>
+            {
+                self.local_map.get(name).copied()
+            }
+            _ => None,
+        };
         self.code.emit(match target_slot {
             Some(slot) => OpCode::IndexAssignLocal {
+                held_key,
                 slot,
                 name_idx,
                 is_positional,
@@ -47,6 +56,7 @@ impl Compiler {
                 element_share,
             },
             None => OpCode::IndexAssignExprNamed {
+                held_key,
                 name_idx,
                 is_positional,
                 index_first,

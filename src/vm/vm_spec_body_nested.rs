@@ -162,6 +162,7 @@ pub(super) fn nested_op(body: &CompiledCode, at: usize, frees: &[SpecFree]) -> O
             index_first: true,
             concat_append: false,
             element_share: false,
+            held_key: None,
         } => SOp::FreeHashStore(read_index(frees, (*name_idx, LexFreeKind::Hash))?),
         // The receiver on the stack is the variable's container.
         OpCode::CallMethodMut {

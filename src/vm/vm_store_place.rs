@@ -18,7 +18,7 @@
 //! fast lanes (`vm_var_assign_element_fast`, `_hash_fast`, `_nested_fast`)
 //! answer most plain stores before them.
 
-use crate::opcode::CompiledCode;
+use crate::opcode::{CompiledCode, OpCode};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
@@ -546,12 +546,18 @@ impl Interpreter {
         }
         let depth = self.stack.len();
         if let Err(err) = self.with_slip_root_as_list(code, name_idx, target_slot, |vm| {
-            vm.exec_index_assign_expr_named_op(
+            let held_key = match code.ops[ip] {
+                OpCode::IndexAssignExprNamed { held_key, .. }
+                | OpCode::IndexAssignLocal { held_key, .. } => held_key,
+                _ => None,
+            };
+            vm.store_with_held_key(
                 code,
                 name_idx,
                 is_positional,
                 target_slot,
                 element_share,
+                held_key,
             )
         }) {
             // A refused store a handler may resume (#14153) leaves the stack

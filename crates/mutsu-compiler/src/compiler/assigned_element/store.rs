@@ -308,7 +308,17 @@ impl Compiler {
             } => {
                 let holder = self.held_chain(target);
                 let target = Box::new(holder.clone());
-                let index = Box::new(self.held_subscript(index));
+                // A literal type object can itself run .Str or warn (#24736).
+                let index = Box::new(
+                    if !*is_positional
+                        && matches!(index.peel_parens(),
+                    Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Package(_)) || v.is_nil())
+                    {
+                        self.hold_stash_key(index).1
+                    } else {
+                        self.held_subscript(index)
+                    },
+                );
                 let element = Expr::Index {
                     target: target.clone(),
                     index: index.clone(),

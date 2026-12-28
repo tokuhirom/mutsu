@@ -6373,6 +6373,7 @@ impl Interpreter {
                 index_first,
                 concat_append,
                 element_share,
+                ..
             } => {
                 if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
                 {
@@ -6433,6 +6434,7 @@ impl Interpreter {
                 index_first,
                 concat_append,
                 element_share,
+                ..
             } => {
                 if !*concat_append
                     && !*element_share
