@@ -316,6 +316,11 @@ impl Interpreter {
         }
         // SAFETY: as in `numeric_operand_var_name`.
         let code = unsafe { &*(site_code as *const CompiledCode) };
+        if matches!(code.ops.get(ip), Some(OpCode::HyperMethodCall { .. }))
+            && let Some(names) = &self.io.element_operand_names
+        {
+            return names[0].clone();
+        }
         let name = code.interp_part_names_at(ip).first().copied().flatten()?;
         self.named_operand_container(name)
     }

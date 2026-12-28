@@ -794,6 +794,9 @@ impl Compiler {
             meta: meta_kind,
             op: Symbol::intern(op),
         });
+        if meta == "R" {
+            self.note_fused_operands(right, left);
+        }
     }
 
     /// Whether `expr` reads one element: `@a[0]`, `%h<a>`, and not a slice.

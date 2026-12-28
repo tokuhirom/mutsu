@@ -158,7 +158,8 @@ impl Interpreter {
                     let (left, right) = (left.deref_container(), right.deref_container());
                     self.min_max_values(name == "min", false, right, left)?
                 } else {
-                    self.eval_infix_shape(op_shape.as_ref(), &right, &left)?
+                    let pair = [&right, &left];
+                    self.eval_infix_on_elements(op_shape.as_ref(), pair, pair, [0, 0])?
                 }
             }
             // Cost: O(e_l + e_r + e_l * e_r), e = elements of each operand, every

@@ -38,6 +38,9 @@ impl Interpreter {
         // read its value. Without this `-$x` computed `-(VarRef)`, i.e. 0.
         let name = self.core_prefix_operand_name(arg);
         let arg = arg.unwrap_varref();
+        if op == "~" && arg.with_deref(Value::is_package_value) {
+            return Some(self.coerce_stringy_operand_named(arg.deref_container(), name.as_deref()));
+        }
         // An undefined operand warns, as it does for the operator itself.
         let number;
         let arg = if matches!(op, "+" | "-" | "−")
@@ -87,11 +90,28 @@ impl Interpreter {
             let [name, _] = *names;
             return name;
         }
-        let (name, value, _) = arg.as_varref()?;
+        self.operator_argument_name(arg, 0)
+    }
+
+    /// A routine call can carry a variable on the operand or in the
+    /// call site's source table when dispatch already took its value.
+    // Cost: O(1) for a defined operand, otherwise as named_operand_container.
+    pub(super) fn operator_argument_name(&self, arg: &Value, index: usize) -> Option<String> {
+        let value = arg.unwrap_varref();
         if !value.with_deref(Value::is_package_value) {
             return None;
         }
-        self.named_operand_container(crate::symbol::Symbol::intern(&format!("${}", name.as_str())))
+        if let Some(name) = super::scalar_container_name::declared_name(value) {
+            return Some(name.resolve());
+        }
+        let name = match arg.as_varref() {
+            Some((name, _, _)) => name.as_str(),
+            None => self.dispatch.pending_call_arg_sources()?.get(index)?.as_deref()?,
+        };
+        if name.contains("__") || name.starts_with(['@', '%', '&']) {
+            return None;
+        }
+        self.named_operand_container(crate::symbol::Symbol::intern(&format!("${name}")))
     }
 
     /// The core implementation of a non-mutating postfix operator, bypassing
