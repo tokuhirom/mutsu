@@ -68,6 +68,11 @@ impl Interpreter {
             return Ok(ClassBodyFlow::SkipTail);
         }
         let role_name_str = self.does_name_through_enum(role_name_str)?;
+        if let Some(header) = self.types.class_headers.last_mut()
+            && header.name == cx.name
+        {
+            header.queued.push(role_name_str.clone());
+        }
         let base_role_name = role_name_str
             .split_once('[')
             .map(|(base, _)| base)

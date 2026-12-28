@@ -381,6 +381,7 @@ impl Interpreter {
             declarator,
             source_compound_name,
             parent_spellings,
+            custom_after,
             language_version,
             custom_traits,
             pass,
@@ -1007,6 +1008,7 @@ impl Interpreter {
             let type_traits = ClassTraits {
                 custom: custom_traits,
                 spellings: parent_spellings,
+                custom_after,
                 parent_args: parent_arg_chunks,
                 parents: &mapped_parents,
                 forward_shell: hoisted_shell == crate::runtime::HoistedShell::Forward,
