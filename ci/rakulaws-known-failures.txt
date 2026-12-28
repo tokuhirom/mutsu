@@ -83,7 +83,6 @@ both	S03-feeds/double	and a second feed with ==>> adds to it
 both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
 both	S03-operators/assign-forms	an assignment to ($a, *) gives back every value
 both	S03-operators/flip-flop	the sides are evaluated only when needed
-#24491	S03-operators/grouping	a pair from a subscript holds the element itself, its value alone does not
 both	S03-operators/more-operators	!%% 0 fails as %% 0 does, with what it was asked
 both	S03-operators/more-operators	=, when it is hyper, is refused, as there is nothing to calculate
 both	S03-operators/more-operators	a text is neither before nor after no text: gt, lt, ge and le refuse it
@@ -203,7 +202,7 @@ both	S06-parameters/smiley	use parameters is the smiley of every return type wit
 both	S06-parameters/smiley	use parameters lets through what fits its smiley
 both	S06-parameters/smiley	use parameters wants exactly one known smiley
 both	S06-parameters/smiley-in-full	the exceptions about the pragma say what is wrong
-#24491	S06-signature/binding	a call binds as the model says, or does not bind at all
+both	S06-signature/binding	cando finds the sub exactly when the call binds
 both	S06-signature/block-arguments	@list.first():{ ... } is @list.first({ ... }), so are grep and map, with their adverbs
 both	S06-signature/block-arguments	a block that has both $_ and @_ gets its first argument in $_ and the others in @_
 both	S06-signature/block-arguments	and grep { ... }: @list is the same
@@ -213,7 +212,6 @@ both	S06-signature/return-variable	--> $result: the sub gives what is in that va
 both	S06-signature/return-variable	a named array parameter gets all the values given under its name, one or more
 both	S06-signature/return-variable	also when they are given without a value
 both	S06-signature/return-variable	it is a variable of the sub, also where one of that name is outside
-#24491	S06-traits/native	a native parameter takes values of its own type only; with is rw only variables of it
 #23482	S06-traits/traits-programs	the same trait given twice warns, by name, and the program goes on
 both	S09-autovivification/autovivification	and makes everything before it: Roast asks for this, and marks it todo for Rakudo
 both	S09-subscript/slice-in-full	a slice by * .. *, an assignment by .= to a slice, and a list that turns lazy in the middle
@@ -222,7 +220,6 @@ both	S09-typed-arrays/hashes	of a hash declared with {Int} and no type is Mu
 both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that type
 #24491	S09-typed-arrays/native-shaped	a range in a scalar is one index, the number of its elements
 #24491	S10-packages/basic	::P for a package that is not there does not stop the program in an odd way
-#24491	S10-packages/basic	subsets and enums take long names too
 #24491	S10-packages/files	a class from a file is made, read, written and augmented as any other
 #24491	S10-packages/files	a package in a file: its subs by the long name, its exports by the short one, its our packages and not its my ones
 #24491	S10-packages/precompiled	every module that does not forbid it is compiled ahead, with all the modules it needs
@@ -248,14 +245,12 @@ both	S12-enums/more	a string, a number or an object with a member mixed in does 
 both	S12-enums/more	given and when find the member that is mixed in
 both	S12-enums/one-engine	the same with the member itself, does LawsDay::Tue
 #24491	S12-introspection/details	a Proxy put in an attribute by set_value is what the accessor of the class hands out
-#24491	S12-introspection/details	a package has no version and no authority, a module has
 both	S12-introspection/details	the container of a sized array attribute has the shape
 both	S12-introspection/one-engine	.^attributes(:tree): the attributes of the class itself, then an Array for each parent, made the same way
 both	S12-introspection/one-engine	.^methods(:private) has the private methods too, those of the class with :local, those of its parents without
 both	S12-introspection/one-engine	.^methods(:tree) does the same with the methods
 both	S12-meta/one-engine	a new declarator is known there
 both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
-#24491	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list
 both	S12-methods/one-engine	$o.@c calls the first of the list, and nextsame and callsame go on to the one after it
 both	S12-methods/one-engine	$o.m(1): 2, 3 is $o.m(1, 2, 3)
 both	S12-methods/one-engine	.*@c and .+@c call every candidate that takes the arguments
@@ -288,7 +283,6 @@ both	S16-filehandles/one-engine	a file that is not there has none
 both	S16-filehandles/one-engine	a file that is younger than the program has an age below 0
 both	S16-filehandles/one-engine	one that was there before has the age that its time gives, in days
 #24491	S16-io/dirs	indir runs a block with $*CWD there, gives its value, and comes back
-#24491	S16-io/junctions-and-slices	print, printf and sprintf of a Junction are done once for each of its states, and ask each for its Str once
 both	S16-unfiled/rebindstdhandles	once $*OUT is bound back, a lexical one is seen by what is called, as before
 both	S16-unfiled/rebindstdhandles	what is noted or warned goes where $*ERR is bound
 both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and to the old place once it is bound back
@@ -298,7 +292,6 @@ both	S17-supply/limits	throttle with a limit of 0 holds everything until the con
 both	S17-supply/live	rotor wants to be told a size
 both	S17-supply/map	first(:end) is the last value
 both	S17-supply/map	first(test, :end) is the last that passes
-#24491	S22-package-format/local	need of a module that is not there is an error that names it
 both	S24-testing/programs	force_todo names the tests that may fail: they are marked TODO, and the run is good
 both	S24-testing/programs	ok with :todo is a test that is to be done: it may fail, and the run is good
 both	S26-documentation/blocks	any number of blank lines, also with spaces in them, divides two paragraphs

@@ -545,13 +545,7 @@ pub(super) fn positional_light_rw_args_admitted(cf: &CompiledFunction, args: &[V
         if pd.named || !pd.traits.iter().any(|t| t == "rw") {
             return true;
         }
-        let native_kind = match pd.type_constraint.as_deref() {
-            None => None,
-            Some("int") => Some("int"),
-            Some("str") => Some("str"),
-            Some("num") => Some("num"),
-            Some(_) => return false,
-        };
+        let constraint = pd.type_constraint.as_deref();
         let Some(arg) = args.get(i) else {
             return false;
         };
@@ -568,7 +562,7 @@ pub(super) fn positional_light_rw_args_admitted(cf: &CompiledFunction, args: &[V
             // #17094) is no writable alias: the general binder refuses it
             // (#20137).
             ValueView::ContainerRef(cell) if cell.is_readonly() => false,
-            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => native_kind.is_none(),
+            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } => constraint.is_none(),
             // An `@`/`%` variable holds an Array/Hash, no Scalar: the
             // general binder refuses it with `X::Parameter::RW` (#20838).
             _ if crate::runtime::Interpreter::is_sigilless_assignable_aggregate(
@@ -578,16 +572,14 @@ pub(super) fn positional_light_rw_args_admitted(cf: &CompiledFunction, args: &[V
                 false
             }
             _ => match arg.varref_slot() {
-                Some(slot) if slot != u32::MAX => match native_kind {
-                    Some("int") => {
-                        matches!(arg.unwrap_varref().view(), ValueView::Int(_))
-                    }
-                    // `str`/`num` need no exactness re-check: unlike
-                    // `int`, mutsu's native `str`/`num` fast-path type
-                    // check (`fast_type_check_tagged`) admits only an
-                    // exact `Str`/`Num` value in the first place -- there
-                    // is no Bool/BigInt-style coercion arm for either.
-                    _ => true,
+                // Promoting the alias bypasses the ordinary parameter
+                // type check for every native family (#24491).
+                Some(slot) if slot != u32::MAX => match constraint {
+                    None => true,
+                    Some("int") => matches!(arg.unwrap_varref().view(), ValueView::Int(_)),
+                    Some("str") => matches!(arg.unwrap_varref().view(), ValueView::Str(_)),
+                    Some("num") => matches!(arg.unwrap_varref().view(), ValueView::Num(_)),
+                    Some(_) => false,
                 },
                 _ => false,
             },
