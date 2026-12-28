@@ -207,8 +207,8 @@ impl Ctx {
             scope.imported.clear();
         }
         f(self, stmt);
-        if !unit {
-            self.package_types.package = self.package_types.enclosing.pop().unwrap();
+        if !unit && let Some(outside) = self.package_types.enclosing.pop() {
+            self.package_types.package = outside;
         }
     }
 }
