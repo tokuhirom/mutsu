@@ -309,7 +309,45 @@ impl Interpreter {
         capture: &Value,
     ) -> Result<Value, RuntimeError> {
         let call_args = Self::capture_to_call_args(capture);
-        self.cando_matching(std::iter::once(target.clone()), &call_args)
+        let own = self
+            .candidate_matches_capture(target, &call_args)?
+            .then(|| target.clone());
+        Ok(Value::array(own.into_iter().collect()))
+    }
+
+    /// Whether dispatch would pick `candidate` for `call_args`. A signature
+    /// that names no named parameter and needs no closer look (a `where`, a
+    /// subset, a sub-signature) is not asked about the named arguments, as in rakudo:
+    /// `(sub ($a) {}).cando(\(1, :x))` is the routine.
+    // Cost: O(a + p), a = arguments, p = the candidate's parameters.
+    fn routine_takes_capture(
+        &mut self,
+        candidate: &Value,
+        call_args: &[Value],
+    ) -> Result<bool, RuntimeError> {
+        let asks_nameds = match candidate.view() {
+            ValueView::Sub(data) => data.param_defs.iter().any(|param| {
+                param.named
+                    || param.slurpy && param.name.starts_with('%')
+                    || param.where_constraint.is_some()
+                    || param.sub_signature.is_some()
+                    || param.literal_value.is_some()
+                    || param.type_constraint.as_deref().is_some_and(|name| {
+                        let (name, _) = crate::runtime::types::strip_type_smiley(name);
+                        self.types.is_subset_type_name(name)
+                    })
+            }),
+            _ => true,
+        };
+        if asks_nameds {
+            return self.candidate_matches_capture(candidate, call_args);
+        }
+        let positionals: Vec<Value> = call_args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .cloned()
+            .collect();
+        self.candidate_matches_capture(candidate, &positionals)
     }
 
     /// `declared`, the program's own candidates of `package`/`name`, behind
@@ -341,7 +379,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut matching = Vec::new();
         for candidate in candidates {
-            if self.candidate_matches_capture(&candidate, call_args)? {
+            if self.routine_takes_capture(&candidate, call_args)? {
                 matching.push(candidate);
             }
         }

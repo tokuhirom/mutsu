@@ -329,8 +329,7 @@ impl Walker<'_> {
                         Stmt::RoleDecl { .. }
                         | Stmt::ClassDecl { .. }
                         | Stmt::Package { is_unit: false, .. } => {
-                            self.walk_detached(member);
-                            self.declare_type_or_import(member);
+                            self.walk_type_in_code(member);
                         }
                         // A nested `will begin` trait is a BEGIN-time effect
                         // this slice does not lift. A top-level one is split
@@ -448,8 +447,7 @@ impl Walker<'_> {
                 is_unit: false,
                 ..
             } => {
-                self.walk_detached(stmt);
-                self.declare_type_or_import(stmt);
+                self.walk_type_in_code(stmt);
             }
             // A BEGIN in a package or type body is not lifted: the declaration
             // is recorded and its body left alone.
@@ -518,6 +516,16 @@ impl Walker<'_> {
     // every other variant goes on through `walk_expr_mut`.
     pub(super) fn walk_expr(&mut self, expr: &mut Expr) {
         match expr {
+            // A declaration in term position belongs to code, even in a
+            // unit-level initializer. Its body follows its header too.
+            Expr::DoStmt(decl)
+                if self.frames.is_empty() && super::super::may_have_type_traits(decl)
+                    && matches!(decl.as_ref(), Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. }) =>
+            {
+                self.frames.push(Frame::default());
+                self.walk_type_in_code(decl);
+                self.frames.pop();
+            }
             Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
                 body,

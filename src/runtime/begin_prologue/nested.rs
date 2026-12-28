@@ -74,6 +74,7 @@ pub(super) use cell_ast::slot_read;
 pub(super) use phasers::has_begin_value;
 mod decl_regex;
 mod decls;
+mod detached;
 mod default_argument;
 mod lazy_vivify;
 mod mentions;

@@ -167,9 +167,20 @@ impl Interpreter {
                 .is_some_and(super::methods_string_substr::is_length)
             && let Some((range_start, range_end)) = self.substr_extract_range(first_arg, str_len)?
         {
-            let rs: usize = range_start.min(str_len);
-            let re: usize = range_end.min(str_len);
-            return Ok((rs, re));
+            if range_start < 0 || range_start as usize > str_len {
+                return Err(super::methods_string_substr::substr_start_out_of_range(
+                    range_start,
+                    str_len,
+                ));
+            }
+            let start = range_start as usize;
+            return match range_end.saturating_sub(range_start) {
+                -1 => Ok((start, str_len)),
+                chars if chars < 0 => {
+                    Err(super::methods_string_substr::substr_length_out_of_range(chars))
+                }
+                _ => Ok((start, (range_end as usize).min(str_len))),
+            };
         }
 
         // First arg: start position

@@ -40,35 +40,40 @@ enum TransRule {
 }
 
 impl TransRule {
-    /// Keeps the last of several equal keys: that one's replacement counts in
-    /// the list form, and with `:delete` in every form.
+    /// Keeps the last of several equal keys, or the first with `:squash`: that
+    /// one's replacement counts in the list form, and with `:delete` in every
+    /// form.
     // Cost: O(k), k = keys.
-    fn settle_repeated_keys(&mut self, delete: bool) {
+    fn settle_repeated_keys(&mut self, delete: bool, squash: bool) {
         match self {
             TransRule::CharMap {
                 from_chars,
                 to_chars,
                 cycle,
-            } if delete || !*cycle => keep_last_keys(from_chars, to_chars, delete),
+            } if delete || !*cycle => keep_one_of_each(from_chars, to_chars, delete, squash),
             TransRule::TokenMap {
                 from_tokens,
                 to_tokens,
-            } => keep_last_keys(from_tokens, to_tokens, delete),
+            } => keep_one_of_each(from_tokens, to_tokens, delete, squash),
             _ => {}
         }
     }
 }
 
-/// Drops every key of `from` that comes again later, with its replacement.
+/// Drops every key of `from` that comes again later (earlier with `first`),
+/// with its replacement.
 // Cost: O(k), k = keys.
-fn keep_last_keys<T: Clone + Eq + std::hash::Hash>(
+fn keep_one_of_each<T: Clone + Eq + std::hash::Hash>(
     from: &mut Vec<T>,
     to: &mut Vec<T>,
     delete: bool,
+    first: bool,
 ) {
     let mut last = std::collections::HashMap::new();
     for (at, key) in from.iter().enumerate() {
-        last.insert(key.clone(), at);
+        if !(first && last.contains_key(key)) {
+            last.insert(key.clone(), at);
+        }
     }
     if last.len() == from.len() {
         return;
@@ -558,7 +563,7 @@ impl Interpreter {
 
         if !complement {
             for rule in &mut rules {
-                rule.settle_repeated_keys(delete);
+                rule.settle_repeated_keys(delete, squash);
             }
         }
 
