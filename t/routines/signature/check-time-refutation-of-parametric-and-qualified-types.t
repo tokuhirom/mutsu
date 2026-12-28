@@ -3,7 +3,7 @@ use Test;
 # rakudo refuses, while it compiles, a call whose argument no parameterized
 # role and no type of a package takes (#25190).
 
-plan 15;
+plan 19;
 
 sub refused(Str $program, Str $call, Str $signature) {
     my $proc = run $*EXECUTABLE, '-e', 'say "ran"; ' ~ $program, :out, :err;
@@ -20,6 +20,10 @@ refused 'role R[::T] { }; sub f(R $x) { }; f(1)', 'f(Int)', '(R $x)';
 refused 'role R[::T] { }; class A { }; sub f(R[Int] $x) { }; f(A)', 'f(A)', '(R[Int] $x)';
 refused 'module M { class C { } }; sub f(M::C $x) { }; f(3.5)', 'f(Rat)', '(M::C $x)';
 refused 'module M { module N { class C { } } }; sub f(M::N::C $x) { }; f("x")', 'f(Str)', '(M::N::C $x)';
+refused 'class C { }; module M { class C { } }; sub f(M::C $x) { }; f(3)', 'f(Int)', '(M::C $x)';
+refused 'module A { class C { } }; module B { class C { } }; sub f(B::C $x) { }; f(3)', 'f(Int)', '(B::C $x)';
+refused 'module M { module N { class C { } }; sub f(N::C $x) { }; f(3) }', 'f(Int)', '(M::N::C $x)';
+refused 'module M { module N { class C { } }; sub f(N::C $x) { }; { f("x") } }', 'f(Str)', '(M::N::C $x)';
 
 role R[::T] { }
 class A does R[Int] { }
