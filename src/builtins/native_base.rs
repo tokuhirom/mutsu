@@ -342,6 +342,12 @@ pub(crate) fn lists_the_instance(payload: &Value, method: &str) -> bool {
             | "classify"
             | "categorize"
             | "reverse"
+            | "first"
+            | "min"
+            | "max"
+            | "sort"
+            | "grep"
+            | "iterator"
     ) && matches!(
         payload.view(),
         ValueView::Str(_)

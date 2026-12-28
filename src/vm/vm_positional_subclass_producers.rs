@@ -29,6 +29,15 @@ impl Interpreter {
         {
             return Some(count);
         }
+        if matches!(method, "deepmap" | "duckmap")
+            && let Some(storage) = target.list_subclass_storage()
+        {
+            let class = target.plain_instance_class()?;
+            if self.has_user_method(class.as_str(), "iterator") {
+                return None;
+            }
+            return Some(self.map_keeping_class(target, class, storage, method, args));
+        }
         if !matches!(
             method,
             "List" | "push" | "append" | "prepend" | "unshift" | "splice"

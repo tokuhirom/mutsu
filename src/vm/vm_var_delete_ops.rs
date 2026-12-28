@@ -736,7 +736,9 @@ impl Interpreter {
         // the type object (e.g. `Int`) instead of `Any`.
         // A container without a by-name constraint (a role attribute reached
         // through a mixin) still carries its element type on the value.
-        let hole_type = loan_env!(self, var_type_constraint(&var_name))
+        let declared = loan_env!(self, var_type_constraint(&var_name));
+        let hole_type = self
+            .declared_element_type(&var_name, declared)
             .or_else(|| {
                 saved_meta
                     .as_ref()
@@ -917,8 +919,10 @@ impl Interpreter {
         slot: Option<u32>,
         inner: &[Value],
     ) -> Result<(), RuntimeError> {
-        let hole_type =
-            loan_env!(self, var_type_constraint(var_name)).unwrap_or_else(|| "Any".to_string());
+        let declared = loan_env!(self, var_type_constraint(var_name));
+        let hole_type = self
+            .declared_element_type(var_name, declared)
+            .unwrap_or_else(|| "Any".to_string());
         // Snapshot the pre-delete contents for the returned (value) tree. The
         // whole `ArrayData` is kept so the hole predicate sees the same
         // `initialized` set and element type the live array has. `keep_missing`

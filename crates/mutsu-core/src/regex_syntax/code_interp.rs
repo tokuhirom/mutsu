@@ -3,7 +3,7 @@
 //! structural parser (#20250); `runtime::regex::regex_code_interp` re-exports
 //! it.
 
-use super::types::{RegexAtom, RegexPattern, RegexPatternSyntax, RegexQuant, RegexToken};
+use super::types::{RegexAtom, RegexPattern, RegexToken};
 
 /// The index of the `)` closing the contextualizer paren at `chars[open]`
 /// (`$(` / `@(`), or `None` when it is unterminated. Parens nest; a paren
@@ -84,19 +84,8 @@ pub fn dq_code_interp_atom(
     ignore_case: bool,
 ) -> RegexAtom {
     let token = |atom: RegexAtom, from_runtime_interpolation: bool| RegexToken {
-        atom,
-        quant: RegexQuant::One,
-        named_capture: None,
-        hash_capture: None,
-        secondary_named_capture: None,
-        force_list_capture: false,
-        ratchet: false,
-        frugal: false,
-        separator: None,
         from_runtime_interpolation,
-        subrule_call_capture: false,
-        sym_literal_capture: false,
-        keeps_backtracking: false,
+        ..RegexToken::new(atom)
     };
     let mut tokens = Vec::new();
     let push_literal = |tokens: &mut Vec<RegexToken>, text: String| {
@@ -118,12 +107,5 @@ pub fn dq_code_interp_atom(
         ));
     }
     push_literal(&mut tokens, tail);
-    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens,
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case,
-        ignore_mark: false,
-        exact_mark: false,
-    }))
+    RegexAtom::Group(RegexPattern::of_tokens(tokens, ignore_case, false))
 }

@@ -76,6 +76,8 @@ pub(super) struct CellExtras {
     /// An identity the cell adopted from the `.VAR` reflection its variable
     /// had before it was boxed at run time; 0 = none (#22042).
     pub(super) identity: AtomicU64,
+    /// A computed operand name lives only as long as its private argument cell.
+    pub(super) operand_name: std::sync::OnceLock<String>,
 }
 
 /// The word: inline bits or the address of the cell's [`CellExtras`].
@@ -142,6 +144,7 @@ impl CellMeta {
                 default: Mutex::new(None),
                 var_mixin: Mutex::new(None),
                 identity: AtomicU64::new(0),
+                operand_name: std::sync::OnceLock::new(),
             }));
             let addr = boxed as u64;
             debug_assert_eq!(addr & INLINE, 0, "CellExtras is 8-aligned");

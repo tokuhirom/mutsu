@@ -1426,7 +1426,7 @@ impl Interpreter {
                         // typed array (e.g. `my Int @a; @a[4]++` leaves `(Int)`
                         // placeholders), or 0/0.0/"" for native arrays.
                         let fill = a.gap_fill(Self::native_fill_for_constraint(
-                            declared_constraint_incdec.as_deref(),
+                            element_constraint_incdec.as_deref(),
                         ));
                         // Record the write before growing, so only the grown
                         // gaps read as holes (`store_element`'s rule).

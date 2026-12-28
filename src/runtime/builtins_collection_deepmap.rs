@@ -691,6 +691,7 @@ impl Interpreter {
         target: &Value,
         itemize_result: bool,
     ) -> Result<Value, RuntimeError> {
+        crate::guard_native_stack!(self, self.deepmap_iterate_inner(block, target, itemize_result));
         // ADR-0040 slices 1-2: a `Range`/`Seq` stored as a real `Array`/`Hash`
         // element is itemized as `Scalar(inner)`. The leaf-vs-descend decision
         // is about the VALUE, not about whether it sits in a container, so see

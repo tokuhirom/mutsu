@@ -58,6 +58,19 @@ impl RegexPattern {
             derived: Default::default(),
         }
     }
+
+    /// The unanchored pattern that matches `tokens` one after the other.
+    // Cost: as `from_syntax`.
+    pub fn of_tokens(tokens: Vec<RegexToken>, ignore_case: bool, ignore_mark: bool) -> Self {
+        Self::from_syntax(RegexPatternSyntax {
+            tokens,
+            anchor_start: false,
+            anchor_end: false,
+            ignore_case,
+            ignore_mark,
+            exact_mark: false,
+        })
+    }
 }
 
 impl RegexPattern {
@@ -77,28 +90,7 @@ impl RegexPattern {
     /// A pattern of the one plain (unquantified, uncaptured) token `atom`.
     // Cost: O(1).
     pub fn single_token(atom: RegexAtom) -> RegexPattern {
-        RegexPattern::from_syntax(RegexPatternSyntax {
-            tokens: vec![RegexToken {
-                atom,
-                quant: RegexQuant::One,
-                named_capture: None,
-                secondary_named_capture: None,
-                hash_capture: None,
-                force_list_capture: false,
-                ratchet: false,
-                frugal: false,
-                separator: None,
-                from_runtime_interpolation: false,
-                subrule_call_capture: false,
-                sym_literal_capture: false,
-                keeps_backtracking: false,
-            }],
-            anchor_start: false,
-            anchor_end: false,
-            ignore_case: false,
-            ignore_mark: false,
-            exact_mark: false,
-        })
+        RegexPattern::of_tokens(vec![RegexToken::new(atom)], false, false)
     }
 }
 
@@ -154,6 +146,29 @@ pub struct RegexToken {
     /// True for a term written with a backtracking mark of its own (`a*!`,
     /// `a*?`, `[a*]:!`): a `:` after a group around it leaves it alone.
     pub keeps_backtracking: bool,
+}
+
+impl RegexToken {
+    /// `atom` matched exactly once, with no capture alias, separator or
+    /// backtracking modifier.
+    // Cost: O(1).
+    pub fn new(atom: RegexAtom) -> Self {
+        RegexToken {
+            atom,
+            quant: RegexQuant::One,
+            named_capture: None,
+            secondary_named_capture: None,
+            hash_capture: None,
+            force_list_capture: false,
+            ratchet: false,
+            frugal: false,
+            separator: None,
+            from_runtime_interpolation: false,
+            subrule_call_capture: false,
+            sym_literal_capture: false,
+            keeps_backtracking: false,
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

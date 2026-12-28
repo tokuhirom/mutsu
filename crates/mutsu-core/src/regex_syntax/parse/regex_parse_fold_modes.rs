@@ -7,7 +7,7 @@
 //! level of their own, as if they had been written `[:i ab] C`.
 
 use super::*;
-use crate::regex_syntax::types::{RegexAtom, RegexPatternSyntax, RegexQuant, RegexToken};
+use crate::regex_syntax::types::{RegexAtom, RegexPatternSyntax, RegexToken};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Modes {
@@ -132,19 +132,5 @@ fn scoped_run(tokens: Vec<RegexToken>, modes: Modes, marks_mixed: bool) -> Regex
         ignore_mark: modes.ignore_mark,
         exact_mark: marks_mixed && !modes.ignore_mark,
     });
-    RegexToken {
-        atom: RegexAtom::Group(pattern),
-        quant: RegexQuant::One,
-        named_capture: None,
-        secondary_named_capture: None,
-        hash_capture: None,
-        force_list_capture: false,
-        ratchet: false,
-        frugal: false,
-        separator: None,
-        from_runtime_interpolation: false,
-        subrule_call_capture: false,
-        sym_literal_capture: false,
-        keeps_backtracking: false,
-    }
+    RegexToken::new(RegexAtom::Group(pattern))
 }

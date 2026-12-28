@@ -520,6 +520,8 @@ impl Interpreter {
                                 })
                                 .collect();
                         }
+                        // `args => Empty` passes nothing.
+                        ValueView::Slip(items) => rule_args = items.iter().cloned().collect(),
                         // A lone Pair (`:args(:validate)`, IP::Addr) is not
                         // a Capture or list: rakudo passes the start rule no
                         // arguments at all (verified: `TOP(Bool :$validate)`

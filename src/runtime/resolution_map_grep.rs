@@ -363,13 +363,13 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
 
 /// What a `.first` scan takes its items from.
 #[derive(Default)]
-pub(crate) struct FirstSource {
+pub(crate) struct FirstSource<'a> {
     /// The items are the values of a collection with no element containers.
     pub(crate) bare_values: bool,
     /// The source is one plain value (`MapGrepPlanSlot::one_value_source`).
     pub(crate) one_value: bool,
-    /// The name of the array they are elements of (`array_topic_owner`).
-    pub(crate) owner: Option<std::sync::Arc<str>>,
+    /// The receiver and the chunk's starting index in it.
+    pub(crate) elements: Option<(&'a Value, usize)>,
 }
 
 /// Append one map-block result to `result`, flattening a `Slip`. A lazy-tail
@@ -1551,7 +1551,7 @@ impl Interpreter {
         func: Option<Value>,
         list_items: &[Value],
         from_end: bool,
-        source: &FirstSource,
+        source: &FirstSource<'_>,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         // Look through a role-mixed callable the same way `.map`/`.grep` do
         // -- see `todo/tickets/map-rejects-role-mixed-sub-as-callable.md`.
@@ -1585,7 +1585,7 @@ impl Interpreter {
         func: &Value,
         list_items: &[Value],
         from_end: bool,
-        source: &FirstSource,
+        source: &FirstSource<'_>,
     ) -> Option<Result<Option<(usize, Value)>, RuntimeError>> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -1678,11 +1678,13 @@ impl Interpreter {
             // `eval_map_over_items`).
             vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
             vm.topic_state.set_topic_source_var(None);
-            vm.topic_state.topic_owner = source.owner.clone();
+            vm.topic_state.topic_owner = source.elements.and_then(|(a, _)| crate::vm::vm_map_grep_pull::array_topic_owner(a));
+            let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
             let len = list_items.len();
             for scan in 0..len {
                 let idx = if from_end { len - 1 - scan } else { scan };
                 let item = &list_items[idx];
+                array_topic.bind(vm, source.elements.map(|(a, start)| (a, start + idx)), item);
                 // A Hash-sourced `Pair` element binds positionally (same as
                 // the generic path's `pair_as_positional`).
                 let call_item = crate::runtime::utils::pair_as_positional(item);

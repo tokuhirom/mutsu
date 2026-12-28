@@ -109,6 +109,50 @@ struct SupplierTapSubscription {
     closed: bool,
 }
 
+impl SupplierTapSubscription {
+    /// An open tap that delivers nowhere yet. Each kind of tap sets the one
+    /// field that says where its values go.
+    // Cost: O(1).
+    fn new(tap_id: u64) -> Self {
+        SupplierTapSubscription {
+            callback: Value::NIL,
+            line_mode: false,
+            line_chomp: true,
+            line_buffer: String::new(),
+            delay_seconds: 0.0,
+            unique_filter: None,
+            classify_state: None,
+            elems_trace: None,
+            head_limit: None,
+            head_count: 0,
+            head_downstream: None,
+            produce_state: None,
+            batch_state: None,
+            words_mode: false,
+            words_buffer: String::new(),
+            line_downstream: None,
+            words_downstream: None,
+            flat_downstream: None,
+            channel_sink: None,
+            zip_tap: None,
+            zip_latest_tap: None,
+            forward_downstream: None,
+            transform_state: None,
+            tail_state: None,
+            tap_id,
+            closed: false,
+        }
+    }
+}
+
+/// Attaches `tap` to the supplier `supplier_id`.
+// Cost: O(1).
+fn add_supplier_tap(supplier_id: u64, tap: SupplierTapSubscription) {
+    if let Ok(mut map) = supplier_subscriptions_map().lock() {
+        map.entry(supplier_id).or_default().taps.push(tap);
+    }
+}
+
 /// How a live transform tap forwards each emitted value to its downstream
 /// supplier: `Map` forwards the callable's return value, `Grep` forwards the
 /// original value when the callable (smart-)matches, `Do` calls the callable
@@ -371,39 +415,10 @@ pub(in crate::runtime) fn register_supplier_forward_tap(
     downstream_sid: u64,
 ) -> u64 {
     let tap_id = next_tap_id();
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(inner_sid)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id,
-                closed: false,
-                forward_downstream: Some(downstream_sid),
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(inner_sid, SupplierTapSubscription {
+        forward_downstream: Some(downstream_sid),
+        ..SupplierTapSubscription::new(tap_id)
+    });
     tap_id
 }
 
@@ -442,39 +457,10 @@ pub(in crate::runtime) fn register_supplier_channel_tap(
     supplier_id: u64,
     channel: crate::value::SharedChannel,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: Some(channel),
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        channel_sink: Some(channel),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Close (or fail) all channel-sink taps registered on the given supplier.
@@ -498,39 +484,11 @@ pub(in crate::runtime) fn close_supplier_channel_taps(supplier_id: u64, failure:
 }
 
 pub(in crate::runtime) fn register_supplier_tap(supplier_id: u64, tap: Value, delay_seconds: f64) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: tap,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        callback: tap,
+        delay_seconds,
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.head` tap on a live supplier: forward each value under
@@ -545,39 +503,11 @@ pub(in crate::runtime) fn register_supplier_head_tap(
     downstream_sid: u64,
     limit: usize,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: Some(limit),
-                head_count: 0,
-                head_downstream: Some(downstream_sid),
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        head_limit: Some(limit),
+        head_downstream: Some(downstream_sid),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.tail` tap on a live supplier: hold the last `count`
@@ -592,43 +522,14 @@ pub(in crate::runtime) fn register_supplier_tail_tap(
     downstream_sid: u64,
     count: usize,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: Some(TailState {
-                    count,
-                    buffer: std::collections::VecDeque::new(),
-                    downstream_supplier_id: downstream_sid,
-                }),
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        tail_state: Some(TailState {
+            count,
+            buffer: std::collections::VecDeque::new(),
+            downstream_supplier_id: downstream_sid,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// The values every `tail` tap of a finished supplier owes its derived supplier:
@@ -665,39 +566,12 @@ pub(in crate::runtime) fn register_supplier_lines_transform_tap(
     downstream_sid: u64,
     chomp: bool,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: true,
-                line_chomp: chomp,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: Some(downstream_sid),
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        line_mode: true,
+        line_chomp: chomp,
+        line_downstream: Some(downstream_sid),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.words` tap on a live supplier: split incoming chunks
@@ -707,39 +581,11 @@ pub(in crate::runtime) fn register_supplier_words_transform_tap(
     supplier_id: u64,
     downstream_sid: u64,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: true,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: Some(downstream_sid),
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        words_mode: true,
+        words_downstream: Some(downstream_sid),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.elems` tap on a live supplier: forward the running
@@ -751,42 +597,13 @@ pub(in crate::runtime) fn register_supplier_elems_transform_tap(
     interval_seconds: f64,
     initial_count: i64,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: Some(ElemsTraceState {
-                    ticker: ElemsTicker::new(initial_count.max(0), interval_seconds),
-                    downstream_supplier_id: downstream_sid,
-                }),
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        elems_trace: Some(ElemsTraceState {
+            ticker: ElemsTicker::new(initial_count.max(0), interval_seconds),
+            downstream_supplier_id: downstream_sid,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Result of checking a supplier emit callback.
@@ -1201,46 +1018,17 @@ pub(in crate::runtime) fn register_supplier_unique_transform_tap(
     expires_seconds: Option<f64>,
     squish: bool,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: Some(UniqueFilterState {
-                    as_fn,
-                    with_fn,
-                    expires_seconds,
-                    seen: Vec::new(),
-                    squish,
-                    downstream_supplier_id: downstream_sid,
-                }),
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        unique_filter: Some(UniqueFilterState {
+            as_fn,
+            with_fn,
+            expires_seconds,
+            seen: Vec::new(),
+            squish,
+            downstream_supplier_id: downstream_sid,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.produce` tap on a live supplier: fold every emission into
@@ -1254,44 +1042,15 @@ pub(in crate::runtime) fn register_supplier_produce_tap(
     downstream_sid: u64,
     callable: Value,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: Some(ProduceState {
-                    callable,
-                    accumulator: None,
-                    reduce_downstream: None,
-                    produce_downstream: Some(downstream_sid),
-                }),
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        produce_state: Some(ProduceState {
+            callable,
+            accumulator: None,
+            reduce_downstream: None,
+            produce_downstream: Some(downstream_sid),
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `Supply.reduce` tap on a live supplier: fold every emission into
@@ -1302,44 +1061,15 @@ pub(in crate::runtime) fn register_supplier_reduce_tap(
     callable: Value,
     downstream_sid: u64,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: Some(ProduceState {
-                    callable,
-                    accumulator: None,
-                    reduce_downstream: Some(downstream_sid),
-                    produce_downstream: None,
-                }),
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        produce_state: Some(ProduceState {
+            callable,
+            accumulator: None,
+            reduce_downstream: Some(downstream_sid),
+            produce_downstream: None,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// The reduce results a finished supplier owes downstream: one
@@ -1394,45 +1124,16 @@ pub(in crate::runtime) fn register_supplier_classify_tap(
     classify_supplier_id: u64,
     categorize: bool,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: Some(ClassifyState {
-                    mapper,
-                    classify_supplier_id,
-                    seen_keys: Vec::new(),
-                    key_supplier_ids: Vec::new(),
-                    categorize,
-                }),
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        classify_state: Some(ClassifyState {
+            mapper,
+            classify_supplier_id,
+            seen_keys: Vec::new(),
+            key_supplier_ids: Vec::new(),
+            categorize,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Get the classify state for a tap. Returns
@@ -1865,45 +1566,16 @@ pub(in crate::runtime) fn register_supplier_batch_tap(
     elems: Option<usize>,
     seconds: Option<f64>,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: Some(BatchState {
-                    elems,
-                    seconds,
-                    buffer: Vec::new(),
-                    downstream_supplier_id,
-                    last_period: seconds.map(batch_time_period).unwrap_or(0),
-                }),
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        batch_state: Some(BatchState {
+            elems,
+            seconds,
+            buffer: Vec::new(),
+            downstream_supplier_id,
+            last_period: seconds.map(batch_time_period).unwrap_or(0),
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a flat tap on a supplier. Incoming values are flattened
@@ -1913,39 +1585,10 @@ pub(in crate::runtime) fn register_supplier_flat_tap(
     supplier_id: u64,
     downstream_supplier_id: u64,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: Some(downstream_supplier_id),
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        flat_downstream: Some(downstream_supplier_id),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Register a `grep`/`map`/`do` transform tap on a live supplier: each emitted
@@ -1958,43 +1601,14 @@ pub(in crate::runtime) fn register_supplier_transform_tap(
     callable: Value,
     mode: TransformMode,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: Some(TransformState {
-                    callable,
-                    mode,
-                    downstream_supplier_id,
-                }),
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        transform_state: Some(TransformState {
+            callable,
+            mode,
+            downstream_supplier_id,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 /// Get the downstream supplier ids of all `grep`/`map`/`produce`/`flat` taps on
@@ -2123,42 +1737,13 @@ pub(in crate::runtime) fn register_supplier_zip_tap(
     zip_state_id: u64,
     source_index: usize,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: Some(ZipTapState {
-                    zip_state_id,
-                    source_index,
-                }),
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        zip_tap: Some(ZipTapState {
+            zip_state_id,
+            source_index,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 pub(in crate::runtime) fn register_supplier_zip_latest_tap(
@@ -2166,42 +1751,13 @@ pub(in crate::runtime) fn register_supplier_zip_latest_tap(
     zip_latest_state_id: u64,
     source_index: usize,
 ) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: Some(ZipLatestTapState {
-                    zip_latest_state_id,
-                    source_index,
-                }),
-                tap_id: next_tap_id(),
-                closed: false,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
+    add_supplier_tap(supplier_id, SupplierTapSubscription {
+        zip_latest_tap: Some(ZipLatestTapState {
+            zip_latest_state_id,
+            source_index,
+        }),
+        ..SupplierTapSubscription::new(next_tap_id())
+    });
 }
 
 // ── Zip state ────────────────────────────────────────────────────────

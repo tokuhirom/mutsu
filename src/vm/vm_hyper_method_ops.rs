@@ -1,5 +1,6 @@
 use super::vm_call_method_ops::MethodName;
 use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable};
+use super::vm_hyper_source::hyper_source_items;
 use super::*;
 use crate::runtime::quanthash_map::{
     quanthash_hyper_kind, rebuild_quanthash_hyper, split_quanthash_items,
@@ -66,27 +67,6 @@ struct HyperCallee<'a> {
     writes: bool,
     /// An element without a container refuses the write.
     refuses_bare: bool,
-}
-
-/// The elements a hyper walks over.
-///
-/// This is deliberately **not** `value_to_list`, which answers a different
-/// question: how many elements a value contributes to a flattening list
-/// assignment. There an itemized list is one element, and rightly so — `my @x =
-/// $(1, 2)` has one. But itemization is a property of the *container* the value
-/// sits in, not of the list `>>` is walking, so Rakudo hypers straight into it:
-/// `$(:a(1), :b(2))>>.key` is `("a", "b")`, where reading it as a single element
-/// gave the one-element `($("a", "b"),)` and every downstream operation then saw
-/// one thing (`.sort` on it is a no-op — how `DBIish`'s `$installed>>.key.sort`
-/// came out unsorted).
-///
-/// Nested itemization is untouched: the *elements* keep theirs, because
-/// [`itemize_if_descended`] restores it per element.
-fn hyper_source_items(target: &Value) -> Vec<Value> {
-    match target.view() {
-        ValueView::Array(items, kind) if kind.is_itemized() => items.to_vec(),
-        _ => crate::runtime::value_to_list(target),
-    }
 }
 
 /// Whether a hyper subscript index is a *slice* (a Range or multi-element list),
@@ -720,6 +700,9 @@ impl Interpreter {
         // One spelling for the whole target: rewrite and intern it once, not
         // per element (#8998).
         let method = crate::vm::vm_call_helpers::rewrite_method_name(method_raw, modifier);
+        // The name says that `».!m` calls a private method; the call is that of
+        // `».m`, one answer for each element.
+        let modifier = modifier.filter(|modifier| *modifier != "!");
         let method_sym = if method == name.raw {
             name.sym
         } else {
@@ -861,6 +844,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&inner)?
                 };
+                Self::store_weight_of_cell(&cell, &new_val)?;
                 cell.lock().unwrap().clone_from(&new_val);
                 results.push(inner);
                 continue;
@@ -1110,41 +1094,53 @@ impl Interpreter {
                             None
                         };
                         let val = if !skip_native {
-                            if let Some(native_result) = self.try_wrapped_or_native_method(
-                                elements.as_ref().unwrap_or(item),
-                                method_sym,
-                                &item_args,
-                            ) {
-                                crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                    "hypermethodcall",
-                                    "native",
-                                );
-                                match native_result {
-                                    Ok(v) => v,
-                                    // Resumable warn from a per-element native
-                                    // method: use its carried resume value and
-                                    // remember the warn to re-raise after the loop.
-                                    Err(e) if collect_warns && e.is_warn() => {
-                                        let rv = e.return_value.clone().unwrap_or(Value::NIL);
-                                        if pending_warn.is_none() {
-                                            pending_warn = Some(e);
-                                        }
-                                        rv
-                                    }
-                                    Err(e) => return Err(e),
-                                }
+                            let operand = if item.is_package_value() && item_args.is_empty() {
+                                super::vm_hyper_source::coercion_name(
+                                    &target,
+                                    idx,
+                                    hyper_cell.as_deref(),
+                                    method_sym,
+                                )
                             } else {
-                                crate::vm::vm_stats::record_dispatch_entry_outcome(
-                                    "hypermethodcall",
-                                    "user",
-                                );
-                                self.note_native_method_args(&name, item_args.len());
-                                let (v, updated) = self.call_method_mut_with_temp_target(
-                                    item, &method, item_args, idx,
-                                )?;
-                                *item = updated;
-                                v
-                            }
+                                None
+                            };
+                            self.with_hyper_operand(operand, |vm| {
+                                if let Some(native_result) = vm.try_wrapped_or_native_method(
+                                    elements.as_ref().unwrap_or(item),
+                                    method_sym,
+                                    &item_args,
+                                ) {
+                                    crate::vm::vm_stats::record_dispatch_entry_outcome(
+                                        "hypermethodcall",
+                                        "native",
+                                    );
+                                    match native_result {
+                                        Ok(v) => Ok(v),
+                                        // Resumable warn from a per-element native
+                                        // method: use its carried resume value and
+                                        // remember the warn to re-raise after the loop.
+                                        Err(e) if collect_warns && e.is_warn() => {
+                                            let rv = e.return_value.clone().unwrap_or(Value::NIL);
+                                            if pending_warn.is_none() {
+                                                pending_warn = Some(e);
+                                            }
+                                            Ok(rv)
+                                        }
+                                        Err(e) => Err(e),
+                                    }
+                                } else {
+                                    crate::vm::vm_stats::record_dispatch_entry_outcome(
+                                        "hypermethodcall",
+                                        "user",
+                                    );
+                                    vm.note_native_method_args(&name, item_args.len());
+                                    let (v, updated) = vm.call_method_mut_with_temp_target(
+                                        item, &method, item_args, idx,
+                                    )?;
+                                    *item = updated;
+                                    Ok(v)
+                                }
+                            })?
                         } else if user_method_on_instance {
                             // A user method on an object: the element is the
                             // invocant by value -- the method cannot rebind the
@@ -1211,6 +1207,7 @@ impl Interpreter {
             // cell keeps whatever the method itself stored there.
             if let Some(cell) = hyper_cell {
                 if !element_untouched {
+                    Self::store_weight_of_cell(&cell, item)?;
                     cell.lock().unwrap().clone_from(item);
                 }
                 *item = Value::container_ref(cell);
@@ -1405,6 +1402,7 @@ impl Interpreter {
             let (result, updated) =
                 self.hyper_method_apply_recursive(&inner, method, method_sym, args, skip_native)?;
             if !crate::value::identity::values_identical(&updated, &inner) {
+                Self::store_weight_of_cell(&cell, &updated)?;
                 crate::value::Value::store_through_cell(&cell, &updated);
             }
             return Ok((result, item.clone()));
@@ -1577,6 +1575,21 @@ impl Interpreter {
                 Ok((v, updated))
             }
         }
+    }
+
+    /// Store `val` as the weight `cell` stands for, when it is a cell of a
+    /// mutable QuantHash's `.values` (#20890).
+    // Cost: O(1) expected.
+    fn store_weight_of_cell(
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        if cell.may_have_side_edges()
+            && let Some(weight) = crate::value::quanthash_weight_ref(cell)
+        {
+            Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, val)?;
+        }
+        Ok(())
     }
 
     /// `>>++` / `>>--` below the top level: step the containers `item`'s

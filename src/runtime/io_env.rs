@@ -375,6 +375,9 @@ impl Interpreter {
             // `use` runs while it compiles (`unit_source_text`).
             // `$*CU` is answered by the caller (`get_env_with_main_alias_inner`),
             // which can tell the routines the unit has imported.
+            // `$*AWAITER`: what `await` asks. Read fresh, never cached: it is
+            // the pool's awaiter inside a pool task and the process's elsewhere.
+            "$*AWAITER" | "*AWAITER" => crate::runtime::awaiter::default_awaiter(),
             "*USER" => cached_user_instance(),
             "*GROUP" => cached_group_instance(),
             _ => return None,

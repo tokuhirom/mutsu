@@ -22,7 +22,7 @@ impl Interpreter {
     // Cost: the fork (O(e), e = the env entries it copies), plus the pool's
     // O(1) submit.
     pub(crate) fn cue_on_worker(&mut self, work: impl FnOnce(Interpreter) + Send + 'static) {
-        let interp = self.spawn_clone();
+        let interp = self.fork_for_callback();
         crate::runtime::worker_pool::submit(move || work(interp));
     }
 
@@ -34,7 +34,7 @@ impl Interpreter {
         work: impl FnOnce(Interpreter) + Send + 'static,
         reject: impl FnOnce(&crate::runtime::builtins_system::SpawnError) + Send + 'static,
     ) {
-        let interp = self.spawn_clone();
+        let interp = self.fork_for_callback();
         crate::runtime::worker_pool::submit_or_reject(move || work(interp), reject);
     }
 
@@ -44,7 +44,7 @@ impl Interpreter {
         &mut self,
         work: impl FnOnce(Interpreter) -> T + Send + 'static,
     ) -> crate::runtime::worker_pool::TaskHandle<T> {
-        let interp = self.spawn_clone();
+        let interp = self.fork_for_callback();
         crate::runtime::worker_pool::submit_joinable(move || work(interp))
     }
 
@@ -55,9 +55,15 @@ impl Interpreter {
     // TODO: run each of these as a `$*SCHEDULER` cue too (#20184): a timer as
     // a cue with `:in`/`:every`, `Thread.start` and the react drive loop on a
     // pool worker instead of a thread of their own.
+    ///
+    /// No fork inherits a `$*AWAITER`: the thread it runs on has its own, a
+    /// pool worker the pool's and any other thread the process's, as in
+    /// rakudo (`crate::runtime::awaiter`).
     // Cost: the fork, O(e), e = the env entries it copies.
     pub(crate) fn fork_for_callback(&mut self) -> Interpreter {
-        self.spawn_clone()
+        let mut fork = self.spawn_clone();
+        fork.env_mut().remove_sym(crate::sym!("*AWAITER"));
+        fork
     }
 
     /// A fork for a body with a dynamic scope of its own: what a scheduler is

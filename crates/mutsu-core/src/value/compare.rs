@@ -341,6 +341,14 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if a.shares_elements_with(b) {
         return 0;
     }
+    // A value nested without an end: any order but "same" ends the walk, and
+    // the next call boundary raises the overflow.
+    if !a.is_numeric()
+        && let Some(order) =
+            crate::value::render_guard::on_fresh_segment(|| compare_values(a, b), || -1)
+    {
+        return order;
+    }
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;
