@@ -1,7 +1,7 @@
 //! Small constructors and name tests the structural regex parser shares with
 //! the matcher (#20250); `runtime::regex::regex_helpers` re-exports them.
 
-use super::types::{RegexAtom, RegexPattern, RegexPatternSyntax, RegexQuant, RegexToken};
+use super::types::{RegexAtom, RegexPattern, RegexToken};
 use std::sync::Arc;
 
 /// Normalize a `<name>` / `<.name>` / `<&name>` subrule lookup name and check
@@ -59,26 +59,5 @@ fn wrap_capture_isolated_atom(
     ignore_case: bool,
     ignore_mark: bool,
 ) -> RegexPattern {
-    RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens: vec![RegexToken {
-            atom,
-            quant: RegexQuant::One,
-            named_capture: None,
-            secondary_named_capture: None,
-            hash_capture: None,
-            force_list_capture: false,
-            ratchet: false,
-            frugal: false,
-            separator: None,
-            from_runtime_interpolation: false,
-            subrule_call_capture: false,
-            sym_literal_capture: false,
-            keeps_backtracking: false,
-        }],
-        anchor_start: false,
-        anchor_end: false,
-        ignore_case,
-        ignore_mark,
-        exact_mark: false,
-    })
+    RegexPattern::of_tokens(vec![RegexToken::new(atom)], ignore_case, ignore_mark)
 }

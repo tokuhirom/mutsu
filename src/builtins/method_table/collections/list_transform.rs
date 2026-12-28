@@ -126,13 +126,13 @@ fn flat_levels(
         ValueView::LazyList(_) => None,
         ValueView::Hash(_) => {
             let pairs = Value::array(crate::runtime::utils::value_to_list_for_receiver(target));
-            Some(Ok(crate::builtins::methods_narg::flatten::flatten_target(
+            Some(crate::builtins::methods_narg::flatten::flatten_target(
                 &pairs, levels, hammer,
-            )))
+            ))
         }
-        _ => Some(Ok(crate::builtins::methods_narg::flatten::flatten_target(
+        _ => Some(crate::builtins::methods_narg::flatten::flatten_target(
             target, levels, hammer,
-        ))),
+        )),
     }
 }
 
@@ -178,14 +178,14 @@ fn flat_named(
     }
     match named.get("hammer") {
         None => flat(target, args),
-        Some(hammer) if hammer.truthy() => Some(Ok(flat_hammer(target))),
+        Some(hammer) if hammer.truthy() => Some(flat_hammer(target)),
         Some(_) => None,
     }
 }
 
 /// `flat(:hammer)`: flatten every level, arrays included.
 // Cost: O(t), t = leaves of the receiver.
-fn flat_hammer(target: &Value) -> Value {
+fn flat_hammer(target: &Value) -> Result<Value, RuntimeError> {
     // A `Hash` or a quant hash flattens as its pairs (`%h.flat(:hammer)` is
     // `%h.flat`), and a buffer as its elements.
     if crate::value::value_buf::buf_hyper_operand(target).is_some()

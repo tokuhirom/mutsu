@@ -66,6 +66,22 @@ impl Interpreter {
         })
     }
 
+    /// The type of the elements of the container the variable `var_name` holds,
+    /// from the type `declared` for the variable: an `@`/`%` variable is
+    /// declared with its element type, a `$` variable or a sigilless name with
+    /// that of the container (`my Array $a` says nothing of the elements).
+    // Cost: O(t), t = length of the type name.
+    pub(super) fn declared_element_type(
+        &self,
+        var_name: &str,
+        declared: Option<String>,
+    ) -> Option<String> {
+        if var_name.starts_with(['@', '%']) {
+            return declared;
+        }
+        declared.and_then(|declared| self.scalar_container_element_constraint(&declared))
+    }
+
     /// The element type a store through a sigilless name is checked against:
     /// the name is the bound container itself, which carries its own.
     // Cost: O(1).

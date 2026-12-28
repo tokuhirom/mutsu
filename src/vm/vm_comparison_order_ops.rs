@@ -376,6 +376,9 @@ impl Interpreter {
         if left.is_container_ref() || right.is_container_ref() {
             return self.cmp_value(left.into_deref(), right.into_deref());
         }
+        // Lists nested without an end, or inside themselves, are a catchable
+        // "Too deep recursion".
+        crate::guard_native_stack!(self, self.cmp_value(left, right));
         // A Range in a `$` variable is the Range.
         if matches!(left.view(), ValueView::Scalar(_))
             || matches!(right.view(), ValueView::Scalar(_))
@@ -511,7 +514,7 @@ impl Interpreter {
             || is_neg_inf(&right)
         {
             let ord = cmp_values(&left, &right);
-            return Ok(runtime::make_order(ord));
+            return crate::value::render_guard::check_render(Ok(runtime::make_order(ord)));
         }
         // Rakudo's `infix:<cmp>(\a, \b)` falls back to `a.Stringy cmp
         // b.Stringy` once no Real/structural candidate applies, so an object
@@ -545,7 +548,7 @@ impl Interpreter {
         if ord.is_eq() && is_allomorph(&left) && is_allomorph(&right) {
             ord = left.string_value_cow().cmp(&right.string_value_cow());
         }
-        Ok(runtime::make_order(ord))
+        crate::value::render_guard::check_render(Ok(runtime::make_order(ord)))
     }
 
     /// The two operands of `cmp` as lists, when both are `Iterable` and at

@@ -43,31 +43,11 @@ impl RegexParser<'_> {
         rest: Vec<ClassItem>,
     ) -> RegexAtom {
         let pattern = |tokens: Vec<RegexAtom>| {
-            RegexPattern::from_syntax(RegexPatternSyntax {
-                tokens: tokens
-                    .into_iter()
-                    .map(|atom| RegexToken {
-                        atom,
-                        quant: RegexQuant::One,
-                        named_capture: None,
-                        secondary_named_capture: None,
-                        hash_capture: None,
-                        force_list_capture: false,
-                        ratchet: false,
-                        frugal: false,
-                        separator: None,
-                        from_runtime_interpolation: false,
-                        subrule_call_capture: false,
-                        sym_literal_capture: false,
-                        keeps_backtracking: false,
-                    })
-                    .collect(),
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case: false,
-                ignore_mark: false,
-                exact_mark: false,
-            })
+            RegexPattern::of_tokens(
+                tokens.into_iter().map(RegexToken::new).collect(),
+                false,
+                false,
+            )
         };
         let guard = (!rest.is_empty()).then(|| RegexAtom::Lookaround {
             pattern: pattern(vec![RegexAtom::CompositeClass {

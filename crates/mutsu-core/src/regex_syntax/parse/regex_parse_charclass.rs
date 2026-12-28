@@ -966,15 +966,8 @@ impl RegexParser<'_> {
             .chain(std::iter::once(class))
             .flat_map(|atom| RegexPattern::single_token(atom).tokens.clone())
             .collect();
-        Some(RegexAtom::Group(RegexPattern::from_syntax(
-            RegexPatternSyntax {
-                tokens,
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case: false,
-                ignore_mark: false,
-                exact_mark: false,
-            },
+        Some(RegexAtom::Group(RegexPattern::of_tokens(
+            tokens, false, false,
         )))
     }
 
@@ -1192,28 +1185,11 @@ impl RegexParser<'_> {
             }
             // A grammar-token part after the fold: keep the folded prefix as
             // one more alternative of the subrule alternation below.
-            inline_branches.push(RegexPattern::from_syntax(RegexPatternSyntax {
-                tokens: vec![RegexToken {
-                    atom: prefix,
-                    quant: RegexQuant::One,
-                    named_capture: None,
-                    secondary_named_capture: None,
-                    hash_capture: None,
-                    force_list_capture: false,
-                    ratchet: false,
-                    frugal: false,
-                    separator: None,
-                    from_runtime_interpolation: false,
-                    subrule_call_capture: false,
-                    sym_literal_capture: false,
-                    keeps_backtracking: false,
-                }],
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case: false,
-                ignore_mark: false,
-                exact_mark: false,
-            }));
+            inline_branches.push(RegexPattern::of_tokens(
+                vec![RegexToken::new(prefix)],
+                false,
+                false,
+            ));
         }
         if !lead_negative_items.is_empty()
             && !positive_items.is_empty()
@@ -1280,31 +1256,14 @@ impl RegexParser<'_> {
             None
         } else {
             Some(RegexAtom::Lookaround {
-                pattern: RegexPattern::from_syntax(RegexPatternSyntax {
-                    tokens: vec![RegexToken {
-                        atom: RegexAtom::CompositeClass {
-                            positive: negative_items.clone(),
-                            negative: vec![],
-                        },
-                        quant: RegexQuant::One,
-                        named_capture: None,
-                        secondary_named_capture: None,
-                        hash_capture: None,
-                        force_list_capture: false,
-                        ratchet: false,
-                        frugal: false,
-                        separator: None,
-                        from_runtime_interpolation: false,
-                        subrule_call_capture: false,
-                        sym_literal_capture: false,
-                        keeps_backtracking: false,
-                    }],
-                    anchor_start: false,
-                    anchor_end: false,
-                    ignore_case: false,
-                    ignore_mark: false,
-                    exact_mark: false,
-                }),
+                pattern: RegexPattern::of_tokens(
+                    vec![RegexToken::new(RegexAtom::CompositeClass {
+                        positive: negative_items.clone(),
+                        negative: vec![],
+                    })],
+                    false,
+                    false,
+                ),
                 negated: true,
                 is_behind: false,
             })
@@ -1321,51 +1280,12 @@ impl RegexParser<'_> {
         // Desugar an enumerated class carrying positive user-subrules into an
         // LTM alternation: `<-restricted +name-sep>` -> `[ <name-sep> | <-restricted> ]`.
         // The subrule branches are non-capturing (char classes never capture).
-        let make_pattern = |atom: RegexAtom| {
-            RegexPattern::from_syntax(RegexPatternSyntax {
-                tokens: vec![RegexToken {
-                    atom,
-                    quant: RegexQuant::One,
-                    named_capture: None,
-                    secondary_named_capture: None,
-                    hash_capture: None,
-                    force_list_capture: false,
-                    ratchet: false,
-                    frugal: false,
-                    separator: None,
-                    from_runtime_interpolation: false,
-                    subrule_call_capture: false,
-                    sym_literal_capture: false,
-                    keeps_backtracking: false,
-                }],
-                anchor_start: false,
-                anchor_end: false,
-                ignore_case: false,
-                ignore_mark: false,
-                exact_mark: false,
-            })
-        };
+        let make_pattern =
+            |atom: RegexAtom| RegexPattern::of_tokens(vec![RegexToken::new(atom)], false, false);
         // Prepend the subtraction guard (if any) to a branch pattern.
         let guard_pattern = |mut p: RegexPattern| {
             if let Some(guard) = &neg_guard {
-                p.tokens.insert(
-                    0,
-                    RegexToken {
-                        atom: guard.clone(),
-                        quant: RegexQuant::One,
-                        named_capture: None,
-                        secondary_named_capture: None,
-                        hash_capture: None,
-                        force_list_capture: false,
-                        ratchet: false,
-                        frugal: false,
-                        separator: None,
-                        from_runtime_interpolation: false,
-                        subrule_call_capture: false,
-                        sym_literal_capture: false,
-                        keeps_backtracking: false,
-                    },
-                );
+                p.tokens.insert(0, RegexToken::new(guard.clone()));
             }
             p
         };

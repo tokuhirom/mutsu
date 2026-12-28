@@ -358,6 +358,14 @@ impl Interpreter {
         right: &Value,
         err: &mut Option<RuntimeError>,
     ) -> bool {
+        // Values nested without an end are a "Too deep recursion", not a crash.
+        if self.stack_check_due() {
+            crate::grow_and_reenter!(self.smart_match_as_part(left, right, err));
+            if let Err(deep) = crate::vm::vm_stack_guard::check_now() {
+                err.get_or_insert(deep);
+                return false;
+            }
+        }
         // A regex literal that closed over its defining scope (`RegexCaptured`)
         // needs that scope live while its embedded code runs.
         if let Some(saved) = self.install_regex_closure_scope(right) {
