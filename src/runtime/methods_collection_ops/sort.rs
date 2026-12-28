@@ -417,6 +417,14 @@ impl SortCaller for InterpCaller<'_> {
         callable: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // A block that only computes with its arguments runs without a frame,
+        // on their values (an element may have been left in a container).
+        if let Some(key) = self
+            .0
+            .try_native_call_closure_light_container(callable, &args)
+        {
+            return Ok(crate::runtime::callback_containers::kept_result(callable, key?));
+        }
         // Hash iteration yields `Pair` elements; bind them positionally so
         // a comparator/mapper block sees `$^a`/`$_` (not a named argument that
         // leaves the block with zero positionals). See `pair_as_positional`.

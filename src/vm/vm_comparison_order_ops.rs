@@ -4,6 +4,7 @@ use super::vm_comparison_ops::{
     is_neg_inf, is_pos_inf, is_range_value, is_rationalish, range_cmp, range_cmp_parts,
     value_to_f64,
 };
+use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
 use crate::builtins::native_base::pair_of as carried_pair;
@@ -207,6 +208,15 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        let plain = match (left.view(), right.view()) {
+            (ValueView::Int(l), ValueView::Int(r)) => Some(Some(l.cmp(&r))),
+            (ValueView::Num(l), ValueView::Num(r)) => Some(l.partial_cmp(&r)),
+            _ => small_real_order(&left, &right),
+        };
+        if let Some(order) = plain {
+            // A `NaN` is unordered.
+            return Ok(order.map_or(Value::NIL, runtime::make_order));
+        }
         self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // `<=>` is numeric (unlike generic `cmp`): a bare numeric type object
             // operand throws X::Numeric::Uninitialized, matching rakudo.
