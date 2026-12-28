@@ -337,131 +337,38 @@ impl Interpreter {
         // entry depth rather than by the phaser depth.
         let entry_begin_time_depth = self.control.begin_time_hidden.len() as u32;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
-        let mut ip = 0;
-        // VM poll (design doc §1.2): between instructions no container borrow
-        // is live, so a cycle collect may run here. Fires on worker threads
-        // too: the dead sweep runs while other mutators are live, the cycle
-        // scan first stops the world (`gc::stw`, design §6.1). Placement —
-        // entry and backward transfers only, unless the profiler is armed —
-        // and its stop-the-world bound: `vm_poll::DispatchPolls`.
-        let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
-        let mut poll_due = true;
-        // The entry poll is not a loop arrival (`poll_code`'s `arrival`);
-        // every later due poll follows a backward transfer.
-        let mut at_entry = true;
-        while ip < code.ops.len() {
-            if polls.due(poll_due) {
-                crate::vm::vm_poll::poll_code(
-                    crate::gc::SafepointKind::Backedge,
-                    ip as u32,
-                    code,
-                    self,
-                    poll_due && !at_entry,
-                );
-                at_entry = false;
-            }
-            let op_ip = ip;
-            if let Err(e) = self.exec_one(code, &mut ip, compiled_fns, polls) {
-                // A callee's `succeed`/`proceed` a flattened ladder catches
-                // (ADR-22515 D4).
-                if let Some(target_ip) = self.ladder_catch(code, entry_given_depth, op_ip, &e) {
-                    ip = target_ip;
-                    poll_due = ip <= op_ip;
-                    continue;
-                }
-                if e.is_goto()
-                    && let Some(label) = e.label.as_deref()
-                    && let Some(target_ip) = self.find_label_target(code, label)
-                {
-                    ip = target_ip;
-                    poll_due = ip <= op_ip;
-                    continue;
-                }
-                if e.is_warn() && self.control.control_handler_depth == 0 {
-                    if !self.io.warning_suppressed() {
-                        self.write_warn_to_stderr(&e.message);
-                    }
-                    if let Some(v) = e.return_value {
-                        self.stack.push(v);
-                    }
-                    ip += 1;
-                    poll_due = ip <= op_ip;
-                    continue;
-                }
-                self.unwind_inline_given_scopes(entry_given_depth);
-                self.sync_state_locals(code);
-                self.control.pop_once_scope();
-                // An uncaught CX::Return signal that escapes the top-level
-                // Interpreter loop means the lexical target routine was not on the
-                // dynamic call stack when `return` executed, so it surfaces
-                // as `X::ControlFlow::Return` with out-of-dynamic-scope set.
-                // Only perform this conversion when the current dynamic call
-                // stack contains no routine — otherwise the return is meant
-                // for an enclosing routine that will catch it via its own
-                // call-frame handling further up the stack.
-                if e.is_return() && self.routine_stack().is_empty() && self.nested_run_depth == 0 {
-                    let inner_err = self.dead_return_error();
-                    if self.control.check_phaser_depth > entry_check_phaser_depth {
-                        let phaser = self
-                            .control
-                            .check_phaser_kinds
-                            .last()
-                            .copied()
-                            .unwrap_or("CHECK");
-                        let wrapped = self.begin_time_error(inner_err, phaser);
-                        self.control.check_phaser_depth = entry_check_phaser_depth;
-                        self.control
-                            .check_phaser_kinds
-                            .truncate(entry_check_phaser_kinds);
-                        self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
-                        self.begin_time_unwind_to(entry_begin_time_depth);
-                        return Err(wrapped);
-                    }
-                    self.control.check_phaser_depth = entry_check_phaser_depth;
-                    self.control
-                        .check_phaser_kinds
-                        .truncate(entry_check_phaser_kinds);
-                    self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
-                    self.begin_time_unwind_to(entry_begin_time_depth);
-                    return Err(inner_err);
-                }
-                // Wrap only an error leaving a BEGIN/CHECK region this run
-                // entered. A nested run inside one (an `EVAL` the phaser body
-                // calls, `throws-like 'code', ...`) hands its error back to that
-                // body as is, so the body can still catch it; the run that owns
-                // the region wraps whatever escapes it.
-                if self.control.check_phaser_depth > entry_check_phaser_depth {
-                    let phaser = self
-                        .control
-                        .check_phaser_kinds
-                        .last()
-                        .copied()
-                        .unwrap_or("CHECK");
-                    let wrapped = self.begin_time_error(e, phaser);
-                    self.control.check_phaser_depth = entry_check_phaser_depth;
-                    self.control
-                        .check_phaser_kinds
-                        .truncate(entry_check_phaser_kinds);
-                    self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
-                    self.begin_time_unwind_to(entry_begin_time_depth);
-                    return Err(wrapped);
-                }
-                self.control.check_phaser_depth = entry_check_phaser_depth;
-                self.control
-                    .check_phaser_kinds
-                    .truncate(entry_check_phaser_kinds);
-                self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
-                self.begin_time_unwind_to(entry_begin_time_depth);
-                return Err(e);
-            }
-            poll_due = ip <= op_ip;
-            if self.control.is_halted() {
-                break;
-            }
+        if let Err(e) = self.run_ops(code, compiled_fns, entry_given_depth) {
+            // An uncaught CX::Return signal that escapes the top-level
+            // Interpreter loop means the lexical target routine was not on the
+            // dynamic call stack when `return` executed, so it surfaces
+            // as `X::ControlFlow::Return` with out-of-dynamic-scope set.
+            // Only perform this conversion when the current dynamic call
+            // stack contains no routine — otherwise the return is meant
+            // for an enclosing routine that will catch it via its own
+            // call-frame handling further up the stack.
+            let dead_return =
+                e.is_return() && self.routine_stack().is_empty() && self.nested_run_depth == 0;
+            let e = if dead_return { self.dead_return_error() } else { e };
+            // Wrap only an error leaving a BEGIN/CHECK region this run
+            // entered. A nested run inside one (an `EVAL` the phaser body
+            // calls, `throws-like 'code', ...`) hands its error back to that
+            // body as is, so the body can still catch it; the run that owns
+            // the region wraps whatever escapes it.
+            let e = if self.control.check_phaser_depth > entry_check_phaser_depth {
+                let kinds = &self.control.check_phaser_kinds;
+                let phaser = kinds.last().copied().unwrap_or("CHECK");
+                self.begin_time_error(e, phaser)
+            } else {
+                e
+            };
+            self.control.check_phaser_depth = entry_check_phaser_depth;
+            self.control
+                .check_phaser_kinds
+                .truncate(entry_check_phaser_kinds);
+            self.unwind_check_phaser_catch_marks(entry_check_phaser_kinds);
+            self.begin_time_unwind_to(entry_begin_time_depth);
+            return Err(e);
         }
-        self.unwind_inline_given_scopes(entry_given_depth);
-        self.sync_state_locals(code);
-        self.control.pop_once_scope();
         // ADR-0041 §9 safety net: a BEGIN-time region whose closing opcode was
         // skipped (a caught throw, a `halt`) would otherwise keep sub
         // declarations rolled out of the registry for the rest of the program.
@@ -796,6 +703,19 @@ impl Interpreter {
         self.load_state_locals(code);
         let root_once_scope = self.control.next_once_scope_id();
         self.control.push_once_scope(root_once_scope);
+        self.run_ops(code, compiled_fns, entry_given_depth)
+    }
+
+    /// Run `code` from its first op to its end or a halt, then leave the scopes
+    /// this run opened: the caller has seeded the locals and pushed the once
+    /// scope; `entry_given_depth` is the inline `given` depth it entered at.
+    // Cost: O(1) per op executed.
+    fn run_ops(
+        &mut self,
+        code: &CompiledCode,
+        compiled_fns: &CompiledFns,
+        entry_given_depth: usize,
+    ) -> Result<(), RuntimeError> {
         let mut ip = 0;
         // VM poll (design doc §1.2): between instructions no container borrow
         // is live, so a cycle collect may run here. Fires on worker threads

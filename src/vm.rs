@@ -704,6 +704,8 @@ mod vm_lazy_pipe_stage;
 mod vm_map_grep_pure;
 pub(crate) mod vm_map_grep_silent;
 pub(crate) mod vm_meta_ops;
+mod vm_mu_method_lanes;
+mod vm_native_package_new;
 pub(crate) mod vm_method_array_slurpy;
 mod vm_method_attr_defaults;
 pub(crate) mod vm_method_body_package;
