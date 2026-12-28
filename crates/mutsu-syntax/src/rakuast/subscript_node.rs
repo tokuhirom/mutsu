@@ -91,7 +91,7 @@ pub(super) fn subscript_dims_node(
 pub(super) const DOTTED_INDEX: &str = "dotted-index";
 
 /// Resolution may learn that the bare word names a caller's type.
-/// K.[0] still means element access in that case.
+/// `K.[0]` still means element access in that case.
 // Cost: O(n), n = nodes of the target and index.
 pub(super) fn dotted_index(
     names: &NameScope,
