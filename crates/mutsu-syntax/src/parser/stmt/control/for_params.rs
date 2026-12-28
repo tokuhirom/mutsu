@@ -589,6 +589,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.block_param = true;
         return Ok((r, p));
     }
+    crate::parser::stmt::sub_param::refuse_type(input)?;
     let rest = input;
     let mut type_constraint = None;
     // Use parse_type_constraint_expr so coercion types (`IO()`, `Int(Str)`),

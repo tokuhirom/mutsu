@@ -508,7 +508,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         return Ok((r, p));
     }
 
-    super::type_constraint::refuse_unknown_pseudo_type(rest)?;
+    super::type_arguments::refuse_type(rest)?;
     // Handle ::?CLASS and ::?ROLE pseudo-types in signatures (must come before named check)
     if rest.starts_with("::?CLASS") || rest.starts_with("::?ROLE") {
         let end = if rest.starts_with("::?CLASS") { 8 } else { 7 };
@@ -1458,7 +1458,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let (rest, pre_subsig) = super::helpers::parse_pre_subsig_constraints(rest)?;
 
     // Sub-signature after variable: $x ($a, $b) or $ ($a, $b)
-    if rest.starts_with('(') {
+    let sub_signature = if rest.starts_with('(') {
         let (r, _) = parse_char(rest, '(')?;
         let (r, _) = ws(r)?;
         // What follows a `&`-sigiled parameter is also readable as a constraint
@@ -1505,48 +1505,17 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         }
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
         let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
-        super::helpers::refuse_after_sub_signature(r)?;
-        let (r, tail) = super::helpers::parse_subsig_tail(r)?;
-        let param_name = if slurpy {
-            match slurpy_sigil {
-                Some('%') => format!("%{}", name),
-                Some('@') => format!("@{}", name),
-                Some('&') => format!("&{}", name),
-                _ => name,
-            }
-        } else {
-            match original_sigil {
-                b'@' => format!("@{}", name),
-                b'%' => format!("%{}", name),
-                b'&' => format!("&{}", name),
-                _ => name,
-            }
-        };
-        let mut p = super::helpers::make_param(param_name);
-        p.required = required;
-        p.optional_marker = opt_marker;
-        p.named = named;
-        p.slurpy = slurpy;
-        p.double_slurpy = double_slurpy;
-        p.onearg = onearg;
-        p.type_constraint = type_constraint;
-        p.sub_signature = Some(sub_params);
-        p.traits = tail.traits;
-        p.trait_args = tail.trait_args;
-        p.where_constraint = tail.where_constraint;
-        p.default = tail.default;
-        super::helpers::merge_pre_subsig_constraints(&mut p, pre_subsig);
-        return Ok((r, p));
-    }
-
-    // Sub-signature with brackets after variable: @a [$x, $y] or $a [$x, $y]
-    if rest.starts_with('[') {
-        let (r, _) = parse_char(rest, '[')?;
+        Some((parse_char(r, ')')?.0, sub_params))
+    } else if let Some(r) = rest.strip_prefix('[') {
+        // With brackets: @a [$x, $y] or $a [$x, $y]
         let (r, _) = ws(r)?;
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
         let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ']')?;
+        Some((parse_char(r, ']')?.0, sub_params))
+    } else {
+        None
+    };
+    if let Some((r, sub_params)) = sub_signature {
         super::helpers::refuse_after_sub_signature(r)?;
         let (r, tail) = super::helpers::parse_subsig_tail(r)?;
         let param_name = if slurpy {

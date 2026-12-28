@@ -115,7 +115,9 @@ impl Interpreter {
             // through to the `_ => ReductionAssoc::Left` default below.
             "=" | ":=" | "=>" => ReductionAssoc::Right,
             "eqv" | "===" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "eq" | "ne" | "lt" | "gt"
-            | "le" | "ge" | "~~" | "=~=" | "=:=" | "!=:=" => ReductionAssoc::Chain,
+            | "le" | "ge" | "before" | "after" | "~~" | "=~=" | "=:=" | "!=:=" => {
+                ReductionAssoc::Chain
+            }
             _ => ReductionAssoc::Left,
         }
     }

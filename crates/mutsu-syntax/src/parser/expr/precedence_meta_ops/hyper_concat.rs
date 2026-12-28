@@ -6,7 +6,7 @@ use crate::parser::expr::precedence::{
     redeclared_core_infix, try_custom_infix_word, with_declared_between,
 };
 use crate::parser::helpers::ws;
-use crate::parser::parse_result::PResult;
+use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_CONCAT, PREC_REPLICATION};
 
 use super::arith::{additive_expr, try_custom_infix_at_level};
@@ -72,6 +72,33 @@ fn parse_hyper_infix(input: &str) -> Option<(String, bool, bool, usize, bool)> {
         return Some((format!("{op}="), dwim_left, dwim_right, len + 1, true));
     }
     Some((op, dwim_left, dwim_right, len, false))
+}
+
+/// Refuse a hyper operator at `r` whose markers hold only a metaoperator
+/// (`»Z«`, `>>R<<`): `Z` and `X` take the infix they apply there.
+// Cost: O(k + s), k = length of the operator, s = enclosing parser scopes.
+fn refuse_hyper_without_infix(r: &str) -> Result<(), PError> {
+    let ascii = r.starts_with(">>") || r.starts_with("<<");
+    if !ascii && !r.starts_with(['\u{bb}', '\u{ab}']) {
+        return Ok(());
+    }
+    let Some((op, _, _, len)) = parse_hyper_op(r) else {
+        return Ok(());
+    };
+    if !matches!(op.as_str(), "R" | "S" | "X" | "Z" | "!")
+        || crate::parser::stmt::simple::is_user_defined_infix(&op)
+    {
+        return Ok(());
+    }
+    // Rakudo points behind the operator, or into a closing ASCII marker, whose
+    // first half it had read.
+    let (missing, at) = if ascii && r.is_char_boundary(len - 1) {
+        ("<< or >>", len - 1)
+    } else {
+        ("infix inside hyper", len)
+    };
+    let message = format!("X::Syntax::Missing: Missing {missing}");
+    Err(PError::fatal_at(message, &r[at..]))
 }
 
 /// The right side of the hyper operator `op`. An assignment, `»=»` or the
@@ -169,6 +196,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
         if block_newline_terminates(input, rest, r, &left) {
             break;
         }
+        refuse_hyper_without_infix(r)?;
         // A hyper operator over a routine: `>>[&func]<<`, `>>[&($code)]=>>`.
         if let Some(op) = parse_hyper_routine_op(r) {
             let (r, _) = ws(&r[op.len..])?;

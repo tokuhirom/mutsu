@@ -10,7 +10,7 @@
 
 use crate::ast::Expr;
 use crate::parser::helpers::ws;
-use crate::parser::parse_result::{PResult, parse_char};
+use crate::parser::parse_result::PResult;
 use crate::symbol::Symbol;
 
 /// If `rest` (just past the method name of `@.name` / `%.name`) starts an
@@ -23,7 +23,7 @@ pub(super) fn contextualized_self_call<'a>(
     context: &str,
 ) -> Option<PResult<'a, Expr>> {
     let parsed = if rest.starts_with('(') {
-        paren_args(rest)
+        crate::parser::primary::paren_call_args(rest)
     } else if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with(char::is_whitespace)
     {
@@ -56,15 +56,6 @@ pub(super) fn contextualized_self_call<'a>(
             ),
         )
     }))
-}
-
-fn paren_args(input: &str) -> PResult<'_, Vec<Expr>> {
-    let (r, _) = parse_char(input, '(')?;
-    let (r, _) = ws(r)?;
-    let (r, args) = crate::parser::primary::parse_call_arg_list(r)?;
-    let (r, _) = ws(r)?;
-    let (r, _) = parse_char(r, ')')?;
-    Ok((r, args))
 }
 
 /// `input` starts at the `:`. An empty arglist (`@.meth: ;`) is a zero-argument
@@ -105,7 +96,7 @@ pub(super) fn longname_self_call<'a>(
     let name = format!("{ident}:{}<{value}>", &after_colon[..key_len]);
     let rest = &value_body[close + 1..];
     let (rest, args) = if rest.starts_with('(') {
-        match paren_args(rest) {
+        match crate::parser::primary::paren_call_args(rest) {
             Ok(parsed) => parsed,
             Err(err) => return Some(Err(err)),
         }

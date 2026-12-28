@@ -152,6 +152,17 @@ pub(in crate::parser) fn reject_loose_infix_after_arg(rest: &str) -> Result<(), 
     Ok(())
 }
 
+/// The parenthesized argument list `(a, b)` at the start of `input`.
+// Cost: that of parsing the arguments.
+pub(in crate::parser) fn paren_call_args(input: &str) -> PResult<'_, Vec<Expr>> {
+    let (rest, _) = parse_char(input, '(')?;
+    let (rest, _) = ws(rest)?;
+    let (rest, args) = parse_call_arg_list(rest)?;
+    let (rest, _) = ws(rest)?;
+    let (rest, _) = parse_char(rest, ')')?;
+    Ok((rest, args))
+}
+
 /// Parse comma-separated call arguments inside parens.
 /// Semicolons act as list-associative separators: each `;`-delimited group
 /// is collected into an `Array` node, producing one arg per group.

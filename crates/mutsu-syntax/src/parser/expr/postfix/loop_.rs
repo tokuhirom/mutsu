@@ -1434,11 +1434,7 @@ fn postfix_expr_loop_from<'a>(
             }
             // Check for call-on syntax: .(args)
             if r.starts_with('(') {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = crate::parser::primary::paren_call_args(r)?;
                 reject_called_double_closure(&expr, rest)?;
                 expr = Expr::CallOn {
                     target: Box::new(expr),
@@ -1477,11 +1473,7 @@ fn postfix_expr_loop_from<'a>(
                 let (r, name_expr) = primary(r)?;
                 let r = consume_unspace(r);
                 if r.starts_with('(') {
-                    let (r, _) = parse_char(r, '(')?;
-                    let (r, _) = ws(r)?;
-                    let (r, args) = parse_call_arg_list(r)?;
-                    let (r, _) = ws(r)?;
-                    let (r, _) = parse_char(r, ')')?;
+                    let (r, args) = crate::parser::primary::paren_call_args(r)?;
                     expr = Expr::DynamicMethodCall {
                         target: Box::new(expr),
                         name_expr: Box::new(name_expr),
@@ -1572,11 +1564,7 @@ fn postfix_expr_loop_from<'a>(
                     let name = Symbol::intern(&qualified);
                     let r2_unspace = consume_unspace(r2);
                     if r2_unspace.starts_with('(') {
-                        let (r3, _) = parse_char(r2_unspace, '(')?;
-                        let (r3, _) = ws(r3)?;
-                        let (r3, args) = parse_call_arg_list(r3)?;
-                        let (r3, _) = ws(r3)?;
-                        let (r3, _) = parse_char(r3, ')')?;
+                        let (r3, args) = crate::parser::primary::paren_call_args(r2_unspace)?;
                         expr = Expr::MethodCall {
                             target: Box::new(expr),
                             name,
@@ -1695,11 +1683,7 @@ fn postfix_expr_loop_from<'a>(
                 let r = consume_unspace(r);
                 // Check for args in parens
                 if r.starts_with('(') {
-                    let (r, _) = parse_char(r, '(')?;
-                    let (r, _) = ws(r)?;
-                    let (r, args) = parse_call_arg_list(r)?;
-                    let (r, _) = ws(r)?;
-                    let (r, _) = parse_char(r, ')')?;
+                    let (r, args) = crate::parser::primary::paren_call_args(r)?;
                     reject_mop_macro_misuse(modifier, &mop_name, !args.is_empty(), name_start)?;
                     expr = Expr::MethodCall {
                         target: Box::new(expr),
@@ -1869,11 +1853,7 @@ fn postfix_expr_loop_from<'a>(
             // Quoted method name: .'method'() or ."$name"()
             // Quoted method names require parenthesized arguments.
             if let Some((r, qname)) = parse_called_quoted_method_name(r)? {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = crate::parser::primary::paren_call_args(r)?;
                 match qname {
                     QuotedMethodName::Static(name) => {
                         expr = Expr::MethodCall {
@@ -1908,30 +1888,19 @@ fn postfix_expr_loop_from<'a>(
                     let (r_name, _) = ws(r_name)?;
                     let (r_name, _) = parse_char(r_name, ')')?;
                     let (r_name, _) = ws(r_name)?;
-                    if r_name.starts_with('(') {
-                        let (r_name, _) = parse_char(r_name, '(')?;
-                        let (r_name, _) = ws(r_name)?;
-                        let (r_name, args) = parse_call_arg_list(r_name)?;
-                        let (r_name, _) = ws(r_name)?;
-                        let (r_name, _) = parse_char(r_name, ')')?;
-                        expr = Expr::DynamicMethodCall {
-                            target: Box::new(expr),
-                            name_expr: Box::new(name_expr),
-                            args,
-                            modifier,
-                            quoted: false,
-                        };
-                        rest = r_name;
-                        continue;
-                    }
+                    let (after, args) = if r_name.starts_with('(') {
+                        crate::parser::primary::paren_call_args(r_name)?
+                    } else {
+                        (r_name, Vec::new())
+                    };
                     expr = Expr::DynamicMethodCall {
                         target: Box::new(expr),
                         name_expr: Box::new(name_expr),
-                        args: Vec::new(),
+                        args,
                         modifier,
                         quoted: false,
                     };
-                    rest = r_name;
+                    rest = after;
                     continue;
                 }
                 // `.&{ ... }`: the callee is an inline block, called with the
@@ -1942,30 +1911,19 @@ fn postfix_expr_loop_from<'a>(
                     crate::parser::primary::primary(r)?
                 };
                 let (r_name, _) = ws(r_name)?;
-                if r_name.starts_with('(') {
-                    let (r_name, _) = parse_char(r_name, '(')?;
-                    let (r_name, _) = ws(r_name)?;
-                    let (r_name, args) = parse_call_arg_list(r_name)?;
-                    let (r_name, _) = ws(r_name)?;
-                    let (r_name, _) = parse_char(r_name, ')')?;
-                    expr = Expr::DynamicMethodCall {
-                        target: Box::new(expr),
-                        name_expr: Box::new(name_expr),
-                        args,
-                        modifier,
-                        quoted: false,
-                    };
-                    rest = r_name;
-                    continue;
-                }
+                let (after, args) = if r_name.starts_with('(') {
+                    crate::parser::primary::paren_call_args(r_name)?
+                } else {
+                    (r_name, Vec::new())
+                };
                 expr = Expr::DynamicMethodCall {
                     target: Box::new(expr),
                     name_expr: Box::new(name_expr),
-                    args: Vec::new(),
+                    args,
                     modifier,
                     quoted: false,
                 };
-                rest = r_name;
+                rest = after;
                 continue;
             }
             if let Some((op, len)) = parse_custom_postfix_operator(r) {
@@ -2044,11 +2002,7 @@ fn postfix_expr_loop_from<'a>(
                     r
                 };
                 if r.starts_with('(') {
-                    let (r, _) = parse_char(r, '(')?;
-                    let (r, _) = ws(r)?;
-                    let (r, args) = parse_call_arg_list(r)?;
-                    let (r, _) = ws(r)?;
-                    let (r, _) = parse_char(r, ')')?;
+                    let (r, args) = crate::parser::primary::paren_call_args(r)?;
                     expr = Expr::MethodCall {
                         target: Box::new(expr),
                         name,
@@ -2122,11 +2076,7 @@ fn postfix_expr_loop_from<'a>(
             if let Some((r, qname)) = parse_quoted_method_name(after_bang)
                 && r.starts_with('(')
             {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = crate::parser::primary::paren_call_args(r)?;
                 match qname {
                     QuotedMethodName::Static(name) => {
                         expr = Expr::MethodCall {
@@ -2235,11 +2185,7 @@ fn postfix_expr_loop_from<'a>(
 
         // CallOn: expr(args) — invoke any callable expression.
         if rest.starts_with('(') {
-            let (r, _) = parse_char(rest, '(')?;
-            let (r, _) = ws(r)?;
-            let (r, args) = parse_call_arg_list(r)?;
-            let (r, _) = ws(r)?;
-            let (r, _) = parse_char(r, ')')?;
+            let (r, args) = crate::parser::primary::paren_call_args(rest)?;
             reject_called_double_closure(&expr, rest)?;
             expr = Expr::CallOn {
                 target: Box::new(expr),
@@ -2761,11 +2707,7 @@ fn postfix_expr_loop_from<'a>(
                 let (r, _) = ws(after_eq)?;
                 let (r, method_name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;
                 let (r, args) = if r.starts_with('(') {
-                    let (r, _) = parse_char(r, '(')?;
-                    let (r, _) = ws(r)?;
-                    let (r, args) = parse_call_arg_list(r)?;
-                    let (r, _) = ws(r)?;
-                    let (r, _) = parse_char(r, ')')?;
+                    let (r, args) = crate::parser::primary::paren_call_args(r)?;
                     (r, args)
                 } else {
                     (r, Vec::new())
@@ -3020,11 +2962,7 @@ fn postfix_expr_loop_from<'a>(
 
             // Hyper postcircumfix call-on: >>.(args) — invoke each element as a callable
             if r.starts_with('(') {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = crate::parser::primary::paren_call_args(r)?;
                 expr = Expr::spelled(
                     Expr::HyperMethodCall {
                         target: Box::new(expr),
@@ -3134,11 +3072,7 @@ fn postfix_expr_loop_from<'a>(
             if let Some((r_after, qname)) = parse_called_quoted_method_name(r)? {
                 let (r_after, _) = ws(r_after)?;
                 let (r_final, args) = if r_after.starts_with('(') {
-                    let (r2, _) = parse_char(r_after, '(')?;
-                    let (r2, _) = ws(r2)?;
-                    let (r2, a) = parse_call_arg_list(r2)?;
-                    let (r2, _) = ws(r2)?;
-                    let (r2, _) = parse_char(r2, ')')?;
+                    let (r2, a) = crate::parser::primary::paren_call_args(r_after)?;
                     (r2, a)
                 } else {
                     (r_after, vec![])
@@ -3210,11 +3144,7 @@ fn postfix_expr_loop_from<'a>(
                     Symbol::intern(&name)
                 };
                 if r.starts_with('(') {
-                    let (r, _) = parse_char(r, '(')?;
-                    let (r, _) = ws(r)?;
-                    let (r, args) = parse_call_arg_list(r)?;
-                    let (r, _) = ws(r)?;
-                    let (r, _) = parse_char(r, ')')?;
+                    let (r, args) = crate::parser::primary::paren_call_args(r)?;
                     expr = Expr::HyperMethodCall {
                         target: Box::new(expr),
                         name,
@@ -3287,11 +3217,7 @@ fn postfix_expr_loop_from<'a>(
 
             // Quoted method names: »."foo"(...), ».+"$method"(...)
             if let Some((r, qname)) = parse_called_quoted_method_name(r)? {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = crate::parser::primary::paren_call_args(r)?;
                 match qname {
                     QuotedMethodName::Static(name) => {
                         expr = Expr::HyperMethodCall {
@@ -3328,28 +3254,18 @@ fn postfix_expr_loop_from<'a>(
                     // whitespace belongs to the next infix (`».&(…) <<*>> @w`).
                     let r_before_ws = r_name;
                     let (r_name, _) = ws(r_name)?;
-                    if r_name.starts_with('(') {
-                        let (r_name, _) = parse_char(r_name, '(')?;
-                        let (r_name, _) = ws(r_name)?;
-                        let (r_name, args) = parse_call_arg_list(r_name)?;
-                        let (r_name, _) = ws(r_name)?;
-                        let (r_name, _) = parse_char(r_name, ')')?;
-                        expr = Expr::HyperMethodCallDynamic {
-                            target: Box::new(expr),
-                            name_expr: Box::new(name_expr),
-                            args,
-                            modifier,
-                        };
-                        rest = r_name;
-                        continue;
-                    }
+                    let (after, args) = if r_name.starts_with('(') {
+                        crate::parser::primary::paren_call_args(r_name)?
+                    } else {
+                        (r_before_ws, Vec::new())
+                    };
                     expr = Expr::HyperMethodCallDynamic {
                         target: Box::new(expr),
                         name_expr: Box::new(name_expr),
-                        args: Vec::new(),
+                        args,
                         modifier,
                     };
-                    rest = r_before_ws;
+                    rest = after;
                     continue;
                 }
                 let (r_name, name_expr) = crate::parser::primary::primary(r)?;
@@ -3357,28 +3273,18 @@ fn postfix_expr_loop_from<'a>(
                 // whitespace is not consumed unless an argument list follows.
                 let r_before_ws = r_name;
                 let (r_name, _) = ws(r_name)?;
-                if r_name.starts_with('(') {
-                    let (r_name, _) = parse_char(r_name, '(')?;
-                    let (r_name, _) = ws(r_name)?;
-                    let (r_name, args) = parse_call_arg_list(r_name)?;
-                    let (r_name, _) = ws(r_name)?;
-                    let (r_name, _) = parse_char(r_name, ')')?;
-                    expr = Expr::HyperMethodCallDynamic {
-                        target: Box::new(expr),
-                        name_expr: Box::new(name_expr),
-                        args,
-                        modifier,
-                    };
-                    rest = r_name;
-                    continue;
-                }
+                let (after, args) = if r_name.starts_with('(') {
+                    crate::parser::primary::paren_call_args(r_name)?
+                } else {
+                    (r_before_ws, Vec::new())
+                };
                 expr = Expr::HyperMethodCallDynamic {
                     target: Box::new(expr),
                     name_expr: Box::new(name_expr),
-                    args: Vec::new(),
+                    args,
                     modifier,
                 };
-                rest = r_before_ws;
+                rest = after;
                 continue;
             }
         }

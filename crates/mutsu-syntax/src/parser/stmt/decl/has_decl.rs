@@ -370,7 +370,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     };
     let rest = keyword(scope_kw, input).ok_or_else(|| PError::expected("has declaration"))?;
     let (rest, _) = ws1(rest)?;
-    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
+    super::super::sub_param::refuse_type(rest)?;
 
     // `has` cannot be used as the scope for a routine/package-style declaration.
     // `has sub`, `has package`, `has class`, etc. are X::Declaration::Scope.

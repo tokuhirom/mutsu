@@ -422,18 +422,7 @@ impl Interpreter {
                         && !call_args.is_empty()
                         && call_args[0].to_string_value() == "method"
                     {
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("name".to_string(), Value::str(method_name.to_string()));
-                        attrs.insert("is_dispatcher".to_string(), Value::FALSE);
-                        let mut sig_attrs = std::collections::HashMap::new();
-                        sig_attrs.insert("params".to_string(), Value::array(Vec::new()));
-                        attrs.insert(
-                            "signature".to_string(),
-                            Value::make_instance(crate::sym!("Signature"), sig_attrs),
-                        );
-                        attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
-                        attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
-                        return Ok(Value::make_instance(crate::sym!("Method"), attrs));
+                        return Ok(empty_method_object(method_name));
                     }
                     Err(RuntimeError::syntax_confused_with_reason(
                         "Two terms in a row",
@@ -457,18 +446,7 @@ impl Interpreter {
                             && !call_args.is_empty()
                             && call_args[0].to_string_value() == "method"
                         {
-                            let mut attrs = std::collections::HashMap::new();
-                            attrs.insert("name".to_string(), Value::str(method_name.to_string()));
-                            attrs.insert("is_dispatcher".to_string(), Value::FALSE);
-                            let mut sig_attrs = std::collections::HashMap::new();
-                            sig_attrs.insert("params".to_string(), Value::array(Vec::new()));
-                            attrs.insert(
-                                "signature".to_string(),
-                                Value::make_instance(crate::sym!("Signature"), sig_attrs),
-                            );
-                            attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
-                            attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
-                            return Ok(Value::make_instance(crate::sym!("Method"), attrs));
+                            return Ok(empty_method_object(method_name));
                         }
                         // A core operator exists: what it threw is the error.
                         if crate::compiled_operator::is_builtin_infix(method_name) {
@@ -582,4 +560,20 @@ pub(super) fn unwrap_operand_value(value: Value) -> Value {
     } else {
         value
     }
+}
+
+/// A `Method` object named `name` that takes no parameters and returns `Mu`.
+// Cost: O(1).
+fn empty_method_object(name: &str) -> Value {
+    let mut signature = std::collections::HashMap::new();
+    signature.insert("params".to_string(), Value::array(Vec::new()));
+    let signature = Value::make_instance(crate::sym!("Signature"), signature);
+    let mu = Value::package(crate::sym!("Mu"));
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("name".to_string(), Value::str(name.to_string()));
+    attrs.insert("is_dispatcher".to_string(), Value::FALSE);
+    attrs.insert("signature".to_string(), signature);
+    attrs.insert("returns".to_string(), mu.clone());
+    attrs.insert("of".to_string(), mu);
+    Value::make_instance(crate::sym!("Method"), attrs)
 }

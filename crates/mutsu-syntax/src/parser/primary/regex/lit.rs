@@ -801,11 +801,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             let (r, _) = ws(r)?;
             // Parse optional args
             let (r, args) = if r.starts_with('(') {
-                let (r, _) = parse_char(r, '(')?;
-                let (r, _) = ws(r)?;
-                let (r, args) = parse_call_arg_list(r)?;
-                let (r, _) = ws(r)?;
-                let (r, _) = parse_char(r, ')')?;
+                let (r, args) = super::call_args::paren_call_args(r)?;
                 (r, args)
             } else if r_before_ws.starts_with(':')
                 && !r_before_ws.starts_with("::")
@@ -903,11 +899,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     }
     // .() — invoke topic as callable
     if r.starts_with('(') {
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, args) = parse_call_arg_list(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, args) = super::call_args::paren_call_args(r)?;
         return Ok((
             r,
             Expr::spelled(
@@ -1146,11 +1138,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     if (r_quote.starts_with('"') || r_quote.starts_with('\''))
         && let Some((r, qname)) = crate::parser::expr::parse_called_quoted_method_name(r_quote)?
     {
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, args) = parse_call_arg_list(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, args) = super::call_args::paren_call_args(r)?;
         let topic = Box::new(Expr::Var("_".to_string()));
         return Ok((
             r,
@@ -1202,11 +1190,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         let r = consume_unspace(r);
         let topic = || Box::new(Expr::Var("_".to_string()));
         if r.starts_with('(') {
-            let (r, _) = parse_char(r, '(')?;
-            let (r, _) = ws(r)?;
-            let (r, args) = parse_call_arg_list(r)?;
-            let (r, _) = ws(r)?;
-            let (r, _) = parse_char(r, ')')?;
+            let (r, args) = super::call_args::paren_call_args(r)?;
             return Ok((
                 r,
                 Expr::DynamicMethodCall {
@@ -1263,11 +1247,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // Handle unspace between method name and parens: .method\ (args)
     let rest = consume_unspace(rest);
     if rest.starts_with('(') {
-        let (rest, _) = parse_char(rest, '(')?;
-        let (rest, _) = ws(rest)?;
-        let (rest, args) = parse_call_arg_list(rest)?;
-        let (rest, _) = ws(rest)?;
-        let (rest, _) = parse_char(rest, ')')?;
+        let (rest, args) = super::call_args::paren_call_args(rest)?;
         return Ok((
             rest,
             Expr::MethodCall {
