@@ -116,5 +116,13 @@ for @keys.kv -> $i, &key {
 is-deeply (b => 1, a => 2, a => 1, ab => 0).sort.List, (a => 1, a => 2, ab => 0, b => 1), 'pairs by name, then by value';
 is (a => 1) cmp (a => 1), Same, 'equal pairs';
 is (10 => 1) cmp (9 => 1), More, 'an integer key';
+{
+    my %h = b => 1, a => 2, 'B' => 3, 10 => 4, 9 => 5;
+    is %h.sort.map(*.key).join(' '), '10 9 B a b', 'a hash by its keys';
+    my %o{Any} = 10 => 1, 9 => 2, 2.5 => 3;
+    is %o.sort.map(*.key).join(' '), '2.5 9 10', 'an object hash by its keys';
+    is ('a' => 1) cmp (:a(2)), Less, 'equal keys: the values';
+    is ('a' => 1) cmp ('b' => 0), Less, 'the key goes first';
+}
 
 done-testing;

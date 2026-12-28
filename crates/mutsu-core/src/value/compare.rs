@@ -311,49 +311,44 @@ fn is_pairs_beside(v: &Value, other: &Value) -> bool {
     (v.is_quanthash() || matches!(v.view(), ValueView::Hash(_))) && other.as_list_items().is_some()
 }
 
-/// The order of two plain lists that differ, if at all, first in two Ints or
-/// two Strs: the keys `{ .name, .age }` gives a sort. `None` leaves the pair
-/// to [`compare_values`].
+/// The order of two Ints or of two Strs, which is that of their values.
+// Cost: O(n), n = bytes of the shorter Str.
+#[inline]
+fn plain_order(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
+    if let (Some(a), Some(b)) = (a.as_int(), b.as_int()) {
+        return Some(a.cmp(&b));
+    }
+    (a.is_str_value() && b.is_str_value()).then(|| a.string_value_cow().cmp(&b.string_value_cow()))
+}
+
+/// The order of two Pairs whose keys differ (`%h.sort`), or of two plain lists
+/// that differ, if at all, first in two values [`plain_order`] knows: the keys
+/// `{ .name, .age }` gives a sort. `None` leaves the two to [`compare_values`].
 // Cost: O(e), e = the elements before the first difference.
-fn compare_flat_lists(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
-    let (ValueView::Array(xs, xk), ValueView::Array(ys, yk)) = (a.view(), b.view()) else {
-        return None;
-    };
+fn compare_plain_parts(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
     let plain = |kind: ArrayKind| matches!(kind, ArrayKind::List | ArrayKind::Array);
-    if !plain(xk) || !plain(yk) {
-        return None;
-    }
-    for (x, y) in xs.iter().zip(ys.iter()) {
-        let order = if let (Some(x), Some(y)) = (x.as_int(), y.as_int()) {
-            x.cmp(&y)
-        } else if x.is_str_value() && y.is_str_value() {
-            x.string_value_cow().cmp(&y.string_value_cow())
-        } else {
-            return None;
-        };
-        if order.is_ne() {
-            return Some(order);
+    match (a.view(), b.view()) {
+        (ValueView::Array(xs, xk), ValueView::Array(ys, yk)) if plain(xk) && plain(yk) => {
+            for (x, y) in xs.iter().zip(ys.iter()) {
+                let order = plain_order(x, y)?;
+                if order.is_ne() {
+                    return Some(order);
+                }
+            }
+            Some(xs.len().cmp(&ys.len()))
         }
+        (ValueView::ValuePair(x, _), ValueView::ValuePair(y, _)) => {
+            plain_order(x, y).filter(|order| order.is_ne())
+        }
+        (ValueView::Pair(x, _), ValueView::Pair(y, _)) => Some(x.cmp(y)).filter(|o| o.is_ne()),
+        _ => None,
     }
-    Some(xs.len().cmp(&ys.len()))
 }
 
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Two Ints or two Strs, which most sorts and extrema compare, reach their
     // arms below past tests that are all about other kinds.
-    if let (Some(a), Some(b)) = (a.as_int(), b.as_int()) {
-        return a.cmp(&b) as i32;
-    }
-    if a.is_str_value() && b.is_str_value() {
-        return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
-    }
-    // Two Pairs of different names (`%h.sort`).
-    if let (ValueView::Pair(a, _), ValueView::Pair(b, _)) = (a.view(), b.view())
-        && a != b
-    {
-        return a.cmp(b) as i32;
-    }
-    if let Some(order) = compare_flat_lists(a, b) {
+    if let Some(order) = plain_order(a, b).or_else(|| compare_plain_parts(a, b)) {
         return order as i32;
     }
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
