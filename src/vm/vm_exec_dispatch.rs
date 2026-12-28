@@ -5706,6 +5706,14 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(s + 1), s = scalar wrappers around the array.
+            OpCode::IsShapedArray => {
+                let holder = self.stack.pop().unwrap_or(Value::NIL);
+                let shaped = crate::value::shaped_array::is_shaped_array(holder.descalarize());
+                self.stack
+                    .push(if shaped { Value::TRUE } else { Value::FALSE });
+                *ip += 1;
+            }
             // Cost: O(1) for a single index; otherwise as Index.
             OpCode::IndexVarRef { is_positional } => {
                 self.view_composed_aggregate_operand(1);
