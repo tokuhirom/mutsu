@@ -86,4 +86,17 @@ is-deeply @words, [<pear fig apple kiwi date>], 'the array keeps its order';
     is-deeply (V.new(n => 1), V.new(n => 3), V.new(n => 2)).sort({ $^a <=> $^b || 0 })>>.n.List, (3, 2, 1), 'a user <=>';
     is 1 <=> 2, Less, 'and numbers beside it';
 }
+# A block's parameters are bound, whatever its body looks like.
+{
+    my @kv = (a => 3), (b => 9), (c => 1);
+    throws-like { @kv.sort(-> Int $x { $x.value }).List }, X::TypeCheck::Binding::Parameter, 'a typed key parameter';
+    throws-like { (3, 'a', 1).sort(-> Int $x, Int $y { $x cmp $y }).List }, X::TypeCheck::Binding::Parameter, 'typed comparator parameters';
+    throws-like { @kv.sort(-> $x where { .value < 5 } { $x.value }).List }, X::TypeCheck::Binding::Parameter, 'a where clause';
+    is-deeply (3, 1, 2).sort(-> Int $x, Int $y { $y <=> $x }).List, (3, 2, 1), 'types that match';
+    is-deeply @kv.sort(-> Pair $x { $x.value }).map(*.key).List, <c a b>, 'a class that matches';
+    sub by($p) { $p.value }
+    &by.wrap(-> $p { -callsame });
+    is-deeply @kv.sort(&by).map(*.key).List, <b a c>, 'a wrapped key routine';
+    is @kv.max(&by).key, 'c', 'max with one';
+}
 done-testing;

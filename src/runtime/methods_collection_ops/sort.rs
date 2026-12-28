@@ -130,6 +130,26 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
         })
 }
 
+/// Whether every parameter of `data` accepts each of `items`, as far as that
+/// shows without a bind: the shortcuts that read a block's source instead of
+/// calling it must not order what the call would refuse. `Int` and the like
+/// are asked of the values; any other constraint is left to the call.
+// Cost: O(p) for untyped parameters, else O(p * e), p = parameters, e = items.
+pub(crate) fn parameters_take_all(data: &crate::value::SubData, items: &[Value]) -> bool {
+    data.param_defs.iter().all(|pd| {
+        pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.literal_value.is_none()
+            && match pd.type_constraint.as_deref() {
+                None => true,
+                Some(name @ ("Int" | "Num" | "Rat" | "Str")) => items
+                    .iter()
+                    .all(|item| crate::runtime::utils::value_type_name(&item.deref_container()) == name),
+                Some(_) => false,
+            }
+    })
+}
+
 /// Detect simple comparison patterns in sort blocks and return an inline comparator.
 /// Handles `{ $^a <=> $^b }`, `{ $^b <=> $^a }`, `{ $^a cmp $^b }`, `{ $^b cmp $^a }`,
 /// and also negated (reversed) variants.
@@ -582,7 +602,9 @@ pub(crate) fn sort_items_generic(
     }
     match callable {
         Some(c) if arity >= 2 => {
-            if let ValueView::Sub(data) = c.view() {
+            if let ValueView::Sub(data) = c.view()
+                && parameters_take_all(&data, items)
+            {
                 // `{ $^a <=> $^b }` and friends: compare inline, no call at all.
                 if let Some((reverse, is_string_cmp)) = detect_simple_cmp_block(&data)
                     && can_inline_cmp(caller, items, is_string_cmp)
@@ -633,6 +655,7 @@ pub(crate) fn sort_items_generic(
             // arity <= 1: mapper. `{ .method }` is a Schwartzian over a 0-arg
             // method; any other 1-arity callable is a Schwartzian over the block.
             let keys = if let ValueView::Sub(data) = c.view()
+                && parameters_take_all(&data, items)
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
                 method_keys(caller, items, &method_name)?
@@ -680,7 +703,9 @@ pub(crate) fn sort_indices_generic(
     }
     match callable {
         Some(c) if arity >= 2 => {
-            if let ValueView::Sub(data) = c.view() {
+            if let ValueView::Sub(data) = c.view()
+                && parameters_take_all(&data, items)
+            {
                 if let Some((reverse, is_string_cmp)) = detect_simple_cmp_block(&data)
                     && can_inline_cmp(caller, items, is_string_cmp)
                 {
@@ -716,6 +741,7 @@ pub(crate) fn sort_indices_generic(
         }
         Some(c) => {
             let keys = if let ValueView::Sub(data) = c.view()
+                && parameters_take_all(&data, items)
                 && let Some(method_name) = detect_simple_mapper_block(&data)
             {
                 method_keys(caller, items, &method_name)?
