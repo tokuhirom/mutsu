@@ -1,7 +1,7 @@
 //! The scope walk itself (see the parent module): a [`VisitMut`] that opens a
 //! scope at every lexical boundary and records references and declarations
-//! in source order. Its only mutation is the `__init_sees_self` trait
-//! [`super::walk_var_decl`] adds.
+//! in source order. It also numbers anonymous callable declarations and
+//! marks initializers that see their own declaration.
 
 use super::rebind::{Rebind, param_rebinds};
 use super::redeclared::RoutineKind;
@@ -541,6 +541,7 @@ impl VisitMut for Ctx {
                     }
                     ParsedStmt::DoesDecl { .. } => crate::ast_visit::walk_parsed_mut(self, node),
                     ParsedStmt::SignatureDecl(group) => {
+                        self.number_anonymous_group(group);
                         self.check_redeclared_group(group);
                         crate::ast_visit::walk_parsed_mut(self, node)
                     }
