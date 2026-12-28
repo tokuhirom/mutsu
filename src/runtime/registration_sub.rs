@@ -2336,6 +2336,10 @@ impl Interpreter {
                         .eq(["native"])
             });
             for (trait_name, trait_arg) in custom_traits.iter().filter(|(t, _)| {
+                if t == crate::ast::routine_trait::BEGIN_EFFECT {
+                    // The hoisted copy retains internal marks for reflection.
+                    return !pass.hoisted;
+                }
                 !t.starts_with("__")
                     && t != "default"
                     && !t.starts_with("DEPRECATED")
@@ -2350,6 +2354,12 @@ impl Interpreter {
                     // `is_implementation_detail` (`Code.is-implementation-detail`).
                     && *t != "implementation-detail"
             }) {
+                if trait_name == crate::ast::routine_trait::BEGIN_EFFECT {
+                    if let Some(arg) = trait_arg {
+                        self.eval_decl_trait_arg(arg)?;
+                    }
+                    continue;
+                }
                 // `will PHASE BLOCK` goes to `trait_mod:<will>`; any other
                 // entry is an `is` trait.
                 let will_phase = crate::ast::routine_trait::will_phase(trait_name);
