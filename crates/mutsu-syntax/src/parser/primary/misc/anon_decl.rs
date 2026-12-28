@@ -499,6 +499,8 @@ pub fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr>
     let brace = rest;
     let (rest, body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(SrcSpan::NONE, brace, rest, &body);
+    let declarator = crate::parser::superseded_declarator("role");
+    crate::parser::stmt::class::check_role_metamethods(&body, brace, declarator.is_some())?;
     crate::parser::stmt::simple::note_anonymous_package();
     Ok((
         rest,
@@ -517,7 +519,7 @@ pub fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr>
             decl_id: crate::ast::next_class_decl_id(),
             marks: crate::ast::PackageMarks {
                 colons,
-                declarator: crate::parser::superseded_declarator("role"),
+                declarator,
                 ..Default::default()
             },
         })),

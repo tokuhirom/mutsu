@@ -33,6 +33,7 @@ pub use attr_checks::{
     written_also_traits,
 };
 
+pub(in crate::parser) use duplicate_names::check_role_metamethods;
 pub use duplicate_names::{BodySource, reject_duplicate_attributes, reject_duplicate_methods};
 
 // Shared token / braced-body helpers used across submodules.

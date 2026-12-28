@@ -621,6 +621,7 @@ fn stmt_list_inner(
                     body,
                     is_rw,
                     custom_traits,
+                    marks,
                     ..
                 } => {
                     // `also is Parent;` / `also is rw;` in a `unit role` body are
@@ -673,6 +674,11 @@ fn stmt_list_inner(
                     // than replacing the body wholesale and dropping the
                     // parent-role composition.
                     crate::rakuast::nested_methods::hoist(&mut tail_stmts);
+                    class::check_role_metamethods(
+                        &tail_stmts,
+                        after_decl,
+                        marks.declarator.is_some(),
+                    )?;
                     body.append(&mut tail_stmts);
                 }
                 _ => {}

@@ -1,4 +1,4 @@
-//! A name declared twice in one class, role or grammar body.
+//! Checks on the names declared in one class, role or grammar body.
 
 use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
 use crate::ast::{SrcSpan, Stmt};
@@ -70,6 +70,41 @@ impl<'a> BodySource<'a> {
             ..error
         }
     }
+}
+
+/// ParametricRoleHOW has no add_meta_method. A custom declarator may
+/// supply that operation, and lexical methods never go to the HOW.
+// Cost: O(n), n = statements directly in the role body.
+pub fn check_role_metamethods(body: &[Stmt], start: &str, custom: bool) -> Result<(), PError> {
+    if custom {
+        return Ok(());
+    }
+    for stmt in body {
+        let Stmt::MethodDecl {
+            name,
+            is_my: false,
+            is_our: false,
+            spans,
+            ..
+        } = stmt
+        else {
+            continue;
+        };
+        if !name.as_str().starts_with('^') {
+            continue;
+        }
+        // The method name span starts immediately after the caret.
+        let place = spans.as_ref().and_then(|spans| {
+            let base = crate::parser::primary::source_offset(start)?;
+            let offset = (spans.name.from as usize).checked_sub(base + 1)?;
+            start.get(offset..).filter(|tail| tail.starts_with('^'))
+        });
+        return Err(PError::comp_adhoc_at(
+            "Cannot find method 'add_meta_method' on object of type Perl6::Metamodel::ParametricRoleHOW".into(),
+            place.unwrap_or(start),
+        ));
+    }
+    Ok(())
 }
 
 /// One declaration that enters the method table.
