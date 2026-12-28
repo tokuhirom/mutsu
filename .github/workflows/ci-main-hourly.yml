@@ -1,0 +1,83 @@
+name: Start CI on main once an hour
+
+# GitHub drops most runs of an hourly cron: from 2026-12-25 to 12-27 the one in
+# ci.yml started 11 runs instead of 72, and `main` was broken four times without
+# any run seeing it. A push to `main` does arrive every time, so each push asks
+# how old the last CI run on `main` is and starts one when that is an hour or
+# more. That keeps the cadence of ADR-11581 (hourly, never per push): one CI run
+# an hour at most, plus one job of a few seconds per merge.
+#
+# The cron in ci.yml stays: it tests the last merge before a quiet spell, which
+# no later push would. A run that finds `main` unchanged skips its builds.
+#
+# A workflow of its own, because ci.yml has a read-only token (release.yml calls
+# it) and starting a run needs `actions: write`.
+#
+# The `report` job looks at the last finished run on `main` that this workflow
+# started. ci-main-report.yml cannot: such a run triggers no `workflow_run`. So a
+# red run reaches the `ci:main` issue at the next merge.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-main-hourly
+  cancel-in-progress: false
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start CI when the last run on main is an hour old
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions/workflows/ci.yml
+        run: |
+          set -euo pipefail
+          # Seconds since the newest run on `main` that was not cancelled before it could
+          # report; a huge number when there is none. A run still going counts, so a slow
+          # one is never joined by a second.
+          age=$(gh api "$RUNS/runs?branch=main&exclude_pull_requests=true&per_page=50" --jq '
+            [.workflow_runs[]
+             | select(.event != "pull_request" and .conclusion != "cancelled")
+             | .created_at | fromdateiso8601] | max // 0 | now - . | floor')
+          echo "the last CI run on main started ${age}s ago"
+          if [ "$age" -ge 3600 ]; then
+            gh api -X POST "$RUNS/dispatches" -f ref=main
+            echo "started CI on main"
+          fi
+
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Report the last run this workflow started, if it is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The newest finished run on `main`, whoever started it: a red run that a newer
+          # green one has followed is no longer news.
+          last=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=50" --jq '
+            [.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")][0]
+            | select(.conclusion == "failure" and .actor.login == "github-actions[bot]")
+            | "\(.id) \(.html_url) \(.head_sha)"')
+          if [ -n "$last" ]; then
+            read -r id url sha <<<"$last"
+            .github/scripts/report-main-ci.sh "$id" "$url" "$sha"
+          fi

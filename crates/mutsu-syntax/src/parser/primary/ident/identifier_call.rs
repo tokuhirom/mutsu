@@ -2836,7 +2836,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !is_stmt_modifier_ahead(r)
         && !std::ptr::eq(rest, r)
     {
-        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name);
+        // An `our` routine seen declared is known by its qualified name too.
+        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::parser::stmt::simple::is_qualified_routine(&name);
         let is_user_prefix_sub = crate::parser::stmt::simple::is_user_declared_prefix_sub(&name);
         // Raku removed prefix/listop `int`; only `int(...)` should parse as the builtin.
         if name == "int" && !is_user_sub && !is_user_prefix_sub {
@@ -2900,13 +2902,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && name.contains('-');
         // A lowercase package-qualified name that is no known type, enum value
         // or value term names a routine (`Base58::decode`), whose listop
-        // argument may open with a glued prefix: `Base58::decode ~$/`.
-        let qualified_routine_prefix_arg = name.contains("::")
-            && short_name.starts_with(|c: char| c.is_ascii_lowercase())
-            && !name_is_declared_type
+        // argument may open with a glued prefix (`Base58::decode ~$/`), a
+        // statement prefix that begins a term (`Pkg::run supply { ... }`) or
+        // a pointy block.
+        let qualified_routine_prefix_arg = !name_is_declared_type
             && !name_is_enum_value
-            && !crate::parser::stmt::simple::is_user_declared_value_term(&name)
-            && starts_glued_prefix_arg(r);
+            && super::qualified_call::names_routine(&name, short_name)
+            && (starts_glued_prefix_arg(r)
+                || super::qualified_call::starts_with_term_prefix(r)
+                || super::qualified_call::starts_with_pointy_block_arg(r));
         if is_user_prefix_sub {
             // An operator's operand is positional: `s:foo` hands the Pair
             // `:foo` to `prefix:<s>`, not a named argument (Symbol).
@@ -3176,7 +3180,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // arguments do not start with a comma.
         if let Some(after) = rest_trimmed.strip_prefix(',')
             && rest_trimmed.len() < rest.len()
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
+            && (crate::parser::stmt::simple::is_user_declared_sub(&name)
+                || crate::parser::stmt::simple::is_imported_function(&name))
         {
             return Err(PError::fatal_infix_in_term_position(",", after));
         }

@@ -372,7 +372,7 @@ impl Interpreter {
                                 compiled_fns,
                             )? {
                                 Some(v) => v,
-                                None => self.exec_call_trir_fallback(&site, code)?,
+                                None => self.exec_call_trir_fallback(&site, code, compiled_fns)?,
                             }
                         }
                     })
@@ -1981,8 +1981,10 @@ impl Interpreter {
                 let alias_key =
                     crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name_sym);
                 // A `:=` replaces the binding, so what the name was bound to
-                // does not matter (#24345).
+                // does not matter (#24345). Neither does it for a constant a
+                // second body declares by the same name.
                 if !is_rebind
+                    && !constant_decl
                     && self.free_term_is_value(&name).unwrap_or_else(|| {
                         matches!(
                             self.env().get_sym(readonly_key).map(Value::view),
@@ -7817,7 +7819,7 @@ impl Interpreter {
             // Cost: `X` O(e_l * e_r), `Z` O(e_l + e_r) inner-op applications, e = elements of each operand (see exec_meta_op); a bare `X`/`Z` first probes the registry for a user `infix:<X>` once (O(1) when none is declared).
             OpCode::MetaOp { meta, op } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op(*meta, *op)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_meta_op(*meta, *op))?;
                 *ip += 1;
             }
 
@@ -7968,8 +7970,8 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the looked-up name (stringified and parsed per execution).
-            OpCode::IndirectTypeLookup => {
-                self.exec_indirect_type_lookup_op();
+            OpCode::IndirectTypeLookup { types_idx } => {
+                self.exec_indirect_type_lookup_op(code, *types_idx);
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the qualified name (built per execution).

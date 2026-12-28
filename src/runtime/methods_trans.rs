@@ -39,6 +39,67 @@ enum TransRule {
     },
 }
 
+impl TransRule {
+    /// Keeps the last of several equal keys, or the first with `:squash`: that
+    /// one's replacement counts in the list form, and with `:delete` in every
+    /// form.
+    // Cost: O(k), k = keys.
+    fn settle_repeated_keys(&mut self, delete: bool, squash: bool) {
+        match self {
+            TransRule::CharMap {
+                from_chars,
+                to_chars,
+                cycle,
+            } if delete || !*cycle => keep_one_of_each(from_chars, to_chars, delete, squash),
+            TransRule::TokenMap {
+                from_tokens,
+                to_tokens,
+            } => keep_one_of_each(from_tokens, to_tokens, delete, squash),
+            _ => {}
+        }
+    }
+}
+
+/// Drops every key of `from` that comes again later (earlier with `first`),
+/// with its replacement.
+// Cost: O(k), k = keys.
+fn keep_one_of_each<T: Clone + Eq + std::hash::Hash>(
+    from: &mut Vec<T>,
+    to: &mut Vec<T>,
+    delete: bool,
+    first: bool,
+) {
+    let mut last = std::collections::HashMap::new();
+    for (at, key) in from.iter().enumerate() {
+        if !(first && last.contains_key(key)) {
+            last.insert(key.clone(), at);
+        }
+    }
+    if last.len() == from.len() {
+        return;
+    }
+    // The keys past the replacements take the last one, or none.
+    if !delete && let Some(fill) = to.last().cloned() {
+        to.resize(from.len().max(to.len()), fill);
+    }
+    let kept: Vec<usize> = (0..from.len()).filter(|at| last[&from[*at]] == *at).collect();
+    // A key without a replacement is deleted: those with one go first, so that
+    // the two lists still pair up.
+    let (paired, bare): (Vec<usize>, Vec<usize>) = kept.into_iter().partition(|at| *at < to.len());
+    let keys = paired.iter().chain(&bare).map(|at| from[*at].clone()).collect();
+    *to = paired.iter().map(|at| to[*at].clone()).collect();
+    *from = keys;
+}
+
+/// Whether a named argument of `.trans` is an adverb, not a change.
+// Cost: O(1).
+fn is_trans_adverb(name: &str) -> bool {
+    matches!(
+        name,
+        "s" | "squash" | "d" | "delete" | "c" | "complement"
+    )
+}
+
 /// A replacement value for a token: either a static string or a closure to call.
 #[derive(Clone)]
 enum TokenReplacement {
@@ -313,6 +374,31 @@ impl Interpreter {
                 _ => None,
             })
             .unwrap_or(false);
+        // The changes, without the adverbs. A replacement that is a type
+        // object replaces nothing when it is the only change, and is refused
+        // among several.
+        let changes = flat_args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(key, _) if is_trans_adverb(key)))
+            .count();
+        for arg in &flat_args {
+            let replacement = match arg.view() {
+                ValueView::Pair(key, value) if !is_trans_adverb(key) => value.deref_container(),
+                ValueView::ValuePair(_, value) => value.deref_container(),
+                _ => Value::TRUE,
+            };
+            let nothing = |v: &Value| v.is_nil() || matches!(v.view(), ValueView::Package(_));
+            if nothing(&replacement) && changes == 1 {
+                return Ok(Value::str(text));
+            }
+            if nothing(&replacement)
+                || replacement.as_list_items().is_some_and(|items| items.iter().any(nothing))
+            {
+                return Err(
+                    self.str_trans_illegal_key_error(&Value::package(crate::symbol::wk::any()))
+                );
+            }
+        }
         for arg in &flat_args {
             if let ValueView::Pair(key, value) = arg.view() {
                 // Same decontainerization as the `ValuePair` arm below: the
@@ -473,6 +559,12 @@ impl Interpreter {
 
         if rules.is_empty() {
             return Ok(Value::str(text));
+        }
+
+        if !complement {
+            for rule in &mut rules {
+                rule.settle_repeated_keys(delete, squash);
+            }
         }
 
         let result = self.apply_trans_rules(&text, &rules, squash, delete, complement)?;

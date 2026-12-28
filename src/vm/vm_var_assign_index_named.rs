@@ -316,7 +316,8 @@ impl Interpreter {
             // An attribute (`has uint32 @!to; @!to[5] = 0`) has no
             // declaration in this frame: its own element-type metadata
             // names the native type whose zero fills the gap.
-            let tc = self.decl_type_constraint(decl, &var_name).or_else(|| {
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared).or_else(|| {
                 self.place_env_get_sym(place, var_sym)
                     .and_then(|container| self.types.container_type_metadata(container))
                     .map(|meta| meta.value_type)
@@ -4259,11 +4260,14 @@ impl Interpreter {
         let place = self.store_place(code, target_slot, false, &var_name);
         self.check_store_place(place, &var_name);
         let native_fill = {
-            let tc = self.decl_type_constraint(decl, &var_name);
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared);
             Self::native_fill_for_constraint(tc.as_deref())
         };
+        let row_fill = Self::native_fill_for_constraint(None);
         let inner_idx = self.stack.pop().unwrap_or(Value::NIL);
         let outer_idx = self.stack.pop().unwrap_or(Value::NIL);
+        self.refuse_every_key_store(&outer_idx, outer_positional)?;
         let inner_idx = self.itemized_as_single_subscript(inner_idx, inner_positional)?;
         let outer_idx = self.itemized_as_single_subscript(outer_idx, outer_positional)?;
         // The keys below are carried as strings; a positional subscript that is
@@ -5306,7 +5310,7 @@ impl Interpreter {
                                     Self::autoviv_resize_tracking(
                                         inner,
                                         j,
-                                        Self::missing_slot_fill(inner, &native_fill),
+                                        Self::missing_slot_fill(inner, &row_fill),
                                     )?;
                                     inner
                                         .assign_elem(j, val.clone(), *kind, row_nominal_fallback)
@@ -5659,18 +5663,17 @@ impl Interpreter {
     }
 
     /// What fills the slots a store past the end of `arr` skips: the array's
-    /// default or element type object, or the native zero of the store's own
-    /// variable.
+    /// default, element type object or native zero, else `declared`, what the
+    /// type of the store's own variable implies (`Any` for a nested row, which
+    /// that type does not describe).
     // Cost: O(|ty|), ty = the element type's name.
-    fn missing_slot_fill(arr: &crate::value::ArrayData, native_fill: &Value) -> Value {
-        let typed = arr
-            .value_type
-            .as_deref()
-            .is_some_and(|ty| !crate::runtime::native_types::is_native_array_element_type(ty));
-        if typed || arr.stored_default().is_some() {
-            arr.array_hole_value()
-        } else {
-            native_fill.clone()
+    fn missing_slot_fill(arr: &crate::value::ArrayData, declared: &Value) -> Value {
+        match arr.value_type.as_deref() {
+            Some(ty) if crate::runtime::native_types::is_native_array_element_type(ty) => {
+                arr.hole_value()
+            }
+            None if arr.stored_default().is_none() => declared.clone(),
+            _ => arr.array_hole_value(),
         }
     }
 
@@ -6202,9 +6205,11 @@ impl Interpreter {
         let place = self.store_place(code, target_slot, false, &var_name);
         self.check_store_place(place, &var_name);
         let native_fill = {
-            let tc = self.decl_type_constraint(decl, &var_name);
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared);
             Self::native_fill_for_constraint(tc.as_deref())
         };
+        let row_fill = Self::native_fill_for_constraint(None);
         let depth = depth as usize;
 
         // Pop indices from stack: innermost first (top of stack)
@@ -6213,6 +6218,10 @@ impl Interpreter {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let positional = flags_for_token.get(level).copied().unwrap_or(true);
             indices_val.push(self.itemized_as_single_subscript(index, positional)?);
+        }
+        if let Some(leaf) = indices_val.last() {
+            let positional = flags_for_token.get(depth - 1).copied().unwrap_or(true);
+            self.refuse_every_key_store(leaf, positional)?;
         }
         if indices_val.iter().any(Self::index_runs_str) {
             let root = self
@@ -6778,7 +6787,7 @@ impl Interpreter {
                             let _structure = self.chained_root_guard(place, &var_name);
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, &native_fill))?;
+                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, if level == 0 { &native_fill } else { &row_fill }))?;
                                 // A defined non-container value in the slot is
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
@@ -7098,7 +7107,10 @@ hash.insert(
                                 Self::autoviv_resize_tracking(
                                     arr,
                                     i,
-                                    Self::missing_slot_fill(arr, &native_fill),
+                                    Self::missing_slot_fill(
+                                        arr,
+                                        if level == 0 { &native_fill } else { &row_fill },
+                                    ),
                                 )?;
                                 if is_bind_value {
                                     // A bind is not a store: a bound `Nil`
@@ -7186,7 +7198,7 @@ hash.insert(
                         if is_positional {
                             let mut arr = Vec::new();
                             if let Ok(i) = key.parse::<usize>() {
-                                Self::autoviv_resize(&mut arr, i + 1, native_fill.clone())?;
+                                Self::autoviv_resize(&mut arr, i + 1, row_fill.clone())?;
                                 arr[i] = leaf_val.clone();
                             }
                             *cur = Value::real_array(arr);
@@ -7303,6 +7315,25 @@ hash.insert(
             && crate::runtime::buf_elements::is_buffer_with_elements(target.descalarize())
         {
             return Err(RuntimeError::bind_lhs());
+        }
+        // `@a.squish[1] = 7`: a Seq that is pulled one element at a time is
+        // pulled up to the element that is written.
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && Self::is_gather_seq(&target)
+            && let Some(position) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
+        {
+            let at = Value::int(position as i64);
+            self.pull_pos_method_gather_prefix(&target, "AT-POS", &[at])?;
+            let element = target
+                .as_list_items()
+                .and_then(|items| items.get(position).cloned())
+                .unwrap_or(Value::NIL);
+            let stored = self
+                .assign_lvalue_container(&element, Self::itemize_value(raw_val))
+                .unwrap_or_else(|| Err(RuntimeError::assignment_ro_value(element)))?;
+            self.stack.push(stored);
+            return Ok(());
         }
         if is_positional
             && !Self::is_bind_index_value(&raw_val)

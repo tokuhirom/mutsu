@@ -68,7 +68,7 @@ jobs:
           save-if: false
 
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -158,7 +158,7 @@ jobs:
       # Link with mold instead of GNU ld — see the `build` job for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -463,7 +463,7 @@ jobs:
       # Link with mold instead of GNU ld — see the `build` job for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false

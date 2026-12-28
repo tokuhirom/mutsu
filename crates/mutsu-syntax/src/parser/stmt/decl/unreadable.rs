@@ -78,7 +78,10 @@ pub(super) fn refuse_undeclared_type(scope: &str, declared: &str) -> Result<(), 
 
 // Cost: O(1).
 fn is_type(name: &str) -> bool {
-    crate::known_types::is_known_type_constraint(name) || simple::is_user_declared_type(name)
+    crate::known_types::is_known_type_constraint(name)
+        || simple::is_user_declared_type(name)
+        // An imported constant may hold a type: `constant T is export = long`.
+        || simple::is_imported_value_term(name)
 }
 
 /// `my foo 3`: nothing declares `foo`, which leaves the declaration

@@ -2115,7 +2115,8 @@ impl Compiler {
             // A block's own multi ranks a native argument as one; the call of
             // another code value keeps its sources plain, which the closure
             // kernels ask for.
-            let arg_sources_idx = self.add_arg_sources(&source_args, by_name);
+            let notes = self.value_call_notes(&source_args, by_name);
+            let arg_sources_idx = self.add_arg_sources(&source_args, notes);
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
@@ -2237,9 +2238,12 @@ impl Compiler {
             // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
             // argument behind its invocant as one; any other call keeps its
             // sources plain, which the closure kernels ask for.
+            // A literal beside a native variable, which names a source anyway,
+            // is told as well: `$f($i, 1)` takes the `(int, int)` candidate.
             let may_pass_invocant = matches!(source_args.as_slice(), [first, _, ..]
                 if !matches!(first, Expr::Literal(_)) && self.native_arg_type(first).is_none());
-            let arg_sources_idx = self.add_arg_sources(&source_args, may_pass_invocant);
+            let notes = self.value_call_notes(&source_args, may_pass_invocant);
+            let arg_sources_idx = self.add_arg_sources(&source_args, notes);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
             self.expect_late_writes_in(args);

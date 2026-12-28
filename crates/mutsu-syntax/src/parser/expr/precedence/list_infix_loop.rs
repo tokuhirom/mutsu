@@ -339,7 +339,9 @@ fn parse_list_infix_loop_impl<'a>(
         // meta-op *compound assignment* (`%h<k> [R//]= $v`), not an infix op —
         // bail so the enclosing assignment handler consumes it. Without this the
         // loop would grab `[R//]` as an infix and choke on the trailing `=`.
+        // `[or]` and its like are looser than a list.
         if crate::parser::stmt::assign::parse_bracket_meta_assign_op(r).is_none()
+            && crate::parser::expr::operators::parse_word_logical_op(r).is_none()
             && let Some(bracket_infix) = parse_bracket_infix_op(r)
         {
             let bracket = r;
@@ -365,9 +367,7 @@ fn parse_list_infix_loop_impl<'a>(
                         continue;
                     }
                     // Resolve plain op to a Binary expr
-                    if op == "~~" {
-                        *left = super::chain_cmp::bracketed_smartmatch(left.clone(), right);
-                    } else if let Some(tk) = op_str_to_token_kind(&op) {
+                    if let Some(tk) = op_str_to_token_kind(&op) {
                         *left = Expr::Binary {
                             left: Box::new(left.clone()),
                             op: tk,

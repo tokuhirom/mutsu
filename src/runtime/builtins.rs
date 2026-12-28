@@ -295,6 +295,11 @@ impl Interpreter {
         mut args: Vec<Value>,
         fallback: Option<&crate::runtime::call_site::CallSite>,
     ) -> Result<Value, RuntimeError> {
+        if let Some(plain) = Self::args_of_core_routine(name, &args)
+            && !self.fallback_answers_with_user_routine(name, &args, fallback)?
+        {
+            args = plain;
+        }
         self.settle_item_list_args(&mut args)?;
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).

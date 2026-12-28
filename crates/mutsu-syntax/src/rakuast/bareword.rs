@@ -138,7 +138,7 @@ fn constant_kind(names: &NameScope, init: &Expr) -> DeclaredKind {
 /// The word `expr` is written as: a bareword, or one the parser resolved as an
 /// imported term (`CArray` after `use NativeCall`, `ParsedExpr::ImportedTerm`).
 // Cost: O(1).
-fn written_word(expr: &Expr) -> Option<&str> {
+pub(crate) fn written_word(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::BareWord(n) => Some(n),
         Expr::Ast(node) => match node.as_ref() {

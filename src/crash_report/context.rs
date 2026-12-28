@@ -12,8 +12,8 @@
 //!
 //! Everything here is async-signal-safe: the registers come from the
 //! kernel-supplied `ucontext`, the stack words are read with
-//! `process_vm_readv` (an unreadable `sp` yields `EFAULT`, not a second
-//! fault), and `/proc/self/maps` is read with `open`/`read` into a fixed
+//! `process_vm_readv` or a nonblocking pipe on kernels without it (an
+//! unreadable `sp` yields `EFAULT`), and `/proc/self/maps` is read into a fixed
 //! buffer.
 
 use std::ffi::c_int;
@@ -136,11 +136,42 @@ fn read_stack(sp: u64, words: &mut [u64; STACK_WORDS]) -> usize {
     // remote range is only read by the kernel, which reports an unmapped one
     // as an error rather than faulting.
     let n = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
+    // SAFETY: errno is local to this thread. Read it before any other syscall.
+    if n < 0 && unsafe { *libc::__errno_location() } == libc::ENOSYS {
+        return read_stack_via_pipe(sp, words);
+    }
     if n <= 0 {
         0
     } else {
         n as usize / std::mem::size_of::<u64>()
     }
+}
+
+/// Ask Linux to copy the stack into a private pipe. Like process_vm_readv,
+/// the kernel checks the source address. Never load from sp in the handler.
+#[cfg(target_os = "linux")]
+fn read_stack_via_pipe(sp: u64, words: &mut [u64; STACK_WORDS]) -> usize {
+    let mut fds = [-1; 2];
+    // SAFETY: pipe2 fills two fd slots on success. Neither operation below
+    // can wait for a reader or writer, even if interrupted by another signal.
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+        return 0;
+    }
+    let size = std::mem::size_of_val(words);
+    // SAFETY: pass the address directly to the Linux kernel. A bad address
+    // fails the write. The fixed-size request fits in PIPE_BUF.
+    let sent = unsafe { libc::syscall(libc::SYS_write, fds[1], sp as usize, size) };
+    let mut received = 0;
+    if sent > 0 {
+        // SAFETY: words is writable for size bytes, and all bit patterns are u64s.
+        received = unsafe { libc::read(fds[0], words.as_mut_ptr().cast(), size) };
+    }
+    // SAFETY: this call owns both descriptors, including on a failed copy.
+    unsafe {
+        libc::close(fds[0]);
+        libc::close(fds[1]);
+    }
+    received.max(0) as usize / size_of::<u64>()
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -282,6 +313,20 @@ fn parse_hex(s: &[u8]) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::map_range;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stack_pipe_reads_words_and_survives_an_invalid_address() {
+        use super::{STACK_WORDS, read_stack_via_pipe};
+        let source: [u64; STACK_WORDS] = std::array::from_fn(|i| i as u64 + 1);
+        let mut words = [0; STACK_WORDS];
+        assert_eq!(
+            read_stack_via_pipe(source.as_ptr() as u64, &mut words),
+            STACK_WORDS
+        );
+        assert_eq!(words, source);
+        assert_eq!(read_stack_via_pipe(u64::MAX, &mut words), 0);
+    }
 
     #[test]
     fn a_maps_line_yields_its_range() {

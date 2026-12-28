@@ -38,6 +38,27 @@ fn propagate_ws_to_alt_branches(out: &mut String, positions: &[usize]) {
     }
 }
 
+/// How many chars the inline adverb right after a `:` spans (not counting the
+/// `:`) when it is one of case, marks or backtracking: `i`, `!i`, `0i`,
+/// `ratchet`.
+// Cost: O(1).
+fn inline_flag_modifier(rest: &[char]) -> Option<usize> {
+    let sign = rest
+        .iter()
+        .take_while(|ch| **ch == '!' || ch.is_ascii_digit())
+        .count();
+    let word: String = rest[sign..]
+        .iter()
+        .take_while(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '('))
+        .take("ignoremark".len() + 1)
+        .collect();
+    matches!(
+        word.as_str(),
+        "i" | "ignorecase" | "m" | "ignoremark" | "r" | "ratchet"
+    )
+    .then(|| sign + word.len())
+}
+
 /// An inline sigspace adverb right after a `:` — `s`, `sigspace`, `!s` or
 /// `!sigspace`, ending at a non-identifier character. Returns how many chars
 /// the adverb spans (not counting the `:`) and whether it turns sigspace on.
@@ -301,6 +322,22 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
                 sigspace = on;
                 // The whitespace right after the adverb separates it from
                 // the atom it scopes over; it is never significant.
+                while i < chars.len() && chars[i].is_whitespace() {
+                    i += 1;
+                }
+                out.push(' ');
+                continue;
+            }
+            // So is the whitespace after any other adverb: `rule { :i 'a' }`
+            // does not match " a".
+            if c == ':'
+                && brace_depth == 0
+                && angle_depth == 0
+                && !(i > 0 && matches!(chars[i - 1], '*' | '+' | '?' | ':' | '\\'))
+                && let Some(len) = inline_flag_modifier(&chars[i + 1..])
+            {
+                out.extend(chars[i..=i + len].iter());
+                i += len + 1;
                 while i < chars.len() && chars[i].is_whitespace() {
                     i += 1;
                 }

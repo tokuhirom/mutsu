@@ -198,7 +198,8 @@ impl Interpreter {
             } else {
                 match parent_pre_args.get(i).copied().flatten() {
                     Some(chunks) => {
-                        Some(self.eval_role_argument_chunks(&resolved_parent_name, chunks)?)
+                        Some(self.eval_role_argument_chunks(&resolved_parent_name, chunks)
+.map_err(|err| self.role_argument_error_at_compile_time(err, &resolved_parent_name))?)
                     }
                     None => None,
                 }

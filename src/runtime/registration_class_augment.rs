@@ -790,6 +790,11 @@ impl Interpreter {
             .entry(name.to_string())
             .or_default()
             .extend(composed);
+        if crate::known_types::is_known_type_constraint(name) {
+            self.types.registry_mut()
+                .augmented_with_roles
+                .insert(name.to_string());
+        }
         self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(name));
         // Recompile so the fast path sees the newly composed methods.

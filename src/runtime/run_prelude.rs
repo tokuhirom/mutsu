@@ -233,6 +233,7 @@ pub(super) fn inject_unit_preludes(code: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     crate::runtime::run_prelude_tappable::inject_tappable_prelude(code, stmts);
     crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(code, stmts);
     crate::runtime::run_prelude_awaitable_handle::inject_awaitable_handle_prelude(code, stmts);
+    crate::runtime::run_prelude_awaiter::inject_awaiter_prelude(code, stmts);
     crate::runtime::run_prelude_x_comp::inject_x_comp_prelude(code, stmts);
     crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(code, stmts);
     crate::runtime::run_prelude_formatter::inject_formatter_syntax_prelude(code, stmts);

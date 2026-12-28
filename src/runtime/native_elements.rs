@@ -187,7 +187,7 @@ fn native_element(
 
 /// [`native_element`] of a value that is no object with a native in it.
 // Cost: O(1); O(d) for a BigInt, d = its digits.
-fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
+pub(super) fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
     let v = v.deref_container();
     if crate::value::native_store_refuses(&v) {
         return Err(NativeNilStore {

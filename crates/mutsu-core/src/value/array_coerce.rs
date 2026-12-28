@@ -230,12 +230,12 @@ fn coerce_to_array_inner(value: Value) -> Value {
                 _ => end.to_f64(),
             };
             // Not infinite when the start strictly exceeds the end (empty
-            // range). A NaN endpoint is unordered (`partial_cmp` is `None`), so
-            // a NaN range counts as infinite.
+            // range), or is a NaN that the end is not. A NaN end is unordered
+            // (`partial_cmp` is `None`), so such a range counts as infinite.
             let empty = matches!(
                 start_f.partial_cmp(&end_f),
                 Some(std::cmp::Ordering::Greater)
-            );
+            ) || crate::value::flat::is_range_from_nan(&value);
             let infinite = (!start_f.is_finite() || !end_f.is_finite()) && !empty;
             if infinite {
                 Value::array_with_kind(

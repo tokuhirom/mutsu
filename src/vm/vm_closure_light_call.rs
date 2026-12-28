@@ -1131,6 +1131,13 @@ impl Interpreter {
         }
     }
 
+    /// Whether a call of the closure hands back the container its body ends
+    /// in: a block does, and an `is rw` / `is raw` routine.
+    // Cost: O(1).
+    pub(super) fn closure_keeps_container(data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+        !cc.is_routine || data.is_rw || data.is_raw
+    }
+
     /// The return spec `closure_light_admits` let through, checked as the
     /// untyped entry's finalizer checks it, once the caller's state is back.
     // Cost: O(1) without a spec (`returns` false); else an env probe and the
@@ -1149,6 +1156,8 @@ impl Interpreter {
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
             Some(spec) => match self.light_return_spec(spec) {
                 Some(spec) => {
+                    let keeps = Self::closure_keeps_container(data, cc);
+                    let result = result.map(|v| Self::native_return_operand(v, Some(spec), keeps));
                     let kept = Self::kept_by_block(cc, Some(spec), &result);
                     let finished = self.finalize_return_with_known_spec(result, spec, false, None);
                     if !cc.is_routine {

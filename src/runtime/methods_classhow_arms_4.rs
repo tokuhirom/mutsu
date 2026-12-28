@@ -383,19 +383,13 @@ fn carrier_forwarder(data: &crate::value::SubData, carrier: Value) -> Value {
         word: false,
     };
     let param_defs = vec![
-        ParamDef {
-            required: true,
-            ..ParamDef::blank("invocant".to_string())
-        },
+        ParamDef::plain_positional("invocant"),
         ParamDef {
             slurpy: true,
             double_slurpy: true,
             ..ParamDef::blank("@positionals".to_string())
         },
-        ParamDef {
-            slurpy: true,
-            ..ParamDef::blank("%nameds".to_string())
-        },
+        ParamDef::slurpy("%nameds"),
     ];
     let params: Vec<String> = param_defs.iter().map(|pd| pd.name.clone()).collect();
     let body = vec![Stmt::Expr(Expr::CallOn {

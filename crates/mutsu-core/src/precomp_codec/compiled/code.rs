@@ -177,6 +177,7 @@ impl Encode for CompiledCode {
             captures_own_declaration,
             outer_code_var_names,
             type_term_names,
+            constants_over_terms,
             eval_scopes,
             eval_routine_scoped_names,
             unscoped_amp_reads,
@@ -224,6 +225,7 @@ impl Encode for CompiledCode {
             rebound_free_names,
             outer_captures,
             numeric_operand_names,
+            native_divisions,
             interp_part_names,
             free_var_rebinds,
             static_info,
@@ -421,6 +423,7 @@ impl Encode for CompiledCode {
         captures_own_declaration.encode(encoder)?;
         encode_string_set(outer_code_var_names, encoder)?;
         encode_string_set(type_term_names, encoder)?;
+        constants_over_terms.encode(encoder)?;
         eval_scopes.encode(encoder)?;
         eval_routine_scoped_names.encode(encoder)?;
         unscoped_amp_reads.encode(encoder)?;
@@ -448,6 +451,7 @@ impl Encode for CompiledCode {
         rebound_free_names.encode(encoder)?;
         outer_captures.encode(encoder)?;
         numeric_operand_names.encode(encoder)?;
+        native_divisions.encode(encoder)?;
         interp_part_names.encode(encoder)?;
         free_var_rebinds.encode(encoder)?;
         // The descriptor chain, innermost first (ADR-21159); its ids are kept,
@@ -627,6 +631,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             captures_own_declaration: Decode::decode(decoder)?,
             outer_code_var_names: decode_set(decoder)?,
             type_term_names: decode_set(decoder)?,
+            constants_over_terms: Decode::decode(decoder)?,
             eval_scopes: Decode::decode(decoder)?,
             eval_routine_scoped_names: Decode::decode(decoder)?,
             unscoped_amp_reads: Decode::decode(decoder)?,
@@ -672,6 +677,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             rebound_free_names: Decode::decode(decoder)?,
             outer_captures: Decode::decode(decoder)?,
             numeric_operand_names: Decode::decode(decoder)?,
+            native_divisions: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
             static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<(

@@ -334,6 +334,86 @@ impl Interpreter {
         self.env.assign_match_var(match_obj.clone());
     }
 
+    /// Push the indices a list-valued `:nth` names, extending an arithmetic
+    /// sequence whose tail is still lazy.
+    // Cost: O(n + m), n = items, m = total_matches.
+    fn push_nth_items(
+        &mut self,
+        items: &[Value],
+        total_matches: usize,
+        indices: &mut Vec<usize>,
+    ) -> Result<(), RuntimeError> {
+        // Check if any item is a LazyList (indicates partially-evaluated sequence)
+        let has_lazy = items
+            .iter()
+            .any(|v| matches!(v.view(), ValueView::LazyList(_)));
+        if has_lazy {
+            // Array contains lazy list items (e.g., from sequence operator
+            // `2, 4 ... *` stored as `[Int(2), LazyList(...)]`).
+            // Collect all non-lazy prefix items and peek into lazy list
+            // to detect the arithmetic step, then generate indices.
+            let mut seed_values: Vec<i64> = Vec::new();
+            let mut lazy_ref: Option<crate::gc::Gc<crate::value::LazyList>> = None;
+            for item in items.iter() {
+                if let ValueView::LazyList(ll) = item.view() {
+                    lazy_ref = Some(ll.clone());
+                    // Peek at the first cached element to get the next seed
+                    if let Some(cached) = ll.cache.lock().unwrap().as_ref() {
+                        for cv in cached.iter() {
+                            if let Ok(v) = value_to_nth_int(cv) {
+                                seed_values.push(v);
+                                break;
+                            }
+                        }
+                    }
+                    break;
+                }
+                seed_values.push(value_to_nth_int(item)?);
+            }
+            if seed_values.len() >= 2 {
+                // Arithmetic sequence detected
+                let step = seed_values[1] - seed_values[0];
+                let mut last: i64 = 0;
+                let mut current = seed_values[0];
+                loop {
+                    if current <= 0 {
+                        return Err(RuntimeError::new(format!(
+                            "Attempt to retrieve before :1st match -- :nth({})",
+                            current
+                        )));
+                    }
+                    if current <= last {
+                        return Err(RuntimeError::new(format!(
+                            "Attempt to fetch match #{} after #{}",
+                            current, last
+                        )));
+                    }
+                    if (current as usize) > total_matches {
+                        break;
+                    }
+                    last = current;
+                    indices.push(current as usize);
+                    current += step;
+                }
+            } else if !seed_values.is_empty() {
+                // Only one seed value — force the lazy list
+                validate_nth_value(seed_values[0])?;
+                indices.push(seed_values[0] as usize);
+                if let Some(ll) = lazy_ref {
+                    let forced = self.force_lazy_list(&ll)?;
+                    let filtered: Vec<Value> = forced
+                        .into_iter()
+                        .filter(|v| !matches!(v.view(), ValueView::LazyList(_)))
+                        .collect();
+                    collect_nth_list_indices(&filtered, total_matches, indices)?;
+                }
+            }
+        } else {
+            collect_nth_list_indices(items, total_matches, indices)?;
+        }
+        Ok(())
+    }
+
     /// Resolve :nth argument (Value) into a list of 1-based indices.
     /// Validates that values are positive and monotonically increasing.
     pub(crate) fn resolve_nth_value_indices(
@@ -365,146 +445,11 @@ impl Interpreter {
                 indices.push(i as usize);
             }
             ValueView::Array(items, _) => {
-                // Check if any item is a LazyList (indicates partially-evaluated sequence)
-                let has_lazy = items
-                    .iter()
-                    .any(|v| matches!(v.view(), ValueView::LazyList(_)));
-                if has_lazy {
-                    // Array contains lazy list items (e.g., from sequence operator
-                    // `2, 4 ... *` stored as `[Int(2), LazyList(...)]`).
-                    // Collect all non-lazy prefix items and peek into lazy list
-                    // to detect the arithmetic step, then generate indices.
-                    let mut seed_values: Vec<i64> = Vec::new();
-                    let mut lazy_ref: Option<crate::gc::Gc<crate::value::LazyList>> = None;
-                    for item in items.iter() {
-                        if let ValueView::LazyList(ll) = item.view() {
-                            lazy_ref = Some(ll.clone());
-                            // Peek at the first cached element to get the next seed
-                            if let Some(cached) = ll.cache.lock().unwrap().as_ref() {
-                                for cv in cached.iter() {
-                                    if let Ok(v) = value_to_nth_int(cv) {
-                                        seed_values.push(v);
-                                        break;
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                        seed_values.push(value_to_nth_int(item)?);
-                    }
-                    if seed_values.len() >= 2 {
-                        // Arithmetic sequence detected
-                        let step = seed_values[1] - seed_values[0];
-                        let mut last: i64 = 0;
-                        let mut current = seed_values[0];
-                        loop {
-                            if current <= 0 {
-                                return Err(RuntimeError::new(format!(
-                                    "Attempt to retrieve before :1st match -- :nth({})",
-                                    current
-                                )));
-                            }
-                            if current <= last {
-                                return Err(RuntimeError::new(format!(
-                                    "Attempt to fetch match #{} after #{}",
-                                    current, last
-                                )));
-                            }
-                            if (current as usize) > total_matches {
-                                break;
-                            }
-                            last = current;
-                            indices.push(current as usize);
-                            current += step;
-                        }
-                    } else if !seed_values.is_empty() {
-                        // Only one seed value — force the lazy list
-                        validate_nth_value(seed_values[0])?;
-                        indices.push(seed_values[0] as usize);
-                        if let Some(ll) = lazy_ref {
-                            let forced = self.force_lazy_list(&ll)?;
-                            let filtered: Vec<Value> = forced
-                                .into_iter()
-                                .filter(|v| !matches!(v.view(), ValueView::LazyList(_)))
-                                .collect();
-                            collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
-                        }
-                    }
-                } else {
-                    collect_nth_list_indices(&items, total_matches, &mut indices)?;
-                }
+                self.push_nth_items(&items, total_matches, &mut indices)?;
             }
             ValueView::Seq(_) | ValueView::Slip(_) => {
                 let items = crate::runtime::utils::value_to_list(val);
-                let items = &items[..];
-                // Check if any item is a LazyList (indicates partially-evaluated sequence)
-                let has_lazy = items
-                    .iter()
-                    .any(|v| matches!(v.view(), ValueView::LazyList(_)));
-                if has_lazy {
-                    // Array contains lazy list items (e.g., from sequence operator
-                    // `2, 4 ... *` stored as `[Int(2), LazyList(...)]`).
-                    // Collect all non-lazy prefix items and peek into lazy list
-                    // to detect the arithmetic step, then generate indices.
-                    let mut seed_values: Vec<i64> = Vec::new();
-                    let mut lazy_ref: Option<crate::gc::Gc<crate::value::LazyList>> = None;
-                    for item in items.iter() {
-                        if let ValueView::LazyList(ll) = item.view() {
-                            lazy_ref = Some(ll.clone());
-                            // Peek at the first cached element to get the next seed
-                            if let Some(cached) = ll.cache.lock().unwrap().as_ref() {
-                                for cv in cached.iter() {
-                                    if let Ok(v) = value_to_nth_int(cv) {
-                                        seed_values.push(v);
-                                        break;
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                        seed_values.push(value_to_nth_int(item)?);
-                    }
-                    if seed_values.len() >= 2 {
-                        // Arithmetic sequence detected
-                        let step = seed_values[1] - seed_values[0];
-                        let mut last: i64 = 0;
-                        let mut current = seed_values[0];
-                        loop {
-                            if current <= 0 {
-                                return Err(RuntimeError::new(format!(
-                                    "Attempt to retrieve before :1st match -- :nth({})",
-                                    current
-                                )));
-                            }
-                            if current <= last {
-                                return Err(RuntimeError::new(format!(
-                                    "Attempt to fetch match #{} after #{}",
-                                    current, last
-                                )));
-                            }
-                            if (current as usize) > total_matches {
-                                break;
-                            }
-                            last = current;
-                            indices.push(current as usize);
-                            current += step;
-                        }
-                    } else if !seed_values.is_empty() {
-                        // Only one seed value — force the lazy list
-                        validate_nth_value(seed_values[0])?;
-                        indices.push(seed_values[0] as usize);
-                        if let Some(ll) = lazy_ref {
-                            let forced = self.force_lazy_list(&ll)?;
-                            let filtered: Vec<Value> = forced
-                                .into_iter()
-                                .filter(|v| !matches!(v.view(), ValueView::LazyList(_)))
-                                .collect();
-                            collect_nth_list_indices(&filtered, total_matches, &mut indices)?;
-                        }
-                    }
-                } else {
-                    collect_nth_list_indices(items, total_matches, &mut indices)?;
-                }
+                self.push_nth_items(&items, total_matches, &mut indices)?;
             }
             ValueView::Range(start, end) => {
                 validate_nth_value(start)?;

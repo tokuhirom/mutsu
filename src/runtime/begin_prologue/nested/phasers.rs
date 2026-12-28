@@ -217,7 +217,10 @@ impl Walker<'_> {
     /// reads what the role declares stays put. A class's body is walked as a
     /// scope of its own.
     pub(super) fn walk_detached(&mut self, stmt: &mut Stmt) {
-        if !has_phaser(stmt) {
+        if !has_phaser(stmt)
+            && !matches!(stmt, Stmt::Package { body, .. }
+                if crate::ast::scope_members(body).any(super::super::may_have_type_traits))
+        {
             return;
         }
         let names = super::decls::declared_names(stmt);

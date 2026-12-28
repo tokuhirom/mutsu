@@ -177,7 +177,7 @@ pub(super) const fn opaque(
 
 /// The built-in classes whose instances have an opaque shape, beyond the one
 /// each shape is named after: `Lock::Soft` is answered by `Lock`'s methods.
-pub(super) const ALIASES: [(&str, DispatchShape); 12] = [
+pub(super) const ALIASES: [(&str, DispatchShape); 13] = [
     // An archetypes instance reports rakudo's NQP class name.
     ("Metamodel::Archetypes", DispatchShape::Archetypes),
     ("Lock::Soft", DispatchShape::Lock),
@@ -205,6 +205,11 @@ pub(super) const ALIASES: [(&str, DispatchShape); 12] = [
     ),
     (
         "RakuAST::VarDeclaration::Implicit::EnumValue",
+        DispatchShape::RakuAstImplicitDeclaration,
+    ),
+    // A name of the scope around the code; it has no compile-time value.
+    (
+        "RakuAST::Declaration::External",
         DispatchShape::RakuAstImplicitDeclaration,
     ),
     // `$*ARGFILES` / `IO::ArgFiles.new(@files)`: a cat handle over the

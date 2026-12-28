@@ -856,7 +856,7 @@ impl Interpreter {
                         // Both are tag probes first: an argument decodes
                         // its view only when it is a Pair (#20099).
                         for v in stack_args {
-                            if v.is_junction_value() {
+                            if v.passes_junction() {
                                 has_junction = true;
                                 break;
                             }
@@ -3348,7 +3348,7 @@ impl Interpreter {
                     self.dispatch.set_pending_call_arg_sources(None);
                     result
                 } else if let Some(native_result) =
-                    self.try_native_function(name_sym, &mut args, site.literal_native_args)
+                    self.try_native_arm(code, name_sym, &mut args, site)
                 {
                     self.caches.native_arm_answered = Some(name_sym);
                     native_result

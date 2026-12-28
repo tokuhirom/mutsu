@@ -15,7 +15,9 @@ name: Report a red scheduled CI run on main
 # (`startup_failure`) under release.yml's read-only grant. Keeping the report in
 # its own workflow leaves ci.yml read-only and the release gate least-privilege.
 #
-# Only scheduled runs report: a dispatch reports to whoever started it, a pull
+# Only the scheduled runs report here. A run that ci-main-hourly.yml starts with
+# the workflow's own token never triggers `workflow_run` (seen on 2026-12-27), so
+# that workflow reports it. A dispatch by a person reports to that person, a pull
 # request to its author, and a release gate to the release.
 
 on:
@@ -34,9 +36,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Open or update the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,21 +51,4 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          # The names of the jobs that failed, in the order the run lists them.
-          failed=$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure") | .name' | tr '\n' ' ')
-          line="Failed: ${failed% }"
-          body="CI on \`main\` failed at \`${HEAD_SHA::12}\`: ${RUN_URL}
-
-          ${line}"
-          gh label create ci:main --color B60205 \
-            --description "Hourly CI failure on main (ci.yml)" 2>/dev/null || true
-          existing=$(gh issue list --label ci:main --state open --json number --jq '.[0].number // empty')
-          if [ -z "$existing" ]; then
-            gh issue create --label ci:main --title "CI on main is red" --body "$body"
-          elif ! gh issue view "$existing" --json body,comments \
-                 --jq '[.body, (.comments[].body)] | join("\n")' | grep -qxF "$line"; then
-            gh issue comment "$existing" --body "$body"
-          fi
+        run: .github/scripts/report-main-ci.sh "$RUN_ID" "$RUN_URL" "$HEAD_SHA"

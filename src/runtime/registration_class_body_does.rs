@@ -87,7 +87,8 @@ impl Interpreter {
         let pre_args = if has_type_expr_arg {
             None
         } else if let Some(chunks) = arg_chunks {
-            Some(self.eval_role_argument_chunks(&role_name_str, chunks)?)
+            Some(self.eval_role_argument_chunks(&role_name_str, chunks)
+.map_err(|err| self.role_argument_error_at_compile_time(err, &role_name_str))?)
         } else {
             None
         };

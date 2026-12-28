@@ -542,6 +542,19 @@ fn reversed(op: Reversed, left: Expr, right: Expr) -> Expr {
             dwim_right,
         };
     }
+    // rakudo runs `||` and its kind itself, also where a routine of that name is
+    // declared, but `R||` calls the routine.
+    if op.meta == "R"
+        && matches!(op.op.as_str(), "||" | "&&" | "//" | "^^")
+        && crate::parser::stmt::simple::is_user_defined_infix(&op.op)
+    {
+        return Expr::InfixFunc {
+            name: op.op,
+            left,
+            right: vec![*right],
+            modifier: Some("R".to_string()),
+        };
+    }
     Expr::MetaOp {
         meta: op.meta,
         op: op.op,

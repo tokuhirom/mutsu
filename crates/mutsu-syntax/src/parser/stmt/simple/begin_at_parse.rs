@@ -8,6 +8,7 @@
 
 use super::begin_trace::{trace_kept, trace_prologue_effect};
 use crate::ast::{PhaserKind, Stmt};
+use crate::compile_time_loader::TraitTarget;
 
 thread_local! {
     /// Whether the unit being parsed has, before the parse position, any effect
@@ -86,6 +87,9 @@ thread_local! {
     pub(super) static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The line of the `BEGIN`-time code [`at_line_of`] runs.
     static BEGIN_LINE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+    /// What the trait whose argument [`for_trait_of`] runs is applied to.
+    static TRAIT_TARGET: std::cell::RefCell<Option<TraitTarget>> =
+        const { std::cell::RefCell::new(None) };
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -105,6 +109,16 @@ pub(in crate::parser) fn at_line_of<T>(input: &str, run: impl FnOnce() -> T) -> 
     let outer = BEGIN_LINE.with(|cell| cell.replace(Some(line)));
     let outcome = run();
     BEGIN_LINE.with(|cell| cell.set(outer));
+    outcome
+}
+
+/// Hands the argument of a trait of `target` to the loader by `run`, which
+/// reports what it dies of as rakudo does for a trait.
+// Cost: O(1) besides `run`.
+pub(in crate::parser) fn for_trait_of<T>(target: TraitTarget, run: impl FnOnce() -> T) -> T {
+    let outer = TRAIT_TARGET.with(|cell| cell.replace(Some(target)));
+    let outcome = run();
+    TRAIT_TARGET.with(|cell| cell.replace(outer));
     outcome
 }
 
@@ -1286,6 +1300,8 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
         lexical_enum_values: &lexical_enum_values,
         no_strict: super::begin_strict::no_strict_in_effect(),
         compose: compose.as_ref(),
+        // Code the run parses itself is no argument of the trait.
+        trait_target: TRAIT_TARGET.with(std::cell::RefCell::take),
     };
     match crate::compile_time_loader::run_begin(&begin, &unit) {
         crate::compile_time_loader::BeginOutcome::Ran(left, value, replay_unsafe) => {

@@ -958,9 +958,26 @@ impl Interpreter {
         Ok(true)
     }
 
-    pub(super) fn exec_indirect_type_lookup_op(&mut self) {
+    pub(super) fn exec_indirect_type_lookup_op(
+        &mut self,
+        code: &CompiledCode,
+        types_idx: Option<u32>,
+    ) {
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let mut name = name_val.to_string_value();
+        if let Some(idx) = types_idx
+            && let ValueView::Array(types, ..) = code.constants[idx as usize].view()
+            && let Some([_, registered]) = types
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .find(|pair| pair[0].as_str() == Some(name.as_str()))
+        {
+            let registered = registered.to_string_value();
+            self.stack
+                .push(Value::package(crate::symbol::Symbol::intern(&registered)));
+            return;
+        }
         // `::('DYNAMIC::$*x')` is `::('$*x')`.
         if super::vm_misc_codevar::dynamic_variable_name("", &name).is_some() {
             name.drain(.."DYNAMIC::".len());

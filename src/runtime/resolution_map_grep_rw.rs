@@ -359,6 +359,7 @@ impl Interpreter {
                         crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len(), false)
                     });
                 let mut i = start;
+                let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
                 let mut by_last = false;
                 // B1 (ADR-22833 Amendment 2): an env-untouched body takes the
                 // lean per-item loop, which shares this loop's item arms.
@@ -366,6 +367,7 @@ impl Interpreter {
                     env_untouched && plan.param_slots.is_none() && !has_next_phaser
                 }) {
                     let run = super::map_lean_item_loop::LeanMapRun {
+                        elements: elements.as_ref(),
                         code,
                         compiled_fns,
                         declares_routines,
@@ -394,6 +396,7 @@ impl Interpreter {
                     // The elements taken, this one included: if the callback
                     // dies, the Seq resumes after it (#12401).
                     *consumed = consumed_base + i + arity;
+                    array_topic.bind(vm, elements.as_ref().map(|(a, start)| (a, start + i)), &src.buf[i]);
                     if let Some(k) = kernel.as_mut()
                         && let Some(val) = k.call(&super::resolution_map_grep::unobservable_topic(
                             &src.buf[i],

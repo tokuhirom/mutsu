@@ -120,6 +120,18 @@ pub enum BeginOutcome {
     Failed(ParseFailure),
 }
 
+/// What the trait whose argument runs at the parse is applied to: rakudo
+/// reports what the argument dies of as it is, not as the `X::Comp::BeginTime`
+/// of a `BEGIN`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TraitTarget {
+    /// A variable: the exception itself leaves the compile.
+    Variable,
+    /// The attribute with this spelling (`$.x`): the exception does `X::Comp`
+    /// and points at the name.
+    Attribute(String),
+}
+
 /// What of the unit being parsed a parse-time `BEGIN` may reach besides core
 /// names (ADR-17558 §7.16, §7.17).
 pub struct UnitAtParse<'a> {
@@ -211,6 +223,8 @@ pub struct UnitAtParse<'a> {
     /// and what it runs is the class's compose, which runs them over the
     /// unit's pad. The unit adopts the composed class.
     pub compose: Option<&'a crate::ast::Stmt>,
+    /// The `BEGIN` is the argument of a trait of this.
+    pub trait_target: Option<TraitTarget>,
 }
 
 /// One routine a loaded module exports to a `use`: its name (sigil-less,
@@ -259,6 +273,8 @@ pub struct LoadedFacts {
     /// The literal keys of the map a `sub EXPORT` returned for this `use`
     /// that name no type (`'$x'`, `'@x'`, `'vrai'`).
     pub hook_vars: Vec<String>,
+    /// Every key of that map, as written (`'&describe'`).
+    pub hook_keys: Vec<String>,
 }
 
 /// Implemented by the interpreter that compiles and will run a unit.

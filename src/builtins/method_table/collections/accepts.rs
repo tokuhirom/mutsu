@@ -107,6 +107,14 @@ fn pair(
         }
         _ => interp
             .call_method_with_values(topic.clone(), &key.to_string_value(), Vec::new())
+            // `Nil` answers a method it does not have with `Nil`.
+            .or_else(|err| {
+                if topic.is_nil() {
+                    Ok(Value::NIL)
+                } else {
+                    Err(err)
+                }
+            })
             .map(|result| result.truthy() == value.truthy())
             .map_err(|err| pair_matcher_hint(err, &key.to_string_value())),
     };

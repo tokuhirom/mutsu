@@ -243,6 +243,7 @@ impl TypedCArrayRole {
                 NativeRefKind::Int => Self::Int,
                 NativeRefKind::UInt => Self::UInt,
                 NativeRefKind::Num => Self::Num,
+                NativeRefKind::Str => return None,
             });
         }
         let rest = role.strip_prefix("NativeCall::Types::CArray::TypedCArray")?;

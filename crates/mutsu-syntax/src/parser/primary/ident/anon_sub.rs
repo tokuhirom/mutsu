@@ -7,38 +7,9 @@ use crate::parser::primary::misc::{
 
 pub fn invocant_param_def() -> crate::ast::ParamDef {
     crate::ast::ParamDef {
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: "self".to_string(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: false,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
         implicit_invocant: true,
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
         is_invocant: true,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
+        ..crate::ast::ParamDef::blank("self".to_string())
     }
 }
 

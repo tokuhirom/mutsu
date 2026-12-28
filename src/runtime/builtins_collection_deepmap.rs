@@ -691,6 +691,7 @@ impl Interpreter {
         target: &Value,
         itemize_result: bool,
     ) -> Result<Value, RuntimeError> {
+        crate::guard_native_stack!(self, self.deepmap_iterate_inner(block, target, itemize_result));
         // ADR-0040 slices 1-2: a `Range`/`Seq` stored as a real `Array`/`Hash`
         // element is itemized as `Scalar(inner)`. The leaf-vs-descend decision
         // is about the VALUE, not about whether it sits in a container, so see
@@ -734,19 +735,19 @@ impl Interpreter {
                 let live = crate::vm::LiveItems::of_node(&items, kind);
                 for (idx, item) in (0..).map_while(|i| Some((i, live.get(i)?))) {
                     let item = &item;
-                    let is_leaf = deepmap_element_is_leaf(item);
-                    if is_leaf {
-                        match self.deepmap_leaf_call(block, item, ElementSlot::of_item(&live, idx)) {
-                            Ok(v) => push_duckmapped(&mut result, v),
-                            Err(e) if e.is_own_next() => continue,
-                            // `last` ends this level's iteration (a nested list ends only
-                            // itself), keeping what was mapped so far.
-                            Err(e) if e.is_own_last() => break,
-                            Err(e) => return Err(e),
+                    let mapped = if deepmap_element_is_leaf(item) {
+                        // A new Array stores values in fresh slots. A List can
+                        // keep the very container the block returned.
+                        let slot = ElementSlot::of_item(&live, idx);
+                        if kind.is_real_array() {
+                            self.deepmap_leaf_call(block, item, slot)
+                        } else {
+                            self.call_on_element(block, item, slot)
                         }
-                        continue;
-                    }
-                    match self.deepmap_iterate_inner(block, item, child_itemize) {
+                    } else {
+                        self.deepmap_iterate_inner(block, item, child_itemize)
+                    };
+                    match mapped {
                         Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
@@ -797,7 +798,13 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 let mut result = Vec::new();
                 for item in items.iter() {
-                    match self.deepmap_iterate_inner(block, item, true) {
+                    // Like a List, a Seq maps to a List of the block's results.
+                    let mapped = if deepmap_element_is_leaf(item) {
+                        self.call_on_element(block, item, ElementSlot::Value)
+                    } else {
+                        self.deepmap_iterate_inner(block, item, true)
+                    };
+                    match mapped {
                         Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
@@ -806,20 +813,12 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                if itemize_result {
-                    // Itemize the result as a list
-                    Ok(Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(result)),
-                        crate::value::ArrayKind::ItemList,
-                    ))
+                let kind = if itemize_result {
+                    crate::value::ArrayKind::ItemList
                 } else {
-                    // Like duckmap, deepmap on a Seq answers a List
-                    // (`(4, 5).Seq.deepmap(...).WHAT` is `List` in Rakudo).
-                    Ok(Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(result)),
-                        crate::value::ArrayKind::List,
-                    ))
-                }
+                    crate::value::ArrayKind::List
+                };
+                Ok(Value::array_with_kind(crate::gc::Gc::new(crate::value::ArrayData::new(result)), kind))
             }
             ValueView::Hash(map) => {
                 let mut result = ValueMap::default();
@@ -935,7 +934,7 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 let mut result = Vec::new();
                 for item in items.iter() {
-                    match self.call_sub_value(block.clone(), vec![item.clone()]) {
+                    match self.call_on_element(block, item, ElementSlot::Value) {
                         Ok(v) => result.push(v),
                         Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only

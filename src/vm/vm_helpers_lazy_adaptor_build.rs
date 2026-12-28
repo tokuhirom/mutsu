@@ -301,6 +301,15 @@ impl Interpreter {
         ))
     }
 
+    /// The Seq of `.unique`, `.repeated` or `.squish` over the finite `target`
+    /// that compares each element as it is read.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn distinct_seq(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
+        Value::seq_deferred(crate::value::SeqSource::Gather(distinct_pipe(
+            target, mode, args,
+        )))
+    }
+
     /// `.unique` streamed, with its `:as`/`:with` adverbs.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_unique(&mut self, target: &Value, args: &[Value]) -> Option<Value> {

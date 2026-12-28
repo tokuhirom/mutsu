@@ -972,9 +972,7 @@ impl Interpreter {
                 Some(ValueView::Whatever)
             )
         {
-            return Err(RuntimeError::new(
-                "Cannot assign to *, as the order of keys is non-deterministic",
-            ));
+            return Err(super::vm_plain_value_element_store::every_key_store_error());
         }
 
         // A variable still holding a DEFERRED vivification token has no

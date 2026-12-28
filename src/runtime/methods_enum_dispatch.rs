@@ -74,6 +74,10 @@ impl Interpreter {
         {
             return Some(result);
         }
+        // `Any`'s method: a list is no index of a member.
+        if method == "EXISTS-POS" && args.len() == 1 {
+            return Some(Ok(Value::FALSE));
+        }
         crate::builtins::method_table::any_enum_views::invoke(self, target, method, args)
     }
 

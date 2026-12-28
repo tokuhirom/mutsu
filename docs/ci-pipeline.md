@@ -2,6 +2,7 @@
 
 How the CI workflow is laid out and why a docs-only PR skips most of it. The rules that depend on
 this — run both full suites before publishing, trust `main`, fix forward — are in `AGENTS.md`.
+What runs when, why, what was tried and what each change did: [ci-strategy.md](ci-strategy.md).
 
 ## Job layout
 
@@ -40,7 +41,8 @@ and the nightly sweeps. At ~100 merges a day, PR runs queued for 5-15 minutes pe
   golden was made is skipped. After a roast re-vendor or a rakudo bump, run `golden` then `update`.
 - **How busy the runners are**: `scripts/ci-load.py` prints, per hour, how long jobs waited and how
   many ran at once, and the runner minutes spent on cancelled runs.
-- **CI on `main` runs hourly** (`schedule`, `23 * * * *`) and on `workflow_dispatch`. The `changes`
+- **CI on `main` runs hourly** and on `workflow_dispatch`. GitHub drops most runs of the cron
+  (`23 * * * *`), so `ci-main-hourly.yml` starts one at a merge when the last is an hour old. The `changes`
   job looks up the head of the last green non-PR run on `main` and classifies the diff since then
   exactly as it would a push: an unchanged `main` skips every build job, and a stretch of
   documentation-only merges skips them the way a docs-only PR does. Those runs still save the cargo

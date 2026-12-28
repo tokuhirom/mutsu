@@ -10,6 +10,7 @@ pub(in crate::parser) mod listop_head;
 pub(in crate::parser) mod lone_keyword;
 mod loop_control;
 pub mod predicates;
+mod qualified_call;
 mod supply;
 pub use anon_sub::{
     anon_method_expr, anon_method_expr_declared, is_synthetic_receiver, method_literal_params,

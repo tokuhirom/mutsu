@@ -133,6 +133,21 @@ impl Interpreter {
     /// goes unnamed; the shim would have to pass the op index it was compiled
     /// from.
     pub(super) fn numeric_operand_var_name(&self, side: usize) -> Option<String> {
+        let (code, ip) = self.operand_site_code()?;
+        self.named_operand_container(code.numeric_operand_names_at(ip)[side]?)
+    }
+
+    // Cost: O(log n), n = named parts sites.
+    pub(super) fn slice_operand_name(&self, side: usize, index: usize) -> Option<String> {
+        let (code, ip) = self.operand_site_code()?;
+        if !matches!(code.ops.get(ip), Some(OpCode::HyperOp { .. })) {
+            return None;
+        }
+        let path = code.interp_part_names_at(ip).get(index * 2 + side)?;
+        self.named_operand_container((*path)?)
+    }
+
+    fn operand_site_code(&self) -> Option<(&CompiledCode, usize)> {
         let (site_code, ip) = self.numeric_op_site;
         if site_code == 0 || site_code != self.current_code {
             return None;
@@ -140,8 +155,7 @@ impl Interpreter {
         // SAFETY: `current_code` addresses the CompiledCode of the frame whose
         // op is running right now (an ancestor stack frame, see its doc).
         let code = unsafe { &*(site_code as *const CompiledCode) };
-        let name = code.numeric_operand_names_at(ip)[side]?;
-        self.named_operand_container(name)
+        Some((code, ip))
     }
 
     /// Run the coercion `body` of the op at `ip` (`$x.Str`, `+$x`) with the op
@@ -190,13 +204,14 @@ impl Interpreter {
     // named ops in the chunk.
     #[inline]
     pub(super) fn hyper_names_operand(&self, code: &CompiledCode, ip: usize) -> bool {
-        !code.numeric_operand_names.is_empty()
-            && self
-                .stack
-                .iter()
-                .rev()
-                .zip(code.numeric_operand_names_at(ip).iter().rev())
-                .any(|(operand, name)| name.is_some() && operand.with_deref(is_type_object))
+        !code.interp_part_names_at(ip).is_empty()
+            || !code.numeric_operand_names.is_empty()
+                && self
+                    .stack
+                    .iter()
+                    .rev()
+                    .zip(code.numeric_operand_names_at(ip).iter().rev())
+                    .any(|(operand, name)| name.is_some() && operand.with_deref(is_type_object))
     }
 
     /// Run the element op `body` at `ip`, whose key is the operand `below` the
@@ -316,6 +331,11 @@ impl Interpreter {
         }
         // SAFETY: as in `numeric_operand_var_name`.
         let code = unsafe { &*(site_code as *const CompiledCode) };
+        if matches!(code.ops.get(ip), Some(OpCode::HyperMethodCall { .. }))
+            && let Some(names) = &self.io.element_operand_names
+        {
+            return names[0].clone();
+        }
         let name = code.interp_part_names_at(ip).first().copied().flatten()?;
         self.named_operand_container(name)
     }
@@ -410,6 +430,21 @@ impl Interpreter {
             if let Some(value) = self
                 .find_local_slot(code, name)
                 .and_then(|slot| self.locals.get(slot))
+            {
+                return value.clone();
+            }
+            // Match GetUpvalue when a closure holds the aggregate in a
+            // captured cell that is no longer present in the environment.
+            if !self.lexicals.escaping_our_lexical_names.is_empty()
+                && let Some(value) = self.escaping_our_read(name)
+            {
+                return value;
+            }
+            if let Some(index) = code
+                .upvalue_syms
+                .iter()
+                .position(|sym| sym.as_str() == name)
+                && let Some(Some(value)) = self.upvalues.get(index)
             {
                 return value.clone();
             }

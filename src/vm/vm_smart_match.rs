@@ -738,6 +738,20 @@ fn matcher_reads_elements(matcher: &Value) -> bool {
     }
 }
 
+/// Whether `right` is a Capture and `left` a value that is not one, so that
+/// they cannot match. An object or a mixin is left to its own rules.
+// Cost: O(1).
+pub(crate) fn is_capture_matcher_refusal(left: &Value, right: &Value) -> bool {
+    matches!(right.view(), ValueView::Capture { .. })
+        && !matches!(
+            left.unwrap_varref().deref_container().descalarize().view(),
+            ValueView::Capture { .. }
+                | ValueView::Junction { .. }
+                | ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+        )
+}
+
 impl Interpreter {
     /// Perform a smart match, trying pure value matching first, falling back to
     /// the interpreter for complex cases (regex, callable, type checks, etc.).
@@ -806,6 +820,11 @@ impl Interpreter {
         // topic does not autothread (rakudo).
         if let ValueView::Bool(b) = right.view() {
             return b;
+        }
+        // `Capture.ACCEPTS` takes a Capture and nothing else: a list with the
+        // same elements is none.
+        if is_capture_matcher_refusal(left, right) {
+            return false;
         }
         // A native type object (`int`, `uint8`, `num64`, `str`) accepts only
         // itself: a value reaching here has no native container, so `when

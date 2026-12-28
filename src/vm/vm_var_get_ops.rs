@@ -1108,7 +1108,10 @@ impl Interpreter {
                 .flatten()
         {
             let name_sym = crate::symbol::Symbol::intern(name);
-            if let Some(cf) = self.find_compiled_function(compiled_fns, name, name_sym, &[]) {
+            if let Some(wrapped) = self.wrapped_sub_for_call_mut(name) {
+                self.vm_call_on_value(wrapped, Vec::new(), Some(compiled_fns))?
+            } else if let Some(cf) = self.find_compiled_function(compiled_fns, name, name_sym, &[])
+            {
                 // Slice 6.3 step 2: call_compiled_function_named signals env_dirty
                 // precisely via its return merge; no blanket mark needed.
                 self.call_compiled_function_named(

@@ -79,10 +79,45 @@ macro_rules! handler {
     };
 }
 
-handler!(at_pos, ArrayPosMethod::At);
+// Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
+fn at_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    let all = indices(args, named);
+    if let Some(answer) = asked_of_an_object_below(i, t, "AT-POS", &all) {
+        return Some(answer);
+    }
+    crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::At, &all)
+}
+
+/// `@a.AT-POS(0, 1)` where row 0 is an object or a `Seq`: that row's own
+/// method answers for the indices that are left. `None` when every row on
+/// the way is a plain list.
+// Cost: O(d), d = indices of the call, and the row's own method.
+fn asked_of_an_object_below(
+    i: &mut Interpreter,
+    target: &Value,
+    method: &str,
+    indices: &[Value],
+) -> Answer {
+    let mut row = target.clone();
+    for (depth, index) in indices.iter().enumerate() {
+        if depth > 0 && matches!(row.view(), ValueView::Instance { .. } | ValueView::Seq(_)) {
+            return Some(i.call_method_with_values(row, method, indices[depth..].to_vec()));
+        }
+        let ValueView::Array(items, _) = row.view() else {
+            return None;
+        };
+        let below = items.get(crate::runtime::methods::pos_index(index)?)?;
+        let below = below.deref_container().descalarize().clone();
+        row = below;
+    }
+    None
+}
 // Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
 fn exists_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     let all = indices(args, named);
+    if let Some(answer) = asked_of_an_object_below(i, t, "EXISTS-POS", &all) {
+        return Some(answer);
+    }
     crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Exists, &all).or_else(
         || match all.as_slice() {
             // A `Match`'s positional capture (`dispatch_method_by_name_3`, §9.139).

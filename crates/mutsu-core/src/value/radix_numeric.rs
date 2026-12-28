@@ -105,7 +105,10 @@ pub fn coerce_to_numeric(val: Value) -> Value {
         | ValueView::RangeExcl(..)
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
-        | ValueView::GenericRange { .. } => Value::int(value_to_list(&val).len() as i64),
+        | ValueView::GenericRange { .. } => match crate::value::flat::endless_range_number(&val) {
+            Some(count) => Value::num(count),
+            None => Value::int(value_to_list(&val).len() as i64),
+        },
         ValueView::Nil => Value::int(0),
         ValueView::Instance {
             class_name,

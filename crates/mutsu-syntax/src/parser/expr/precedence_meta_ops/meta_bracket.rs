@@ -116,26 +116,6 @@ pub fn op_str_to_token_kind(op: &str) -> Option<TokenKind> {
     }
 }
 
-/// `left [op] right`: the operator itself, or a call of `infix:<op>` when the
-/// parser has no token for it (`[?^]`).
-// Cost: O(k), k = length of `op`.
-pub fn bracketed_infix(op: String, left: Expr, right: Expr) -> Expr {
-    match op_str_to_token_kind(&op) {
-        Some(token) => Expr::Binary {
-            left: Box::new(left),
-            op: token,
-            right: Box::new(right),
-            form: Default::default(),
-        },
-        None => Expr::InfixFunc {
-            name: op,
-            left: Box::new(left),
-            right: vec![right],
-            modifier: None,
-        },
-    }
-}
-
 /// Find the index of the closing `]` that matches the opening `[` at position 0.
 /// Returns the index of the matching `]`, or None if not found.
 pub(super) fn find_matching_bracket(input: &str) -> Option<usize> {

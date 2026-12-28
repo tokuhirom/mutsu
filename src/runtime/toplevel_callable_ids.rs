@@ -82,6 +82,9 @@ pub(crate) struct ModuleToplevel {
     /// module makes visible to its importer, which a program has none of.
     /// See [`Interpreter::run_program_mainline`].
     pub(crate) program_depth: Option<ModuleToplevelDepth>,
+    /// How many blocks in value position (`do { ... }`) the running mainline
+    /// is in: a `my enum` there is the block's, not the module's.
+    pub(crate) value_blocks: usize,
 }
 
 impl ModuleToplevel {
@@ -97,6 +100,7 @@ impl ModuleToplevel {
             enum_keys: self.enum_keys.share(),
             depth: None,
             program_depth: None,
+            value_blocks: 0,
         }
     }
 }
@@ -122,9 +126,12 @@ impl Interpreter {
         body: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         let depth = self.current_toplevel_depth();
-        let saved = self.module.module_toplevel.depth.replace(depth);
+        let toplevel = &mut self.module.module_toplevel;
+        let saved = toplevel.depth.replace(depth);
+        let saved_blocks = std::mem::take(&mut toplevel.value_blocks);
         let result = body(self);
         self.module.module_toplevel.depth = saved;
+        self.module.module_toplevel.value_blocks = saved_blocks;
         result
     }
 

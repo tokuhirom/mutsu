@@ -337,13 +337,33 @@ impl Interpreter {
                 compiler.seed_eval_outer_term_names(lexical_env.iter().filter_map(|(key, _)| {
                     crate::term_names::term_spelling(key.as_str()).map(str::to_string)
                 }));
-                // `O::I` of a `my class O` around the unit.
-                compiler.seed_outer_lexical_packages(lexical_env.iter().filter_map(|(key, value)| {
+                // `O::I` of a `my class O` around the unit. Which `O` that is,
+                // the code of the call knows, where it declares one.
+                let written = match self.eval_scope_names() {
+                    [scope] => Some(scope),
+                    _ => None,
+                };
+                let visible = lexical_env.iter().filter_map(|(key, value)| {
                     (matches!(value.view(), ValueView::Package(_))
-                        && crate::symbol::may_have_lexical_storage(*key))
+                        && crate::symbol::may_have_lexical_storage(*key)
+                        && !written.is_some_and(|scope| scope.declares_package(key.as_str())))
                     .then(|| Some((key.resolve(), self.lexical_package_storage(*key)?.resolve())))
                     .flatten()
-                }));
+                });
+                // The spelling alone names the others.
+                let hidden: Vec<_> = written
+                    .map_or(&[][..], |scope| &scope.packages)
+                    .iter()
+                    .filter(|package| {
+                        package.full != package.name
+                            || lexical_env.get(&package.name).is_some_and(|value| {
+                                !matches!(value.view(), ValueView::Package(ty)
+                                    if ty.as_str() == package.name)
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                compiler.seed_outer_lexical_packages(visible, &hidden);
             }
             compiler.eval_unit_lax = body
                 .iter()
@@ -369,6 +389,8 @@ impl Interpreter {
                     .collect();
                 compiler.seed_enclosing_sigilless(&sigilless);
                 compiler.seed_enclosing_type_terms(&scope.type_terms);
+                compiler.seed_types_over_terms(&scope.types_over_terms);
+                compiler.seed_constants_over_terms(&scope.constants_over_terms);
                 compiler.seed_own_native_named_types(&scope.own_native_names);
             }
             // An `EVAL`'s own top-level `use` is lexical to the EVAL'd unit,
@@ -409,6 +431,7 @@ impl Interpreter {
             compiler.seed_enclosing_lexsubs(around);
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
+                compiler.seed_constants_over_terms(&code.constants_over_terms);
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));
                 compiler.seed_enclosing_code_vars(slots.chain(&code.outer_code_var_names));
             }

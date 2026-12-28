@@ -180,6 +180,9 @@ pub(crate) struct ControlState {
     /// The registry entries hidden while one of the unit's own trait handlers
     /// runs (`Interpreter::at_trait_time`).
     pub(crate) trait_time_hidden: Vec<(Symbol, Option<Arc<FunctionDef>>)>,
+    /// How many trait handlers are running for a declaration
+    /// (`Interpreter::at_trait_time`).
+    pub(crate) trait_handlers_running: u32,
     /// The program's first use of a routine in a BEGIN-time expression before
     /// the routine's declaration, found before the program runs: what its
     /// `BEGIN` reports when it gets there.

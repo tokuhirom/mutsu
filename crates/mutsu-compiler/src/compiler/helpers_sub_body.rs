@@ -713,6 +713,7 @@ impl Compiler {
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();
         sub_compiler.record_routine_scoped_free();
+        sub_compiler.code.constants_over_terms = sub_compiler.constants_over_terms();
         // ADR-19656: the body is a scope of this one. A forward call its own
         // routines could not settle continues the lexical lookup here.
         self.trir_forward_hand_up(&mut sub_compiler);
@@ -2252,6 +2253,7 @@ impl Compiler {
         // A closure in a routine reads the routine's lexicals ahead of the
         // module's same-named file-scope ones, as a nested `sub` does (#17466).
         sub_compiler.record_routine_scoped_free();
+        sub_compiler.code.constants_over_terms = sub_compiler.constants_over_terms();
         sub_compiler.record_type_term_reads();
         // Promote read-only plain-lexical free variables to index-based upvalues.
         // Closure-only (this path compiles anonymous closures/blocks); named subs

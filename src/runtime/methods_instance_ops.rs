@@ -708,7 +708,7 @@ impl Interpreter {
             .get(method)
             .cloned()
             .unwrap_or(Value::NIL);
-        if let Some(msg) = self.types.class_attribute_deprecated(&class_name, method) {
+        if let Some(msg) = self.types.deprecated_accessor_message(&class_name, method) {
             self.check_deprecation_for_method(method, &class_name, &msg);
         }
         if matches!(attr.sigil, '@' | '%')
@@ -1280,7 +1280,7 @@ impl Interpreter {
                         && let Some(val) = attributes.as_map().get(method)
                     {
                         // Check for deprecated attribute accessor
-                        if let Some(msg) = self.types.class_attribute_deprecated(&cn, method) {
+                        if let Some(msg) = self.types.deprecated_accessor_message(&cn, method) {
                             self.check_deprecation_for_method(method, &cn, &msg);
                         }
                         return Ok(val.clone());
@@ -1289,7 +1289,7 @@ impl Interpreter {
                     for attr in &class_attrs {
                         if attr.is_public && attr.name == method {
                             // Check for deprecated attribute accessor
-                            if let Some(msg) = self.types.class_attribute_deprecated(&cn, method) {
+                            if let Some(msg) = self.types.deprecated_accessor_message(&cn, method) {
                                 self.check_deprecation_for_method(method, &cn, &msg);
                             }
                             let stored = attributes.as_map().get_vivify(method).cloned();

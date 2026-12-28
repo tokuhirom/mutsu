@@ -348,6 +348,20 @@ impl<'u> Scan<'u> {
         }
     }
 
+    /// Record the variable or parameter `name` (`&f`): a call `f()` of its
+    /// scope reaches it, one outside does not.
+    // Cost: O(l), l = length of the name.
+    fn declare_code_var(&mut self, name: &str) {
+        match self.current {
+            Some(frame) => {
+                let bare = bare_name(name).to_string();
+                self.body_routines.insert(bare.clone());
+                self.frames[frame].routines.insert(bare);
+            }
+            None => self.declare(name),
+        }
+    }
+
     /// Note a read of the routine `name` as a value (`&name`), where it is a
     /// plain identifier or an operator the setting does not have.
     // Cost: O(l), l = length of the name.
@@ -761,7 +775,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 }
                 walk_stmt(self, stmt);
                 self.enum_keys.clear();
-                if !self.eval && !crate::parser::enum_value_names_are_complete(variants) {
+                if !crate::parser::enum_value_names_are_complete(variants) {
                     self.bail = true;
                 }
             }
@@ -959,7 +973,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if let Some(capture) = param.captured_type_name() {
             self.declare(capture);
         }
-        if param.sigilless || param.name.starts_with('&') {
+        if param.name.starts_with('&') {
+            self.declare_code_var(&param.name);
+        } else if param.sigilless {
             self.declare(&param.name);
         } else {
             self.variables.insert(bare_name(&param.name).to_string());
@@ -990,7 +1006,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 // `constant &x` is named `x`.
                 let plain = std::mem::take(&mut self.plain_var_decl);
                 // `constant term:<$x>` declares the term `$x`.
-                if name.starts_with('&') || (!plain && !is_term_decl(name)) {
+                if name.starts_with('&') && !self.our_var_decl {
+                    self.declare_code_var(name);
+                } else if name.starts_with('&') || (!plain && !is_term_decl(name)) {
                     self.declare(name);
                 } else if plain {
                     self.variables.insert(bare_name(name).to_string());

@@ -11,6 +11,7 @@ use super::list_infix::with_adverb;
 use crate::ast::parsed::ParsedExpr;
 use crate::ast::subscript_adverb::pair_key;
 use crate::ast::{BinaryForm, Expr, Literal};
+use crate::parser::expr::operators::LogicalOp;
 use crate::parser::parse_result::PError;
 use crate::parser::primary::container::{adverb_not_allowed_error, refuse_adverb_of_term};
 use crate::symbol::Symbol;
@@ -234,6 +235,31 @@ pub(super) fn reject_adverb_of(operator: &str, operand: &str, rest: &str) -> Res
         return Ok(());
     }
     super::chain_cmp::reject_chaining_adverb(rest, operator)
+}
+
+/// `1 && 2 :foo`: the adverb at `rest` behind the right operand of the
+/// short-circuiting infix `op`, written at `written`. The program's own
+/// `infix:<&&>` takes one.
+// Cost: O(n), n = length of the adverb.
+pub(super) fn reject_adverb_of_logical(
+    written: &str,
+    op: LogicalOp,
+    rest: &str,
+) -> Result<(), PError> {
+    let spelling = match op {
+        LogicalOp::AndAnd => "&&",
+        LogicalOp::OrOr => "||",
+        LogicalOp::DefinedOr => "//",
+        LogicalOp::XorXor => "^^",
+        _ => return Ok(()),
+    };
+    // (`Z&&` and a word that is l10n's are left alone.)
+    if !written.trim_start_matches(['[', '!']).starts_with(spelling)
+        || crate::parser::stmt::simple::is_user_defined_infix(spelling)
+    {
+        return Ok(());
+    }
+    super::chain_cmp::reject_chaining_adverb(rest, spelling)
 }
 
 /// `(1, 2) [Z] (3, 4) :foo`: the adverb at `rest` behind the right operand,

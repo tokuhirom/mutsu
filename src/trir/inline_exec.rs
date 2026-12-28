@@ -12,7 +12,7 @@
 
 use super::exec::TrOutcome;
 use super::frame::TrFrame;
-use super::{TrChunk, TrOp};
+use super::{TrArg, TrChunk, TrOp};
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
@@ -101,21 +101,69 @@ impl Interpreter {
         op: &TrOp,
         frame: TrFrame,
         compiled_fns: &CompiledFns,
-    ) -> Option<Option<usize>> {
+    ) -> Result<Option<Option<usize>>, RuntimeError> {
         let ok = match op {
             TrOp::InlineEnter { region, join } => {
+                if let Some(threaded) = self.trir_inline_threaded(chunk, *region, frame)? {
+                    self.trir.os.push(threaded);
+                    return Ok(self
+                        .trir_reseed_outers(chunk, frame)
+                        .then_some(Some(*join as usize)));
+                }
                 self.trir_inline_enter(chunk, *region, *join, frame, compiled_fns)
             }
             TrOp::InlineReturn { join, .. } => {
                 if !self.trir_inline_return(chunk, frame) {
-                    return None;
+                    return Ok(None);
                 }
-                return Some(Some(*join as usize));
+                return Ok(Some(Some(*join as usize)));
             }
             TrOp::InlineReseed(_) => self.trir_inline_reseed(chunk, frame),
             _ => false,
         };
-        ok.then_some(None)
+        Ok(ok.then_some(None))
+    }
+
+    /// The value of an inlined call one of whose arguments is a junction for
+    /// an implicitly `Any` parameter: the call by name, threaded over it.
+    /// `None` when the inlined body serves the call.
+    // Cost: O(a), a = arguments, plus one call per eigenstate of the junction.
+    fn trir_inline_threaded(
+        &mut self,
+        chunk: &TrChunk,
+        region: u32,
+        frame: TrFrame,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(r) = chunk.inline_regions.get(region as usize) else {
+            return Ok(None);
+        };
+        let boxed = |s: u16| frame.obase as usize + s as usize;
+        let holds_junction = r.args.iter().any(|arg| match arg {
+            TrArg::Obj(s) => self
+                .trir
+                .ol
+                .get(boxed(*s))
+                .is_some_and(Value::passes_junction),
+            _ => false,
+        });
+        if !holds_junction {
+            return Ok(None);
+        }
+        let args: Vec<Value> = r
+            .args
+            .iter()
+            .filter_map(|arg| match arg {
+                TrArg::Obj(s) => self.trir.ol.get(boxed(*s)).cloned(),
+                TrArg::Native(s, kind) => {
+                    let raw = self.trir.nl.get(frame.nbase as usize + *s as usize)?;
+                    Some(kind.box_native(*raw))
+                }
+                _ => None,
+            })
+            .collect();
+        self.trir_adopt_call_line(r.line);
+        self.trir_observe();
+        self.autothread_family_call_by_name(r.name.as_str(), &args)
     }
 
     /// `InlineEnter`: `false` when the callee cannot be served (wrapped,

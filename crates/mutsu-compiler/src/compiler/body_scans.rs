@@ -708,6 +708,23 @@ pub(super) fn nested_constants(stmts: &[Stmt]) -> Vec<&Stmt> {
     scan.out
 }
 
+/// The `our`-scoped constants declared at the top level of `stmts`.
+// Cost: O(n), n = statements of the list.
+pub(super) fn own_constant_names(stmts: &[Stmt]) -> std::collections::HashSet<&str> {
+    stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                is_our: true,
+                constant: Some(_),
+                ..
+            } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The types declared at the top level of `stmts`.
 // Cost: O(n), n = statements of the list.
 pub(super) fn declared_type_names(stmts: &[Stmt]) -> std::collections::HashSet<String> {

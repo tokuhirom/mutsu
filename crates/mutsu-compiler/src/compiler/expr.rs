@@ -490,7 +490,17 @@ impl Compiler {
             Expr::BareWord(written) => {
                 // `my Hash[Num, Str] $x .= new` calls the type by its name.
                 let canonical = crate::ast::keyed_hash::canonical_name(written);
-                let name = &canonical.into_owned();
+                let mut canonical = canonical.into_owned();
+                // `my L[Int] $x .= new` with a `constant L = Array` that hides
+                // an outer `\L`.
+                if let Some((generic, _)) = canonical.split_once('[')
+                    && self
+                        .type_body_constant(generic)
+                        .is_some_and(|constant| constant.hides_term)
+                {
+                    canonical = self.resolve_type_alias_constraint(&canonical);
+                }
+                let name = &canonical;
                 if let Some(error) = self.shared_body_enum_key(name) {
                     self.emit_deferred_error(error);
                     return;
@@ -814,7 +824,7 @@ impl Compiler {
                 let rewritten = self.block_relative_caller_stash(name);
                 let name = rewritten.as_ref().unwrap_or(name);
                 if !self.emit_lexical_stash(name) {
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = self.stash_name_constant(name);
                     self.code.emit(OpCode::GetPseudoStash(name_idx));
                 }
             }
@@ -1262,15 +1272,15 @@ impl Compiler {
                 self.compile_expr(&lowered);
             }
             Expr::Call { name, args, listop }
-                if *name == crate::sym!("map")
-                    && let [block, list] = args.as_slice()
-                    && super::list_item_cells::block_writes_items(block)
-                    && let Some(items) =
-                        self.core_list_cells(list, super::list_item_cells::chained_items) =>
+                if matches!(name.as_str(), "map" | "grep" | "first")
+                    && let [block, lists @ ..] = args.as_slice()
+                    && let Some(lists) = self.lists_of_written_items(block, lists) =>
             {
+                let mut args = vec![block.clone()];
+                args.extend(lists);
                 self.compile_expr(&Expr::Call {
                     name: *name,
-                    args: vec![block.clone(), items],
+                    args,
                     listop: *listop,
                 });
             }
@@ -1509,8 +1519,15 @@ impl Compiler {
             } if matches!(name.as_str(), "map" | "flatmap")
                 && let [block] = args.as_slice()
                 && super::list_item_cells::block_writes_items(block)
-                && let Some(items) =
-                    self.core_list_cells(target, super::list_item_cells::chained_items) =>
+                && let Some(items) = self.core_list_cells(
+                    target,
+                    // `.map` asks a slice for its containers at run time.
+                    if *name == crate::sym!("map") {
+                        super::list_item_cells::chained_items
+                    } else {
+                        super::list_item_cells::written_items
+                    },
+                ) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(items),
@@ -2728,7 +2745,7 @@ impl Compiler {
             Expr::IndirectTypeLookup(inner) => {
                 self.note_eval_site_chain();
                 self.compile_expr(inner);
-                self.code.emit(OpCode::IndirectTypeLookup);
+                self.emit_indirect_type_lookup();
             }
             // `::(EXPR)::A::B` looks up `EXPR ~ "::A::B"`; a trailing `::`
             // names the same package (Rakudo resolves `::($n)::` to it).
@@ -2740,7 +2757,7 @@ impl Compiler {
                     self.code.emit(OpCode::LoadConst(tail_idx));
                     self.code.emit(OpCode::Concat);
                 }
-                self.code.emit(OpCode::IndirectTypeLookup);
+                self.emit_indirect_type_lookup();
             }
             Expr::IndirectCodeLookup {
                 package,

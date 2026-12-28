@@ -37,10 +37,24 @@ macro_rules! row {
 pub(super) static FORMAT_ROWS: &[MethodRow] = &[
     row!("Format", "raku", Handler::Narrow(raku)),
     row!("Format", "arity", Handler::Narrow(count)),
-    row!("Format", "count", Handler::Narrow(count)),
+    row!("Format", "count", Handler::Narrow(most)),
     row!("Format", "directives", Handler::Narrow(directives)),
     row!("Format", "Callable", Handler::Interp(callable)),
     row!("Format", "AST", Handler::Narrow(format_ast)),
+    row!(
+        "Format",
+        "handle-iterator",
+        1,
+        Handler::Interp(handle_iterator),
+        RowFlags::NONE
+    ),
+    row!(
+        "Format",
+        "handle-iterator",
+        2,
+        Handler::Interp(handle_iterator),
+        RowFlags::NONE
+    ),
     row!(
         "Format",
         "CALL-ME",
@@ -81,7 +95,7 @@ fn raku(target: &Value, _: &[Value]) -> Answer {
     Some(Ok(Value::str(format!("Format.new({quoted})"))))
 }
 
-/// `Format.arity` and `Format.count`: the arguments the format consumes, one
+/// `Format.arity`: the arguments the format consumes, one
 /// per directive (a `*` width or precision included).
 // Cost: O(n), n = chars of the format scanned for directives.
 fn count(target: &Value, _: &[Value]) -> Answer {
@@ -91,14 +105,34 @@ fn count(target: &Value, _: &[Value]) -> Answer {
     )))
 }
 
+/// `Format.count`: the arguments a call may pass, any number once a directive
+/// names its own (`%2$s`).
+// Cost: O(n), n = chars of the format scanned for directives.
+fn most(target: &Value, args: &[Value]) -> Answer {
+    let fmt = format_of(target)?;
+    if crate::runtime::sprintf::sprintf_names_arguments(&fmt) {
+        return Some(Ok(Value::num(f64::INFINITY)));
+    }
+    count(target, args)
+}
+
 /// `Format.directives`: the conversion of each directive, flags and widths
 /// stripped (`'%05d%3x'` is `('d', 'x')`).
 // Cost: O(n), n = chars of the format scanned for directives.
 fn directives(target: &Value, _: &[Value]) -> Answer {
     let fmt = format_of(target)?;
-    let directives = crate::runtime::sprintf::sprintf_arg_specs(&fmt)
+    // By argument: two directives that read the same one count once.
+    let mut by_argument: Vec<Option<char>> = Vec::new();
+    for (index, spec) in crate::runtime::sprintf::sprintf_arg_specs(&fmt) {
+        if by_argument.len() <= index {
+            by_argument.resize(index + 1, None);
+        }
+        by_argument[index] = Some(spec);
+    }
+    let directives = by_argument
         .into_iter()
-        .map(|(_, spec)| Value::str(spec.to_string()))
+        .flatten()
+        .map(|spec| Value::str(spec.to_string()))
         .collect();
     Some(Ok(Value::array(directives)))
 }
@@ -117,6 +151,23 @@ fn callable(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>)
 fn call_me(_: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let fmt = format_of(target)?;
     Some(Interpreter::format_render(&fmt, args))
+}
+
+/// `Format.handle-iterator($iterator, $separator = "\n")`: the format filled in
+/// with as many values as it reads at a time, joined.
+// Cost: O(v * n), v = values the iterator yields, n = chars of the format.
+fn handle_iterator(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let fmt = format_of(target)?;
+    let iterator = args.first()?;
+    let separator = args
+        .get(1)
+        .map_or_else(|| "\n".to_string(), Value::to_string_value);
+    Some(interp.format_iterator(&fmt, iterator, &separator))
 }
 
 /// `Format.AST`: the format compiled to a RakuAST block.

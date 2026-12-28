@@ -77,6 +77,19 @@ fn refused_prefix(text: &str) -> Option<PError> {
     crate::parser::dangling_prefix::before_assignment(text)
 }
 
+/// Refuses `rest`, the text behind a word that takes arguments (`last`), when
+/// white space and a comma follow: `last , 3`. `last, 3` is a list.
+// Cost: O(w), w = length of the white space.
+pub(in crate::parser) fn refuse_spaced_comma(rest: &str) -> Result<(), PError> {
+    if !rest.starts_with(char::is_whitespace) {
+        return Ok(());
+    }
+    match crate::parser::helpers::ws(rest)?.0.strip_prefix(',') {
+        Some(after) => Err(PError::fatal_infix_in_term_position(",", after)),
+        None => Ok(()),
+    }
+}
+
 /// The error for the operator `at` bytes into `source`, which follows a name
 /// that turned out to be declared nowhere and white space. `None` when an
 /// argument can start there.
@@ -98,7 +111,7 @@ pub fn error_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure
 /// `f(*)` and a `3`); the error of an argument that cannot be read.
 // Cost: a parse of the argument, plus O(s), s = length of `source`, for an error.
 fn second_term_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure> {
-    const TERMS: [&str; 6] = ["*", "&&", "&", "<", "~~", "??"];
+    const TERMS: [&str; 8] = ["*", "&&", "&", "<", "~~", "??", "^^", "/"];
     let text = &source[at..];
     let word_ahead = text.starts_with("<->") || text.starts_with("<<");
     if word_ahead || !TERMS.iter().any(|start| text.starts_with(start)) {

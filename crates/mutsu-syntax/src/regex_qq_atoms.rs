@@ -296,6 +296,17 @@ pub fn replace_atoms(pattern: &str, text_of: impl Fn(&str) -> Option<String>) ->
     out
 }
 
+/// The places in `pattern`, in bytes, of the bodies of its double-quoted atoms.
+// Cost: O(n), n = the pattern's length.
+pub fn atom_bodies(pattern: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes: Vec<usize> = pattern.char_indices().map(|(at, _)| at).collect();
+    pattern_strings_and_clauses(pattern)
+        .atoms
+        .into_iter()
+        .map(|(open, close)| bytes[open + 1]..bytes[close])
+        .collect()
+}
+
 /// What [`pattern_strings_and_clauses`] finds in a pattern.
 struct PatternParts {
     /// The distinct bodies that want a thunk.

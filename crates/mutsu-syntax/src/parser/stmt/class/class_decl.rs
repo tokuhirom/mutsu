@@ -638,20 +638,8 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
         let (r2, _) = ws1(r2)?;
         let (r2, parent) = qualified_ident(r2)?;
         if parent == "repr" {
-            if r2.starts_with('<') {
-                let (r3, repr_val) = parse_trait_angle_arg(r2)?;
-                anon_repr = Some(repr_val);
-                let (r3, _) = ws(r3)?;
-                r = r3;
-                continue;
-            }
-            if let Some(inner) = r2.strip_prefix('(') {
-                let end = inner.find(')').unwrap_or(inner.len());
-                let repr_val = inner[..end].trim().trim_matches('\'').trim_matches('"');
-                anon_repr = Some(repr_val.to_string());
-            }
-            let r2 = skip_balanced_parens(r2);
-            let (r2, _) = ws(r2)?;
+            let (r2, repr) = repr_name(r2)?;
+            anon_repr = repr.or(anon_repr);
             r = r2;
             continue;
         }
@@ -711,7 +699,7 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
 /// The name in `is repr('CUnion')` or `is repr<CUnion>`, `input` following the
 /// trait's name.
 // Cost: O(n), n = length of the argument.
-pub(super) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
+pub(in crate::parser) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
     if input.starts_with('<') {
         let (rest, name) = parse_trait_angle_arg(input)?;
         return Ok((ws(rest)?.0, Some(name)));
@@ -722,12 +710,48 @@ pub(super) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
             input,
         ));
     }
+    if let Some(computed) = computed_repr(input)? {
+        return Ok(computed);
+    }
     let name = input.strip_prefix('(').map(|inner| {
         let end = inner.find(')').unwrap_or(inner.len());
         let name = inner[..end].trim().trim_matches('\'').trim_matches('"');
         name.to_string()
     });
     Ok((ws(skip_balanced_parens(input))?.0, name))
+}
+
+/// [`repr_name`] of an argument in parentheses that is no plain string:
+/// Rakudo runs it as it compiles the declaration. `None` when its value is not
+/// known now, or when the argument is a variable, which is refused.
+// Cost: O(n) besides the run, n = length of the argument.
+fn computed_repr(input: &str) -> Result<Option<(&str, Option<String>)>, PError> {
+    use crate::parser::stmt::decl::default_trait::value_at_parse;
+    use crate::parser::stmt::decl::has_decl::constant_string;
+
+    let argument = ws(&input[1..])?.0;
+    if argument.starts_with(['$', ')']) {
+        return Ok(None);
+    }
+    let Ok((after, value)) = crate::parser::expr::expression(argument) else {
+        return Ok(None);
+    };
+    if matches!(value, Expr::Literal(_)) && constant_string(&value).is_some() {
+        return Ok(None);
+    }
+    let target = crate::compile_time_loader::TraitTarget::Variable;
+    let value = value_at_parse(argument, after, value, target)?;
+    let Some(rest) = ws(after)?.0.strip_prefix(')') else {
+        return Ok(None);
+    };
+    let Some(name) = constant_string(&value) else {
+        return Ok(None);
+    };
+    if crate::ast::repr_name::known_repr(&name).is_none() {
+        let message = format!("Lookup by name of unknown REPR: {name}");
+        return Err(PError::comp_adhoc_at(message, input));
+    }
+    Ok(Some((ws(rest)?.0, Some(name))))
 }
 
 /// Refuses the argument `written` of a class's `is repr`: a literal that names
@@ -802,7 +826,11 @@ fn refuse_empty_struct(stmt: &Stmt, input: &str) -> Result<(), PError> {
 pub(super) fn skip_deprecation(input: &str) -> Result<&str, PError> {
     let rest = match input.starts_with('<') {
         true => parse_trait_angle_arg(input)?.0,
-        false => skip_balanced_parens(input),
+        false if input.starts_with('(') => {
+            let target = crate::compile_time_loader::TraitTarget::Variable;
+            crate::parser::stmt::decl::default_trait::deprecation_message(input, target)?.0
+        }
+        false => input,
     };
     Ok(ws(rest)?.0)
 }
@@ -883,6 +911,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         crate::parser::primary::source_span(input.strip_prefix("::").unwrap_or(input), rest)
     };
     check_pseudo_package_in_decl(&name)?;
+    let is_lexical = is_lexical || super::super::simple::hides_used_type(&name);
     let (rest, traits) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
 

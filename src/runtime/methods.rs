@@ -27,17 +27,30 @@ fn make_nonneg_failure() -> Value {
     crate::value::failure_class::new_failure(failure_attrs)
 }
 
+/// Element `i` of a Range that is a row of a multi-dimensional walk; `None`
+/// for any other row.
+// Cost: O(1) for an unbounded range; else O(e), e = elements.
+fn range_element(row: &Value, i: usize) -> Option<Result<Value, RuntimeError>> {
+    crate::builtins::arith::range::range_bounds(row)?;
+    crate::builtins::method_table::collections::positional::at_pos_of(row, i)
+}
+
 /// Recursively fetch @target[indices...]; returns Failure for any negative index.
 /// A missing slot of a real Array reads as its element default (`Any`), like a
 /// single-dim out-of-range read; a List miss (or a non-list link) reads as Nil.
 pub(crate) fn multidim_at_pos(target: &Value, indices: &[Value]) -> Value {
     let mut cur = target.clone();
     for idx in indices {
-        // Transparently unwrap Scalar containers (used as "bound" markers for BIND-POS).
-        cur = cur.into_descalarized();
+        // Transparently unwrap Scalar containers (used as "bound" markers for
+        // BIND-POS) and the cell of a row that something is bound to.
+        cur = cur.into_deref().into_descalarized();
         let Some(i) = pos_index(idx) else {
             return make_nonneg_failure();
         };
+        if let Some(Ok(element)) = range_element(&cur, i) {
+            cur = element;
+            continue;
+        }
         let is_real_array =
             matches!(cur.view(), crate::value::ValueView::Array(_, kind) if kind.is_real_array());
         let Some(items) = cur.as_list_items() else {
@@ -55,16 +68,23 @@ pub(crate) fn multidim_at_pos(target: &Value, indices: &[Value]) -> Value {
             }
         });
     }
-    cur.into_descalarized()
+    cur.into_deref().into_descalarized()
 }
 
 pub(crate) fn multidim_exists_pos(target: &Value, indices: &[Value]) -> bool {
     let mut cur = target.clone();
     for idx in indices {
-        cur = cur.into_descalarized();
+        cur = cur.into_deref().into_descalarized();
         let Some(i) = pos_index(idx) else {
             return false;
         };
+        if let Some(Ok(element)) = range_element(&cur, i) {
+            if element.is_nil() {
+                return false;
+            }
+            cur = element;
+            continue;
+        }
         let Some(items) = cur.as_list_items() else {
             // Any other value is its own element 0.
             if i == 0 {

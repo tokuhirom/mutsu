@@ -118,7 +118,13 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+        if self.lists_by_own_iteration(&cn, method) {
+            return None;
+        }
+        // `Any.end` counts the list, not what an `elems` of the class says.
+        if method != "end"
+            && let Some(number) = self.number_by_own_elems(target, &cn, method, args)
+        {
             return Some(number);
         }
         let storage = attributes
@@ -128,6 +134,9 @@ impl Interpreter {
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
         if hash_subclass_is_its_own(&storage, method, args) {
             return Some(Ok(target.clone().deitemize_for_sigil_bind()));
+        }
+        if matches!(method, "deepmap" | "duckmap" | "nodemap") {
+            return Some(self.map_keeping_class(target, inst_class, storage, method, args));
         }
         if matches!(method, "classify-list" | "categorize-list") {
             return Some(self.classify_into_hash_subclass(target, storage, method, args));
@@ -365,7 +374,7 @@ impl Interpreter {
     /// Only ever dispatches read-only methods: it borrows the storage
     /// immutably via [`Self::try_native_method`], exactly like the Array
     /// analog's non-mut delegation.
-    pub(super) fn try_hash_storage_delegate(
+    pub(crate) fn try_hash_storage_delegate(
         &mut self,
         target: &Value,
         method_sym: crate::symbol::Symbol,
@@ -405,7 +414,13 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+        if self.lists_by_own_iteration(&cn, method) {
+            return None;
+        }
+        // `Any.end` counts the list, not what an `elems` of the class says.
+        if method != "end"
+            && let Some(number) = self.number_by_own_elems(target, &cn, method, args)
+        {
             return Some(number);
         }
         // `STORE` (bulk-replace) is a mutating method with no plain-`Value`
@@ -434,6 +449,9 @@ impl Interpreter {
         if hash_subclass_is_its_own(&storage, method, args) {
             return Some(Ok(target.clone().deitemize_for_sigil_bind()));
         }
+        if matches!(method, "deepmap" | "duckmap" | "nodemap") {
+            return Some(self.map_keeping_class(target, inst_class, storage, method, args));
+        }
         if matches!(method, "classify-list" | "categorize-list") {
             return Some(self.classify_into_hash_subclass(target, storage, method, args));
         }
@@ -442,7 +460,12 @@ impl Interpreter {
             Err(err) => return Some(Err(err)),
         };
         let args = &*read;
-        let result = self.try_native_method(&storage, method_sym, args);
+        let result = match self.try_native_method(&storage, method_sym, args) {
+            None if method == "sum" => {
+                Some(self.try_compiled_method_or_interpret(storage.clone(), method, vec![]))
+            }
+            result => result,
+        };
         // An `is Map` subclass names itself in its `.raku`/`.gist`.
         if matches!(method, "raku" | "gist")
             && let Some(Ok(text)) = &result
@@ -559,6 +582,22 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "categorize-list"
             | "pick"
             | "roll"
+            | "head"
+            | "tail"
+            | "end"
+            | "reverse"
+            | "eager"
+            | "cache"
+            | "batch"
+            | "rotor"
+            | "combinations"
+            | "permutations"
+            | "deepmap"
+            | "nodemap"
+            | "duckmap"
+            | "pairup"
+            | "toggle"
+            | "tree"
             | "all"
             | "any"
             | "none"
@@ -574,6 +613,50 @@ fn is_hash_storage_method(method: &str) -> bool {
 }
 
 impl Interpreter {
+    /// Whether `method` reads the elements of an `is Hash` object of `class`
+    /// through an `iterator` or a `list` the class declares, not the storage.
+    // Cost: O(1), two memoized method probes for the methods named here.
+    fn lists_by_own_iteration(&mut self, class: &str, method: &str) -> bool {
+        match method {
+            "head" | "tail" | "map" | "grep" | "batch" | "rotor" | "toggle" | "pairup" => {
+                self.has_user_method(class, "iterator")
+            }
+            "reverse" | "eager" | "cache" | "combinations" | "permutations" | "end" => {
+                self.has_user_method(class, "list")
+            }
+            _ => false,
+        }
+    }
+
+    /// `deepmap`, `duckmap` or `nodemap` of an object `target` of `class`, a
+    /// subclass of a container, which holds its elements in `storage`: the
+    /// mapped container is an object of that class too.
+    // Cost: as the method on `storage`, plus O(n), n = elements, for the new
+    // object.
+    pub(crate) fn map_keeping_class(
+        &mut self,
+        target: &Value,
+        class: crate::symbol::Symbol,
+        storage: Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let mapped = self.try_compiled_method_or_interpret(storage, method, args.to_vec())?;
+        // A lazy receiver answers a `Failure`.
+        if !mapped.is_hash_view_value() && !matches!(mapped.view(), ValueView::Array(..)) {
+            return Ok(mapped);
+        }
+        let made = self.dispatch_new(
+            Value::package(class),
+            vec![mapped.clone().deitemize_element()],
+        );
+        // A list stays the list it is where the class cannot be made of it.
+        match made {
+            Err(_) if target.list_subclass_storage().is_some() => Ok(mapped),
+            made => made,
+        }
+    }
+
     /// `classify-list` and `categorize-list` of an `is Hash` object `target`,
     /// which holds its entries in `storage`: they fill the object and answer it.
     // Cost: as `dispatch_classify_list_method`, plus O(n), n = entries, to put

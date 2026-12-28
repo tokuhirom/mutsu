@@ -110,9 +110,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let at = *ip;
-        self.route_op(code, ip, compiled_fns)?;
-        self.stamp_failures_of_op(code, at);
-        Ok(())
+        let done = self.route_op(code, ip, compiled_fns);
+        self.settle_failures_of_op(code, at, done)
     }
 
     /// `GetLexFree`, its operands read back from `code.ops[*ip]`: passed

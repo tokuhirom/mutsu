@@ -47,6 +47,7 @@ impl Interpreter {
             // `... *`, an unbounded `.map`/`.grep` pipe, ...) stays lazy here.
             ValueView::LazyList(ll) => ll.is_lazy_now(),
             ValueView::Array(data, kind) if kind.is_lazy() => !data.lazy_tail_done(),
+            ValueView::GenericRange { .. } if crate::value::flat::is_range_from_nan(value) => false,
             ValueView::GenericRange { start, end, .. } => {
                 is_infinite_endpoint(start) || is_infinite_endpoint(end)
             }
@@ -79,6 +80,10 @@ impl Interpreter {
             // "Unbounded" is decided by `unbounded_range::first` for every
             // element type, so `"a"..*` (whose `*` end has no f64 value) is a
             // lazy pipe source too.
+            // `NaN..1` has no elements to pull.
+            ValueView::GenericRange { .. } if crate::value::flat::is_range_from_nan(target) => {
+                false
+            }
             ValueView::GenericRange { start, .. } => {
                 crate::runtime::unbounded_range::first(target).is_some()
                     || !start.to_f64().is_finite()

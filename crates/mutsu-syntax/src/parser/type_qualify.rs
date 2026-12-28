@@ -525,6 +525,15 @@ impl Qualify<'_> {
         } else {
             HashMap::new()
         };
+        // One that hides an imported type is spelled by its storage name: the
+        // run time finds the import by the bare one.
+        for (name, storage) in &classes {
+            let imported = super::stmt::simple::unit_uses_type(name)
+                || self.scopes.iter().any(|outer| outer.contains_key(name));
+            if imported {
+                scope.insert(name.clone(), storage.clone());
+            }
+        }
         self.scopes.push(scope);
         self.lexical_classes.push(classes);
         f(self, body);

@@ -71,6 +71,11 @@ struct ModuleScanResult {
     /// `SQLT_NUM` is a `constant ... is export` in the sibling
     /// DBDish::Oracle::Native.
     value_terms: Vec<String>,
+    /// The `our` routines the module and the modules it loaded install, by
+    /// qualified name (`qualified_routines.rs`). Defaulted for an on-disk scan
+    /// cache written before the field existed.
+    #[serde(default)]
+    qualified_routines: Vec<String>,
     /// The subset of `value_terms` whose initializer is a type the scan
     /// resolved (`my constant CArray is export = NativeCall::Types::CArray`):
     /// rakudo evaluates the initializer at compile time, so such a name is a
@@ -445,6 +450,7 @@ pub(super) fn register_module_exports_deferring_routines(
     });
     if let Some(scan) = scan {
         installed_names::record(module, scan.installed_names.as_slice().into());
+        super::pragma_preseed::note_used_types(module, import_tags);
         // Slangify is the activation helper, not a slang to activate by
         // itself. Its EXPORT implementation contains the same
         // `$*LANG.define_slang` call that L10N modules use, but running it as
@@ -585,6 +591,11 @@ fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>, reg
     // can see it, exactly like an enum value.
     for name in &scan.value_terms {
         register_imported_value_term(name);
+    }
+    // An `our` routine of a loaded module is in its package's stash, whatever
+    // the module exports.
+    for name in &scan.qualified_routines {
+        super::qualified_routines::register_qualified_routine(name);
     }
     for name in &scan.type_constants {
         register_imported_type_constant(name);
@@ -1161,6 +1172,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
             .collect();
         (own, imported)
     });
+    let qualified_routines = super::qualified_routines::known_qualified_routines();
     // Restore scopes, package path, and language version
     SCOPES.with(|s| {
         *s.borrow_mut() = saved_scopes;
@@ -1380,6 +1392,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         tagged_enum_values,
         enum_value_texts,
         value_terms,
+        qualified_routines,
         type_constants,
         declare_keywords: decls.declare_keywords,
         supersede_keywords: decls.supersede_keywords,

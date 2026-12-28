@@ -1383,4 +1383,17 @@ impl crate::runtime::type_state::TypeState {
             .get(&(class_name.to_string(), attr_name.to_string()))
             .cloned()
     }
+
+    /// What a call of the accessor of `attr` reports: the message of its
+    /// `is DEPRECATED`. An empty one (`is DEPRECATED("")`) stays on the
+    /// `Attribute` and deprecates nothing.
+    // Cost: O(1), the lookup of `class_attribute_deprecated`.
+    pub(crate) fn deprecated_accessor_message(
+        &self,
+        class_name: &str,
+        attr: &str,
+    ) -> Option<String> {
+        self.class_attribute_deprecated(class_name, attr)
+            .filter(|message| !message.is_empty())
+    }
 }

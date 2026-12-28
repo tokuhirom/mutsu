@@ -379,6 +379,8 @@ impl Interpreter {
             if let Some(result) = self.try_call_listop_function(name, args) {
                 return result;
             }
+            let plain = Self::args_of_core_routine(name, args);
+            let args = plain.as_deref().unwrap_or(args);
             let name_sym = crate::symbol::Symbol::intern(name);
             let read = self.function_counts(name_sym, args)?;
             let args = read.as_deref().unwrap_or(args);
@@ -842,7 +844,7 @@ impl Interpreter {
                 Symbol::intern(target)
             }
         };
-        if pkg == head {
+        if pkg == head || crate::qualified::is_full_name_near(name, pkg) {
             return None;
         }
         // On the bareword path a binding that is merely another type of the

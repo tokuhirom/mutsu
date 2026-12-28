@@ -223,7 +223,7 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '@')?;
     // Detect Perl 5 special array variables (@-, @+) and throw X::Syntax::Perl5Var.
     if let Some(err) = detect_perl5_sigil_var('@', input) {
-        return Err(PError::fatal(err));
+        return Err(PError::fatal_at(err, &input[1..]));
     }
     if let Some(err) = empty_package_var_error('@', input).or_else(|| doc_var_error('@', input)) {
         return Err(err);
@@ -360,8 +360,9 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
                 .and_then(|s| s.strip_suffix('}'))
                 .unwrap_or("expr");
             return Err(PError::from_typed(
-                crate::ast::compile_error::CompileError::obsolete_p5_deref('@', deref_inner),
-            ));
+                crate::ast::compile_error::CompileError::obsolete_p5_deref('@', deref_inner, false),
+            )
+            .or_at(r2));
         }
     }
     // Handle @<name> — list coercion of a named capture variable from $/
@@ -435,7 +436,7 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '%')?;
     // Detect Perl 5 special hash variables (%-, %+, %!) and throw X::Syntax::Perl5Var.
     if let Some(err) = detect_perl5_sigil_var('%', input) {
-        return Err(PError::fatal(err));
+        return Err(PError::fatal_at(err, &input[1..]));
     }
     if let Some(err) = empty_package_var_error('%', input).or_else(|| doc_var_error('%', input)) {
         return Err(err);

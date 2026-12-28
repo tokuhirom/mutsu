@@ -100,10 +100,8 @@ impl Interpreter {
         // it to (#20303).
         fn is_junction(v: &Value) -> bool {
             match v.view() {
-                ValueView::Junction { .. } => true,
-                ValueView::VarRef { value, .. } => is_junction(value),
-                ValueView::Pair(_, value) => is_junction(value),
-                _ => false,
+                ValueView::Pair(_, value) => value.passes_junction(),
+                _ => v.passes_junction(),
             }
         }
         let arity_usize = arity as usize;

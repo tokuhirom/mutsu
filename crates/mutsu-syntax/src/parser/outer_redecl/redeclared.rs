@@ -52,7 +52,7 @@ impl RoutineKind {
     }
 
     // Cost: O(1).
-    fn is_family(self) -> bool {
+    pub(super) fn is_family(self) -> bool {
         matches!(self, RoutineKind::Multi | RoutineKind::Proto)
     }
 
@@ -331,6 +331,9 @@ impl Ctx {
         {
             scope.constant_terms.insert(term.to_string());
         }
+        if written && !generated {
+            self.refuse_imported_variable(&symbol);
+        }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
             return Redeclares::No;
@@ -440,6 +443,7 @@ impl Ctx {
             let Some(symbol) = symbol(&var.name, var.sigilless) else {
                 continue;
             };
+            self.refuse_imported_variable(&symbol);
             let now = Declared::Variable(group.declared_at);
             let earlier = self.declare_symbol(symbol.clone(), now);
             // The same declaration met again (`BEGIN my ($a, $b) = …` stands
@@ -494,10 +498,9 @@ impl Ctx {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
-        let now = Declared::Routine {
-            kind: RoutineKind::of(family, false),
-            site,
-        };
+        let kind = RoutineKind::of(family, false);
+        self.refuse_imported_routine(&symbol, kind);
+        let now = Declared::Routine { kind, site };
         let earlier = if is_my {
             self.declare_symbol(symbol, now)
         } else {
@@ -531,6 +534,9 @@ impl Ctx {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
+        if site.is_some() {
+            self.refuse_imported_routine(&symbol, kind);
+        }
         let earlier = self.declare_symbol(symbol, Declared::Routine { kind, site });
         let refused = match earlier {
             Some(Declared::Implied | Declared::Variable(_)) => true,

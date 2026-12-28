@@ -903,6 +903,7 @@ impl Compiler {
             } else {
                 self.emit_lex_import_builtin_op(&opcode);
                 self.note_numeric_operands(&opcode, Some(left), right);
+                self.note_native_division(&opcode, left, right);
                 self.code.emit(opcode);
             }
         } else if let TokenKind::Ident(name) = op
@@ -1157,6 +1158,45 @@ impl Compiler {
         let left_signed = self.native_int_operand_signedness(left)?;
         let right_signed = self.native_int_operand_signedness(right)?;
         (left_signed == right_signed).then_some(!left_signed)
+    }
+
+    /// Record that `opcode`, emitted next, divides a native signed integer by
+    /// another ([`CompiledCode::native_divisions`]). One of the two may be a
+    /// literal; a nonzero divisor needs no record.
+    // Cost: O(n), n = operands of the two expressions.
+    fn note_native_division(&mut self, opcode: &OpCode, left: &Expr, right: &Expr) {
+        if !matches!(
+            opcode,
+            OpCode::IntDiv | OpCode::Mod | OpCode::DivisibleBy | OpCode::NotDivisibleBy
+        ) {
+            return;
+        }
+        let literal = |expr: &Expr| match expr.peel_parens() {
+            Expr::Literal(value) | Expr::LiteralSrc(value, _) => match value.view() {
+                crate::ast::LitView::Int(i) => Some(i),
+                _ => None,
+            },
+            _ => None,
+        };
+        let divisor = literal(right);
+        if divisor.is_some_and(|divisor| divisor != 0)
+            || divisor.is_some() && literal(left).is_some()
+        {
+            return;
+        }
+        let signed = |expr: &Expr| {
+            self.native_int_operand_signedness(expr) == Some(true)
+                || self
+                    .native_arithmetic_arg_type(expr)
+                    .is_some_and(crate::native_types::is_signed_native)
+                || matches!(expr.peel_parens(), Expr::Var(_))
+                    && self
+                        .declared_native_arg_type(expr)
+                        .is_some_and(crate::native_types::is_signed_native)
+        };
+        if signed(left) && signed(right) {
+            self.code.native_divisions.push(self.code.ops.len() as u32);
+        }
     }
 
     /// Whether `expr` is an expression-position `my $ = ...` with no type,

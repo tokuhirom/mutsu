@@ -166,6 +166,9 @@ impl Compiler {
                 .filter(|name| !self.type_body_declares_term(name))
                 .cloned(),
         );
+        // An `our \x` of a body around the method hides such a binding (#25204).
+        // One that hides none is found by its name.
+        method_compiler.seed_constants_over_terms(&self.constants_over_terms());
         // A `use`d constant among them names what it holds: `Pointer[uint8]` is
         // a type in a method body as it is in a sub's (#23363).
         self.inherit_imported_terms(&mut method_compiler);

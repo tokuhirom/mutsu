@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use super::quoted_terms::{check_quoted_terms, refuse_quoted_terms};
 use super::stray_closer::{RegexHome, regex_error};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
@@ -19,29 +20,10 @@ pub(super) fn validate_regex_pattern_or_perror(
     text: &str,
     home: RegexHome<'_>,
 ) -> Result<(), PError> {
-    check_quoted_terms(pattern)
-        .and_then(|()| crate::parse_hooks::validate_regex(pattern))
+    refuse_quoted_terms(written, text)?;
+    crate::parse_hooks::validate_regex(pattern)
         .map_err(|error| regex_error(error, written, text, home))?;
     super::solitary_modifier::refuse(written, text)
-}
-
-/// The compile error of a `"…"` term of `pattern` with Perl 5's `->` after an
-/// interpolated variable (`/"$x->y"/`), as in a string.
-// Cost: O(n), n = length of `pattern`.
-fn check_quoted_terms(pattern: &str) -> Result<(), ParseFailure> {
-    if !pattern.contains("->") {
-        return Ok(());
-    }
-    let refused = std::cell::RefCell::new(None);
-    crate::regex_qq_atoms::replace_atoms(pattern, |body| {
-        if body.contains("->")
-            && let Err(error) = crate::parser::interpolate_qq_content(body)
-        {
-            refused.borrow_mut().get_or_insert(error);
-        }
-        None
-    });
-    refused.into_inner().map_or(Ok(()), Err)
 }
 
 /// Validate the body of a `token`, `rule` or `regex` declaration at parse time.
@@ -212,38 +194,22 @@ fn construct_takes(construct: &str, name: &str) -> bool {
     }
 }
 
-/// Reject obsolete Perl 5 trailing regex modifiers (e.g., m/pattern/i, m/pattern/g).
-/// In Raku, adverbs come before the delimiter (:i, :g), not after.
+/// Refuse a modifier of Perl 5 right behind a match or a substitution
+/// (`m/a/i`, `/a/g`): `rest` is what follows the closing delimiter. Rakudo reads
+/// one letter and looks no further, so `/a/if` is refused for its `i`.
+// Cost: O(1).
 pub(super) fn reject_trailing_p5_modifiers(rest: &str) -> Result<(), PError> {
-    // Collect consecutive ASCII lowercase letters immediately after closing delimiter
-    let modifier_str: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_lowercase())
-        .collect();
-    if !modifier_str.is_empty() {
-        // Check if the next char after the modifier letters is NOT alphanumeric/underscore/hyphen
-        // (to avoid false positives like m/foo/method where "method" is an identifier)
-        let after_mods = &rest[modifier_str.len()..];
-        let next_ch = after_mods.chars().next();
-        let is_standalone = match next_ch {
-            None => true,
-            Some(c) => !c.is_ascii_alphanumeric() && c != '_' && c != '-',
-        };
-        if is_standalone {
-            let old = format!("/{}", modifier_str);
-            let replacement = match modifier_str.as_str() {
-                "m" => "^^ and $$ anchors",
-                "s" => ". to match any character",
-                "i" => ":i or :ignorecase adverb",
-                "x" => ":x or :sigspace adverb",
-                "g" => ":g or :global adverb",
-                "e" => "an EVAL block",
-                _ => "a Raku adverb",
-            };
-            return Err(PError::obsolete(&old, replacement));
-        }
-    }
-    Ok(())
+    let (old, replacement) = match rest.as_bytes().first() {
+        Some(b'i') => ("/i", ":i"),
+        Some(b'g') => ("/g", ":g"),
+        Some(b'x') => ("/x", "normal default whitespace"),
+        Some(b'c') => ("/c", ":c or :p"),
+        Some(b'm') => ("/m", "^^ and $$ anchors"),
+        Some(b's') => ("/s", ". or \\N"),
+        Some(b'e') => ("/e", "interpolated {...} or s{} = ... form"),
+        _ => return Ok(()),
+    };
+    Err(PError::obsolete_at(old, replacement, &rest[1..]))
 }
 
 /// Raku allows whitespace between a quote-like operator and its adverbs, and

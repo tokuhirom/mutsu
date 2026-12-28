@@ -6458,7 +6458,9 @@ pub enum OpCode {
     },
 
     /// Indirect type lookup: pop string from stack, resolve to Package value.
-    IndirectTypeLookup,
+    /// `types_idx`: a list of name and registered name, by turns, of the types
+    /// that hide a term of an outer scope here.
+    IndirectTypeLookup { types_idx: Option<u32> },
 
     /// Indirect code lookup: pop package string from stack, resolve &name in that package context.
     IndirectCodeLookup(u32),
@@ -7075,6 +7077,11 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The words that name a type there which hides a sigilless term of an
+    /// outer scope, sorted (`Compiler::types_over_terms`).
+    pub types_over_terms: Vec<String>,
+    /// As `CompiledCode::constants_over_terms`, there.
+    pub constants_over_terms: Vec<(String, String)>,
     /// The native types' names (`int8`) that mean a type of the program's own
     /// there, sorted (`Compiler::own_native_named_types`).
     pub own_native_names: Vec<String>,
@@ -7094,9 +7101,32 @@ pub struct EvalScope {
     /// the routine `name` of the import set `set`, sorted
     /// (`Compiler::hidden_imports_here`).
     pub hidden_imports: Vec<(Symbol, Symbol)>,
+    /// The types and packages those scopes declare, sorted by name. The
+    /// running environment is no guide to them: it may hold the `P` of a scope
+    /// that calls the code around the unit.
+    pub packages: Vec<NamedPackage>,
+}
+
+/// A type or a package that a scope declares.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct NamedPackage {
+    pub name: String,
+    /// `P\0<id>` for a `my package P`, `P` for one of `GLOBAL`.
+    pub full: String,
+    /// A class, a role, ...: no plain package or module.
+    pub is_type: bool,
 }
 
 impl EvalScope {
+    /// Whether one of those scopes declares a type or package `word`.
+    // Cost: O(log p), p = `packages`.
+    pub fn declares_package(&self, word: &str) -> bool {
+        self.packages
+            .binary_search_by(|known| known.name.as_str().cmp(word))
+            .is_ok()
+    }
+
     /// The imports hidden from a unit compiled in the sets `chain`
     /// ([`Self::hidden_imports`]). A set of `chain` that the call was not
     /// compiled in is one the unit's `use` filled as the unit was parsed, so
@@ -7205,10 +7235,10 @@ pub fn compiled_routine_metadata(
     let mut implicit_param_defs = Vec::new();
     if param_defs.is_empty() && params.is_empty() {
         if uses_positional {
-            implicit_param_defs.push(implicit_legacy_param("@_"));
+            implicit_param_defs.push(ParamDef::slurpy("@_"));
         }
         if uses_named {
-            implicit_param_defs.push(implicit_legacy_param("%_"));
+            implicit_param_defs.push(ParamDef::slurpy("%_"));
         }
         crate::ast::slurpy_elems::mark_exposed_slurpies(&mut implicit_param_defs, body);
     }
@@ -7265,43 +7295,6 @@ pub fn compiled_routine_metadata(
 // Cost: O(n), n = size of `stmts` outside nested code objects.
 pub fn body_uses_return_rw(stmts: &[Stmt]) -> bool {
     crate::routine_scans::uses_return_rw(stmts)
-}
-
-fn implicit_legacy_param(name: &str) -> ParamDef {
-    ParamDef {
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: true,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
-    }
 }
 
 fn is_stub_routine_body(body: &[Stmt]) -> bool {
@@ -9937,6 +9930,10 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
+    /// `(word, qualified name)` of each `our` constant of a package or type
+    /// body around this closure that hides a sigilless term of an outer scope,
+    /// sorted. A recompile of the body finds the outer term by the word.
+    pub constants_over_terms: Vec<(String, String)>,
     /// For each scope this chunk calls `EVAL` in, the sorted names of the
     /// lexicals the static scopes around the call declare, including those
     /// declared later in the source (#10511):
@@ -10237,12 +10234,17 @@ pub struct CompiledCode {
     /// path alone -- the "Use of uninitialized value $x of type Any in numeric
     /// context" warning names the variable the way rakudo's does (#9359).
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
+    /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
+    /// two native integers, by op index, sorted: one by zero dies at once
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
+    /// when an op made a Failure.
+    pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
     /// [`Self::ops`] and sorted by it. Recorded only when some part is a plain
     /// variable or a literal-subscript element, so most chunks hold nothing.
-    /// Read on the cold path alone: the "Use of uninitialized value %h{'k'} of
-    /// type Any in string context" warning names the part.
+    /// A hyper op with sliced operands uses the same table for the paths
+    /// of its parts, interleaving the left and right names at each index.
     pub interp_part_names: Vec<(u32, Vec<Option<Symbol>>)>,
     /// Free variables this code or a nested closure REBINDS with `:=` (#9307).
     /// Folded up by `compute_free_vars` until it reaches the chunk that
@@ -11538,6 +11540,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
+            constants_over_terms: Vec::new(),
             eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
@@ -11567,6 +11570,7 @@ impl CompiledCode {
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
             numeric_operand_names: Vec::new(),
+            native_divisions: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
             static_info: None,
@@ -11813,7 +11817,7 @@ impl CompiledCode {
         }
     }
 
-    /// The part names recorded for the `StringConcat` at `ip` (empty when none).
+    /// The part names recorded for the op at `ip` (empty when none).
     // Cost: O(log n), n = interpolations with a named part in this chunk.
     pub fn interp_part_names_at(&self, ip: usize) -> &[Option<Symbol>] {
         match self
@@ -13971,7 +13975,7 @@ impl CompiledCode {
                 // `BEGIN ::($_).setup(...)` in SBOM::enums latched it and put
                 // every `my` declaration of every program loading the module
                 // on the env-mirroring path (#18020).
-                OpCode::IndirectTypeLookup => {
+                OpCode::IndirectTypeLookup { .. } => {
                     let names_lexical = !self.indirect_lookup_names_type(i);
                     is_eval = names_lexical;
                     names_lexical
@@ -14126,7 +14130,7 @@ impl CompiledCode {
             || self
                 .ops
                 .iter()
-                .any(|op| matches!(op, OpCode::IndirectTypeLookup))
+                .any(|op| matches!(op, OpCode::IndirectTypeLookup { .. }))
             || self.constants.iter().any(|c| {
                 matches!(c.view(), ValueView::Str(s) if NAME_LOOKUP_CONSTANTS.contains(&s.as_str()))
             })

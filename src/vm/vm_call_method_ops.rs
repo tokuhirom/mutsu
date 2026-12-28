@@ -201,7 +201,7 @@ impl Interpreter {
                 } else {
                     Self::accessor_read_value('$', out)
                 };
-                if let Some(msg) = self.types.class_attribute_deprecated(cn, method) {
+                if let Some(msg) = self.types.deprecated_accessor_message(cn, method) {
                     loan_env!(self, check_deprecation_for_method(method, &cn, &msg));
                 }
                 // Aggregate accessors are normally kept on the interpreter
@@ -541,51 +541,10 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
-        if let Some(result) = self.try_attribute_meta_lane(
-            code,
-            name.raw,
-            name.sym,
-            arity,
-            modifier_idx.is_none() && !quoted,
-            arg_sources_idx,
-        ) {
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // `Mu.clone` on a user-class instance (`vm_clone_lane`).
-        if let Some(result) = self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted) {
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // `Mu.take` on a user-class instance (`vm_take_method_lane`).
+        // The lanes for `Mu` methods and metamethods (`try_mu_method_lanes`).
         if let Some(result) =
-            self.try_take_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
+            self.try_mu_method_lanes(code, name, arity, modifier_idx, quoted, arg_sources_idx)
         {
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // `.^name` on an ordinary user class (#17552).
-        if let Some(result) =
-            self.try_caret_name_lane(code, name.raw, arity, modifier_idx, quoted, arg_sources_idx)
-        {
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // `.^can(NAME)` on an ordinary user class (#17552).
-        if let Some(result) = self.try_caret_can_lane(code, name.raw, arity, modifier_idx, quoted) {
-            self.stack.push(result?);
-            return Ok(());
-        }
-        // `.^m` on a class with a user metaclass that declares `m`.
-        if let Some(result) = self.try_custom_how_caret_lane(
-            code,
-            name.raw,
-            arity,
-            modifier_idx,
-            quoted,
-            arg_sources_idx,
-        ) {
             self.stack.push(result?);
             return Ok(());
         }

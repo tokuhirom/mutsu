@@ -86,6 +86,29 @@ subtest 'for over a native array', {
     @n = 7, 8;
     @n.push(9);
     is-deeply @n.List, (7, 8, 9), 'the array itself holds what was assigned';
+    @n = 1, 2, 3;
+    @r = ();
+    for @n { @n.shift if $_ == 1; @r.push($_ + 0) }
+    is-deeply @r, [2, 3], 'shift changes the value in the topic slot';
+    @n = 1, 2, 3;
+    for @n -> $v is rw { @n.shift if $v == 1; $v += 5 }
+    is-deeply @n.List, (7, 8), 'rw writes back by position after a shift';
+    my str @s = 'a', 'b';
+    for @s { @s.unshift('z'); is $_, 'z', 'a native str topic sees unshift'; last }
+    my num @f = 1e0, 2e0;
+    for @f { @f.splice(0, 1); is $_, 2e0, 'a native num topic sees splice'; last }
+    my uint8 @u = 1;
+    for @u { @u.pop; is $_, 0, 'the removed slot reads as zero'; $_ = 257 }
+    is @u[0], 1, 'recreating the slot observes its native width';
+    my $alias := @n[0];
+    for @n { $_ = 9; last }
+    is $alias, 9, 'a positional write keeps an existing binding';
+    my @read;
+    for @n { @read.push({ $_ }) }
+    @n.shift;
+    is-deeply @read.map({ $_() }).List, (8, 0), 'captured topics keep their positions';
+    my @boxed = 1, 2;
+    for @boxed { @boxed.shift; is $_, 1, 'a boxed topic stays with its element'; last }
 }
 
 done-testing;

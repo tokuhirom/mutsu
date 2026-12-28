@@ -153,6 +153,12 @@ fn has_no_ancestor(stmt: &Stmt) -> bool {
 }
 
 impl Ctx {
+    /// Whether the walk is in no package.
+    // Cost: O(1).
+    pub(super) fn in_no_package(&self) -> bool {
+        self.package_types.package.is_empty()
+    }
+
     /// The type `name` that the unit declared ahead of this place, with its
     /// full name.
     // Cost: O(d + p * l), d = lexical scope depth, p = nesting of the package,

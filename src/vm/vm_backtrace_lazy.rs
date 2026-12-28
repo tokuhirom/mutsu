@@ -4,6 +4,7 @@
 
 use super::vm_backtrace::BacktraceCapture;
 use crate::runtime::Interpreter;
+use crate::value::RuntimeError;
 use crate::value::{Value, ValueView};
 use std::sync::Arc;
 
@@ -103,6 +104,30 @@ impl Interpreter {
             self.sync_source_line(code, ip);
             self.stamp_new_failures();
         }
+    }
+
+    /// [`Self::stamp_failures_of_op`] after the op of `code` at `ip` ended with
+    /// `done`; the error of a division of native integers by zero, which made a
+    /// Failure (see `CompiledCode::native_divisions`).
+    // Cost: O(1) when the op made no Failure; else O(log d) and as
+    // `stamp_new_failures`, d = divisions of native integers in the chunk.
+    #[inline(always)]
+    pub(super) fn settle_failures_of_op(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        ip: usize,
+        done: Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        if crate::value::failure_class::any_new_failure() {
+            if code.native_divisions.binary_search(&(ip as u32)).is_ok() {
+                crate::value::failure_class::take_new_failures();
+                return Err(native_division_by_zero(&code.ops[ip]));
+            }
+            if done.is_ok() {
+                self.stamp_failures_of_op(code, ip);
+            }
+        }
+        done
     }
 
     /// Record on the Failures core routines made since the last call that they
@@ -232,4 +257,15 @@ impl Interpreter {
             .collect::<std::collections::HashMap<_, _>>();
         Value::make_instance(crate::sym!("Backtrace"), attrs)
     }
+}
+
+/// What MoarVM's own integer division raises for the zero divisor of `op`.
+// Cost: O(1).
+#[cold]
+fn native_division_by_zero(op: &crate::opcode::OpCode) -> RuntimeError {
+    RuntimeError::new(if matches!(op, crate::opcode::OpCode::IntDiv) {
+        "Division by zero"
+    } else {
+        "Modulation by zero"
+    })
 }

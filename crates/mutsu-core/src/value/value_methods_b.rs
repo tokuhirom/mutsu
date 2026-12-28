@@ -736,9 +736,6 @@ impl Value {
         env: Env,
     ) -> SubData {
         SubData {
-            fixtures: None,
-            package,
-            name,
             // Like `body`, both halves of the signature are shared behind an
             // `Arc` (see `SubData::params`); `impl Into` keeps the existing
             // `Vec`-passing call sites working.
@@ -746,32 +743,9 @@ impl Value {
             param_defs: param_defs.into(),
             body: body.into(),
             is_rw,
-            is_raw: false,
             env,
-            assumed_positional: Vec::new(),
-            assumed_named: ValueMap::default(),
-            id: next_instance_id(),
-            is_direct_code: false,
             is_rebuilt: true,
-            loop_label: None,
-            empty_sig: false,
-            is_bare_block: false,
-            compiled_code: None,
-            compiled_fns: None,
-            compiled_routine: None,
-            is_decl_expr_thunk: false,
-            source_line: None,
-            source_file: None,
-            owned_captures: Vec::new(),
-            authoritative_captures: Vec::new(),
-            own_cell_captures: Vec::new(),
-            upvalues: Vec::new(),
-            captured_fatal_mode: false,
-            param_name_syms_cache: std::sync::OnceLock::new(),
-            _state_scope_guard: None,
-            captured_readonly: None,
-            routine_cell: Default::default(),
-            routine_ctx: Default::default(),
+            ..SubData::empty(package, name)
         }
     }
 

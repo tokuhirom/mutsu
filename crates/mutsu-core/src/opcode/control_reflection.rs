@@ -11,7 +11,7 @@ impl CompiledCode {
     // Cost: O(k), k = opcodes in the handler body.
     pub fn handler_reads_names_reflectively(&self, start: usize, end: usize) -> bool {
         self.ops[start..end].iter().any(|op| match op {
-            OpCode::IndirectTypeLookup
+            OpCode::IndirectTypeLookup { .. }
             | OpCode::IndirectTypeLookupStore
             | OpCode::IndirectCodeLookup(_)
             | OpCode::SymbolicDeref { .. }

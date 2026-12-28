@@ -184,6 +184,16 @@ fn names_scalar_param(name: &str) -> bool {
     name != "_" && !name.starts_with(['@', '%', '&', '\\'])
 }
 
+/// Whether a parameter that takes `item` itself gets a value it cannot write.
+// Cost: O(1).
+fn binds_as_value(item: &Value) -> bool {
+    item.is_readonly_cell()
+        || !(item.is_container_ref()
+            || item.is_proxy_value()
+            // An element that does not exist yet: the write creates it.
+            || item.is_hash_entry_ref_value())
+}
+
 /// Refuse to bind an item without a container to an `is rw` parameter: an
 /// element bound to a bare value (#23158), and with `refuse_plain` any item
 /// that is not a container.
@@ -194,11 +204,7 @@ pub(crate) fn check_rw_loop_param(
     item: &Value,
     refuse_plain: bool,
 ) -> Result<(), RuntimeError> {
-    let bare = item.is_readonly_cell();
-    if (!bare && (!refuse_plain || item.is_container_ref()))
-        || item.is_proxy_value()
-        // An element that does not exist yet: the write creates it.
-        || item.is_hash_entry_ref_value()
+    if !(item.is_readonly_cell() || refuse_plain && binds_as_value(item))
         || pd.name.starts_with(['@', '%', '&'])
         || !pd.traits.iter().any(|t| t == "rw")
     {
@@ -357,13 +363,13 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
 
 /// What a `.first` scan takes its items from.
 #[derive(Default)]
-pub(crate) struct FirstSource {
+pub(crate) struct FirstSource<'a> {
     /// The items are the values of a collection with no element containers.
     pub(crate) bare_values: bool,
     /// The source is one plain value (`MapGrepPlanSlot::one_value_source`).
     pub(crate) one_value: bool,
-    /// The name of the array they are elements of (`array_topic_owner`).
-    pub(crate) owner: Option<std::sync::Arc<str>>,
+    /// The receiver and the chunk's starting index in it.
+    pub(crate) elements: Option<(&'a Value, usize)>,
 }
 
 /// Append one map-block result to `result`, flattening a `Slip`. A lazy-tail
@@ -1063,16 +1069,22 @@ impl Interpreter {
                 Some(plan) => plan,
                 None => self.inline_loop_plan(&data, InlineLoopKind::Map, slot),
             };
-            // A List that holds a container holds its other items bare, and an
-            // `is rw` parameter refuses those (#23146). A List without one may
-            // be a slice, whose items mutsu does not hand over as containers.
-            // The items of a Range or a string's pieces are always values.
-            let refuse_bare_rw = (slot.immutable_source || slot.range_source)
-                && data
-                    .param_defs
-                    .iter()
-                    .any(|pd| pd.traits.iter().any(|t| t == "rw"))
-                && (slot.range_source || src.buf.iter().any(Value::is_container_ref));
+            // An item that comes without a container is a value here: the
+            // elements of an Array are written by `eval_map_over_items_rw_into`.
+            // An `is rw` parameter refuses it, `$x is raw` cannot be assigned.
+            let has_trait = |pd: &crate::ast::ParamDef, name: &str| {
+                pd.traits.iter().any(|t| t == name)
+            };
+            let refuse_bare_rw = data.param_defs.iter().any(|pd| has_trait(pd, "rw"));
+            let raw_params: Vec<usize> = data
+                .param_defs
+                .iter()
+                .enumerate()
+                .filter(|(_, pd)| {
+                    has_trait(pd, "raw") && !pd.name.starts_with(['@', '%', '&'])
+                })
+                .map(|(at, _)| at)
+                .collect();
             let (code, compiled_fns) = (&plan.code, &plan.fns);
             let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);
             // Save/restore only temporary bindings introduced by map itself.
@@ -1286,6 +1298,14 @@ impl Interpreter {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
                         vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
+                        for &at in &raw_params {
+                            if src.buf.get(i + at).is_some_and(binds_as_value) {
+                                vm.lexicals.mark_readonly_sym_with(
+                                    plan.param_syms[at],
+                                    crate::ast::ReadonlyKind::Immutable,
+                                );
+                            }
+                        }
                         guard
                     });
                     let seed = topic_slot.zip(seed_topic.clone());
@@ -1531,7 +1551,7 @@ impl Interpreter {
         func: Option<Value>,
         list_items: &[Value],
         from_end: bool,
-        source: &FirstSource,
+        source: &FirstSource<'_>,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         // Look through a role-mixed callable the same way `.map`/`.grep` do
         // -- see `todo/tickets/map-rejects-role-mixed-sub-as-callable.md`.
@@ -1565,7 +1585,7 @@ impl Interpreter {
         func: &Value,
         list_items: &[Value],
         from_end: bool,
-        source: &FirstSource,
+        source: &FirstSource<'_>,
     ) -> Option<Result<Option<(usize, Value)>, RuntimeError>> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -1658,11 +1678,13 @@ impl Interpreter {
             // `eval_map_over_items`).
             vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
             vm.topic_state.set_topic_source_var(None);
-            vm.topic_state.topic_owner = source.owner.clone();
+            vm.topic_state.topic_owner = source.elements.and_then(|(a, _)| crate::vm::vm_map_grep_pull::array_topic_owner(a));
+            let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
             let len = list_items.len();
             for scan in 0..len {
                 let idx = if from_end { len - 1 - scan } else { scan };
                 let item = &list_items[idx];
+                array_topic.bind(vm, source.elements.map(|(a, start)| (a, start + idx)), item);
                 // A Hash-sourced `Pair` element binds positionally (same as
                 // the generic path's `pair_as_positional`).
                 let call_item = crate::runtime::utils::pair_as_positional(item);

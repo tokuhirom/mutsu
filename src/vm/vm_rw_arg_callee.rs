@@ -504,10 +504,7 @@ impl Interpreter {
         if let ValueView::Sub(data) = callee.view()
             && !(data.assumed_positional.is_empty() && data.assumed_named.is_empty())
         {
-            let positional = crate::runtime::assumed_args::place_after_primers(
-                &data.assumed_positional,
-                positional,
-            );
+            let positional = crate::runtime::assumed_args::place_after_primers(&data, positional);
             if let Some(object) = primed_method_object(&data) {
                 return self.code_value_takes_container_at(&object, positional);
             }

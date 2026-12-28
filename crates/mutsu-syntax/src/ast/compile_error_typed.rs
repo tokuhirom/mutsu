@@ -157,12 +157,27 @@ impl CompileError {
     /// offers both Raku spellings — the hard ref and the symbolic ref — so
     /// `.old`/`.replacement` (which roast matches on) read e.g.
     /// `${$scalar}` / `$($scalar) for hard ref or $::($scalar) for symbolic ref`.
+    ///
+    /// A name alone (`${name}`) is Perl's way to end the name, which `$name` or,
+    /// in a string, `{$name}` does; captures count from 0 instead of 1.
     // Cost: O(n), n = length of `inner`.
-    pub fn obsolete_p5_deref(sigil: char, inner: &str) -> Self {
-        CompileError::obsolete(
-            &format!("{sigil}{{{inner}}}"),
-            &format!("{sigil}({inner}) for hard ref or {sigil}::({inner}) for symbolic ref"),
-        )
+    pub fn obsolete_p5_deref(sigil: char, inner: &str, in_string: bool) -> Self {
+        let old = format!("{sigil}{{{inner}}}");
+        if inner.is_empty() || inner.contains(|c: char| !c.is_alphanumeric() && c != '_') {
+            return CompileError::obsolete(
+                &old,
+                &format!("{sigil}({inner}) for hard ref or {sigil}::({inner}) for symbolic ref"),
+            );
+        }
+        let name = match inner.parse::<u64>() {
+            Ok(number) if number > 0 => (number - 1).to_string(),
+            _ => inner.to_string(),
+        };
+        let replacement = match in_string {
+            true => format!("{{{sigil}{name}}}"),
+            false => format!("{sigil}{name}"),
+        };
+        CompileError::obsolete(&old, &replacement)
     }
 
     /// `X::Comp::Trait::Unknown`: an unknown `is` trait on a variable or

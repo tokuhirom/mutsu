@@ -36,9 +36,11 @@ impl Interpreter {
         err.control.is_none()
             && err.return_value.is_none()
             && !err.is_leave
-            // A `start` body parking at an `await` (ADR-17790) is a suspension,
-            // not an exception: no CATCH may see it.
+            // A `start` body parking at an `await` (ADR-17790) and a lazy
+            // `gather` stopping at a `take` are suspensions, not exceptions:
+            // no CATCH may see them.
             && !Self::is_await_park(err)
+            && err.message != Self::LAZY_GATHER_TAKE_LIMIT_SIGNAL
     }
 
     /// Whether the method named by `name_idx` is a *resumable throw site* — a

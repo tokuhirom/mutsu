@@ -2700,7 +2700,7 @@ impl Interpreter {
     /// out-of-line call whose whole work is one `is_empty()` was pure call
     /// overhead (1.3% of `bench-fib`'s self time).
     #[inline]
-    pub(super) fn apply_pending_rw_writeback(&mut self, code: &CompiledCode) {
+    pub(crate) fn apply_pending_rw_writeback(&mut self, code: &CompiledCode) {
         if !self.coherence.pending_rw_writeback_sources.is_empty() {
             self.apply_pending_rw_writeback_slow(code);
         }

@@ -134,6 +134,17 @@ impl Compiler {
         if value {
             self.code.emit(OpCode::Dup);
         }
+        // A scalar passed to take is copied into the routine's readonly
+        // parameter. Only the gathered item gets that cell. A literal or
+        // containerless binding is already the value to hand over.
+        if kind == crate::ast::TakeKind::Take
+            && let Expr::Var(name) = expr.peel_parens()
+            && name != "_"
+            && self.scalar_var_is_item_container(name)
+            && !self.is_readonly_loop_param_var(expr)
+        {
+            self.code.emit(OpCode::ReadonlyParamCell);
+        }
         self.code.emit(if kind == crate::ast::TakeKind::LoopValue {
             OpCode::TakeLoopValue
         } else {

@@ -358,6 +358,14 @@ impl Interpreter {
         right: &Value,
         err: &mut Option<RuntimeError>,
     ) -> bool {
+        // Values nested without an end are a "Too deep recursion", not a crash.
+        if self.stack_check_due() {
+            crate::grow_and_reenter!(self.smart_match_as_part(left, right, err));
+            if let Err(deep) = crate::vm::vm_stack_guard::check_now() {
+                err.get_or_insert(deep);
+                return false;
+            }
+        }
         // A regex literal that closed over its defining scope (`RegexCaptured`)
         // needs that scope live while its embedded code runs.
         if let Some(saved) = self.install_regex_closure_scope(right) {
@@ -630,6 +638,21 @@ impl Interpreter {
         match (left.view(), right.view()) {
             // Whatever on RHS always matches (ACCEPTS returns True for any value)
             (_, ValueView::Whatever) => true,
+            (_, ValueView::Capture { .. })
+                if crate::vm::vm_smart_match::is_capture_matcher_refusal(left, right) =>
+            {
+                false
+            }
+            // Two Captures match when they are `eqv`: `\(1)` is no `\(1.0)`.
+            (ValueView::Capture { .. }, ValueView::Capture { .. }) => {
+                match self.core_eqv_values(left.clone(), right.clone()) {
+                    Ok(answer) => answer.truthy(),
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
+            }
             // `Nil` on the RHS accepts only Nil itself and a Failure (a Nil
             // subclass). It must not fall through to the string comparison
             // below, where `Nil` stringifies to "" and so matched `''`, `[]`
@@ -1054,6 +1077,12 @@ impl Interpreter {
                 ValueView::Regex(_) | ValueView::RegexWithAdverbs(_),
             ) => crate::builtins::pair_key_value(left)
                 .is_some_and(|(key, _)| self.smart_match_into(&key, right, err)),
+            // `Mu` has no text to search; `$/` stays as it is.
+            (ValueView::Package(name), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_))
+                if name == crate::sym!("Mu") =>
+            {
+                false
+            }
             // Single match: plain Regex or RegexWithAdverbs without multi-match flags
             // Cost: `Str ~~ /rx/`: O(1) setup for a `Str` topic already matched
             // recently (its MatchTarget is cached per payload), O(n) the first time,
@@ -1233,6 +1262,8 @@ impl Interpreter {
                 match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new())
                 {
                     Ok(result) => result.truthy() == val.truthy(),
+                    // `Nil` answers a method it does not have with `Nil`.
+                    Err(_) if left.is_nil() => !val.truthy(),
                     Err(e) => {
                         err.get_or_insert(crate::builtins::method_table::pair_matcher_hint(
                             e,
@@ -1993,6 +2024,17 @@ impl Interpreter {
             (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => crate::vm::vm_smart_match::rats_equal((an, ad), (bn, bd)),
             (ValueView::Int(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((a, 1), (n, d)),
             (ValueView::Rat(n, d), ValueView::Int(b)) => crate::vm::vm_smart_match::rats_equal((n, d), (b, 1)),
+            // A string asks a regex for its `Str`: its name, with a warning.
+            (_, ValueView::Str(text)) if left.is_regex_shape() => {
+                match self.regex_str_coercion(left) {
+                    Some(Ok(name)) => name.to_string_value() == text.as_str(),
+                    Some(Err(e)) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                    None => false,
+                }
+            }
             // Cost: `Str ~~ Str`: O(n), n = bytes of the shorter operand.
             (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
             // Str ~~ Numeric: the number the string stands for.
@@ -2374,8 +2416,22 @@ impl Interpreter {
         if lhs_elem.holds_seq_body() || rhs_elem.holds_seq_body() {
             return self.vm_smart_match_into(lhs_elem, rhs_elem, err);
         }
-        crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem)
-            .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
+        if let Some(matched) = crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem) {
+            return matched;
+        }
+        // An element without the method a Pair names does not match; only a
+        // Pair that is the whole matcher reports it.
+        if matches!(rhs_elem.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            let mut refusal = None;
+            let matched = self.smart_match_into(lhs_elem, rhs_elem, &mut refusal);
+            if let Some(refusal) = refusal
+                && !refusal.message.starts_with("No such method")
+            {
+                err.get_or_insert(refusal);
+            }
+            return matched;
+        }
+        self.smart_match_into(lhs_elem, rhs_elem, err)
     }
 
 }

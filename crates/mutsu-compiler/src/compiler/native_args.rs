@@ -15,6 +15,16 @@ enum NativeKind {
     Num,
 }
 
+/// Which arguments of a call its argument sources mark as native values.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NativeNotes {
+    None,
+    /// The ones that are.
+    Values,
+    /// Those, and a literal beside one ([`Compiler::literal_beside_native`]).
+    ValuesAndLiteral,
+}
+
 impl NativeKind {
     /// The kind whose operators have a native candidate for `type_name`. A
     /// sized type (`byte`, `int32`) has none: `$byte + 1` is an `Int`.
@@ -54,8 +64,10 @@ impl NativeKind {
                         | TokenKind::Percent
                         | TokenKind::BitAnd
                         | TokenKind::BitOr
+                        | TokenKind::BitXor
                         | TokenKind::BitShiftLeft
-                ) || matches!(op, TokenKind::Ident(name) if name == "div")
+                        | TokenKind::BitShiftRight
+                ) || matches!(op, TokenKind::Ident(name) if matches!(name.as_str(), "div" | "gcd" | "lcm"))
             }
             Self::Num => matches!(op, TokenKind::Plus | TokenKind::Minus | TokenKind::Star),
         }
@@ -147,7 +159,8 @@ impl Compiler {
 
     /// Whether `arg` is an operation over native operands with a native result:
     /// `$u + 1`, `($u + 1) * $v`, `$f * 2e0`, or `($u)`. A
-    /// prefix `-` and `~` give a boxed value in Rakudo. One operand at least
+    /// prefix `-` and `~` alone, and `$s ~ "b"`, give a boxed value in a routine
+    /// in Rakudo (its optimizer unboxes some at the unit level). One operand at least
     /// is a native variable or element; the others may be literals.
     // Cost: O(n), n = operands of the expression.
     pub(super) fn is_native_arithmetic_arg(&self, arg: &Expr) -> bool {
@@ -178,7 +191,16 @@ impl Compiler {
                     pending.extend([left.as_ref(), right.as_ref()]);
                     continue;
                 }
-                Expr::Literal(value) => match value.view() {
+                // `-$u + 1`, not `-$u` alone.
+                Expr::Unary {
+                    op: TokenKind::Minus | TokenKind::Plus | TokenKind::IntBitNeg,
+                    expr,
+                    ..
+                } if !operators.is_empty() => {
+                    pending.push(expr.as_ref());
+                    continue;
+                }
+                Expr::Literal(value) | Expr::LiteralSrc(value, _) => match value.view() {
                     // An `int` or a `uint` operand, as the others are.
                     crate::ast::LitView::Int(_) => {
                         has_int_literal = true;
@@ -216,6 +238,46 @@ impl Compiler {
             && !(has_int_literal && !matches!(kind, Some(NativeKind::Int | NativeKind::Uint)))
             && kind.is_some_and(|kind| operators.iter().all(|op| kind.is_closed_under(op)));
         is_native.then_some(kind?.name())
+    }
+
+    /// What the call of a code value notes about its native arguments;
+    /// `values`: the ones that are native values.
+    // Cost: O(n), n = AST nodes of the arguments.
+    pub(super) fn value_call_notes(&self, args: &[Expr], values: bool) -> NativeNotes {
+        if args.iter().any(|arg| matches!(arg, Expr::Var(_)))
+            && self.literal_beside_native(args).is_some()
+        {
+            NativeNotes::ValuesAndLiteral
+        } else if values {
+            NativeNotes::Values
+        } else {
+            NativeNotes::None
+        }
+    }
+
+    /// The position and the native type of the literal of the two-argument call
+    /// `f($i, 1)` with a native `$i` of the literal's kind: Rakudo passes it as
+    /// that type.
+    // Cost: O(n), n = AST nodes of the arguments.
+    pub(super) fn literal_beside_native(&self, args: &[Expr]) -> Option<(usize, &'static str)> {
+        let [first, second] = args else {
+            return None;
+        };
+        let literal = |arg: &Expr| match arg.peel_parens() {
+            Expr::Literal(value) | Expr::LiteralSrc(value, _) => match value.view() {
+                crate::ast::LitView::Int(_) => Some("int"),
+                crate::ast::LitView::Num(_) => Some("num"),
+                crate::ast::LitView::Str(_) => Some("str"),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (at, native, beside) = match (literal(first), literal(second)) {
+            (Some(native), None) => (0, native, second),
+            (None, Some(native)) => (1, native, first),
+            _ => return None,
+        };
+        (self.native_arg_type(beside) == Some(native)).then_some((at, native))
     }
 
     /// The native type of the argument `arg` of a method call. `$c ?? $i !! $n`

@@ -42,17 +42,33 @@ thread_local! {
 // Cost: O(1) plus `render` when it runs.
 #[inline]
 pub fn render_on_fresh_segment(render: impl FnOnce() -> String) -> Option<String> {
+    on_fresh_segment(render, || TRUNCATED.to_string())
+}
+
+/// [`render_on_fresh_segment`] for any other pure walk over nested values (a
+/// comparison, a flattening): `cut` is what the subtree answers when the thread
+/// may not grow. Whoever has a `Result` to give calls [`check_render`].
+// Cost: O(1) plus `walk` when it runs.
+#[inline]
+pub fn on_fresh_segment<T>(walk: impl FnOnce() -> T, cut: impl FnOnce() -> T) -> Option<T> {
     if !crate::native_stack::headroom_exhausted() {
         return None;
     }
     Some(match crate::native_stack::take_segment() {
-        Some(segment) => segment.run(render),
+        Some(segment) => segment.run(walk),
         None => {
             OVERFLOWED.with(|c| c.set(true));
             ANY_OVERFLOW.store(true, Ordering::Relaxed);
-            TRUNCATED.to_string()
+            cut()
         }
     })
+}
+
+/// Whether a walk of this thread was cut short and nobody has reported it yet.
+// Cost: O(1).
+#[inline]
+pub fn overflow_pending() -> bool {
+    ANY_OVERFLOW.load(Ordering::Relaxed) && OVERFLOWED.with(Cell::get)
 }
 
 /// Consume this thread's pending render overflow, if any.

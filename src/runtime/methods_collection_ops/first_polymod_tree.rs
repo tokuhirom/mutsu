@@ -107,7 +107,7 @@ impl Interpreter {
             let source = crate::runtime::resolution_map_grep::FirstSource {
                 one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
                 bare_values: matches!(target.view(), ValueView::Seq(body) if body.has_bare_values()),
-                owner: None,
+                elements: None,
             };
             self.find_first_match_over_items_in(func, &items, has_end, &source)?
         };
@@ -426,7 +426,9 @@ impl Interpreter {
                 let closures: Vec<Value> = closures.iter().map(Value::deref_container).collect();
                 self.tree_with_closures(target, &closures)
             }
-            ValueView::Sub(_) => self.tree_with_closures(target, args),
+            ValueView::Sub(_) | ValueView::Routine { .. } => {
+                self.tree_with_closures(target, args)
+            }
             // .tree(n) — tree to n levels, a list being the number of its
             // elements; .tree(0) is the receiver
             _ => {

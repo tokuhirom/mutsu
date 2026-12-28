@@ -87,6 +87,12 @@ impl Interpreter {
                 named.insert(k.to_string_value(), v.clone());
                 Some((Vec::new(), named))
             }
+            // A Buf is the list of its elements.
+            ValueView::Instance { attributes, .. }
+                if let Some(elems) = crate::value::value_buf::buf_elems(&attributes) =>
+            {
+                Some((elems, ValueMap::default()))
+            }
             ValueView::Instance { attributes, .. } => {
                 Some((Vec::new(), HashMap::from(&*attributes.as_map())))
             }

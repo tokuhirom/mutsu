@@ -763,114 +763,25 @@ impl Interpreter {
         // to where this method was declared, not the caller's state (#11391).
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
-        // ADR-19820 §5: a method a parkable frame calls may join the chain of
-        // parkable frames (`vm_task_park`); a resumed one continues where it
-        // parked.
-        let task_claim = self.claim_method_frame(&method_def.param_defs, cc, cc, saved_stack_depth);
-        let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(cc, task_claim, saved_stack_depth);
-        let mut result = Ok(());
-        let mut explicit_return: Option<Value> = None;
-        let mut explicit_origin = crate::value::ReturnOrigin::Routine;
-        let mut fail_bypass = false;
-        let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
-        let frame_caller_code = self.current_code;
-        let given_base = self.topic_state.inline_given_scopes.len();
-        while ip < cc.ops.len() {
-            // JIT entry (ADR-0004 J2): same hook as vm_call_light.rs — at body
-            // start, run the whole body natively when the chunk is hot and
-            // Tier A-compilable; the native outcome threads through the same
-            // match arms below.
-            let step = if ip == 0
-                && !is_task_root
-                && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
-            {
-                ip = cc.ops.len();
-                r
-            } else {
-                self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, given_base)
-            };
-            match step {
-                Ok(()) => {}
-                Err(mut e) if e.is_leave => {
-                    let routine_key = crate::qualified::qualified(owner_sym, method_sym);
-                    let matches_frame = if let Some(_target_id) = e.leave_callable_id() {
-                        // Methods don't have callable IDs, so this won't match
-                        false
-                    } else if let Some(target_routine) = e.leave_routine() {
-                        target_routine == routine_key.as_str()
-                    } else {
-                        e.label.is_none()
-                    };
-                    if matches_frame {
-                        e.is_leave = false;
-                        e.control = None;
-                        let ret_val = e.return_value.unwrap_or(Value::NIL);
-                        explicit_return = Some(ret_val.clone());
-                        self.stack.truncate(saved_stack_depth);
-                        self.stack.push(ret_val.clone());
-                        self.resolve_frame_let_saves(let_mark, &ret_val);
-                        result = Ok(());
-                        break;
-                    }
-                    loan_env!(self, restore_let_saves(let_mark));
-                    result = Err(e);
-                    break;
-                }
-                Err(e)
-                    if e.return_value.is_some()
-                        && !e.is_yield_signal()
-                        && !cc.lets_succeed_through(&e) =>
-                {
-                    // Non-local return: if the signal targets a specific callable,
-                    // only catch it if this method is the target.
-                    if let Some(target_id) = e.return_target_callable_id()
-                        && target_id != method_callable_id
-                    {
-                        loan_env!(self, restore_let_saves(let_mark));
-                        result = Err(e);
-                        break;
-                    }
-                    explicit_origin = e.return_origin();
-                    let ret_val = e.return_value.unwrap();
-                    explicit_return = Some(ret_val.clone());
-                    self.stack.truncate(saved_stack_depth);
-                    self.stack.push(ret_val.clone());
-                    self.resolve_frame_let_saves(let_mark, &ret_val);
-                    result = Ok(());
-                    break;
-                }
-                Err(e) if e.is_fail() => {
-                    if e.fail_passes_frame(Some(method_callable_id)) {
-                        loan_env!(self, restore_let_saves(let_mark));
-                        result = Err(e);
-                        break;
-                    }
-                    fail_bypass = true;
-                    let failure = self.fail_error_to_failure_value(&e);
-                    loan_env!(self, restore_let_saves(let_mark));
-                    self.stack.truncate(saved_stack_depth);
-                    self.stack.push(failure);
-                    result = Ok(());
-                    break;
-                }
-                Err(mut e) => {
-                    if is_task_root && self.frame_parks(&mut e, cc, &mut ip, saved_stack_depth) {
-                        self.park_method_frame(cc, cc, ip);
-                    }
-                    loan_env!(self, restore_let_saves(let_mark));
-                    result = Err(e);
-                    break;
-                }
-            }
-            if self.control.is_halted() {
-                break;
-            }
-        }
-        self.current_code = frame_caller_code;
-        if task_frame {
-            self.async_state.leave_task_frame(&result);
-        }
+        let super::vm_method_body_run::MethodBodyOutcome {
+            result,
+            explicit_return,
+            explicit_origin,
+            fail_bypass,
+        } = self.run_compiled_method_body(
+            cc,
+            compiled_fns,
+            super::vm_method_body_run::MethodBodyFrame {
+                method_params: &method_def.param_defs,
+                method_code: cc,
+                owner_sym,
+                method_sym,
+                method_callable_id,
+                saved_stack_depth,
+                let_mark,
+                start_ip: 0,
+            },
+        );
 
         // The return path reads values across frames.
         if marked_frame {

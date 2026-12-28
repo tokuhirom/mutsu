@@ -653,6 +653,16 @@ impl ParamDef {
         }
     }
 
+    /// The slurpy parameter `*@name` or `*%name`, such as the `@_` and `%_` a
+    /// routine without a signature takes.
+    // Cost: O(|name|).
+    pub fn slurpy(name: &str) -> Self {
+        ParamDef {
+            slurpy: true,
+            ..Self::blank(name.to_string())
+        }
+    }
+
     /// The plain required positional parameter `$name`: untyped, no default,
     /// no traits.
     // Cost: O(|name|).
@@ -1546,6 +1556,9 @@ pub struct DeclPass {
     /// A type shell of a declaration nested in code (`Stmt::NestedTypeShells`),
     /// the compile-time composition; implies `hoisted`.
     pub hoisted_nested: bool,
+    /// A `hoisted_nested` shell that registers in the scope that declares the
+    /// type, as it is entered: its methods close over that frame.
+    pub at_entry: bool,
     /// A declaration in the body of a routine or closure (the hoist pass and
     /// the in-sequence registration both say so): it shadows an outer routine
     /// of the same name instead of redeclaring it.
@@ -4686,38 +4699,9 @@ pub fn body_reads_args_hash(stmts: &[Stmt]) -> bool {
 // Cost: O(1).
 pub fn legacy_slurpy_param(name: &str) -> ParamDef {
     ParamDef {
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
         slurpy: true,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
         block_param: true,
-        code: Default::default(),
-        trait_args: Vec::new(),
+        ..ParamDef::blank(name.to_string())
     }
 }
 

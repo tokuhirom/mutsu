@@ -12,41 +12,6 @@ use crate::value::{RuntimeError, Value, ValueView};
 
 use super::Interpreter;
 
-/// Build a required positional `ParamDef` with the given (sigilless) name.
-pub(super) fn positional_param(name: &str) -> ParamDef {
-    ParamDef { spans: Default::default(), trait_host: Default::default(),
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
-        multi_invocant: true,
-        required: true,
-        named: false,
-        named_alias: false,
-        slurpy: false,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
-    }
-}
 
 impl Interpreter {
 
@@ -114,8 +79,18 @@ impl Interpreter {
         for i in 0..count {
             let pname = format!("a{i}");
             params.push(pname.clone());
-            param_defs.push(positional_param(&pname));
+            param_defs.push(ParamDef::plain_positional(&pname));
             call_args.push(Expr::Var(pname));
+        }
+        // A format that names its arguments leaves the rest unread.
+        if super::sprintf::sprintf_names_arguments(fmt) {
+            params.push("@rest".to_string());
+            param_defs.push(ParamDef {
+                slurpy: true,
+                double_slurpy: true,
+                required: false,
+                ..ParamDef::plain_positional("@rest")
+            });
         }
         let body = vec![Stmt::Expr(Expr::Call {
             name: crate::sym!("sprintf"),
@@ -140,6 +115,20 @@ impl Interpreter {
         Ok(Value::str(super::sprintf::format_sprintf_args(fmt, args)))
     }
 
+
+    /// The values `iterator` yields, rendered by `fmt` and joined with
+    /// `separator` ([`Self::format_handle_iterator`]).
+    // Cost: O(v * n), v = values, n = length of the format.
+    pub(crate) fn format_iterator(
+        &mut self,
+        fmt: &str,
+        iterator: &Value,
+        separator: &str,
+    ) -> Result<Value, RuntimeError> {
+        let items = super::value_to_list(&self.list_from_iterator("List", iterator)?);
+        let count = super::sprintf::sprintf_directive_count(fmt);
+        self.format_handle_iterator(fmt, count, &items, separator)
+    }
 
     /// `Format.handle-iterator`: render a sequence of values, batching by the
     /// format's directive count and joining with `separator`.

@@ -41,7 +41,7 @@ impl Compiler {
         // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
         // a chunk before the mainline has stored the constant (#21992).
         chunk_compiler.outer_constant_values = self.visible_constant_values();
-        chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
+        chunk_compiler.type_body_constants = self.type_body_constants_of_chunk();
         chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
         chunk_compiler
             .declaring_scopes

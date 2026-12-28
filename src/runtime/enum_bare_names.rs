@@ -115,7 +115,12 @@ impl Interpreter {
         let key = enum_bare_key(name);
         // An env binding of the same key (an earlier lexical declaration still
         // in scope) would shadow the table; overwrite it in place instead.
-        if self.at_module_toplevel() && !self.env.contains_key(&key) {
+        // A key declared in a `do { ... }` is the block's, whose exit takes the
+        // env binding away.
+        if self.at_module_toplevel()
+            && self.module.module_toplevel.value_blocks == 0
+            && !self.env.contains_key(&key)
+        {
             let owner = if self.current_package_is_global() {
                 GLOBAL_OWNER
             } else {

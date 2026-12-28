@@ -9,8 +9,8 @@
 //! decomposable at a function boundary without semantic change.
 
 use super::unit_tree::regex_tree_in_unit;
+use crate::ast::Expr;
 use crate::ast::regex_lit::RegexLit;
-use crate::ast::{Expr, SubstThunk};
 use crate::parser::expr::{
     expression, expression_no_word_logical, is_angle_subscript_key_char,
     starts_with_loose_word_logical,
@@ -34,7 +34,8 @@ use super::call_args::{
 use super::rakuast_adverbs::rakuast_regex_adverbs;
 use super::scan::{scan_to_delim, scan_to_delim_replacement};
 use super::stray_closer::RegexHome;
-use super::subst_source::{dynamic_match_expr, subst_expr};
+use super::subst::opens_with_delimiter;
+use super::subst_source::dynamic_match_expr;
 use super::trans::{TransHead, check_ranges, parse_trans_adverbs, process_trans_escapes};
 use super::unterminated;
 
@@ -103,7 +104,7 @@ fn static_regex_expr(
 /// The other delimiters `m//` accepts (`m-…-`, `m!…!`, …) stay recoverable:
 /// `m-bar` is an ordinary identifier, and the existing statement-boundary check
 /// below exists precisely because those candidates are ambiguous.
-fn delim_commits_to_regex(open_ch: char) -> bool {
+pub(super) fn delim_commits_to_regex(open_ch: char) -> bool {
     // A NON-ASCII symbol delimiter commits too. The ambiguity the ASCII
     // delimiters have does not exist there: `m☃…` cannot be an identifier
     // (`☃` is not an identifier character) and cannot be `m` followed by an
@@ -139,7 +140,7 @@ fn topic_subscript(parsed: crate::parser::expr::ParsedBracketIndex, is_positiona
 /// The error for a substitution in brackets, `s{a}`, that no assignment
 /// follows at `after`.
 // Cost: O(w), w = white space at `after`.
-fn missing_assignment_error(after: &str) -> PError {
+pub(super) fn missing_assignment_error(after: &str) -> PError {
     let next = after.trim_start();
     if next.starts_with(['{', '[', '(', '<', '«']) {
         return PError::obsolete_at("brackets around replacement", "assignment syntax", after);
@@ -153,7 +154,7 @@ fn missing_assignment_error(after: &str) -> PError {
 /// are moved from the second into the first.
 // Cost: O(n), n = length of the replacement (and of the rest of the unit when
 // the replacement starts a heredoc).
-fn scan_replacement(
+pub(super) fn scan_replacement(
     input: &str,
     open_ch: char,
     close_ch: char,
@@ -185,7 +186,7 @@ fn scan_pattern(
 /// The error for a substitution whose replacement half has no end:
 /// `s/abc/d`.
 // Cost: O(1).
-fn malformed_replacement_error(close_ch: char) -> PError {
+pub(super) fn malformed_replacement_error(close_ch: char) -> PError {
     PError::fatal(format!(
         "X::Syntax::Malformed: Malformed Replacement part; couldn't find final {close_ch}"
     ))
@@ -260,6 +261,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let r = &spec[open_ch.len_utf8()..];
         let scan_result = scan_pattern(r, open_ch, close_ch, is_paired);
         if let Some((pattern, rest)) = scan_result {
+            reject_trailing_p5_modifiers(rest)?;
             validate_regex_pattern_or_perror(
                 pattern,
                 pattern,
@@ -403,116 +405,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             spec
         };
         let had_ws = spec.len() != pre_ws_len;
-        if let Some(open_ch) = spec.chars().next() {
-            // `(` is only a delimiter after whitespace (`ss:g(a)` is call-like).
-            // `:` is never a delimiter -- it starts an adverb, or (when what
-            // follows isn't a valid adverb name, e.g. the second `:` of a
-            // package-qualified `Pkg::sub()`) rakudo rejects it outright
-            // ("Colons may not be used to delimit quoting constructs"); either
-            // way `Pkg::sub()` must fall through to identifier/call parsing
-            // instead of misparsing as `ss` with `:` delimiters (#8363).
-            let is_delim = !open_ch.is_alphanumeric()
-                && (open_ch != '_' || had_ws)
-                && open_ch != ':'
-                && !open_ch.is_whitespace()
-                && (open_ch != '(' || had_ws)
-                // (closing bracket: see the first `is_delim` above, #17176)
-                && !matches!(open_ch, ')' | ']' | '}')
-                && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method =
-                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
-            if is_delim && !looks_like_method {
-                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
-                let r = &spec[open_ch.len_utf8()..];
-                // The substitution *pattern* half: a trailing `$` is the anchor,
-                // never `$/`, since the delimiter always separates pattern from
-                // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
-                // the separator is not swallowed.
-                let scan_fn = scan_to_delim;
-                if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
-                    let r2 = if is_paired {
-                        let (r2, _) = ws(after_pat)?;
-                        r2.strip_prefix(open_ch).unwrap_or(r2)
-                    } else {
-                        after_pat
-                    };
-                    let replacement_scan = if is_paired && !r2.starts_with(open_ch) {
-                        None
-                    } else {
-                        scan_replacement(r2, open_ch, close_ch, is_paired)
-                    };
-                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch).or_at(r2));
-                    }
-                    if let Some((replacement, rest)) = replacement_scan {
-                        let pattern_raw = pattern;
-                        let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(
-                            &pattern,
-                            pattern_raw,
-                            r,
-                            RegexHome::Substitution(close_ch),
-                        )?;
-                        return Ok((
-                            rest,
-                            subst_expr(
-                                true,
-                                (pattern_raw, r),
-                                pattern,
-                                replacement.to_string(),
-                                &adverbs,
-                                None,
-                            )?,
-                        ));
-                    }
-                    // Bracketing `ss[pattern] = replacement` assignment form.
-                    if is_paired {
-                        // `ss[pattern] op= value`
-                        if let Some(assigned) = super::subst::compound_assignment(
-                            after_pat,
-                            true,
-                            (pattern, r),
-                            close_ch,
-                            &adverbs,
-                        )? {
-                            return Ok(assigned);
-                        }
-                        let (after_pat_ws, _) = ws(after_pat)?;
-                        if let Some(after_eq) = after_pat_ws.strip_prefix('=')
-                            && !after_eq.starts_with('=')
-                        {
-                            // The replacement is a thunk evaluated per match,
-                            // as for `s[pattern] = EXPR`.
-                            let (after_eq_ws, _) = ws(after_eq)?;
-                            let (rest, replacement_expr) = expression_no_word_logical(after_eq_ws)?;
-                            let pattern_raw = pattern;
-                            let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                            validate_regex_pattern_or_perror(
-                                &pattern,
-                                pattern_raw,
-                                r,
-                                RegexHome::Substitution(close_ch),
-                            )?;
-                            return Ok((
-                                rest,
-                                subst_expr(
-                                    true,
-                                    (pattern_raw, r),
-                                    pattern,
-                                    String::new(),
-                                    &adverbs,
-                                    Some(Box::new(SubstThunk::assign(replacement_expr))),
-                                )?,
-                            ));
-                        }
-                    }
-                    if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(missing_assignment_error(after_pat));
-                    }
-                } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
-                }
-            }
+        if let Some(parsed) = super::subst::substitution(spec, had_ws, true, &adverbs)? {
+            return Ok(parsed);
         }
     }
 
@@ -534,137 +428,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let pre_ws_len = spec.len();
         let spec = ws(spec)?.0;
         let had_ws = spec.len() != pre_ws_len;
-        if let Some(open_ch) = spec.chars().next() {
-            // `(` is only a delimiter after whitespace (`s(a)` is a call).
-            // `:` is never a delimiter -- see the matching comment on `ss`'s
-            // `is_delim` above (#8363).
-            let is_delim = !open_ch.is_alphanumeric()
-                && (open_ch != '_' || had_ws)
-                && open_ch != ':'
-                && !open_ch.is_whitespace()
-                && (open_ch != '(' || had_ws)
-                // (closing bracket: see the first `is_delim` above, #17176)
-                && !matches!(open_ch, ')' | ']' | '}')
-                && (had_ws || !delim_is_identifier_continuation(spec));
-            // Don't treat s.identifier as substitution when the identifier is 2+ chars
-            // (likely a method call on bare 's'). Single-char like s.a.b. is still valid regex.
-            let looks_like_method =
-                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
-            if is_delim && !looks_like_method {
-                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
-                let r = &spec[open_ch.len_utf8()..];
-                // The substitution *pattern* half: a trailing `$` is the anchor,
-                // never `$/`, since the delimiter always separates pattern from
-                // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
-                // the separator is not swallowed.
-                let scan_fn = scan_to_delim;
-                if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
-                    // For paired delimiters, skip optional whitespace and opening delimiter
-                    let r2 = if is_paired {
-                        let (r2, _) = ws(after_pat)?;
-                        r2.strip_prefix(open_ch).unwrap_or(r2)
-                    } else {
-                        after_pat
-                    };
-                    let replacement_scan = if is_paired && !r2.starts_with(open_ch) {
-                        None
-                    } else {
-                        scan_replacement(r2, open_ch, close_ch, is_paired)
-                    };
-                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch).or_at(r2));
-                    }
-                    if let Some((replacement, rest)) = replacement_scan {
-                        if !is_paired
-                            && open_ch == '-'
-                            && (has_unescaped_statement_boundary(pattern)
-                                || has_unescaped_statement_boundary(replacement))
-                        {
-                            return Err(PError::expected("substitution"));
-                        }
-                        // Reject obsolete Perl 5 trailing flags on substitution
-                        // (`s/a/b/i` -> use `s:i/a/b/`), mirroring `m//`.
-                        reject_trailing_p5_modifiers(rest)?;
-                        let pattern_raw = pattern;
-                        let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(
-                            &pattern,
-                            pattern_raw,
-                            r,
-                            RegexHome::Substitution(close_ch),
-                        )?;
-                        return Ok((
-                            rest,
-                            subst_expr(
-                                true,
-                                (pattern_raw, r),
-                                pattern,
-                                replacement.to_string(),
-                                &adverbs,
-                                None,
-                            )?,
-                        ));
-                    }
-                    let (after_pat_ws, _) = ws(after_pat)?;
-                    // `s[pattern] op= value`
-                    if let Some(assigned) = super::subst::compound_assignment(
-                        after_pat,
-                        true,
-                        (pattern, r),
-                        close_ch,
-                        &adverbs,
-                    )? {
-                        return Ok(assigned);
-                    }
-                    if let Some(after_eq) = after_pat_ws.strip_prefix('=') {
-                        // The replacement is always the expression, even a lone
-                        // literal: `s{a} = q{$x}` assigns the string `$x` as
-                        // written, uninterpolated, and `.AST` keeps the
-                        // `Assignment` and the expression.
-                        if !is_paired && open_ch == '-' && has_unescaped_statement_boundary(pattern)
-                        {
-                            return Err(PError::expected("substitution"));
-                        }
-                        let (after_eq_ws, _) = ws(after_eq)?;
-                        // Item-assignment precedence: `s{p} = "" and f()` assigns
-                        // only `""`; `and f()` belongs to the enclosing statement.
-                        let (rest, replacement_expr) = expression_no_word_logical(after_eq_ws)?;
-                        // Compiling to a `Subst` node (rather than
-                        // `$_ = $_.subst(...)`) makes the expression
-                        // value the proper Match / List-of-Match result (so e.g.
-                        // `+(s:g[(\w)] = $0 x 2)` yields the match count) and sets
-                        // `$/` to a List under `:g`.
-                        let pattern_raw = pattern;
-                        let p = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(
-                            &p,
-                            pattern_raw,
-                            r,
-                            RegexHome::Substitution(close_ch),
-                        )?;
-                        let pattern = p;
-                        // Carry the RHS expression itself: it is compiled as a
-                        // thunk evaluated once per match with `$/`, `$0`, ...
-                        // bound to that match (see `Expr::Subst::replacement_thunk`).
-                        return Ok((
-                            rest,
-                            subst_expr(
-                                true,
-                                (pattern_raw, r),
-                                pattern,
-                                String::new(),
-                                &adverbs,
-                                Some(Box::new(SubstThunk::assign(replacement_expr))),
-                            )?,
-                        ));
-                    }
-                    if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(missing_assignment_error(after_pat));
-                    }
-                } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
-                }
-            }
+        if let Some(parsed) = super::subst::substitution(spec, had_ws, true, &adverbs)? {
+            return Ok(parsed);
         }
     }
 
@@ -680,126 +445,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let pre_ws_len = spec.len();
         let spec = ws(spec)?.0;
         let had_ws = spec.len() != pre_ws_len;
-        if let Some(open_ch) = spec.chars().next() {
-            // `(` is only a delimiter after whitespace (`S(a)` is a call).
-            // `:` is never a delimiter -- see the matching comment on `ss`'s
-            // `is_delim` above (#8363).
-            let is_delim = !open_ch.is_alphanumeric()
-                && (open_ch != '_' || had_ws)
-                && open_ch != ':'
-                && !open_ch.is_whitespace()
-                && (open_ch != '(' || had_ws)
-                // (closing bracket: see the first `is_delim` above, #17176)
-                && !matches!(open_ch, ')' | ']' | '}')
-                && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method =
-                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
-            if is_delim && !looks_like_method {
-                let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
-                let r = &spec[open_ch.len_utf8()..];
-                // The substitution *pattern* half: a trailing `$` is the anchor,
-                // never `$/`, since the delimiter always separates pattern from
-                // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
-                // the separator is not swallowed.
-                let scan_fn = scan_to_delim;
-                if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
-                    let r2 = if is_paired {
-                        let (r2, _) = ws(after_pat)?;
-                        r2.strip_prefix(open_ch).unwrap_or(r2)
-                    } else {
-                        after_pat
-                    };
-                    let replacement_scan = if is_paired && !r2.starts_with(open_ch) {
-                        None
-                    } else {
-                        scan_replacement(r2, open_ch, close_ch, is_paired)
-                    };
-                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch).or_at(r2));
-                    }
-                    if let Some((replacement, rest)) = replacement_scan {
-                        if !is_paired
-                            && open_ch == '-'
-                            && (has_unescaped_statement_boundary(pattern)
-                                || has_unescaped_statement_boundary(replacement))
-                        {
-                            return Err(PError::expected("substitution"));
-                        }
-                        let pattern_raw = pattern;
-                        let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(
-                            &pattern,
-                            pattern_raw,
-                            r,
-                            RegexHome::Substitution(close_ch),
-                        )?;
-                        return Ok((
-                            rest,
-                            subst_expr(
-                                false,
-                                (pattern_raw, r),
-                                pattern,
-                                replacement.to_string(),
-                                &adverbs,
-                                None,
-                            )?,
-                        ));
-                    }
-                    let (after_pat_ws, _) = ws(after_pat)?;
-                    // `S[pattern] op= value`
-                    if let Some(assigned) = super::subst::compound_assignment(
-                        after_pat,
-                        false,
-                        (pattern, r),
-                        close_ch,
-                        &adverbs,
-                    )? {
-                        return Ok(assigned);
-                    }
-                    if let Some(after_eq) = after_pat_ws.strip_prefix('=') {
-                        // A lone literal is an expression too (see the `s` form).
-                        if !is_paired && open_ch == '-' && has_unescaped_statement_boundary(pattern)
-                        {
-                            return Err(PError::expected("substitution"));
-                        }
-                        // Expression-based replacement (e.g. S[(o)] = $0.uc).
-                        // Item-assignment precedence: stop before `and`/`or`/...
-                        let (after_eq_ws, _) = ws(after_eq)?;
-                        let (rest, replacement_expr) = expression_no_word_logical(after_eq_ws)?;
-                        // Carry the RHS expression as a thunk evaluated once per
-                        // match with `$/`, `$0`, ... bound to that match.
-                        // Crucially this does NOT rebind `$_` (it stays the
-                        // surrounding topic) nor steal the enclosing block's
-                        // placeholder parameters (`$^a`) -- both of which the
-                        // AnonSub `.subst` lowering would incorrectly do. Mirrors
-                        // the destructive `s[pattern] = expr` path above.
-                        let pattern_raw = pattern;
-                        let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(
-                            &pattern,
-                            pattern_raw,
-                            r,
-                            RegexHome::Substitution(close_ch),
-                        )?;
-                        return Ok((
-                            rest,
-                            subst_expr(
-                                false,
-                                (pattern_raw, r),
-                                pattern,
-                                String::new(),
-                                &adverbs,
-                                Some(Box::new(SubstThunk::assign(replacement_expr))),
-                            )?,
-                        ));
-                    }
-                    if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(missing_assignment_error(after_pat));
-                    }
-                } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
-                }
-            }
+        if let Some(parsed) = super::subst::substitution(spec, had_ws, false, &adverbs)? {
+            return Ok(parsed);
         }
     }
 
@@ -846,6 +493,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             let rest = &r[rend + close_ch.len_utf8()..];
             check_ranges(from, from_source)?;
             check_ranges(to, r)?;
+            if is_tr_upper {
+                reject_trailing_p5_modifiers(rest)?;
+            }
             return Ok((
                 rest,
                 Expr::Transliterate {
@@ -902,17 +552,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         if let Some(open_ch) = spec.chars().next() {
             // `(` is only a delimiter after whitespace — `m(9)` / `mm(9)` are
             // calls to user routines named `m` / `mm`, never a regex.
-            // `:` is never a delimiter -- see the matching comment on `ss`'s
-            // `is_delim` in this file (#8363).
-            let is_delim = !open_ch.is_alphanumeric()
-                && (open_ch != '_' || had_ws)
-                && open_ch != ':'
-                && !open_ch.is_whitespace()
-                && (open_ch != '(' || had_ws)
-                // (closing bracket: see the first `is_delim` above, #17176)
-                && !matches!(open_ch, ')' | ']' | '}')
-                && (had_ws || !delim_is_identifier_continuation(spec));
-            if is_delim {
+            if opens_with_delimiter(spec, open_ch, had_ws) {
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 let scan_result = scan_pattern(r, open_ch, close_ch, is_paired);
@@ -994,6 +634,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     if let Some(r) = input.strip_prefix('/') {
         match scan_pattern(r, '/', '/', false) {
             Some((pattern, rest)) if !pattern.is_empty() => {
+                reject_trailing_p5_modifiers(rest)?;
                 validate_regex_pattern_or_perror(pattern, pattern, r, RegexHome::Slashes)?;
                 let value = RegexLit::plain(pattern.to_string());
                 let regex = static_regex_expr(value, pattern, pattern, r)?;
@@ -1710,7 +1351,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
 /// `.` it reads as a call on a bare `s`, where one character is a pattern
 /// (`s.a.b.`).
 // Cost: O(1).
-fn starts_method_name(input: &str) -> bool {
+pub(super) fn starts_method_name(input: &str) -> bool {
     let mut chars = input.chars();
     chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && chars

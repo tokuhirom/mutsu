@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::element_callback::ElementSlot;
 use crate::runtime::utils::IdentityIndex;
 use crate::value::types::is_stash_class_name;
 use crate::value::{DistinctMode, DistinctState};
@@ -104,6 +105,19 @@ pub(crate) fn distinct_adverbs(
     (as_func, with_func)
 }
 
+/// Whether `target` is the Seq of an array's element containers that a list
+/// whose items are written is read from (`OpCode::HeldCells`). A write between
+/// two reads changes what the next comparison sees, so the elements have to be
+/// compared as they are read.
+// Cost: O(1) on a Seq that was read; O(n) to list one that was not, n = elements.
+fn first_is_container(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Seq(_))
+        && target
+            .as_list_items()
+            .and_then(|items| items.first().cloned())
+            .is_some_and(|item| matches!(item.view(), ValueView::ContainerRef(_)))
+}
+
 impl Interpreter {
     /// `:with(&[===])` is the default comparison: rakudo takes the plain
     /// (hashed) path for it rather than calling the comparator per pair, so
@@ -164,7 +178,13 @@ impl Interpreter {
             // `squish` keeps only the previous needle and rakudo never caches
             // it there (see `cache_seq_needle`).
             Some(func) if state.mode == DistinctMode::Squish => {
-                self.call_sub_value(func, vec![item.clone()])?
+                // An element's container that the callback answers is compared
+                // by what it holds then.
+                if item.is_container_ref() {
+                    self.call_on_element(&func, item, ElementSlot::Value)?
+                } else {
+                    self.call_sub_value(func, vec![item.clone()])?
+                }
             }
             Some(func) => cache_seq_needle(self.call_sub_value(func, vec![item.clone()])?),
             None => item.clone(),
@@ -243,6 +263,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (as_func, with_func) = distinct_adverbs(DistinctMode::Unique, args);
+        if with_func.is_some() && first_is_container(&target) {
+            return Ok(Self::distinct_seq(&target, DistinctMode::Unique, args));
+        }
 
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
@@ -280,6 +303,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (as_func, with_func) = distinct_adverbs(DistinctMode::Repeated, args);
+        if with_func.is_some() && first_is_container(&target) {
+            return Ok(Self::distinct_seq(&target, DistinctMode::Repeated, args));
+        }
 
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
@@ -319,6 +345,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (as_func, with_func) = distinct_adverbs(DistinctMode::Squish, args);
+        if first_is_container(&target) {
+            return Ok(Self::distinct_seq(&target, DistinctMode::Squish, args));
+        }
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
         } else if let ValueView::LazyList(ll) = target.view() {

@@ -261,6 +261,21 @@ say $m<sym>; say $m.hash.keys;
 - Test: `t/grammar/grammar-proto-sym-token-sets-sym.t`.
 - Refs: [#18697](https://github.com/tokuhirom/mutsu/issues/18697).
 
+### B9. `@$x = LIST` is a list assignment
+
+```raku
+my $x = [1]; @$x = 7, 8; say $x;
+my %h; my $y = %h; %$y = a => 1, b => 2; say $y.elems;
+```
+
+- raku: `[7]`, then `1`. It parses an item assignment, `(@$x = 7), 8`, and warns
+  about the useless `8`. `@($x) = 7, 8` assigns both values there too.
+- mutsu: `[7 8]`, then `2`.
+- Reason: roast `S03-operators/assign.t` treats `@$a` as a list on the left side
+  (`@$a = l, l, l`); the block is skipped for rakudo. Values are not dropped
+  silently. Maintainer decision of 2026-12-28.
+- Test: `t/vm/binding/assign-to-contextualized-scalar.t`.
+
 ## C. Rakudo artefacts and quirks mutsu does not copy
 
 ### C1. A block's operator `multi` sees the scope's outer lexicals
@@ -880,6 +895,24 @@ say $d;
 - Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-27.
 - Refs: [#23597](https://github.com/tokuhirom/mutsu/issues/23597),
   `t/vm/scope/scope-stash-of-an-int-variable.t`.
+
+### C29. `my @_` in a routine keeps the written signature
+
+```raku
+sub f($a) { my @_; say $a }
+f(1);
+say &f.signature;
+```
+
+- raku: `$a` holds the internal value `VMNull` (`$a.raku` dies with `No such
+  method 'raku' for invocant of type 'VMNull'`), and the signature is `(*@_)`. A
+  written return type is dropped with it: `sub g(Int $a --> Str) { my @_; 1 }`
+  answers `1`.
+- mutsu: `1`, then `($a)`.
+- Reason: rakudo artefact. The declaration makes rakudo take the routine for one
+  with a placeholder signature, and the written parameters are never bound.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-28.
+- Refs: [#24339](https://github.com/tokuhirom/mutsu/issues/24339).
 
 ## D. Implementation identity
 

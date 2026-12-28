@@ -266,7 +266,11 @@ impl Interpreter {
             return Ok(None);
         }
         let class = object_class(endpoint);
-        if !seeds.iter().all(is_pair)
+        // A lone object goes towards any other value as `cmp` orders the two.
+        let lone = matches!(seeds, [seed] if class.is_none() && object_class(seed).is_some())
+            && matches!(endpoint.view(), ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..));
+        if !lone
+            && !seeds.iter().all(is_pair)
             && (class.is_none() || !seeds.iter().all(|seed| object_class(seed) == class))
         {
             return Ok(None);

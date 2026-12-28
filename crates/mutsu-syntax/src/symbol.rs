@@ -11,7 +11,7 @@ use std::sync::{OnceLock, RwLock};
 /// There is deliberately no `PartialEq<str>` / `PartialEq<&str>`: comparing a
 /// symbol with text resolved the symbol back to its string and compared bytes
 /// on every execution (#19232). Compare with a constant name through
-/// [`sym!`](crate::sym) (one `OnceLock` load and an integer compare) or
+/// [`sym!`](crate::sym) (one atomic load and an integer compare) or
 /// [`sym_in!`](crate::sym_in) for several names. Use `sym.as_str()` only where
 /// the text itself is the point: a prefix or substring test, a split, a
 /// message, or a compare against text that exists only at run time.
@@ -80,7 +80,7 @@ pub fn amp_sym(name: Symbol) -> Symbol {
 /// `sym!("Failure")` or `sym!(SOME_CONST)`: the argument must be a `&'static
 /// str` constant expression (it initializes a `const`), so a run-time string
 /// can never be cached here by mistake. After the first evaluation it costs
-/// one `OnceLock` load, so `class_name == sym!("Failure")` is an integer
+/// one atomic load, so `class_name == sym!("Failure")` is an integer
 /// compare. Interned ids are global and append-only, so the cache is valid
 /// for the process and across threads.
 // Cost: O(1) after the first evaluation; O(n) once to intern n bytes.
@@ -88,9 +88,8 @@ pub fn amp_sym(name: Symbol) -> Symbol {
 macro_rules! sym {
     ($name:expr) => {{
         const SYM_TEXT: &str = $name;
-        static SYM_CELL: ::std::sync::OnceLock<$crate::symbol::Symbol> =
-            ::std::sync::OnceLock::new();
-        *SYM_CELL.get_or_init(|| $crate::symbol::Symbol::intern(SYM_TEXT))
+        static SYM_CELL: $crate::symbol_set::SymbolCell = $crate::symbol_set::SymbolCell::new();
+        SYM_CELL.get(SYM_TEXT)
     }};
 }
 

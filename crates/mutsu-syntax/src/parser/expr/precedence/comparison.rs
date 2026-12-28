@@ -87,7 +87,8 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         let progressed = r2.len() != rest.len();
         if progressed {
-            chaining = super::chain_cmp::chaining_op_spelling(r);
+            // `1 [<] 2 :foo` is told about `<`.
+            chaining = super::chain_cmp::chaining_op_spelling(r.trim_start_matches('['));
             if curried_matchee {
                 worry_curried_matchee(input);
             }

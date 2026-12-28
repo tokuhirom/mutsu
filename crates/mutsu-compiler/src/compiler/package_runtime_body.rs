@@ -2,22 +2,13 @@
 //! package body whose declaration the BEGIN prologue moved ahead (ADR-0134
 //! §7, #10332).
 
+use super::body_constants::{BodyConstant, ConstantBody};
 use super::*;
 use crate::ast::PackageRuntimeDecl;
 
 /// The env name of `$?CLASS`, which the run-time part of a class body binds
 /// to the class (see `Interpreter::bind_package_body_lexicals`).
 pub const CLASS_LEXICAL: &str = "?CLASS";
-
-/// A `constant` of a type body, for the body's other chunks. With neither
-/// field set the look-up of the bare name has to find it.
-#[derive(Debug, Clone, Default)]
-pub struct BodyConstant {
-    /// Its value, when the compiler can tell.
-    pub(super) value: Option<Value>,
-    /// The qualified name of an `our`-scoped one.
-    pub(super) qualified: Option<String>,
-}
 
 impl Compiler {
     /// Re-enter the declared package and run its body's run-time statements.
@@ -83,11 +74,14 @@ impl Compiler {
         let saved_constants = std::mem::replace(&mut self.type_body_constants, visible_constants);
         let mut hidden_constants = Vec::new();
         for name in constants {
+            let hides_term = self.names_outer_term(name);
             std::sync::Arc::make_mut(&mut self.type_body_constants).insert(
                 name.clone(),
                 BodyConstant {
                     value: None,
                     qualified: Some(format!("{qualified_name}::{name}")),
+                    body: ConstantBody::Around,
+                    hides_term,
                 },
             );
             let slot = self
@@ -309,87 +303,6 @@ impl Compiler {
             }
         }
         names
-    }
-
-    /// The sigilless `constant`s a package body declares at its own top level:
-    /// the name as spelled, whether it is `our`-scoped, and its initializer.
-    // Cost: O(n), n = the body's top-level statements.
-    fn package_body_constants(body: &[Stmt]) -> impl Iterator<Item = (&str, bool, &Expr)> {
-        crate::ast::scope_members(body).filter_map(|stmt| match stmt {
-            Stmt::VarDecl {
-                name,
-                is_our,
-                constant,
-                expr,
-                ..
-            } if crate::term_names::is_term_constant_decl(name, *constant) => {
-                Some((name.as_str(), *is_our, expr))
-            }
-            _ => None,
-        })
-    }
-
-    /// The `our`-scoped ones of [`Self::package_body_constants`].
-    // Cost: as there.
-    pub fn package_body_our_constants(body: &[Stmt]) -> Vec<String> {
-        Self::package_body_constants(body)
-            .filter(|(_, is_our, _)| *is_our)
-            .map(|(name, ..)| name.to_string())
-            .collect()
-    }
-
-    /// Enter the body of a class or role called `package` (`None` when the
-    /// compiler does not know the name, or the constants belong to no single
-    /// package), returning what [`Compiler::type_body_constants`] was.
-    // Cost: O(n + c), n = size of the body's constants' initializers, c = the
-    // constants of the bodies around it.
-    pub(super) fn enter_type_body_constants(
-        &mut self,
-        body: &[Stmt],
-        package: Option<&str>,
-    ) -> std::sync::Arc<HashMap<String, BodyConstant>> {
-        let visible = self.visible_type_body_constants();
-        let saved = std::mem::replace(&mut self.type_body_constants, visible);
-        for (name, is_our, init) in Self::package_body_constants(body) {
-            let value = self.const_operand(init);
-            let qualified = package
-                .filter(|_| is_our)
-                .map(|package| format!("{package}::{name}"));
-            std::sync::Arc::make_mut(&mut self.type_body_constants)
-                .insert(name.to_string(), BodyConstant { value, qualified });
-        }
-        saved
-    }
-
-    /// [`Compiler::type_body_constants`] for code nested here: without those a
-    /// constant or sigilless variable of this chunk shadows.
-    // Cost: O(c), c = the constants of the type bodies around this code; O(1)
-    // where there are none.
-    pub(super) fn visible_type_body_constants(
-        &self,
-    ) -> std::sync::Arc<HashMap<String, BodyConstant>> {
-        let mut visible = std::sync::Arc::clone(&self.type_body_constants);
-        for name in self.type_body_constants.keys() {
-            if self.type_body_constant(name).is_none() {
-                std::sync::Arc::make_mut(&mut visible).remove(name);
-            }
-        }
-        visible
-    }
-
-    /// The constant of a type body around this code that the bare word `name`
-    /// means, if another chunk declares it. A constant or sigilless variable
-    /// of this chunk is nearer; one of a closure around it already took the
-    /// entry away ([`Self::visible_type_body_constants`]).
-    // Cost: O(|name|).
-    pub(super) fn type_body_constant(&self, name: &str) -> Option<&BodyConstant> {
-        let constant = self.type_body_constants.get(name)?;
-        let nearer = self.constant_vars_in_scope.contains(name)
-            || self.sigilless_locals.contains(name)
-            || self
-                .local_map
-                .contains_key(crate::term_names::term_key(name).as_str());
-        (!nearer).then_some(constant)
     }
 
     /// The names a package body declares `our` at its own top level, which

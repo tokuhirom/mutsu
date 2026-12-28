@@ -1018,11 +1018,45 @@ pub(super) fn enrich_expected_error(
 /// junction or hyper operator could give it. mutsu never runs an infix in
 /// parallel, so the metaoperator only has to be accepted: `parse_op` reads the
 /// base operator after the `S`, and the returned length covers the `S` too.
+///
+/// Brackets around an infix (`1 [+] 2`, `1 [S+] 2`) change nothing either: it
+/// keeps its precedence and its associativity ([`bracketed_op`]).
 // Cost: O(parse_op).
 pub(in crate::parser) fn sequential_meta<T>(
     r: &str,
     parse_op: impl Fn(&str) -> Option<(T, usize)>,
 ) -> Option<(T, usize)> {
+    if r.starts_with('[') {
+        return bracketed_op(r, |inner| {
+            parse_op(inner).or_else(|| sequential_op(inner, &parse_op))
+        });
+    }
+    sequential_op(r, &parse_op)
+}
+
+/// The infix in the brackets at the start of `r`, as `parse_op` reads it, with
+/// the length of the operator and its brackets. `None` when anything else is in
+/// them (`[&foo]`, a subscript), and for the assignment metaoperator (`[+]=`),
+/// which the assignment level reads.
+// Cost: O(b + parse_op), b = nesting of the brackets.
+pub(in crate::parser) fn bracketed_op<T>(
+    r: &str,
+    parse_op: impl Fn(&str) -> Option<(T, usize)>,
+) -> Option<(T, usize)> {
+    let inner = r.trim_start_matches('[');
+    let depth = r.len() - inner.len();
+    if depth == 0 || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
+        return None;
+    }
+    let (op, len) = parse_op(inner)?;
+    let after = &inner[len..];
+    let closers = after.bytes().take(depth).take_while(|&b| b == b']').count();
+    (closers == depth && !assign_meta_follows(&after[depth..])).then_some((op, len + 2 * depth))
+}
+
+/// [`sequential_meta`] without the brackets.
+// Cost: O(parse_op).
+fn sequential_op<T>(r: &str, parse_op: impl Fn(&str) -> Option<(T, usize)>) -> Option<(T, usize)> {
     // `1 SS+ 2`: sequential twice is sequential.
     let inner = r.strip_prefix('S')?.trim_start_matches('S');
     if inner.starts_with(char::is_whitespace)

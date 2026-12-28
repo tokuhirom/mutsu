@@ -331,6 +331,20 @@ impl<T: NamePart + ?Sized> NamePart for &T {
     }
 }
 
+/// Whether `name` is a full name in or beside the package `storage`: the first
+/// segment of `D::K::D::f` or `D::K::f` is not the `D::K::D` that `D` alone
+/// means in `class D::K { my class D { } }`, and replacing it never ends.
+///
+/// `D::f` beside `D::D` can mean either; it is left to the inner package.
+// Cost: O(n), n = length of `storage`.
+pub fn is_full_name_near(name: &str, storage: Symbol) -> bool {
+    let under = |package: Symbol| {
+        name.strip_prefix(package.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    };
+    under(storage) || package_parent(storage).is_some_and(|p| is_qualified(p) && under(p))
+}
+
 /// `name`'s `Symbol`, looked up first and interned only when it has never been
 /// seen: the per-execution counterpart of `Symbol::intern` for a path that
 /// holds only text but almost always asks about an already-interned name (see

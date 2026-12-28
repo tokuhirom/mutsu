@@ -175,7 +175,7 @@ impl Scan {
             // of the names in the code can list.
             self.reflective |= matches!(
                 op,
-                crate::opcode::OpCode::IndirectTypeLookup
+                crate::opcode::OpCode::IndirectTypeLookup { .. }
                     | crate::opcode::OpCode::IndirectTypeLookupStore
                     | crate::opcode::OpCode::IndirectSymbolBind(_)
             );

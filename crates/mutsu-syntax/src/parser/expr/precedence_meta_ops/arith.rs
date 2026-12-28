@@ -12,7 +12,7 @@ use crate::token_kind::TokenKind;
 
 use super::autoincrement_chain::refused_postfix;
 use super::meta_bracket::{
-    BracketInfix, block_newline_terminates, bracketed_infix, parse_bracket_infix_op, parse_meta_op,
+    BracketInfix, block_newline_terminates, parse_bracket_infix_op, parse_meta_op,
 };
 use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
 use crate::parser::expr::precedence::{non_associative_pair_error, with_declared_between};
@@ -88,9 +88,11 @@ pub fn classify_base_op(op: &str) -> OpPrecedence {
     }
 }
 
-/// Try to parse a bracket meta-op or bracket infix at a specific precedence level.
-/// Returns Some((meta, op, total_len)) for meta-ops,
-/// or Some(("", op, total_len)) for plain bracket infix.
+/// The metaoperator application with bracketed parts (`Z[+]`, `[X~]`) at the start
+/// of `input`, when its base operator is of `level`: its meta letter, its
+/// operator, and its length. A plain infix in brackets is read where the infix
+/// itself is (`operators::bracketed_op`).
+// Cost: O(k), k = length of the operator.
 pub(super) fn try_bracket_op_at_level(
     input: &str,
     level: &OpPrecedence,
@@ -113,11 +115,6 @@ pub(super) fn try_bracket_op_at_level(
         && let Some(bracket_infix) = parse_bracket_infix_op(input)
     {
         match &bracket_infix {
-            BracketInfix::PlainOp(op, len) => {
-                if std::mem::discriminant(&classify_base_op(op)) == std::mem::discriminant(level) {
-                    return Some((String::new(), op.clone(), *len));
-                }
-            }
             BracketInfix::MetaOp(meta, op, len)
                 if meta != "R" && !crate::rakuast::list_infix::is_list_infix_meta(meta, op) =>
             {
@@ -297,17 +294,12 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                     r.len(),
                 )
             })?;
-            if meta.is_empty() {
-                // Plain bracket infix: [+] or [-]
-                left = bracketed_infix(op, left, right);
-            } else {
-                left = Expr::MetaOp {
-                    meta,
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                };
-            }
+            left = Expr::MetaOp {
+                meta,
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
             rest = r;
             continue;
         }
@@ -525,16 +517,12 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                     r.len(),
                 )
             })?;
-            if meta.is_empty() {
-                left = bracketed_infix(op, left, right);
-            } else {
-                left = Expr::MetaOp {
-                    meta,
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                };
-            }
+            left = Expr::MetaOp {
+                meta,
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
             rest = r;
             continue;
         }
@@ -774,12 +762,11 @@ fn power_expr_loop<'a>(
         // an indexed lvalue (`@a[0] **= 2`) reaches it as the bare operand
         // instead of the `**` here eating the base op and stranding the `=`.
         let power = crate::parser::expr::operators::sequential_meta(r, |inner| {
-            inner.starts_with("**").then_some(((), 0))
+            (inner.starts_with("**") && !inner.starts_with("**=")).then_some(((), 2))
         })
-        .map_or(r, |(_, len)| &r[len..]);
-        if !power.starts_with("**=")
-            && let Some(stripped) = power.strip_prefix("**")
-        {
+        .map(|(_, len)| &r[len..])
+        .or_else(|| r.strip_prefix("**").filter(|_| !r.starts_with("**=")));
+        if let Some(stripped) = power {
             let (r, _) = ws(stripped)?;
             let (r, exp) = exponent_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected exponent expression after '**'", r.len())

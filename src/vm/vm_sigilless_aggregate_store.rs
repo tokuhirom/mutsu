@@ -99,7 +99,12 @@ impl Interpreter {
         // `*@x`) is the value itself.
         if let Some(element) = bound.as_ref().filter(|v| v.is_immutable_element()) {
             let held = element.deref_container();
-            if !matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+            // An object with a `STORE` of its own takes the assignment.
+            if !matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_))
+                && !Self::tied_instance_type_name(&held).is_some_and(|class| {
+                    self.has_user_method_including_role(class.as_str(), "STORE")
+                })
+            {
                 return Err(self.assignment_ro_error_for(held));
             }
         }

@@ -3,7 +3,7 @@ use Test;
 # The name a "Use of uninitialized value" warning gives an element, and the
 # warnings and `Str` methods of undefined elements in a stringified collection
 # (#23062). Every expectation is Rakudo 2026.11's.
-plan 47;
+plan 93;
 
 sub warned(&code) {
     my @seen;
@@ -66,6 +66,66 @@ names { for @a[0] { .Str } },           '@a', 'for over one element';
     names { @b.map({ .Str given Int }).sink },  '', 'and so does given';
 }
 my $u = Int;
+{
+    my $v;
+    my $w;
+    my $c = \(:a($v), $w);
+    names { prefix:<->($v) }, '$v', 'negation as a routine';
+    names { prefix:<+>($v) }, '$v', 'numification as a routine';
+    names { prefix:<~>($v) }, '$v', 'stringification as a routine';
+    names { infix:<->($v, 1) }, '$v', 'the first argument of a named infix';
+    names { infix:<+>(1, $w) }, '$w', 'the second argument of a named infix';
+    names { $v R- 1 }, '$v', 'the second operand after reversal';
+    names { 1 R- $w }, '$w', 'the first operand after reversal';
+    names { $v R- $w }, '$w|$v', 'warnings follow reversed operand order';
+    names { ($v, 1)[0] + 1 }, '$v', 'a variable in a list literal';
+    names { (1, $v)[*-1].Str }, '$v', 'the last item in a list literal';
+    names { \(:a($u), $v)[0] + 1 }, '$v', 'named arguments do not count as positions';
+    names { \(:a($v))<a>.Str }, '$v', 'a named argument of a capture literal';
+    names { $c[0] + 1 }, '$w', 'a stored positional argument';
+    names { $c<a>.Str }, '$v', 'a stored named argument';
+    my @holes;
+    @holes[1] = 1;
+    names { @holes[*-2] + 1 }, '@holes[0]', 'a hole counted from the end';
+    names { for @holes { .Str } }, '@holes[0]', 'for names the hole';
+    names { @holes.map({ .Str }).sink }, '@holes[0]', 'map names the hole';
+    names { @holes.map(* + 1).sink }, '@holes[0]', 'a WhateverCode names the hole';
+    names { @holes.reduce(* + *) }, '@holes[0]', 'reduce names a missing initial operand';
+    names { reduce * + *, @holes }, '@holes[0]', 'routine reduce keeps the source';
+    my @owners;
+    for @holes { @owners.push(.VAR.name) }
+    is @owners.join('|'), '@holes[0]|@holes', 'for restores the array descriptor';
+    names { for @holes { for 1 { .Str }; .Str } }, '@holes[0]', 'nested for restores the hole';
+    my @later = 1, 2;
+    @later[3] = 4;
+    names { @later.reduce(* + *) }, '@later[2]', 'reduce names a missing later operand';
+    names { @later.reduce(&[+]) }, '@later[2]', 'an infix routine sees the same hole';
+    my @present = Any, 1;
+    names { @present.reduce(* + *) }, '@present', 'a present type object has the array name';
+    names { @holes.grep({ .Str }).sink }, '@holes[0]', 'grep names the hole';
+    names { @holes.first({ .Str }).sink }, '@holes[0]', 'first names the hole';
+    nok @holes[0]:exists, 'reading the hole leaves it absent';
+    my @s = 1 xx 18;
+    @s[19] = Any;
+    names { @s.first({ .Str; False }) }, '@s[18]|@s', 'first keeps the chunk offset';
+    names { @s.first({ .Str; False }, :end) }, '@s|@s[18]', 'first scans backwards';
+    names { @s.map({ .Str }).sink }, '@s[18]|@s', 'map restores the owner for a present Any';
+    names { @s.grep({ .Str }).sink }, '@s[18]|@s', 'grep restores the owner for a present Any';
+    names { @holes>>.Str }, '@holes[0]', 'hyper Str names the missing slot';
+    names { @holes[1,0] >>+>> 1 }, '@holes[0]', 'hyper names the selected index';
+    names { 1 <<+<< @holes[0,1] }, '@holes[0]', 'a slice on the right';
+    names { @holes[0,1] >>+>> @later[0,2] }, '@holes[0]|@later[2]', 'two sliced sources';
+    names { @holes>>.Numeric }, '@holes[0]', 'hyper Numeric names the missing slot';
+    names { ($v, 1)>>.Str }, '$v', 'hyper Str sees a scalar in a list';
+    names { ($w, 1)>>.Int }, '$w', 'hyper Int sees a scalar in a list';
+    names { (Any, 1)>>.Str }, '', 'a later hyper has no stale descriptor';
+    names { ($v, 1).sort }, '$v', 'sort compares the variable';
+    names { ($v, 1).reduce(* + *) }, '$v', 'the first operand of reduce';
+    names { (1, 2, $v).reduce(* + *) }, '$v', 'a later operand of reduce';
+    names { ($v, 1).reduce(-> $a, $b { $a + $b }) }, '', 'a readonly parameter takes the value';
+    names { (Any, 1).reduce(* + *) }, '', 'an anonymous operand stays anonymous';
+    names { (Any, 1).sort }, '', 'sort does not invent a name';
+}
 names { $u.&{ .Str } }, '$u', 'the topic of a block called as a method';
 {
     my &in-closure = { $u.&{ .Str } };

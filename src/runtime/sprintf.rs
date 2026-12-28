@@ -5,10 +5,13 @@ use super::sprintf_helpers::{
     apply_float_minus_zero, apply_width, format_float_fixed, format_g, format_inf_nan,
     format_rat_fixed, format_rat_sci, normalize_sci_exponent, sign_prefix,
 };
+use super::sprintf_floats_6e::{ExactNumber, render as render_6e_float};
 use super::sprintf_hexfloat::format_hexfloat;
 pub(crate) use super::sprintf_coerce::formats_natively;
+use super::sprintf_validate::take_star_index;
 pub(crate) use super::sprintf_validate::{
-    directives_count_message, sprintf_arg_specs, sprintf_directive_count, sprintf_sequential_count,
+    directives_count_message, sprintf_arg_specs, sprintf_directive_count,
+    sprintf_names_arguments, sprintf_sequential_count,
     validate_sprintf_arg_types, validate_sprintf_call, validate_sprintf_directives,
 };
 
@@ -50,7 +53,8 @@ pub(crate) fn star_count(arg: Option<&Value>) -> i64 {
 /// decimal point on `%e`/`%f` even at precision 0, and the `0` flag zero-pads
 /// strings. The version is read the same way `$*RAKU.version` is (the parser
 /// global reflects the active `use vX` pragma).
-fn v6e_active() -> bool {
+// Cost: O(1).
+pub(super) fn v6e_active() -> bool {
     let version = crate::parser::current_language_version();
     match version.strip_prefix("6.").and_then(|s| s.chars().next()) {
         Some(letter) => letter >= 'e',
@@ -129,8 +133,11 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         let mut width = String::new();
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            let w = star_count(args.get(arg_index));
-            arg_index += 1;
+            let at = take_star_index(bytes, &mut pos, v6e).unwrap_or_else(|| {
+                arg_index += 1;
+                arg_index - 1
+            });
+            let w = star_count(args.get(at));
             // A negative `*` width left-justifies, as in C and rakudo.
             if w < 0 && !flags.contains('-') {
                 flags.push('-');
@@ -152,8 +159,11 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                 pos += 1;
                 // A negative `*` precision counts as none; a float directive
                 // refuses it up front (`validate_sprintf_arg_types`).
-                let p = star_count(args.get(arg_index));
-                arg_index += 1;
+                let at = take_star_index(bytes, &mut pos, v6e).unwrap_or_else(|| {
+                    arg_index += 1;
+                    arg_index - 1
+                });
+                let p = star_count(args.get(at));
                 if p < 0 {
                     has_precision = false;
                 } else {
@@ -192,12 +202,12 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         // 6.e: for float specs the `0` flag beats `-` (zero-pads instead of
         // left-aligning), dropping the 6.d `apply_float_minus_zero` quirk.
         let zero_beats_minus = v6e
-            && matches!(spec, 'f' | 'F' | 'e' | 'E')
+            && matches!(spec, 'f' | 'F' | 'e' | 'E' | 'g' | 'G')
             && flags.contains('0')
             && flags.contains('-');
-        let zero_pad =
+        let mut zero_pad =
             flags.contains('0') && (!flags.contains('-') || zero_beats_minus) && !prec_cancels_zero;
-        let left_align = flags.contains('-') && !zero_beats_minus;
+        let mut left_align = flags.contains('-') && !zero_beats_minus;
         let float_minus_zero = !v6e
             && matches!(spec, 'f' | 'F' | 'e' | 'E')
             && flags.contains('-')
@@ -467,27 +477,35 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                     format!("{}{}{}", sign, hash_prefix, digits)
                 }
             }
+            // `zprintf`'s `%g` is a form of its own.
+            'e' | 'E' | 'f' | 'F' | 'g' | 'G' if v6e && !(z_mode && matches!(spec, 'g' | 'G')) => {
+                let exact = arg.and_then(ExactNumber::of_exact_value);
+                match exact.or_else(|| ExactNumber::of_num(float_val())) {
+                    Some(number) => {
+                        let prefix = sign_prefix(number.negative, plus_sign, space_flag);
+                        let digits = render_6e_float(&number, spec, prec_num, hash_flag);
+                        format!("{prefix}{digits}")
+                    }
+                    None => {
+                        // A zero fill is for digits.
+                        zero_pad = false;
+                        left_align = flags.contains('-');
+                        let mut rendered = format_inf_nan(float_val(), plus_sign, space_flag);
+                        // `%E` keeps `Inf`.
+                        if matches!(spec, 'F' | 'G') {
+                            rendered.make_ascii_uppercase();
+                        }
+                        rendered
+                    }
+                }
+            }
             'f' | 'F' => {
                 let p = prec_num.unwrap_or(6);
                 // Use exact rational formatting (round-half-away-from-zero, like
                 // Rakudo) for all numeric args; fall back to float only for
                 // non-numeric arguments.
-                let mut rendered =
-                    if let Some(rendered) = format_rat_fixed(arg, p, plus_sign, space_flag) {
-                        rendered
-                    } else {
-                        let f = float_val();
-                        format_float_fixed(f, p, plus_sign, space_flag)
-                    };
-                // 6.e: `#` forces a trailing decimal point even at precision 0.
-                if v6e
-                    && hash_flag
-                    && prec_num == Some(0)
-                    && rendered.as_bytes().last().is_some_and(u8::is_ascii_digit)
-                {
-                    rendered.push('.');
-                }
-                rendered
+                format_rat_fixed(arg, p, plus_sign, space_flag)
+                    .unwrap_or_else(|| format_float_fixed(float_val(), p, plus_sign, space_flag))
             }
             'e' | 'E' => {
                 let p = prec_num.unwrap_or(6);
@@ -495,7 +513,7 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                 // value, mantissa rounded half-away-from-zero and NOT re-
                 // normalized on carry) for numeric args, matching Rakudo; fall
                 // back to float only for non-numeric arguments and inf/nan.
-                let mut rendered = if let Some(rendered) =
+                if let Some(rendered) =
                     format_rat_sci(arg, p, plus_sign, space_flag, spec == 'E')
                 {
                     rendered
@@ -514,18 +532,7 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                         };
                         format!("{}{}", prefix, formatted)
                     }
-                };
-                // 6.e: `#` forces a decimal point before the exponent even at
-                // precision 0 (`%#.0e` of 1 is `1.e+00`).
-                if v6e && hash_flag && prec_num == Some(0) {
-                    let marker = if spec == 'E' { 'E' } else { 'e' };
-                    if let Some(m) = rendered.find(marker)
-                        && !rendered[..m].contains('.')
-                    {
-                        rendered.insert(m, '.');
-                    }
                 }
-                rendered
             }
             'g' | 'G' => {
                 let f = float_val();
