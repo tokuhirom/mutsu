@@ -58,8 +58,8 @@ pub fn trim_quotewords_ws_and_comments(mut input: &str) -> Result<&str, PError> 
             input = trimmed;
             continue;
         }
-        if let Some(after) = input.strip_prefix("#`") {
-            input = skip_quotewords_embedded_comment(after)
+        if input.starts_with("#`") {
+            input = crate::parser::helpers::skip_embedded_comment(input)
                 .ok_or_else(|| PError::expected("Opening bracket required for #` comment"))?;
             continue;
         }
@@ -69,56 +69,6 @@ pub fn trim_quotewords_ws_and_comments(mut input: &str) -> Result<&str, PError> 
             continue;
         }
         return Ok(input);
-    }
-}
-
-pub fn skip_quotewords_embedded_comment(input: &str) -> Option<&str> {
-    let mut chars = input.chars();
-    let open = chars.next()?;
-    let close = unicode_bracket_close(open)?;
-    let mut count = 1usize;
-    let mut rest = chars.as_str();
-    while rest.starts_with(open) {
-        count += 1;
-        rest = &rest[open.len_utf8()..];
-    }
-    let close_seq: String = std::iter::repeat_n(close, count).collect();
-    let open_seq: String = std::iter::repeat_n(open, count).collect();
-    if count == 1 {
-        let mut depth = 1i32;
-        let mut scan = rest;
-        while !scan.is_empty() {
-            let ch = scan.chars().next().unwrap();
-            if ch == open {
-                depth += 1;
-            } else if ch == close {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&scan[ch.len_utf8()..]);
-                }
-            }
-            scan = &scan[ch.len_utf8()..];
-        }
-        None
-    } else {
-        let mut depth = 1i32;
-        let mut scan = rest;
-        while !scan.is_empty() {
-            if scan.starts_with(&close_seq) {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&scan[close_seq.len()..]);
-                }
-                scan = &scan[close_seq.len()..];
-            } else if scan.starts_with(&open_seq) {
-                depth += 1;
-                scan = &scan[open_seq.len()..];
-            } else {
-                let ch = scan.chars().next().unwrap();
-                scan = &scan[ch.len_utf8()..];
-            }
-        }
-        None
     }
 }
 
@@ -333,8 +283,8 @@ fn strip_quotewords_comments(content: &str) -> Option<String> {
             let consumed = rest.len() - next.len();
             result.push_str(&rest[..consumed]);
             rest = next;
-        } else if let Some(after) = rest.strip_prefix("#`") {
-            rest = skip_quotewords_embedded_comment(after)?;
+        } else if rest.starts_with("#`") {
+            rest = crate::parser::helpers::skip_embedded_comment(rest)?;
         } else if let Some(after) = rest.strip_prefix('#') {
             let end = after.find('\n').unwrap_or(after.len());
             rest = &after[end..];

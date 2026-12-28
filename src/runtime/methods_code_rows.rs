@@ -6,7 +6,7 @@ use super::*;
 use super::CodeOp;
 use super::assuming_surplus::left_open;
 use crate::symbol::Symbol;
-use crate::value::ValueMap;
+
 use super::PrecQuery;
 
 impl Interpreter {
@@ -25,39 +25,8 @@ impl Interpreter {
         if op == CodeOp::Assuming {
             // Create a wrapper Sub that delegates to the multi-dispatch routine
             let mut sub_data = crate::value::SubData {
-                fixtures: None,
-                package: Symbol::intern(package),
-                name: assumed_name(Symbol::intern(name)),
-                params: crate::value::empty_params(),
-                param_defs: crate::value::empty_param_defs(),
-                body: std::sync::Arc::new(vec![]),
-                is_rw: false,
-                is_raw: false,
                 env: self.env().clone(),
-                assumed_positional: Vec::new(),
-                assumed_named: ValueMap::default(),
-                id: crate::value::next_instance_id(),
-                is_direct_code: false,
-                is_rebuilt: false,
-                loop_label: None,
-                empty_sig: false,
-                is_bare_block: false,
-                compiled_code: None,
-                compiled_fns: None,
-                compiled_routine: None,
-                is_decl_expr_thunk: false,
-                source_line: None,
-                source_file: None,
-                owned_captures: Vec::new(),
-                authoritative_captures: Vec::new(),
-                own_cell_captures: Vec::new(),
-                upvalues: Vec::new(),
-                captured_fatal_mode: false,
-                param_name_syms_cache: std::sync::OnceLock::new(),
-                _state_scope_guard: None,
-                captured_readonly: None,
-                routine_cell: Default::default(),
-                routine_ctx: Default::default(),
+                ..crate::value::SubData::empty(Symbol::intern(package), assumed_name(Symbol::intern(name)))
             };
             // Store the routine name so call_sub_value can dispatch
             sub_data.env.insert(

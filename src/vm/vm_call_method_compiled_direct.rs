@@ -1,5 +1,12 @@
 use super::*;
 
+/// What a direct dispatch runs: the owner class, the method and its bytecode.
+type DirectMethod = (
+    crate::symbol::Symbol,
+    std::sync::Arc<crate::runtime::MethodDef>,
+    std::sync::Arc<crate::opcode::CompiledCode>,
+);
+
 impl Interpreter {
     /// Resolve and dispatch a method call directly through the VM's cached
     /// compiled-method path (`resolve_method_cached`, `check_method_wrap_chain`,
@@ -60,23 +67,25 @@ impl Interpreter {
         self.try_dispatch_compiled_method_direct_as_sym(class_sym, target, method_sym, args)
     }
 
-    /// [`Self::try_dispatch_compiled_method_direct_as`] for a caller holding
-    /// the method's interned name.
-    // Cost: as `try_dispatch_compiled_method_direct_as`, minus the interning.
-    pub(crate) fn try_dispatch_compiled_method_direct_as_sym(
+    /// The compiled method a direct dispatch runs, compiled now if it was not
+    /// yet. `Err` is the dispatch's own answer: a wrapper's or a resolution
+    /// error's result, or `None` when there is nothing compiled to run.
+    // Cost: O(1) on a resolve-cache hit; else the resolution, and once per
+    // method its compilation.
+    fn resolve_direct_method(
         &mut self,
         class_sym: crate::symbol::Symbol,
         target: &Value,
         method_sym: crate::symbol::Symbol,
         args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
+    ) -> Result<DirectMethod, Option<Result<Value, RuntimeError>>> {
         self.refresh_method_caches_for_generation();
         let cn = class_sym.as_str();
         let method = method_sym.as_str();
         let (owner_class, method_def) =
             match self.resolve_method_cached(cn, method, class_sym, method_sym, args, target) {
-                Ok(resolved) => resolved?,
-                Err(e) => return Some(Err(e)),
+                Ok(resolved) => resolved.ok_or(None)?,
+                Err(e) => return Err(Some(Err(e))),
             };
         if let Some(result) = self.check_method_wrap_chain(
             cn,
@@ -86,7 +95,7 @@ impl Interpreter {
             target,
             args,
         ) {
-            return Some(result);
+            return Err(Some(result));
         }
         let (owner_class, method_def) = if method_def.compiled_code.is_some() {
             (owner_class, method_def)
@@ -99,7 +108,7 @@ impl Interpreter {
                 target,
             ) {
                 Ok(populated) => populated,
-                Err(e) => return Some(Err(e)),
+                Err(e) => return Err(Some(Err(e))),
             }
         {
             // Refresh the resolve caches so future calls take the
@@ -115,12 +124,31 @@ impl Interpreter {
             }
             (owner, def)
         } else {
-            return None;
+            return Err(None);
         };
         let cc = method_def
             .compiled_code
             .clone()
             .expect("compiled_code set above");
+        Ok((owner_class, method_def, cc))
+    }
+
+    /// [`Self::try_dispatch_compiled_method_direct_as`] for a caller holding
+    /// the method's interned name.
+    // Cost: as `try_dispatch_compiled_method_direct_as`, minus the interning.
+    pub(crate) fn try_dispatch_compiled_method_direct_as_sym(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (owner_class, method_def, cc) =
+            match self.resolve_direct_method(class_sym, target, method_sym, args) {
+                Ok(resolved) => resolved,
+                Err(answered) => return answered,
+            };
+        let (cn, method) = (class_sym.as_str(), method_sym.as_str());
         // A multi winner whose body is a straight line of local reads and
         // `nqp::` ops runs without a method frame, as on a mixin (#16215):
         // `CArray[num64]`'s `ASSIGN-POS` on the composed class
@@ -164,53 +192,12 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        self.refresh_method_caches_for_generation();
-        let cn = class_sym.as_str();
         let method_sym = crate::symbol::Symbol::intern(method);
-        let (owner_class, method_def) =
-            match self.resolve_method_cached(cn, method, class_sym, method_sym, args, target) {
-                Ok(resolved) => resolved?,
-                Err(e) => return Some(Err(e)),
+        let (owner_class, method_def, cc) =
+            match self.resolve_direct_method(class_sym, target, method_sym, args) {
+                Ok(resolved) => resolved,
+                Err(answered) => return answered,
             };
-        if let Some(result) = self.check_method_wrap_chain(
-            cn,
-            owner_class,
-            method,
-            crate::runtime::MethodDefRef::Shared(&method_def),
-            target,
-            args,
-        ) {
-            return Some(result);
-        }
-        let (owner_class, method_def) = if method_def.compiled_code.is_some() {
-            (owner_class, method_def)
-        } else if !method_def.body.is_empty()
-            && let Some((owner, def)) = match self.populate_uncompiled_method(
-                cn,
-                owner_class.as_str(),
-                method,
-                args,
-                target,
-            ) {
-                Ok(populated) => populated,
-                Err(e) => return Some(Err(e)),
-            }
-        {
-            let cache_key = (class_sym, method_sym);
-            self.caches
-                .method_resolve_cache
-                .insert(cache_key, Some((owner, def.clone())));
-            if !def.is_multi {
-                self.caches.last_method_resolve = Some((class_sym, method_sym, owner, def.clone()));
-            }
-            (owner, def)
-        } else {
-            return None;
-        };
-        let cc = method_def
-            .compiled_code
-            .clone()
-            .expect("compiled_code set above");
         Some(self.dispatch_compiled_method_with_attrs_cell(
             class_sym,
             owner_class,
