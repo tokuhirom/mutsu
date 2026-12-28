@@ -1,5 +1,5 @@
 use Test;
-plan 7;
+plan 10;
 
 my @events;
 multi trait_mod:<is>(Mu:U $role, :$observe!) {
@@ -31,3 +31,11 @@ is @events[4], '3//', 'a parameterized role starts with an empty candidate';
 role Mixed is observe is observe(4) is observe { method late {} }
 is @events.tail(3).join('|'), 'True//|4//|True//', 'bare and argument traits interleave';
 is @events.elems, 8, 'each trait ran once';
+
+role Marker[$x] { method label { $x } }
+multi trait_mod:<is>(Mu:U $c, :$mark!) { $c.HOW does Marker[$mark] }
+role S[Int] is mark('one') { }
+role S[Str] is mark('two') { }
+is S.^candidates[0].HOW.label, 'one', 'the first candidate keeps its own HOW mixin';
+is S.^candidates[1].HOW.label, 'two', 'the second candidate has a distinct HOW';
+dies-ok { S.HOW.label }, 'the group does not acquire a candidate mixin';

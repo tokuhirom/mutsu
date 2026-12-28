@@ -437,6 +437,11 @@ impl Interpreter {
         };
         let how_cache_key = how_lookup_name.as_ref().map(|name| {
             let is_package = matches!(target.view(), ValueView::Package(_));
+            if !is_package && let Some((group, id)) = self.types.role_declaration_target(target)
+                && id != 0
+            {
+                return crate::runtime::types::role_candidate_type_name(&group, id);
+            }
             if !is_package
                 && (self.types.registry().roles.contains_key(name)
                     || crate::runtime::types::is_builtin_role_name(name))
@@ -458,7 +463,6 @@ impl Interpreter {
         });
         if let Some(ref key) = how_cache_key
             && let Some(how_val) = self.types.registry().class_how_values.get(key)
-            && !self.types.individual_role_how_lags_group(target, how_lookup_name.as_deref(), how_val)
         {
             return Ok(how_val.clone());
         }
@@ -487,80 +491,13 @@ impl Interpreter {
                 return Ok(how);
             }
         }
-        // A candidate object whose declaration was built with a superseding
-        // role HOW (`EXPORTHOW::SUPERSEDE`): that HOW is installed under the
-        // declaration's candidate key.
-        if let ValueView::Instance { attributes, .. } = target.view()
-            && let (Some(ValueView::Int(idx)), Some(ValueView::Str(base))) = (
-                attributes
-                    .as_map()
-                    .get(crate::sym!("__mutsu_role_candidate_idx"))
-                    .map(Value::view),
-                attributes
-                    .as_map()
-                    .get(crate::sym!("__mutsu_role_base_name"))
-                    .map(Value::view),
-            )
-        {
-            let registry = self.types.registry();
-            let role_id = registry
-                .role_candidates
-                .get(base.as_str())
-                .and_then(|cands| cands.get(idx as usize))
-                .map(|cand| cand.role_def.role_id)
-                .or_else(|| registry.roles.get(base.as_str()).map(|r| r.role_id));
-            if let Some(role_id) = role_id
-                && role_id != 0
-                && let Some(how) = registry
-                    .class_how_values
-                    .get(&crate::runtime::types::role_candidate_type_name(&base, role_id))
-            {
-                return Ok(how.clone());
-            }
-        }
         if self.types.is_individual_role_type_object(target) {
             let display = self.role_type_object_display_name(target);
-            let mut how =
-                native_how_instance("Metamodel::ParametricRoleHOW", &display);
-            // A role-declaration trait (`role Nom is description(...) { }`)
-            // dispatches `trait_mod:<is>` with the role GROUP's own `Package`
-            // as `$c` (mutsu has no other type object to hand it at that
-            // point -- see `vm_typedecl_ops.rs`), so `$c.HOW does Something`
-            // mixes the role into the group's cached HOW, keyed by the bare
-            // group name. rakudo still shows that composition from
-            // `.^candidates[0].HOW` (`roast/S14-traits/package.t`), so carry
-            // over whatever was mixed into the group before minting this
-            // candidate's own (differently-typed) metaobject.
-            let group_key = how_lookup_name
-                .as_ref()
-                .map(|n| self.types.role_group_name(n))
-                .unwrap_or_else(|| display.clone());
-            let visible_key = how_lookup_name
-                .as_deref()
-                .map(|n| n.split('\u{0}').next().unwrap_or(n).to_string())
-                .unwrap_or_else(|| group_key.clone());
-            let group_how = {
-                let registry = self.types.registry();
-                registry
-                    .class_how_values
-                    .get(&group_key)
-                    .or_else(|| registry.class_how_values.get(&visible_key))
-                    .cloned()
-            };
-            if let Some(ValueView::Mixin(_, group_mixins)) = group_how.as_ref().map(Value::view) {
-                how = Value::mixin(how, group_mixins.overrides().clone());
-            }
-            // `is_individual_role_type_object` only matches a `Package` or
-            // `Instance` target, so `how_cache_key` is always `Some` here.
+            let how = native_how_instance("Metamodel::ParametricRoleHOW", &display);
+            // Both the declaration and its later .^candidates entry use this
+            // site's key. A HOW mixin belongs to that candidate alone.
             if let Some(key) = how_cache_key {
-                // `HOW does R` persists under the HOW's `__mutsu_how_target`;
-                // an anonymous role's display name (`<anon|N>`) is not the key
-                // its `.HOW` is looked up by, so name the cache key.
-                // A named role keeps the group name: its traits mix into the
-                // group's entry (see above).
-                if key.contains("__ANON_ROLE_")
-                    && let ValueView::Instance { attributes, .. } = how.view()
-                {
+                if let ValueView::Instance { attributes, .. } = how.view() {
                     attributes.insert("__mutsu_how_target", Value::str(key.clone()));
                 }
                 self.types.registry_mut()
@@ -1549,46 +1486,5 @@ impl crate::runtime::type_state::TypeState {
             .and_then(|m| m.get("__set_name__"))
             .map(Value::to_string_value)
             .unwrap_or_else(|| base.to_string())
-    }
-}
-
-impl crate::runtime::type_state::TypeState {
-    /// Whether `cached`, the metaobject cached for an individual role type
-    /// object, misses a mixin applied to the role GROUP's metaobject since it
-    /// was minted. A `$*PACKAGE.HOW does Role` inside a `trait_mod:<is>` mixes
-    /// into the group's entry (`HowTarget` is the bare group name), and the
-    /// next `.HOW` of the same type object must see it, not the stale cache.
-    // Cost: O(1) lookups, plus the individual-role check.
-    fn individual_role_how_lags_group(
-        &self,
-        target: &Value,
-        lookup_name: Option<&str>,
-        cached: &Value,
-    ) -> bool {
-        let Some(name) = lookup_name else {
-            return false;
-        };
-        if !self.is_individual_role_type_object(target) {
-            return false;
-        }
-        let group_key = self.role_group_name(name);
-        let registry = self.registry();
-        // A lexical role (`my role R`, stored as `R\0N`) is mixed into under
-        // the name the program sees.
-        let visible = name.split('\u{0}').next().unwrap_or(name);
-        let Some(group_how) = registry
-            .class_how_values
-            .get(&group_key)
-            .or_else(|| registry.class_how_values.get(visible))
-        else {
-            return false;
-        };
-        let ValueView::Mixin(_, group_mixins) = group_how.view() else {
-            return false;
-        };
-        match cached.view() {
-            ValueView::Mixin(_, mixins) => mixins.overrides().len() < group_mixins.overrides().len(),
-            _ => true,
-        }
     }
 }
