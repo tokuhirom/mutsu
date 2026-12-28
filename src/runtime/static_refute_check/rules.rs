@@ -273,8 +273,8 @@ impl Interpreter {
         if crate::native_types::is_native_type_name(ty) {
             return native_fit(ty, arg);
         }
-        if let Some(parents) = user_types.parents_of(ty) {
-            return self.unit_type_fit(ty, parents, arg);
+        if let Some((own, parents)) = user_types.written_type(ty) {
+            return self.unit_type_fit(own, parents, arg);
         }
         if !judgeable(ty, user_types) {
             return Fit::Fits;

@@ -72,13 +72,10 @@ pub(crate) struct LoopSource<'a> {
     /// read so far (a chained map's upstream is not yet exhausted), so
     /// running past them is not the end of the iteration.
     pub(crate) open_end: bool,
-    /// The loop stops at each `Proxy` it produces, for the pull to FETCH it
-    /// (`PullOut::reads_values`).
-    pub(crate) stop_at_proxy: bool,
-    /// For `stop_at_proxy`: how many produced elements were looked at, and
-    /// whether one is a `Proxy`.
-    seen: std::cell::Cell<usize>,
-    at_proxy: std::cell::Cell<bool>,
+    /// Value consumers read each result before the callback runs again.
+    pub(crate) reads_values: bool,
+    seen: usize,
+    at_proxy: bool,
 }
 
 impl<'a> LoopSource<'a> {
@@ -88,9 +85,9 @@ impl<'a> LoopSource<'a> {
             buf,
             feed: None,
             open_end: false,
-            stop_at_proxy: false,
-            seen: Default::default(),
-            at_proxy: Default::default(),
+            reads_values: false,
+            seen: 0,
+            at_proxy: false,
         }
     }
 
@@ -100,9 +97,9 @@ impl<'a> LoopSource<'a> {
             buf: Vec::new(),
             feed: Some(feed),
             open_end: false,
-            stop_at_proxy: false,
-            seen: Default::default(),
-            at_proxy: Default::default(),
+            reads_values: false,
+            seen: 0,
+            at_proxy: false,
         }
     }
 
@@ -132,17 +129,22 @@ impl<'a> LoopSource<'a> {
     /// produced since `produced_base`, or a lazy slip it cannot see the end
     /// of (the pull reads that before the callback runs again, #14295).
     // Cost: O(1) amortized over the elements produced.
-    pub(crate) fn satisfied(&self, produced: &[Value], produced_base: usize) -> bool {
-        self.feed.as_ref().is_some_and(|feed| {
+    pub(crate) fn satisfied(&mut self, produced: &mut [Value], produced_base: usize) -> bool {
+        if self.reads_values {
+            // A later store may reuse the same cell (#23890). Snapshot ordinary
+            // cells now and let the pull run Proxy FETCH before resuming.
+            for item in &mut produced[self.seen.max(produced_base)..] {
+                if item.is_container_ref() {
+                    *item = item.deref_container();
+                }
+                self.at_proxy |= item.holds_proxy();
+            }
+            self.seen = produced.len();
+        }
+        self.at_proxy || self.feed.as_ref().is_some_and(|feed| {
             produced.len() - produced_base >= feed.limit
                 || (produced.len() > produced_base
                     && produced.last().is_some_and(Value::is_lazy_tail_slip))
-        }) || (self.stop_at_proxy && {
-            let from = self.seen.replace(produced.len()).max(produced_base);
-            let fresh = produced.get(from..).unwrap_or_default();
-            self.at_proxy
-                .set(self.at_proxy.get() || fresh.iter().any(Value::holds_proxy));
-            self.at_proxy.get()
         })
     }
 
@@ -150,7 +152,7 @@ impl<'a> LoopSource<'a> {
     /// of its source — not merely onto its limit, where the consumer has not
     /// yet seen the end (a `map`'s `LAST` waits for that pull).
     // Cost: O(1) beyond one source read.
-    pub(crate) fn ran_out(&mut self, produced: &[Value], produced_base: usize, at: usize) -> bool {
+    pub(crate) fn ran_out(&mut self, produced: &mut [Value], produced_base: usize, at: usize) -> bool {
         !self.open_end && !self.satisfied(produced, produced_base) && !self.has(at + 1)
     }
 }

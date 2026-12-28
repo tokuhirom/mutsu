@@ -805,6 +805,10 @@ impl Interpreter {
         }
         let lookup_name = sigiled_name(&sigil, &name);
         let val = match self.get_env_with_main_alias(&lookup_name) {
+            // `$::E::a` is a variable `$a`, not the member `a` of the enum.
+            Some(val) if sigil == "$" && names_enum_member(&val, &name) => {
+                self.symbolic_name_miss(code, &sigil, &name)
+            }
             Some(val) => val,
             None => self.symbolic_name_miss(code, &sigil, &name),
         };
@@ -1246,4 +1250,19 @@ pub(super) fn sigiled_name(sigil: &str, name: &str) -> String {
         "@" | "%" => format!("{}{}", sigil, name),
         _ => name.to_string(),
     }
+}
+
+/// Whether `found`, the value of `$::(name)`, is the member of the enum that
+/// `name` qualifies: a variable is in a package, not in an enum.
+// Cost: O(|name|).
+fn names_enum_member(found: &Value, name: &str) -> bool {
+    let ValueView::Enum { enum_type, key, .. } = found.view() else {
+        return false;
+    };
+    let segments = crate::qualified::segments(Symbol::intern(name));
+    let [.., owner, member] = segments else {
+        return false;
+    };
+    let enum_name = crate::value::user_facing_type_name(enum_type.as_str());
+    *member == key && crate::qualified::segments(Symbol::intern(&enum_name)).last() == Some(owner)
 }
