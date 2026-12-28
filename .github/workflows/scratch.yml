@@ -7,12 +7,12 @@ permissions:
 env:
   RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
 jobs:
-  walkers:
+  jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       matrix:
-        order: ["base sym both", "both sym base"]
+        order: ["4 6 8", "8 6 4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 5 }
@@ -23,15 +23,15 @@ jobs:
           grep -m1 'model name' /proc/cpuinfo
           mkdir -p /tmp/out
           for v in ${{ matrix.order }}; do
-            case $v in base) c=d75ecf8cb82bccb8c74b17dda79a3a4d55b25bcd;; sym) c=53d6a043a38727d65aefe5aab02d3b29690fa3a2;; both) c=3529b3fd73291ba1aa7e399d11f2b8a7d0c399ab;; esac
+            c=d75ecf8cb82bccb8c74b17dda79a3a4d55b25bcd
             git checkout -qf $c
             # Third-party crates come from the cache in CI: build them outside the clock.
             [ -d /tmp/t ] || cargo build --release --target-dir /tmp/t 2>&1 | tail -1
             cargo clean --release --target-dir /tmp/t -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli
+            (while sleep 2; do awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; done > /tmp/mem-$v) & mp=$!
             s=$(date +%s)
-            cargo build --release --timings --target-dir /tmp/t 2>&1 | tail -1
-            echo "RESULT $v $(( $(date +%s) - s ))s"
-            cp /tmp/t/release/mutsu /tmp/out/mutsu-$v; ls -l /tmp/out/mutsu-$v
+            cargo build --release -j$v --timings --target-dir /tmp/t 2>&1 | tail -1
+            echo "RESULT j$v $(( $(date +%s) - s ))s minavailMB $(sort -n /tmp/mem-$v | head -1)"; kill $mp
             cp /tmp/t/cargo-timings/cargo-timing.html /tmp/out/timing-$v.html
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
