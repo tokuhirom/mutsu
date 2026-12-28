@@ -324,6 +324,14 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
+    // A value nested without an end: any order but `Equal` ends the walk, and
+    // `cmp_value` raises the overflow.
+    if let Some(order) = crate::value::render_guard::on_fresh_segment(
+        || cmp_values(left, right),
+        || std::cmp::Ordering::Less,
+    ) {
+        return order;
+    }
     if let Some((left, right)) = crate::value::compare::as_pair_lists(left, right) {
         return cmp_values(&left, &right);
     }

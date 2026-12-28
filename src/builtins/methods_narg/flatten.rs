@@ -1,4 +1,4 @@
-use crate::value::{Value, ValueView};
+use crate::value::{RuntimeError, Value, ValueView};
 
 /// Append `value`, one element of a list being flattened, to `out`, descending
 /// at most `depth` more levels (`None`: all of them).
@@ -13,6 +13,18 @@ fn flatten_with_depth(
     hammer: bool,
     in_array: bool,
 ) {
+    use crate::value::render_guard;
+    // A list inside itself has no last level: the walk stops, and
+    // `flatten_target` raises the overflow.
+    if render_guard::overflow_pending()
+        || render_guard::on_fresh_segment(
+            || flatten_with_depth(value, depth, out, hammer, in_array),
+            || (),
+        )
+        .is_some()
+    {
+        return;
+    }
     // Array.Seq may carry an element's Scalar container (ADR-0045). `flat`
     // observes list values, including for `:hammer`, so do not let the cell
     // make an Array look itemized to the depth walker.
@@ -68,7 +80,11 @@ fn flatten_with_depth(
 
 /// `target.flat(depth, :hammer)`; `None` flattens every level.
 // Cost: O(t), t = elements reached within `depth` levels.
-pub(crate) fn flatten_target(target: &Value, depth: Option<usize>, hammer: bool) -> Value {
+pub(crate) fn flatten_target(
+    target: &Value,
+    depth: Option<usize>,
+    hammer: bool,
+) -> Result<Value, RuntimeError> {
     let mut flat = Vec::new();
     if let Some(items) = target.as_list_items() {
         let in_array = matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array());
@@ -78,5 +94,5 @@ pub(crate) fn flatten_target(target: &Value, depth: Option<usize>, hammer: bool)
     } else {
         flatten_with_depth(target, depth, &mut flat, hammer, false);
     }
-    Value::seq(flat)
+    crate::value::render_guard::check_render(Ok(Value::seq(flat)))
 }
