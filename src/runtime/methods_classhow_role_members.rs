@@ -5,6 +5,17 @@
 use super::*;
 use crate::value::ValueView;
 
+impl super::registry::Registry {
+    // Cost: O(d), d = nested role trait handlers.
+    fn reflected_role(&self, name: &str, candidate: Option<usize>) -> Option<&RoleDef> {
+        self.roles_in_trait_dispatch.iter().rev()
+            .find(|(role, _)| role == name)
+            .map(|(_, role)| &**role)
+            .or_else(|| Some(&self.role_candidates.get(name)?.get(candidate?)?.role_def))
+            .or_else(|| self.roles.get(name).map(|r| &**r))
+    }
+}
+
 impl Interpreter {
 
 
@@ -24,15 +35,7 @@ impl Interpreter {
         let role_name = role_name.as_str();
         let mut result = Vec::new();
         let registry = self.types.registry();
-        let role_def = candidate
-            .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
-            .map(|cand| &cand.role_def)
-            .or_else(|| {
-                let declaring = &registry.roles_in_trait_dispatch;
-                let (_, so_far) = declaring.iter().rev().find(|(role, _)| role == role_name)?;
-                Some(&**so_far)
-            })
-            .or_else(|| registry.roles.get(role_name).map(|r| &**r));
+        let role_def = registry.reflected_role(role_name, candidate);
         let Some(role_def) = role_def else {
             return result;
         };
@@ -123,10 +126,7 @@ impl Interpreter {
         let role_name = self.types.role_group_name(role_name);
         let role_name = role_name.as_str();
         let registry = self.types.registry();
-        let role_def = candidate
-            .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
-            .map(|cand| &cand.role_def)
-            .or_else(|| registry.roles.get(role_name).map(|r| &**r));
+        let role_def = registry.reflected_role(role_name, candidate);
         let Some(role_def) = role_def else {
             return Vec::new();
         };

@@ -43,6 +43,7 @@ mod registration_role_body_lexical;
 mod registration_role_body_statics;
 pub(crate) mod registration_role_composition_scope;
 mod registration_role_decl;
+mod registration_role_traits;
 mod registration_role_arguments;
 mod registration_role_memo;
 mod registration_role_method;

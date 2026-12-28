@@ -2026,6 +2026,36 @@ impl Interpreter {
             if !is_hoisted_shell {
                 self.drop_superseded_role_multis(&qualified_name, deferred_body_ops);
             }
+            // Dispatch custom `is` traits via trait_mod:<is> if defined, once
+            // per declaration, as rakudo runs them once, at compile time:
+            // - a hoisted forward registration runs before the unit's
+            //   lexicals exist and is registered again in place, so it runs
+            //   none (#22071);
+            // - a nested `our` declaration's shell is its compile-time
+            //   declaration and runs them (#22078), as for a class (#12708);
+            // - the in-place registration, repeated on every entry of the
+            //   enclosing code, runs them only if neither the shell nor an
+            //   earlier entry did (#22078). A `my role` has no shell, so its
+            //   first entry runs them; what they record about the role in
+            //   side tables persists, but the role's re-registration on a
+            //   later entry rebuilds its definition from the declaration.
+            let traits_already_ran = *decl_id != 0
+                && self
+                    .types
+                    .registry()
+                    .nested_shell_traits_applied
+                    .contains(decl_id);
+            let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
+            let has_trait_mod =
+                traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            let untaken_trait = (traits_run_here && !has_trait_mod)
+                .then(|| user_type_trait(custom_traits))
+                .flatten();
+            if let Some(unknown) = untaken_trait
+                && !self.has_any_trait_mod_is()
+            {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
+            }
             loan_env!(
                 self,
                 register_role_decl(
@@ -2048,6 +2078,7 @@ impl Interpreter {
                     compiled_fns,
                     *role_id,
                     is_hoisted_shell,
+                    has_trait_mod.then_some(custom_traits.as_slice()),
                 )
             )?;
             if let Some(repr) = repr {
@@ -2235,87 +2266,8 @@ impl Interpreter {
                 .map(|r| r.deferred_custom_traits)
                 .unwrap_or_default();
 
-            // Dispatch custom `is` traits via trait_mod:<is> if defined, once
-            // per declaration, as rakudo runs them once, at compile time:
-            // - a hoisted forward registration runs before the unit's
-            //   lexicals exist and is registered again in place, so it runs
-            //   none (#22071);
-            // - a nested `our` declaration's shell is its compile-time
-            //   declaration and runs them (#22078), as for a class (#12708);
-            // - the in-place registration, repeated on every entry of the
-            //   enclosing code, runs them only if neither the shell nor an
-            //   earlier entry did (#22078). A `my role` has no shell, so its
-            //   first entry runs them; what they record about the role in
-            //   side tables persists, but the role's re-registration on a
-            //   later entry rebuilds its definition from the declaration.
-            let traits_already_ran = *decl_id != 0
-                && self
-                    .types
-                    .registry()
-                    .nested_shell_traits_applied
-                    .contains(decl_id);
-            let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
-            let has_trait_mod =
-                traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
-            let untaken_trait = (traits_run_here && !has_trait_mod)
-                .then(|| user_type_trait(custom_traits))
-                .flatten();
-            if let Some(unknown) = untaken_trait
-                && !self.has_any_trait_mod_is()
-            {
-                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
-            }
             if traits_run_here {
                 self.apply_type_does_traits(&qualified_name, &role_deferred)?;
-            }
-            if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
-                let type_obj = Value::package(Symbol::intern(&qualified_name));
-                for (trait_name, trait_arg) in custom_traits {
-                    // Skip internal markers (e.g. hoisted); they are not real `is` traits.
-                    if trait_name.starts_with("__")
-                        || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
-                        || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
-                    {
-                        continue;
-                    }
-                    let trait_value = match trait_arg {
-                        Some(arg) => self.eval_decl_trait_arg(arg)?,
-                        None => Value::TRUE,
-                    };
-                    let named_arg = Value::pair(trait_name.clone(), trait_value);
-                    match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
-                        Ok(_) => {}
-                        Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                            return Err(self
-                                .types
-                                .unknown_parent_error(&qualified_name, trait_name));
-                        }
-                        Err(err) => return Err(err),
-                    }
-                }
-                // Dispatch deferred unknown parents as custom traits (no
-                // args); fall back to the unknown-parent diagnosis if no
-                // candidate actually matches this shape (see the matching
-                // comment on the class-registration site above).
-                for trait_name in role_deferred
-                    .iter()
-                    .filter(|entry| crate::ast::routine_trait::does_type(entry).is_none())
-                {
-                    let args = parent_ops
-                        .iter()
-                        .find(|op| same_trait_spelling(op.name.as_str(), trait_name))
-                        .and_then(|op| op.args.as_deref());
-                    let named_arg = self.deferred_trait_argument(trait_name, args)?;
-                    match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
-                        Ok(_) => {}
-                        Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                            return Err(self
-                                .types
-                                .unknown_parent_error(&qualified_name, trait_name));
-                        }
-                        Err(err) => return Err(err),
-                    }
-                }
             }
             // Traits that were refused in the shell, or whose candidate is
             // declared in the same code, are left to the declaration in place.
