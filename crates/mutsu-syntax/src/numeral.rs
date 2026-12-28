@@ -26,7 +26,7 @@ pub struct NumeralError {
 /// blanks only is `0`. A vulgar fraction (`½`) is a number when it is the whole
 /// text.
 // Cost: O(n) for a number of up to 38 digits or one with an exponent, else
-// O(n^2) in its digits.
+// O(n^2) in its digits, a plain decimal without a greatest common divisor.
 pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     let body = text.trim_end();
     let start = body.len() - body.trim_start().len();

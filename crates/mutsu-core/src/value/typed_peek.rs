@@ -73,7 +73,7 @@ impl Value {
     }
 
     /// The built-in type of an `Int`, `Num`, `Str`, `Bool`, `Rat`, `FatRat` or
-    /// `Complex` (the `ValueView` variants of those names), from the tag alone.
+    /// `Complex`, of any size, from the tag alone.
     // Cost: O(1).
     #[inline]
     pub fn builtin_scalar_type(&self) -> Option<Symbol> {
