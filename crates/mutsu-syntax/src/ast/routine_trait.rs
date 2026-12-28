@@ -139,7 +139,7 @@ pub fn note(written: &mut Vec<RoutineTrait>, make: impl FnOnce() -> RoutineTrait
 /// their relative order. Keep the merge positions before dropping the
 /// source record. A bare lower-case `is` is also a potential parent.
 // Cost: O(t), t = written traits.
-pub(crate) fn class_trait_positions(
+pub(crate) fn type_trait_positions(
     body: &[Stmt],
     parents: &[String],
     custom: &[(String, Option<Expr>)],
@@ -245,6 +245,32 @@ pub fn type_also_at(stmt: &Stmt) -> Option<&RoutineTrait> {
         [RoutineTrait::Also(item)] => Some(item),
         _ => None,
     }
+}
+
+/// The parser prepends bare `also is` parents to the role body after the
+/// header parents. Put each back at its statement for the declaration walk.
+/// Match from the end so a repeated name keeps its header occurrence.
+// Cost: O(b * a), b = body statements, a = bare also clauses.
+pub(crate) fn place_role_parents(body: &mut Vec<Stmt>) {
+    let Some(first) = body.iter().position(|s| type_also_at(s).is_some()) else {
+        return;
+    };
+    for i in (first..body.len()).rev() {
+        let Some(RoutineTrait::Parent {
+            kind: ParentKind::Is,
+            name,
+            ..
+        }) = type_also_at(&body[i])
+        else {
+            continue;
+        };
+        if let Some(pos) = body[..first].iter().rposition(|stmt| {
+            matches!(stmt, Stmt::DoesDecl { name: n, from_is: true, .. } if n.as_str() == name)
+        }) {
+            body.swap(pos, i);
+        }
+    }
+    body.retain(|s| !matches!(type_also_at(s), Some(RoutineTrait::Parent { .. })));
 }
 
 /// The traits of the `also` statement whose place `stmt` marks.
