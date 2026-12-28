@@ -158,6 +158,30 @@ impl Compiler {
         let right_element = self.assigned_element_source(right);
         let left = left_element.as_ref().unwrap_or(left);
         let right = right_element.as_ref().unwrap_or(right);
+        // Both stores have already run. Compare the selected value or
+        // element with the other operand, preserving element identity.
+        if left_element.is_some()
+            && self.compile_container_choice(left, |c, arm| {
+                if right_element.is_none()
+                    || !c.compile_container_choice(right, |c, other| {
+                        c.compare_identity_operands(arm, other);
+                    })
+                {
+                    c.compare_identity_operands(arm, right);
+                }
+            })
+            || right_element.is_some()
+                && self.compile_container_choice(right, |c, arm| {
+                    c.compare_identity_operands(left, arm);
+                })
+        {
+            return;
+        }
+        self.compare_identity_operands(left, right);
+    }
+
+    // Cost: O(1) per operand shape besides compiling the operands.
+    fn compare_identity_operands(&mut self, left: &Expr, right: &Expr) {
         // Against a bare value the call answers what it answers: a user's or a
         // buffer's `AT-POS` may hand back the value itself.
         let call_of = |operand: &Expr, other: &Expr| {

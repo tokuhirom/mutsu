@@ -435,6 +435,7 @@ impl OpCode {
             | OpCode::IndexUpvalue { .. }
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
+            | OpCode::IsShapedArray
             | OpCode::IndexVarRef { .. }
             | OpCode::TypeNameSubscript { .. }
             | OpCode::IndexInvocantRef { .. }

@@ -342,7 +342,7 @@ impl Interpreter {
             .site;
         // A plan kept for a compiled body that is not (or no longer) a ready
         // leaf: the generic path, before any gate is read.
-        if entry.plan.kernel.is_none() && !entry.plan.spec.leaf_ready() {
+        if entry.plan.live_kernel().is_none() && !entry.plan.spec.leaf_ready() {
             return None;
         }
         if !self.method_site_ic_gates_clear() {

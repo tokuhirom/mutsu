@@ -406,8 +406,15 @@ impl Interpreter {
             };
             crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
             match self.run_spec_body(&element, &mut SpecStores::new()) {
-                RunEnd::Value(v) if v.is_inert_scalar_store_payload() && !v.is_nil() => out.push(v),
-                RunEnd::Value(_) => return None,
+                RunEnd::Value(v) => {
+                    // (A block that returns its parameter returns it in a
+                    // Scalar, which the array's element does not keep.)
+                    let v = v.into_deref();
+                    if !v.is_inert_scalar_store_payload() || v.is_nil() {
+                        return None;
+                    }
+                    out.push(v);
+                }
                 // The frame's own run of the block meets whatever this one
                 // met, an error included.
                 RunEnd::Bail | RunEnd::Stop(_) | RunEnd::Err(_) => {
