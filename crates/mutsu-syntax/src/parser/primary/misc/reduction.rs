@@ -44,6 +44,7 @@ const REDUCTION_OPS: &[&str] = &[
     "=:=",
     "!=:=",
     "=>",
+    "⇒",
     "=",
     "eqv",
     "eq",

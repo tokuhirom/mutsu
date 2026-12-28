@@ -1,6 +1,6 @@
 # ADR-23780: Builds share one feature set, and CI spends fewer runner minutes before it spends more runners
 
-- **Status**: Accepted (2026-12-25, tokuhirom)
+- **Status**: Accepted (2026-12-25, tokuhirom); amendment of 2026-12-27 (D3) Accepted (2026-12-28, tokuhirom)
 - **Issue**: [#23780](https://github.com/tokuhirom/mutsu/issues/23780)
 - **Related**: [ADR-11581](11581-ci-runner-budget.md) (kept: one job builds the release binary and
   runs the suites), [ADR-0075](0075-make-test-runs-tap-on-release-binary.md),
@@ -118,3 +118,27 @@ from a week of it.
 
 - Whether `lint-configs` (5 minutes, four clippy configurations) could share a runner with
   `test-check` without making it the longest job.
+
+## Amendment (2026-12-27, Accepted 2026-12-28): the suites run in three jobs
+
+This replaces D3 and the matching part of ADR-11581's amendment of 2026-10-03.
+
+**Why now.** D3 kept one job to spare runner slots on busy days. Since then the job has grown into
+its time limit: on 2026-12-27 three pull requests were cut off at 30 minutes with every finished
+step green. From 12-14 to 12-27, with the speed of the runner divided out by the time roast takes,
+the release build grew 1.26x and `prove t/` 1.43x (the Rust sources 1.2x, the tests 1.4x). The 90th
+percentile of a green `test-suites` went from 22 to 29 minutes, about half a minute a day.
+
+**Decision.** `build-release` builds the binary and hands it over as an artifact. `test-tap`
+(`prove t/`), `test-ast` (the RakuAST ratchets and the site's snippets) and `test-roast` (roast and
+the bundled-library suites) run on it side by side, each with its own 30-minute limit. The limit
+then holds for a build or for one suite, not for their sum. The required check stays `test`.
+
+**Cost.** Two more jobs are queued per run at the moment the build ends, and each repeats the
+checkout and fetches the binary. On a day without free runners the three jobs may start late.
+`scripts/ci-load.py` shows the wait.
+
+**Not chosen, measured on one CI runner on 2026-12-27.** Without thin-local LTO the build takes
+594 s instead of 780 s, but the suites use about 15% more CPU, which leaves 1 to 1.7 minutes, and the
+tested binary moves further from the published one. 64 codegen units without LTO took 640 s. On a
+local 4-core container `cargo build -j8` was no faster than `-j4`.

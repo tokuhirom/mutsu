@@ -1,7 +1,7 @@
 //! The arguments the CHECK-time refutation pass can judge: literals, core
 //! type objects and variables declared once with a core type.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{CallArg, Expr, ParamDef, Stmt};
 use crate::value::Value;
@@ -106,10 +106,9 @@ pub(super) fn written_kinds(decl: &Stmt) -> Option<Vec<&str>> {
             custom_traits,
             ..
         } if roles.is_empty()
-            && custom_traits.is_empty()
-            && variants.iter().all(|(_, value)| value.is_none()) =>
+            && custom_traits.is_empty() =>
         {
-            (name, vec!["Int"])
+            (name, vec![enum_value_type(variants)?])
         }
         Stmt::Package {
             name,
@@ -122,10 +121,72 @@ pub(super) fn written_kinds(decl: &Stmt) -> Option<Vec<&str>> {
         .then_some(kinds)
 }
 
+/// The one type of an enum's values, when they are all plain words or all
+/// literals of that type.
+// Cost: O(v), v = variants.
+fn enum_value_type(variants: &[(String, Option<Expr>)]) -> Option<&'static str> {
+    let type_of = |value: &Option<Expr>| match value {
+        None => Some("Int"),
+        Some(value) => match value.peel_parens() {
+            Expr::Literal(value) | Expr::LiteralSrc(value, _) => match value.view() {
+                crate::ast::LitView::Int(_) => Some("Int"),
+                crate::ast::LitView::Str(_) => Some("Str"),
+                crate::ast::LitView::Num(_) => Some("Num"),
+                crate::ast::LitView::Rat(..) => Some("Rat"),
+                _ => None,
+            },
+            _ => None,
+        },
+    };
+    let mut types = variants.iter().map(|(_, value)| type_of(value));
+    let first = types.next()??;
+    types.all(|ty| ty == Some(first)).then_some(first)
+}
+
+/// The types a parameter of the unit's can be judged by.
+pub(super) struct UnitTypes<'a> {
+    /// Every name the unit declares as a type.
+    pub(super) declared: &'a HashSet<String>,
+    /// The judged ones ([`Survey::kinds_of`]), with what each is a kind of,
+    /// itself first.
+    kinds: HashMap<&'a str, Vec<Value>>,
+}
+
+impl<'a> UnitTypes<'a> {
+    /// The names `declared`, none of them judged.
+    // Cost: O(1).
+    pub(super) fn none_judged(declared: &'a HashSet<String>) -> Self {
+        UnitTypes { declared, kinds: HashMap::new() }
+    }
+
+    /// What the unit's type `name` is a kind of besides itself, when it is
+    /// judged.
+    // Cost: O(1).
+    pub(super) fn parents_of(&self, name: &str) -> Option<&[Value]> {
+        self.kinds.get(name).map(|kinds| &kinds[1..])
+    }
+}
+
 /// How many written parents deep a type of the unit is followed.
 const KIND_DEPTH: usize = 16;
 
 impl Survey<'_> {
+    /// The types of the unit that a parameter's argument is judged by: none
+    /// when the unit augments a type, which can give a core type a role of
+    /// its own.
+    // Cost: O(t * a), t = types of the unit, a = ancestors of one.
+    pub(super) fn judged_types(&self) -> UnitTypes<'_> {
+        let kinds = if self.augments {
+            HashMap::new()
+        } else {
+            self.unit_types
+                .keys()
+                .filter_map(|name| Some((*name, self.kinds_of(name, KIND_DEPTH)?)))
+                .collect()
+        };
+        UnitTypes { declared: &self.type_decls, kinds }
+    }
+
     /// Whether the unit's type `name` is judged ([`Self::kinds_of`]).
     // Cost: as `kinds_of`.
     fn is_judged_type(&self, name: &str) -> bool {

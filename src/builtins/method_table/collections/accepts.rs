@@ -107,6 +107,14 @@ fn pair(
         }
         _ => interp
             .call_method_with_values(topic.clone(), &key.to_string_value(), Vec::new())
+            // `Nil` answers a method it does not have with `Nil`.
+            .or_else(|err| {
+                if topic.is_nil() {
+                    Ok(Value::NIL)
+                } else {
+                    Err(err)
+                }
+            })
             .map(|result| result.truthy() == value.truthy())
             .map_err(|err| pair_matcher_hint(err, &key.to_string_value())),
     };
@@ -148,10 +156,9 @@ pub(crate) fn pair_matcher_hint(mut err: RuntimeError, key: &str) -> RuntimeErro
     err
 }
 
-/// `Range.ACCEPTS`: a built-in topic is contained (or, for a range, a subset)
-/// as `accepts_range` decides; any other topic is compared with the ends by
-/// `cmp`, which for a user object reads its `.Stringy` (Rakudo's
-/// `(topic cmp $!min) > -(!$!excludes-min)` and the same for `$!max`).
+/// `Range.ACCEPTS`: a number, a string or a list is contained (or, for a range,
+/// a subset) as `accepts_range` decides; any other topic is compared with the
+/// ends by `cmp`.
 // Cost: O(1) for a built-in topic with numeric ends; otherwise the topic's
 // `.Stringy` plus O(n) to compare, n = chars of the strings.
 fn range(
@@ -161,33 +168,8 @@ fn range(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let topic = args[0].descalarize();
-    if !matches!(
-        topic.view(),
-        ValueView::Instance { .. } | ValueView::Package(_)
-    ) {
+    if !crate::vm::vm_range_accepts::is_placed_by_cmp(topic, target) {
         return accepts_range(target, std::slice::from_ref(topic));
     }
-    if let Err(err) = interp.refuse_mu_range_topic(topic, target) {
-        return Some(Err(err));
-    }
-    let (min, max, excludes_min, excludes_max) =
-        crate::builtins::arith::range::range_bounds(target)?;
-    Some(
-        interp
-            .call_method_with_values(topic.clone(), "Stringy", Vec::new())
-            .map(|text| {
-                let text = text.to_string_value();
-                let above = match text.as_str().cmp(min.to_string_value().as_str()) {
-                    std::cmp::Ordering::Greater => true,
-                    std::cmp::Ordering::Equal => !excludes_min,
-                    std::cmp::Ordering::Less => false,
-                };
-                let below = match text.as_str().cmp(max.to_string_value().as_str()) {
-                    std::cmp::Ordering::Less => true,
-                    std::cmp::Ordering::Equal => !excludes_max,
-                    std::cmp::Ordering::Greater => false,
-                };
-                Value::truth(above && below)
-            }),
-    )
+    Some(interp.range_accepts_by_cmp(topic, target).map(Value::truth))
 }

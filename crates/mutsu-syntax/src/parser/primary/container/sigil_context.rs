@@ -59,6 +59,8 @@ fn context_parens(input: &str) -> PResult<'_, Expr> {
         (Err(_), Ok((rest, stmts))) if stmts.iter().any(is_control) => {
             Ok((rest, Expr::desugar_block(stmts)))
         }
+        // The statements' own compile error, not that of the parentheses.
+        (Err(_), Err(refused)) if refused.is_fatal() => Err(refused),
         (single, _) => single,
     }
 }
@@ -280,8 +282,9 @@ pub fn itemized_brace_expr(input: &str) -> PResult<'_, Expr> {
             .and_then(|s| s.strip_suffix('}'))
             .unwrap_or("expr");
         Err(crate::parser::parse_result::PError::from_typed(
-            crate::ast::compile_error::CompileError::obsolete_p5_deref('$', deref_inner),
-        ))
+            crate::ast::compile_error::CompileError::obsolete_p5_deref('$', deref_inner, false),
+        )
+        .or_at(rest))
     }
 }
 

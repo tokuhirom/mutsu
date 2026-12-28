@@ -48,19 +48,46 @@ pub fn brace_deref_text(at_brace: &str) -> &str {
     }
 }
 
+/// The length of the identifier `text` starts with, hyphens and apostrophes
+/// between its words included.
+// Cost: O(l), l = length of the identifier.
+fn name_len(text: &str) -> usize {
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let joins = matches!(c, '-' | '\'')
+            && at > 0
+            && chars
+                .peek()
+                .is_some_and(|&(_, next)| is_raku_identifier_start(next));
+        if !joins && !is_raku_identifier_continue(c) {
+            return at;
+        }
+    }
+    text.len()
+}
+
 /// The refusal `message` of the Perl 5 variable at `input` (after its sigil).
-/// Rakudo has read the character after a `$$` when it refuses it.
+/// Rakudo has read the character after a `$$` when it refuses it, and the `=`
+/// after a `$@`; it stands before a `$^W`.
 // Cost: O(l), l = length of the line.
 pub fn perl5_scalar_var_error(message: String, input: &str) -> PError {
     // `$#x`: behind the name.
     if let Some(name) = input.strip_prefix('#') {
-        let end = name
-            .find(|c: char| !is_raku_identifier_continue(c))
-            .unwrap_or(name.len());
-        return PError::fatal_at(message, &name[end..]);
+        return PError::fatal_at(message, &name[name_len(name)..]);
+    }
+    if input.starts_with('^') {
+        let mut error = PError::fatal_at(message, input);
+        error.remaining_len = Some(input.len() + 1);
+        return error;
+    }
+    if let Some(after) = input.strip_prefix('@') {
+        let after = after.trim_start();
+        return PError::fatal_at(message, after.strip_prefix('=').unwrap_or(after));
     }
     let Some(after) = input.strip_prefix('$') else {
-        return PError::fatal(message);
+        let mut after = input.chars();
+        after.next();
+        return PError::fatal_at(message, after.as_str());
     };
     let mut next = after.chars();
     next.next();
@@ -227,10 +254,7 @@ pub fn detect_perl5_scalar_var(input: &str) -> Option<String> {
         && !after.is_empty()
         && after.chars().next().is_some_and(is_raku_identifier_start)
     {
-        let end = after
-            .find(|c: char| !is_raku_identifier_continue(c))
-            .unwrap_or(after.len());
-        let name = &after[..end];
+        let name = &after[..name_len(after)];
         return Some(format!(
             "X::Syntax::Perl5Var: Unsupported use of $#{} variable; in Raku please use @{}.end",
             name, name
@@ -271,4 +295,56 @@ pub fn detect_perl5_sigil_var(sigil: char, input: &str) -> Option<String> {
         return Some("X::Syntax::Perl5Var: Unsupported use of %! variable".to_string());
     }
     None
+}
+
+/// The refusal of the Perl 5 variable that `rest`, text of an interpolating
+/// string, starts with (`"$#a"`, `"$& and"`, `"100%- yes"`). Most of them count
+/// only before white space, a comma or a closer, as rakudo reads them.
+// Cost: O(l), l = length of a `$#name`, O(1) for anything else.
+pub fn perl5_var_in_string(rest: &str) -> Option<PError> {
+    let sigil = rest.chars().next()?;
+    let input = rest.strip_prefix(['$', '@', '%'])?;
+    let mark = input.chars().next()?;
+    let after = &input[mark.len_utf8()..];
+    let detached = || {
+        after.starts_with(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ')' | ']' | '}'))
+    };
+    let named = || after.starts_with(is_raku_identifier_continue);
+    // The form that is refused outside a string too.
+    let assigned = || format!("{mark} =");
+    match (sigil, mark) {
+        ('$', '#') => {
+            let message = detect_perl5_scalar_var(input)?;
+            Some(perl5_scalar_var_error(message, input))
+        }
+        ('$', '&' | '`' | '\'' | '\\') if detached() => Some(PError::fatal_at(
+            detect_perl5_scalar_var(&assigned())?,
+            after,
+        )),
+        ('$', '?') if !named() => Some(PError::fatal_at(
+            detect_perl5_scalar_var(&assigned())?,
+            after,
+        )),
+        ('$', '.') if !named() && !after.starts_with(['(', ':', '^', '!', '&']) => Some(
+            PError::fatal_at(detect_perl5_scalar_var(&assigned())?, after),
+        ),
+        // Rakudo has read the character behind the blanks.
+        ('$', '@') if after.starts_with(char::is_whitespace) => {
+            let mut behind = after.trim_start().chars();
+            behind.next();
+            Some(PError::fatal_at(
+                detect_perl5_scalar_var(&assigned())?,
+                behind.as_str(),
+            ))
+        }
+        ('@' | '%', '-' | '+') if detached() => Some(PError::fatal_at(
+            detect_perl5_sigil_var(sigil, &assigned())?,
+            after,
+        )),
+        ('%', '!') if !named() => Some(PError::fatal_at(
+            detect_perl5_sigil_var(sigil, &assigned())?,
+            after,
+        )),
+        _ => None,
+    }
 }

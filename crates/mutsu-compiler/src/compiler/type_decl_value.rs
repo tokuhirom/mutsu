@@ -3,6 +3,16 @@
 use super::*;
 
 impl Compiler {
+    /// Whether a `my package` of this name is stored under the name itself, and
+    /// not under one of its declaration's own. `EXPORT` / `EXPORTHOW` (and their
+    /// tags) are found by name by the export machinery; a qualified name
+    /// (`my package My::Package`) is looked up segment by segment, which a
+    /// storage name would break.
+    // Cost: O(n), n = length of the name.
+    pub(super) fn keeps_package_name(name: &str) -> bool {
+        matches!(name, "EXPORT" | "EXPORTHOW") || crate::qualified::is_qualified_str(name)
+    }
+
     /// Compile a class, role, subset or package declaration (`my` or `our`)
     /// in value position: register it, then leave its type object on the
     /// stack — a declaration is an expression whose value is the type
@@ -31,7 +41,7 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 if let Some(expr) = name_expr {
                     self.compile_expr(expr);
-                    self.code.emit(OpCode::IndirectTypeLookup);
+                    self.emit_indirect_type_lookup();
                 } else {
                     self.code.emit(OpCode::PushLastRegisteredClass);
                 }
@@ -51,13 +61,14 @@ impl Compiler {
                 self.code.emit(OpCode::RoleGroupToCandidate);
             }
             Stmt::SubsetDecl { .. } => self.compile_subset_decl(stmt, true),
-            // The name of a `my package` is bound in this scope; any other is
+            // The name of a `my package` is bound in this scope, unless it is
+            // stored under its own name; any other is
             // installed under its qualified name, which a package around it
             // does not resolve from the name as written, and which a module
             // still loading cannot look up (`package EXPORT::DEFAULT`).
             Stmt::Package {
                 name, is_my: true, ..
-            } => {
+            } if !Self::keeps_package_name(name.as_str()) => {
                 self.compile_stmt(stmt);
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.emit_bare_word(name_idx);

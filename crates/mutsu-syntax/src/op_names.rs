@@ -177,7 +177,7 @@ pub fn op_name_to_token_kind(name: &str) -> Option<TokenKind> {
         "?" => TokenKind::Question,
         "~~" => TokenKind::SmartMatch,
         "!~~" => TokenKind::BangTilde,
-        "=>" => TokenKind::FatArrow,
+        "=>" | "⇒" => TokenKind::FatArrow,
         // Increment / decrement, which appear as a `Prefix` (`++$x`) and as the
         // only two `Postfix` operators (`$x++`). Without these two rows they
         // fell through to the `Ident` catch-all below, and an
@@ -240,6 +240,7 @@ pub const UNICODE_INFIX_ALIASES: &[(&str, &str)] = &[
     ("\u{2260}", "!="),  // ≠
     ("\u{2A75}", "=="),  // ⩵
     ("\u{2245}", "=~="), // ≅
+    ("\u{21D2}", "=>"),  // ⇒
 ];
 
 /// The ASCII spelling a Unicode operator alias folds to, or `op` unchanged.

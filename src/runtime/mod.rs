@@ -8,6 +8,7 @@ mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
 mod boxing_new;
 pub(crate) mod callback_containers;
+mod carrier_package_routines;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;

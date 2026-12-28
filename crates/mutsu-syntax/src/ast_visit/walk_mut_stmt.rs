@@ -165,6 +165,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             lexicals: _,
             our_names: _,
             constants: _,
+            routines: _,
             decl: _,
         } => v.visit_stmts_mut(body),
         Stmt::Return(e)

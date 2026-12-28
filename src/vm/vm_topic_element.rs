@@ -8,6 +8,14 @@
 use super::*;
 
 impl Interpreter {
+    /// Forget the element a `with` condition read
+    /// ([`OpCode::ClearElementSource`]).
+    // Cost: O(1).
+    pub(super) fn clear_element_source(&mut self) {
+        self.topic_state.element_topic_cell = None;
+        self.topic_state.element_source = None;
+    }
+
     /// Whether `$_` in `code` is an array element a `.map` bound by value.
     // Cost: O(1).
     #[inline]

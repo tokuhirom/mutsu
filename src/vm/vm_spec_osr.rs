@@ -33,22 +33,6 @@ pub(super) enum Osr {
     },
 }
 
-/// The local slots op `op` names.
-// Cost: O(1).
-fn named_slots(op: &OpCode) -> [Option<u32>; 2] {
-    match op {
-        OpCode::GetLocal(s)
-        | OpCode::SetLocal(s)
-        | OpCode::PostIncrement(_, Some(s))
-        | OpCode::PreIncrement(_, Some(s))
-        | OpCode::PostDecrement(_, Some(s))
-        | OpCode::PreDecrement(_, Some(s))
-        | OpCode::StrEqLocalConst { slot: s, .. } => [Some(*s), None],
-        OpCode::StrCmpLocals { left, right, .. } => [Some(*left), Some(*right)],
-        _ => [None, None],
-    }
-}
-
 impl Interpreter {
     /// The region of the loop at `at..end` of the running frame; `None` when
     /// it names a variable that a run could not hold.
@@ -62,7 +46,11 @@ impl Interpreter {
             })
         };
         let mut region = SpecRegion::new(true, (at, end));
-        for slot in ops.iter().flat_map(named_slots).flatten() {
+        for slot in ops
+            .iter()
+            .flat_map(super::vm_spec_body_loop::named_slots)
+            .flatten()
+        {
             if region.held.iter().any(|(s, _)| *s == slot)
                 || region.cells.contains(&slot)
                 || declares(ops, slot)

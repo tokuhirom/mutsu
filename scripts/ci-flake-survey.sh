@@ -11,7 +11,7 @@
 #   2. the quarantine-relevant subset (single-job and/or push:main failures)
 #
 # Why the job spread matters: every PR runs the t/ suite twice, in
-# `test-suites` (release binary) and `debug-tap` (debug binary). A genuine
+# `test-tap` (release binary) and `debug-tap` (debug binary). A genuine
 # regression fails in both (the code is broken in every configuration). A test
 # that fails in only ONE of them, with the other green on the same commit, is
 # most likely non-deterministic -- same source, same inputs. (Runs from before

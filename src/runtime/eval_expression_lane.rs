@@ -277,7 +277,12 @@ impl Interpreter {
             });
         compiler.begin_reused_unit();
         compiler.static_class_hidden = self.current_class_is_hidden();
-        compiler.seed_lexical_import_chain(self.eval_call_import_chain());
+        let import_chain = self.eval_call_import_chain();
+        compiler.seed_hidden_imports(match self.eval_scope_names() {
+            [scope] => scope.imports_hidden_from(&import_chain),
+            _ => Vec::new(),
+        });
+        compiler.seed_lexical_import_chain(import_chain);
         let in_routine = self.carrier_ambient_routineness(true);
         compiler.is_routine = in_routine;
         compiler.lexically_in_routine = in_routine;

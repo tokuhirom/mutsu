@@ -853,6 +853,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         crate::parser::primary::source_span(input.strip_prefix("::").unwrap_or(input), rest)
     };
     check_pseudo_package_in_decl(&name)?;
+    let is_lexical = is_lexical || super::super::simple::hides_used_type(&name);
     let (rest, traits) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
 

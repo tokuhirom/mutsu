@@ -107,16 +107,17 @@ impl Interpreter {
         ret_val: Value,
     ) -> Result<Value, RuntimeError> {
         let (spec, memo, definite) = resolved;
+        let operand = |v: Value| Self::native_return_operand(v, Some(spec), cf.returns_container());
         let base_result = match explicit_return {
             Some((v, origin)) => {
                 let mut e = RuntimeError::new("return");
-                e.return_value = Some(v);
+                e.return_value = Some(operand(v));
                 e.set_return_origin(origin);
                 Err(e)
             }
             None => loan_env!(
                 self,
-                fetch_checked_proxy_return(ret_val, cf.returns_container())
+                fetch_checked_proxy_return(operand(ret_val), cf.returns_container())
             ),
         };
         let finished = loan_env!(

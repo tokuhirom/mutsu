@@ -1,8 +1,8 @@
 use super::*;
 use crate::ast::{Expr, Stmt};
 use crate::parser::expr::expression;
+use crate::parser::parse_result::PError;
 use crate::parser::primary::var::parse_var_name_from_str;
-use crate::symbol::Symbol;
 
 use super::helpers::literal_str;
 
@@ -95,29 +95,14 @@ pub(super) fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
     Some((&var_rest[..total], &var_rest[total..]))
 }
 
-/// Build the `die X::Obsolete` node for a Perl 5 dereference block written
-/// inside an interpolating string (`"${$x}"` / `"@{$x}"`).
-///
-/// rakudo rejects these while *parsing* the string, but mutsu's interpolation
-/// pipeline (`interpolate_string_content` and friends) returns a bare `Expr`
-/// with no error channel, so the diagnosis is carried as an expression that
-/// throws when the string is built. What matters either way is that a REAL
-/// `X::Obsolete` instance reaches `$!`: spelling it as `die "X::Obsolete: ..."`
-/// produced an `X::AdHoc` whose class only survived through the native
-/// `throws-like`'s message sniffing, so the exception is constructed here with
-/// its `.old`/`.replacement` attributes and embedded as a literal.
-fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
-    let error = crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner);
-    let payload = match crate::parse_hooks::compile_error_value(&error) {
-        Some(payload) => crate::ast::Expr::Host(payload),
-        // A tool that only parses throws the message.
-        None => Expr::Literal(crate::ast::Literal::str(error.message())),
-    };
-    Expr::Call {
-        name: Symbol::intern("die"),
-        args: vec![payload],
-        listop: false,
-    }
+/// File the refusal of the Perl 5 dereference block that `rest` starts with
+/// (`"${$x}"`, `"@{$x}"`).
+// Cost: O(n), n = length of the block.
+fn refuse_p5_deref(sigil: char, rest: &str) {
+    let block = &rest[2..];
+    let (inner, after) = block.split_once('}').unwrap_or((block, ""));
+    let error = crate::ast::compile_error::CompileError::obsolete_p5_deref(sigil, inner, true);
+    super::interp_error::refuse(PError::from_typed(error).or_at(after));
 }
 
 /// `"$(EXPR)"` with no postfix: the segment `rakuast` renders as the item
@@ -230,6 +215,9 @@ pub fn try_interpolate_var<'a>(
             parts.push(item_segment(expr));
             return Some(after);
         }
+        if next == '(' && interp_error::refuse_brackets(&rest[1..]) {
+            return None;
+        }
         // Contents the term parser declines.
         if next == '(' {
             let after_dollar = &rest[1..];
@@ -265,7 +253,6 @@ pub fn try_interpolate_var<'a>(
                         Some(Expr::desugar_block(stmts))
                     }
                 } else if let Ok((leftover, expr)) = expression(inner.trim()) {
-                    interp_error::refuse_second_term(leftover);
                     leftover.trim().is_empty().then_some(expr)
                 } else {
                     None
@@ -322,17 +309,8 @@ pub fn try_interpolate_var<'a>(
                 parts.push(expr);
                 return Some(remainder);
             }
-            if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-            }
-            let after_brace = &rest[2..];
-            let end = after_brace.find('}').unwrap_or(after_brace.len());
-            parts.push(obsolete_p5_deref_throw('$', &after_brace[..end]));
-            return Some(if end < after_brace.len() {
-                &after_brace[end + 1..]
-            } else {
-                after_brace
-            });
+            refuse_p5_deref('$', rest);
+            return None;
         }
         if next.is_alphabetic()
             || next == '_'
@@ -417,17 +395,8 @@ pub fn try_interpolate_var<'a>(
                 crate::parser::primary::var::brace_deref_text(&rest[1..]),
             )
         {
-            if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-            }
-            let after_brace = &rest[2..];
-            let end = after_brace.find('}').unwrap_or(after_brace.len());
-            parts.push(obsolete_p5_deref_throw('@', &after_brace[..end]));
-            return Some(if end < after_brace.len() {
-                &after_brace[end + 1..]
-            } else {
-                after_brace
-            });
+            refuse_p5_deref('@', rest);
+            return None;
         }
         if (next == '(' || super::interp_contextualizer::starts_leading_colon_name(rest))
             && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(

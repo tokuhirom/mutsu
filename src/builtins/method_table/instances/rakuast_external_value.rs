@@ -151,13 +151,20 @@ pub(super) fn implicit_value(
     }
 }
 
-/// `has-compile-time-value` of an implicit declaration.
+/// `has-compile-time-value` of an implicit declaration; a plain
+/// `Declaration::External` has no such method.
 // Cost: O(1).
-fn implicit_has_value(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let without = matches!(target.view(), ValueView::Instance { class_name, .. }
-        if class_name == crate::sym!("RakuAST::VarDeclaration::Implicit::BlockTopic")
-            || class_name == crate::sym!("RakuAST::VarDeclaration::Implicit::Routine"));
-    Ok(Value::truth(!without))
+fn implicit_has_value(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    let has = match target.view() {
+        ValueView::Instance { class_name, .. } => match class_name.as_str() {
+            "RakuAST::Declaration::External" => return None,
+            "RakuAST::VarDeclaration::Implicit::BlockTopic"
+            | "RakuAST::VarDeclaration::Implicit::Routine" => false,
+            _ => true,
+        },
+        _ => true,
+    };
+    Some(Ok(Value::truth(has)))
 }
 
 /// `EnumValue.value`; no other of these declarations has a `value`.
@@ -201,17 +208,14 @@ fn has_value(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(Value::TRUE)
 }
 
-// Cost: O(1).
-fn my_scope(_target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::str_from("my"))
-}
-
 pub(super) static ROWS: &[MethodRow] = &[
     external_row("maybe-compile-time-value", Handler::Interp(external_value)),
     external_row("has-compile-time-value", Handler::Pure(has_value)),
-    external_row("scope", Handler::Pure(my_scope)),
     implicit_row("compile-time-value", Handler::Interp(implicit_value)),
     implicit_row("maybe-compile-time-value", Handler::Interp(implicit_value)),
-    implicit_row("has-compile-time-value", Handler::Pure(implicit_has_value)),
+    implicit_row(
+        "has-compile-time-value",
+        Handler::Narrow(implicit_has_value),
+    ),
     implicit_row("value", Handler::Interp(enum_member_value)),
 ];

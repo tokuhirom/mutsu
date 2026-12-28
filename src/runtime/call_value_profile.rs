@@ -31,7 +31,7 @@ impl Interpreter {
     /// name when `.gist` dies. A `.gist` whose own call is refused does not
     /// render values again: that message would be built by asking for it.
     // Cost: O(g), g = the gist of `value`.
-    fn call_value_text(&mut self, value: &Value) -> String {
+    pub(crate) fn call_value_text(&mut self, value: &Value) -> String {
         let value = value.deref_container();
         let gist = if std::mem::replace(&mut self.dispatch.rendering_call_values, true) {
             None

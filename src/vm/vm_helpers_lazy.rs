@@ -2,6 +2,9 @@ use super::*;
 use crate::value::{ArrayKind, PullOut, SeqBody, SeqSource, SeqTaken, SeqView};
 use std::sync::Arc;
 
+/// Bound strict reads of pipes that may never finish.
+pub(super) const EAGER_FORCE_CAP: usize = 1_000_000;
+
 impl Interpreter {
     /// Pull every element from a not-yet-reified `SeqSource` — the closure
     /// [`SeqBody::reify`]/`take`/`sink` need to actually produce elements
@@ -1688,7 +1691,6 @@ impl Interpreter {
         if list.lazy_pipe.is_some() {
             // A pipe over a provably finite source runs to its end, however
             // long; only a possibly-infinite one gets the bounded attempt.
-            const EAGER_FORCE_CAP: usize = 1_000_000;
             let cap = if list.pipe_bottoms_out_finite() {
                 usize::MAX
             } else {

@@ -14,37 +14,9 @@ const START_VAR: &str = "__mutsu_sub_rw_start";
 const TARGET_VAR: &str = "__mutsu_sub_rw_target";
 
 fn plain_param(name: &str) -> ParamDef {
-    ParamDef { spans: Default::default(), trait_host: Default::default(),
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
+    ParamDef {
         multi_invocant: false,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: false,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
+        ..ParamDef::blank(name.to_string())
     }
 }
 
@@ -100,7 +72,7 @@ impl Interpreter {
         check_subbuf_rw_from(args.first(), from_coercion)?;
         // A `Callable` end is an index into the buffer (`subbuf`'s `&End`),
         // not `substr`'s length.
-        let resolved = self.resolve_subbuf_callable_args(&buf, args);
+        let resolved = self.resolve_subbuf_callable_args(&buf, args)?;
         let args = resolved.as_deref().unwrap_or(args);
         let (start, end) = self.resolve_substr_rw_range(args, elems)?;
         Ok(self.make_sub_rw_proxy(

@@ -100,7 +100,10 @@ impl Interpreter {
                 ValueView::Pair(_, _) => {}
                 _ if positional_path.is_none() => {
                     Self::unhandled_failure_error(&arg.deref_container())?;
-                    if crate::runtime::refused_argument::has_no_text(&arg.deref_container()) {
+                    if arg.deref_container().is_nil()
+                        || arg.deref_container().descalarize().is_package_value()
+                        || crate::runtime::refused_argument::has_no_text(&arg.deref_container())
+                    {
                         return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
                             cn_resolved,
                             false,
@@ -256,6 +259,32 @@ impl Interpreter {
                 .iter()
                 .filter(|arg| !arg.is_string_pair_value())
                 .collect();
+            // The seconds are read with `floor`, which no undefined value but a
+            // `Cool` that numifies has.
+            if let [posix, ..] = given.as_slice()
+                && let ValueView::Package(name) = posix.deref_container().view()
+            {
+                match name.as_str() {
+                    "Mu" => {
+                        return Some(Err(
+                            super::methods_signature_errors::builtin_method_no_match(
+                                &Value::package(class_name),
+                                "from-posix",
+                                args,
+                            ),
+                        ));
+                    }
+                    "Any" => {
+                        return Some(Err(RuntimeError::meta_method_not_found("floor", "Any")));
+                    }
+                    number @ ("Int" | "Num" | "Rat" | "FatRat") => {
+                        return Some(Err(RuntimeError::parameter_invalid_concreteness(
+                            number, number, "floor", "self", true, true,
+                        )));
+                    }
+                    _ => {}
+                }
+            }
             let (posix, prefer_leap_second) = match given.as_slice() {
                 [posix] => ((*posix).clone(), false),
                 [posix, prefer]

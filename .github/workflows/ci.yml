@@ -51,14 +51,18 @@ permissions:
 
 # ── The shape of this workflow ──────────────────────────────────────────────
 #
-# `changes` classifies the diff; `test-suites` builds the release binary and
-# runs every suite on it, `test-check` runs the compiler-side checks, and
+# `changes` classifies the diff; `build-release` builds the release binary and
+# `test-tap`, `test-ast` and `test-roast` run the suites on it side by side,
+# `test-check` runs the compiler-side checks, and
 # `debug-tap` (post-merge only) runs `prove t/` on a debug binary. A red check
 # names what broke instead of pointing at fifteen minutes of unrelated work:
 #
-#   test-suites ──┬─> test        (required)
-#   test-check ───┤
-#   debug-tap ────┘
+#   build-release ─┬─> test-tap ───┬─> test        (required)
+#                  ├─> test-ast ───┤
+#                  ├─> test-roast ─┤
+#                  └─> footprint ──┤
+#   test-check ────────────────────┤
+#   debug-tap ─────────────────────┘
 #
 # `test` is an AGGREGATOR: it runs no tests and exists for its NAME. On a PR it
 # also type-checks the PR on the `main` of that moment, as its last step. The
@@ -243,12 +247,12 @@ jobs:
   #
   # fmt, clippy, the unit tests, the language-server crate and the cheap ledger
   # validators. None of them touches the release binary, so this half runs in
-  # parallel with `test-suites` and reports its own red check when a lint or a
+  # parallel with the suites and reports its own red check when a lint or a
   # unit test is what broke.
   #
   # `cargo test` also leaves a DEBUG binary at target/debug/mutsu as a side
   # effect; nothing here depends on that, but see the note on the site-snippets
-  # step in `test-suites`, which used to.
+  # step in `test-ast`, which used to.
   #
   # Skipped on a documentation-only change — see the `changes` job.
   test-check:
@@ -441,7 +445,7 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      # The "ci-linux" dependency cache (opt-level 0 debug) — see `test-suites`
+      # The "ci-linux" dependency cache (opt-level 0 debug) — see `build-release`
       # for why the release build and `debug-tap` keep separate keys.
       - name: Cache cargo (rust-cache)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -449,10 +453,10 @@ jobs:
           shared-key: "ci-linux"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Link with mold instead of GNU ld — see `test-suites` for why it comes
+      # Link with mold instead of GNU ld — see `build-release` for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -545,33 +549,25 @@ jobs:
           MUTSU_GC: "on"
 
 
-  # ── `test`, second half: build the release binary, then run the suites ──
+  # ── `test`, second half: the release binary, then the suites on it ──
   #
-  # The TAP suite, the roast whitelist (cold and warm precomp cache) and the
-  # bundled-library gate, all on one release build made in this job.
+  # `build-release` makes the one release build of the run. Three jobs run the
+  # suites on it side by side, because none needs another: `test-tap` (the
+  # TAP suite), `test-ast` (the RakuAST ratchets and the site's snippets) and
+  # `test-roast` (roast with a cold and a warm precomp cache, then the
+  # bundled-library gate). `footprint` measures the same binary.
   #
-  # The build used to be a job of its own that handed the binary over as an
-  # artifact, back when three jobs (this one, gc-stress and jit-stress)
-  # consumed it. Once the stress jobs left for stress.yml (ADR-10738) this job
-  # was the only consumer and already waited for the build, so the split bought
-  # no parallelism and cost a second runner slot per run plus the queue wait
-  # between the two jobs -- 7.5 minutes on run 37125005503 (ADR-11581).
+  # From 2026-10-03 to 2026-12 all of this was one job, `test-suites`, to save
+  # runner slots (ADR-11581, ADR-23780 D3). It grew past its 30-minute limit
+  # on slow runners: see ADR-23780, amendment of 2026-12-27.
   #
-  # Splitting it from `test-check` is not only about the build: a red check
-  # named `test-suites` says a program produced the wrong output (or, at the
-  # "Build (release)" step, did not compile), where a red `test` said
-  # "something in fifteen minutes of unrelated work went wrong".
-  #
-  # Skipped on a documentation-only change — see the `changes` job.
-  test-suites:
+  # All four are skipped on a documentation-only change — see `changes`.
+  build-release:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # Absolute, so every mutsu in the process tree reports to the one place
-      # the crash-report step collects. See the note on that step below.
-      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
       # Link with mold (installed below). Job-level so rust-cache's key, which
       # hashes RUSTFLAGS, sees the same flags the build uses.
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
@@ -628,7 +624,7 @@ jobs:
       # would widen the blast radius for nothing. `-fuse-ld=mold` finds
       # `/usr/local/bin/ld.mold` on PATH.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -648,14 +644,41 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
 
-      # The hot-footprint ratchet (`footprint` job below, ADR-22730 D2)
-      # measures this exact binary: same flags, same linker, no rebuild.
-      - name: Keep the release binary for the footprint ratchet
+      # The suites and the hot-footprint ratchet (`footprint` below, ADR-22730
+      # D2) run this exact binary: same flags, same linker, no rebuild.
+      - name: Hand the release binary to the jobs that run it
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: footprint-mutsu
           path: target/release/mutsu
           retention-days: 1
+
+  test-tap:
+    needs: [changes, build-release]
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Absolute, so every mutsu in the process tree reports to the one place
+      # the crash-report step collects. See the note on that step in `test-tap`.
+      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: footprint-mutsu
+          path: target/release
+
+      # An artifact does not carry the executable bit. The binary finds the
+      # bundled modules from its own path, so it goes where cargo puts it.
+      - name: Make the release binary executable
+        run: |
+          chmod +x target/release/mutsu
+          target/release/mutsu --version
 
       # A guard, not an install: this is expected to be a no-op, and exists so
       # that a future runner image dropping perl degrades to the old apt cost
@@ -713,6 +736,80 @@ jobs:
         env:
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
+
+      - name: Flaky quarantine retries used
+        if: always()
+        run: scripts/report-flaky-retries.sh
+
+      # The crash-report steps run LAST in each suite job: a report is
+      # collected only by a step that runs after the interpreter that wrote it.
+      # They used to sit between the roast run and the bundled-library gate, so
+      # the one Cro::HTTP SIGSEGV (#14765) left its report on the runner and no
+      # backtrace anywhere.
+      - name: Crash reports (fatal signals)
+        # A `Wstat: 11 (Signal: SEGV)` line in the summary above names neither
+        # the process that faulted nor the place. src/crash_report/ writes one
+        # <pid>.txt per crashed process; print them here so the answer is in
+        # the job log the first time the crash fires.
+        #
+        # This covers every mutsu in the job — any t/ or roast file's own
+        # interpreter, and any subprocess it spawned (each writes its own
+        # report, told apart by pid and argv). That is why the job env sets an
+        # ABSOLUTE MUTSU_CRASH_DIR: without it a report goes to stderr only,
+        # and a relative one is resolved against each process's startup
+        # working directory, so a subprocess spawned with `:cwd`, or one
+        # inheriting a `chdir`, would drop its report in some temp directory
+        # this step never looks at.
+        #
+        # `always()` (not `failure()`): a report can exist on an otherwise
+        # green job -- a deliberately-provoked subprocess crash a test
+        # asserts on (see the allowlist in report-crash-reports.sh), or,
+        # before this existed, a genuine crash whose job still passed. The
+        # script itself now fails the job when a report is NOT on that
+        # allowlist, so this step is where an unexpected crash actually
+        # surfaces (todo/deep/procasync-stress-segv.md).
+        if: always()
+        run: scripts/report-crash-reports.sh
+
+      - name: Upload crash reports
+        # Only `*.txt` at the top level: report-crash-reports.sh moves the
+        # allowlisted (deliberately provoked) reports into tmp/crash/expected/,
+        # so this artifact exists only when an unexpected crash happened. The
+        # four stress-job uploads below follow the same rule.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-tap
+          path: tmp/crash/*.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test-ast:
+    needs: [changes, build-release]
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Absolute, so every mutsu in the process tree reports to the one place
+      # the crash-report step collects. See the note on that step in `test-tap`.
+      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: footprint-mutsu
+          path: target/release
+
+      # An artifact does not carry the executable bit. The binary finds the
+      # bundled modules from its own path, so it goes where cargo puts it.
+      - name: Make the release binary executable
+        run: |
+          chmod +x target/release/mutsu
+          target/release/mutsu --version
 
       - name: RakuAST EVAL($ast) ratchet
         # RakuAST C1 (#15759): every t/ file listed in
@@ -788,15 +885,66 @@ jobs:
         run: node scripts/check-site-snippets.mjs
         env:
           # Explicit, and required now: the script's default is
-          # target/debug/mutsu, which this job never builds. It used to work
+          # target/debug/mutsu, which this job does not have. It used to work
           # only because the `cargo test` step that now lives in `test-check`
           # left a debug binary behind as a side effect.
           MUTSU_BIN: target/release/mutsu
 
-      - name: Clean precomp cache and restore roast files
+      - name: Flaky quarantine retries used
+        if: always()
+        run: scripts/report-flaky-retries.sh
+
+      - name: Crash reports (fatal signals)
+        if: always()
+        run: scripts/report-crash-reports.sh
+
+      - name: Upload crash reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-ast
+          path: tmp/crash/*.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test-roast:
+    needs: [changes, build-release]
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Absolute, so every mutsu in the process tree reports to the one place
+      # the crash-report step collects. See the note on that step in `test-tap`.
+      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: footprint-mutsu
+          path: target/release
+
+      # An artifact does not carry the executable bit. The binary finds the
+      # bundled modules from its own path, so it goes where cargo puts it.
+      - name: Make the release binary executable
         run: |
-          rm -rf ~/.cache/mutsu/precomp
-          git checkout -- roast/
+          chmod +x target/release/mutsu
+          target/release/mutsu --version
+
+      # See `test-tap`.
+      - name: Ensure prove is available
+        run: |
+          if ! command -v prove >/dev/null; then
+            if [ -f /etc/apt/apt-mirrors.txt ]; then
+              echo 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
+            fi
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/sources.list 2>/dev/null || true
+            sudo apt-get update && sudo apt-get install -y perl
+          fi
+          prove --version | head -1
 
       - name: Roast tests (make roast)
         # -j4 matches the GitHub ubuntu-24.04 core count. The roast suite is
@@ -899,8 +1047,8 @@ jobs:
       # `make test` cannot catch these: the pin tests in `t/` only cover bugs
       # already found, and this is the net for the unknown ones.
       #
-      # The cost is small: the suites take ~75s, this job has already built the
-      # release binary for roast, and a documentation-only PR skips the whole
+      # The cost is small: the suites take ~75s, this job already has the
+      # release binary, and a documentation-only PR skips the whole
       # job anyway (see the `changes` job).
       #
       # The fetched upstream checkouts are cached by pinned commit
@@ -966,45 +1114,17 @@ jobs:
           path: tmp/battery-src-cache
           key: battery-src-${{ hashFiles('batteries.lock') }}
 
-      # The crash-report steps run LAST in this job, after the battery gate:
-      # a report a battery's interpreter writes is collected only by a step
-      # that runs after it. They used to sit between the roast run and the
-      # gate, so the one Cro::HTTP SIGSEGV (#14765) left its report on the
-      # runner and no backtrace anywhere.
+      # LAST in this job, after the battery gate: a report a battery's
+      # interpreter writes is collected only by a step that runs after it.
       - name: Crash reports (fatal signals)
-        # A `Wstat: 11 (Signal: SEGV)` line in the summary above names neither
-        # the process that faulted nor the place. src/crash_report/ writes one
-        # <pid>.txt per crashed process; print them here so the answer is in
-        # the job log the first time the crash fires.
-        #
-        # This covers every mutsu in the job — any t/ or roast file's own
-        # interpreter, and any subprocess it spawned (each writes its own
-        # report, told apart by pid and argv). That is why the job env sets an
-        # ABSOLUTE MUTSU_CRASH_DIR: without it a report goes to stderr only,
-        # and a relative one is resolved against each process's startup
-        # working directory, so a subprocess spawned with `:cwd`, or one
-        # inheriting a `chdir`, would drop its report in some temp directory
-        # this step never looks at.
-        #
-        # `always()` (not `failure()`): a report can exist on an otherwise
-        # green job -- a deliberately-provoked subprocess crash a test
-        # asserts on (see the allowlist in report-crash-reports.sh), or,
-        # before this existed, a genuine crash whose job still passed. The
-        # script itself now fails the job when a report is NOT on that
-        # allowlist, so this step is where an unexpected crash actually
-        # surfaces (todo/deep/procasync-stress-segv.md).
         if: always()
         run: scripts/report-crash-reports.sh
 
       - name: Upload crash reports
-        # Only `*.txt` at the top level: report-crash-reports.sh moves the
-        # allowlisted (deliberately provoked) reports into tmp/crash/expected/,
-        # so this artifact exists only when an unexpected crash happened. The
-        # four stress-job uploads below follow the same rule.
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crash-reports
+          name: crash-reports-roast
           path: tmp/crash/*.txt
           retention-days: 7
           if-no-files-found: ignore
@@ -1028,11 +1148,11 @@ jobs:
   # when one grows past benchmarks/footprint/baseline.json by the threshold
   # there. Instruction counts cannot see this and wall time is too noisy to:
   # it is what made new dispatch tiers spread mutsu's hot code over 3x Raku++'s
-  # cache lines unnoticed. It reuses test-suites' release binary and runs
-  # after it, off the test suites' critical path, and only when the change
+  # cache lines unnoticed. It runs build-release's binary next to
+  # the suites, off their critical path, and only when the change
   # touches code (src/, crates/, Cargo.*) or the ratchet itself.
   footprint:
-    needs: [changes, test-suites]
+    needs: [changes, build-release]
     if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1118,7 +1238,7 @@ jobs:
           retention-days: 14
 
   test:
-    needs: [changes, test-check, test-suites, debug-tap, footprint]
+    needs: [changes, test-check, build-release, test-tap, test-ast, test-roast, debug-tap, footprint]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1136,7 +1256,10 @@ jobs:
           rc=0
           for half in \
             "test-check=${{ needs.test-check.result }}" \
-            "test-suites=${{ needs.test-suites.result }}" \
+            "build-release=${{ needs.build-release.result }}" \
+            "test-tap=${{ needs.test-tap.result }}" \
+            "test-ast=${{ needs.test-ast.result }}" \
+            "test-roast=${{ needs.test-roast.result }}" \
             "debug-tap=${{ needs.debug-tap.result }}" \
             "footprint=${{ needs.footprint.result }}"; do
             name="${half%%=*}"
@@ -1213,7 +1336,7 @@ jobs:
 
       - name: Install mold
         if: steps.latest.outputs.main
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -1610,7 +1733,7 @@ jobs:
   # invariants are written to be checked exactly here rather than by a focused
   # test: `put_param_slot`'s slot index, the env-lookup "never held" latch, the
   # binder's baked parameter symbols, the (kind, method) table's agreement with
-  # the full dispatch walk. `test-suites` runs the same files on the release
+  # the full dispatch walk. `test-tap` runs the same files on the release
   # binary, where those asserts compile away, so this job is not a duplicate.
   #
   # It runs with DEFAULT runtime settings. The GC-stress and JIT-stress
@@ -1664,7 +1787,7 @@ jobs:
       # Its own dependency cache: the profile overrides above make these
       # artifacts differ from `test-check`'s opt-level-0 debug build, and on a
       # shared key the two jobs' saves would race for which one the other has
-      # to recompile from scratch (the same reasoning as `test-suites`'s
+      # to recompile from scratch (the same reasoning as `build-release`'s
       # separate release key).
       - name: Cache cargo (rust-cache)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -1672,15 +1795,15 @@ jobs:
           shared-key: "ci-linux-debug-tap"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Link with mold instead of GNU ld — see `test-suites` for why it comes
+      # Link with mold instead of GNU ld — see `build-release` for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
 
-      # A guard, not an install — see the `test-suites` job for the reasoning,
+      # A guard, not an install — see the `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -1720,7 +1843,7 @@ jobs:
         run: scripts/report-flaky-retries.sh
 
       - name: Crash reports (fatal signals)
-        # `always()`, not `failure()` -- see the same step in `test-suites`.
+        # `always()`, not `failure()` -- see the same step in `test-tap`.
         if: always()
         run: scripts/report-crash-reports.sh
 

@@ -76,12 +76,19 @@ impl Interpreter {
             _ => None,
         }
         .filter(|_| values.len() == 1);
-        // `@a.unshift: $buf` adds the elements of the one buffer it is given;
+        // `@a.unshift: $list` adds the elements of the one list or buffer it is given;
         // `push` refuses it.
         let values = match values.as_slice() {
             [buffer] if method == "unshift" => {
                 match crate::runtime::buf_elements::native_elements_array(buffer) {
                     Some(elements) => crate::runtime::value_to_list(&elements),
+                    None if matches!(
+                        buffer.deref_container().deitemize_element().view(),
+                        ValueView::Array(..)
+                    ) =>
+                    {
+                        crate::runtime::value_to_list(&buffer.deref_container().deitemize_element())
+                    }
                     None => values,
                 }
             }
@@ -180,7 +187,7 @@ fn native_element(
 
 /// [`native_element`] of a value that is no object with a native in it.
 // Cost: O(1); O(d) for a BigInt, d = its digits.
-fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
+pub(super) fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
     let v = v.deref_container();
     if crate::value::native_store_refuses(&v) {
         return Err(NativeNilStore {

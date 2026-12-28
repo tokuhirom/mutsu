@@ -131,7 +131,9 @@ impl Interpreter {
                 ..
             } = val.view()
             {
-                if let ValueView::Slip(items) = inner.view() {
+                // The variable of a closure arrives as its shared cell.
+                let held = inner.deref_container();
+                if let ValueView::Slip(items) = held.view() {
                     spliced_slip = true;
                     crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
                         &mut elems,

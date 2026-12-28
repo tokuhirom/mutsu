@@ -333,6 +333,14 @@ impl Interpreter {
         if normalized_op == "o" {
             return self.compose_operands(left.clone(), right.clone());
         }
+        // `»but«` makes its mixins as the plain operator does.
+        if normalized_op == "but" {
+            self.stack.push(left.clone());
+            self.stack.push(right.clone());
+            let fragment = CompiledCode::default();
+            self.exec_but_mixin_op(&fragment, false)?;
+            return Ok(self.stack.pop().unwrap_or(Value::NIL));
+        }
         // The collations read `$*COLLATION` and the operands' own `Str`.
         if matches!(normalized_op, "unicmp" | "coll") {
             let mark = self.stack.len();

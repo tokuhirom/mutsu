@@ -862,13 +862,20 @@ impl Compiler {
                 }
             }
             // A term `\v` under its own key: it declares no `$v`.
-            if let Stmt::VarDecl { is_our, .. } = stmt
+            if let Stmt::VarDecl {
+                is_our,
+                type_constraint,
+                ..
+            } = stmt
                 && let Some(name) = crate::term_names::stmt_decl_storage_name(stmt)
             {
-                match self.pending_scope_frame.as_mut() {
-                    Some(frame) => frame.note_predeclared(&name, *is_our),
-                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
-                        .note_predeclared(&name, *is_our),
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                frame.note_predeclared(&name, *is_our);
+                if let Some(ty) = type_constraint {
+                    frame.note_predeclared_type(&name, ty);
                 }
             }
         }
@@ -911,12 +918,16 @@ impl Compiler {
             .collect();
         let site = crate::opcode::EvalScope {
             type_terms,
+            types_over_terms: self.words_of_types_over_terms(),
+            constants_over_terms: self.constants_over_terms(),
             own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
+            hidden_imports: self.hidden_imports_here(),
+            packages: self.packages_here(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.
@@ -1532,12 +1543,19 @@ impl Compiler {
         let mut shell = self.qualify_decl_name(stmt);
         let (decl_id, idx) = match &mut shell {
             Stmt::ClassDecl {
+                name,
+                name_expr,
                 body,
                 custom_traits,
                 decl_id,
                 ..
             } => {
                 let decl_id = *decl_id;
+                // The methods see an `our \x` that the shell leaves out.
+                let package = name_expr.is_none().then(|| {
+                    self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
+                });
+                let saved_constants = self.enter_type_body_constants(body, package.as_deref());
                 let body_names = crate::opcode::ClassBodyNames::of_body(body);
                 *body = Self::type_decl_shell_body(body, kind);
                 // A nested shell is the compile-time declaration: it applies
@@ -1546,6 +1564,7 @@ impl Compiler {
                     custom_traits.retain(|(t, _)| keep_trait(t));
                 }
                 let idx = self.add_class_decl_plan(&shell, pass);
+                self.type_body_constants = saved_constants;
                 if let Some(plan) = self.code.class_decl_plans.last_mut() {
                     plan.body_names = body_names;
                 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::Expr;
 use crate::parser::expr::{expression, expression_no_feed};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::split_angle_words;
 use crate::parser::parse_result::{MISSING_BLOCK, PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
@@ -83,7 +84,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             let (after, _) = ws_inner(after);
             // `{ :a => 3 }`: the pair `:a` is the key, which the general
             // expression below reads.
-            (!after.starts_with("=>")).then_some((after, entry))
+            (!after.starts_with_fat_arrow()).then_some((after, entry))
         } else {
             None
         };
@@ -114,7 +115,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
 
         if let Ok((r_key, (key, written))) = parse_simple_hash_key(r) {
             let (after_key, _) = ws_inner(r_key);
-            if let Some(after_arrow) = after_key.strip_prefix("=>") {
+            if let Some(after_arrow) = after_key.after_fat_arrow() {
                 let (after_arrow, _) = ws_inner(after_arrow);
                 let (r_val, val) = pair_value(after_arrow, written.is_none())?;
                 let val = match &written {
@@ -240,7 +241,8 @@ fn pair_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {
 // Cost: O(1) for most expressions; O(n), n = length of a list infix.
 fn is_list_infix(input: &str, item: &Expr) -> bool {
     // `1 R=> 2` is a pair.
-    if matches!(item.peel_spelled(), Expr::MetaOp { op, .. } if op == "=>") {
+    if matches!(item.peel_spelled(), Expr::MetaOp { op, .. } if crate::op_names::canonical_infix(op) == "=>")
+    {
         return false;
     }
     matches!(
@@ -367,10 +369,12 @@ fn hash_pair_from_expr(expr: &Expr) -> Result<Option<(String, Expr)>, PError> {
             op,
             left,
             right,
-        } if meta == "R" && op == "=>" => match hash_key_from_expr((**right).clone()) {
-            Ok(key) => Ok(Some((key, (**left).clone()))),
-            Err(_) => Ok(None),
-        },
+        } if meta == "R" && crate::op_names::canonical_infix(op) == "=>" => {
+            match hash_key_from_expr((**right).clone()) {
+                Ok(key) => Ok(Some((key, (**left).clone()))),
+                Err(_) => Ok(None),
+            }
+        }
         // Both markers are transparent to a hash entry: `PositionalPair` says
         // the pair is not a named argument, and the inner `Grouped` says the
         // parens were written (see `paren.rs`). The pair underneath is the entry.

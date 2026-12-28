@@ -25,7 +25,12 @@ pub(super) fn require_block(input: &str, header: &Expr, rest: &str) -> Result<()
     let gobbler = crate::parser::stmt_ending_brace::block_term_within(input, rest)
         .then(|| called_by_name(input, header))
         .map(|name| name.map_or(Gobbler::Expression, Gobbler::Function));
-    Err(missing_block_error(gobbler, next))
+    let at = match gobbler {
+        // Rakudo points right behind what took the block.
+        Some(_) => &input[input[..input.len() - rest.len()].trim_end().len()..],
+        None => next,
+    };
+    Err(missing_block_error(gobbler, at))
 }
 
 /// Refuses a routine literal whose name, at the start of `input`, is followed by
@@ -101,8 +106,8 @@ pub(in crate::parser) fn missing_block_error(gobbler: Option<Gobbler>, rest: &st
             let message = format!("{needs}\n{claimed}");
             let group = CompileError::make_comp_group(
                 message.clone(),
-                Some(missing(&claimed)),
-                vec![sorrow],
+                Some(missing(&claimed).ahead_of_end(rest.len())),
+                vec![sorrow.ahead_of_end(rest.len())],
                 vec![],
             );
             PError::fatal_with_exception(format!("X::Comp::Group: {message}"), Box::new(group))

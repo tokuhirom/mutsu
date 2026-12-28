@@ -456,6 +456,9 @@ pub(super) enum SOp {
     SlipArg,
     /// `^$n`, `$a .. $b` or `$a ..^ $b` of plain `Int`s, as a value.
     IntRange { upto: bool, excl: bool },
+    /// `ClearElementSource`: a `with` whose condition is false forgets the
+    /// element it read.
+    ClearSource,
     /// An op with nothing to do in a compiled body.
     Nop,
     /// The `try` or `do` region `t` of the body, up to the op after it

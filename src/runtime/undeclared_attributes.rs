@@ -94,10 +94,11 @@ impl UnitAttributes {
         entry
     }
 
-    /// The attributes the code of the type `name` may use, its roles'
-    /// included; `None` when they are not all known.
+    /// The attributes the code of the type `name` may use; `None` when they are
+    /// not all known. A class has those of its roles, a role only its own: the
+    /// roles it does are composed into the class that does it.
     // Cost: O(r + a), r = roles reached, a = their attributes.
-    fn visible_in(&self, name: &str) -> Option<HashSet<(char, String)>> {
+    fn visible_in(&self, name: &str, is_role: bool) -> Option<HashSet<(char, String)>> {
         let mut names = HashSet::new();
         let mut seen = HashSet::new();
         let mut queue = vec![plain_name(name)];
@@ -109,7 +110,9 @@ impl UnitAttributes {
                 Some(found) if found.open || !found.declared => return None,
                 Some(found) => {
                     names.extend(found.names.iter().cloned());
-                    queue.extend(found.roles.iter().map(|role| plain_name(role)));
+                    if !is_role {
+                        queue.extend(found.roles.iter().map(|role| plain_name(role)));
+                    }
                 }
                 None if BARE_ROLES.contains(&name.as_str()) => {}
                 None => return None,
@@ -304,7 +307,7 @@ impl UndeclaredAttributes {
     // Cost: O(b), b = size of `body`.
     fn enter(&mut self, name: String, kind: &'static str, stmt: &Stmt, body: &[Stmt]) {
         let entered = Enclosing {
-            attributes: self.unit.visible_in(&name),
+            attributes: self.unit.visible_in(&name, kind == "role"),
             name: name.clone(),
             kind,
         };

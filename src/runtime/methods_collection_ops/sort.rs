@@ -484,9 +484,7 @@ pub(crate) fn dispatched_cmp_ordering(
     a: &Value,
     b: &Value,
 ) -> Result<std::cmp::Ordering, RuntimeError> {
-    let left = interp.auto_fetch_proxy(&a.deref_container())?;
-    let right = interp.auto_fetch_proxy(&b.deref_container())?;
-    let result = interp.cmp_value(left, right)?;
+    let result = interp.cmp_sort_elements(a, b)?;
     Ok(sort_result_to_ordering(&result))
 }
 

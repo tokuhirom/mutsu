@@ -120,7 +120,7 @@ impl Interpreter {
             if pd.where_constraint.is_some()
                 && !self.with_candidate_package(candidate_package, |this| {
                     this.simple_where_holds(pd, arg)
-                })
+                })?
             {
                 return Ok(Some(false));
             }
@@ -144,15 +144,16 @@ impl Interpreter {
     }
 
     /// Run a plain positional parameter's inline `where` predicate against
-    /// `value`, with `$_` bound to it for the duration. An inline predicate
-    /// answers `Ok(Bool)`, and a throw inside it already came back as `False`.
-    pub(crate) fn simple_where_holds(&mut self, pd: &ParamDef, value: Value) -> bool {
+    /// `value`, with `$_` bound to it for the duration. An exception the
+    /// predicate throws is the caller's to raise.
+    // Cost: O(1) beyond the predicate.
+    pub(crate) fn simple_where_holds(&mut self, pd: &ParamDef, value: Value) -> Result<bool, RuntimeError> {
         // `where * < 10_000`: one comparison against a literal, answered
         // without binding `$_` or running the chunk (`crate::predicate_shape`).
         if let Some(cmp) = pd.code.chunks().and_then(|chunks| chunks.where_int_compare)
             && let Some(verdict) = self.topic_int_compare_holds(cmp, &value)
         {
-            return verdict;
+            return Ok(verdict);
         }
         let topic = crate::symbol::wk::topic();
         let saved_topic = self.env.get_sym(topic).cloned();
@@ -162,7 +163,7 @@ impl Interpreter {
             Some(saved) => self.env.insert_sym(topic, saved),
             None => self.env.remove_sym(topic),
         };
-        verdict.is_ok_and(|v| self.eval_truthy(&v))
+        self.where_truthy(verdict)
     }
 
     /// Match a method candidate of plain nominal positionals on the argument

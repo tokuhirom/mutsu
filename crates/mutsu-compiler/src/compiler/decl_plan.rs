@@ -41,7 +41,7 @@ impl Compiler {
         // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
         // a chunk before the mainline has stored the constant (#21992).
         chunk_compiler.outer_constant_values = self.visible_constant_values();
-        chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
+        chunk_compiler.type_body_constants = self.type_body_constants_of_chunk();
         chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
         chunk_compiler
             .declaring_scopes
@@ -77,6 +77,7 @@ impl Compiler {
         // around the declaration imported (ADR-8751).
         chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
         chunk_compiler.import_region_chain = self.import_region_chain.clone();
+        self.hand_down_import_hiders(&mut chunk_compiler);
         self.inherit_deferred_unit_sets(&mut chunk_compiler);
         // The `&` variables around the declaration, so a method of a type the
         // chunk declares (`class G { class A { method m { f() } } }` in
@@ -551,6 +552,7 @@ impl Compiler {
         // The body's own `use fatal` covers all of it.
         let saved_fatalize_calls = self.fatalize_calls;
         self.fatalize_calls |= Self::own_fatal_pragma(body) == Some(true);
+        let routines_around = self.enter_type_body_routines(body);
         let saved_constants = self.enter_type_body_constants(
             body,
             name_expr
@@ -651,6 +653,7 @@ impl Compiler {
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
+        self.type_body_import_hiders.truncate(routines_around);
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let outer_types = self.outer_types_named(
@@ -1362,6 +1365,7 @@ impl Compiler {
         };
         let saved_aliases = self.enter_type_body_native_names(body);
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        let routines_around = self.enter_type_body_routines(body);
         let saved_constants = self.enter_type_body_constants(body, None);
         let saved_body_scope = {
             // The role's parameters are variables of its body.
@@ -1503,6 +1507,7 @@ impl Compiler {
                 self.code.named_sub_captures.push((reads, Vec::new()));
             }
         }
+        self.type_body_import_hiders.truncate(routines_around);
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();

@@ -14,9 +14,10 @@ use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
-use super::vm_spec_ops::KeyFrom;
+use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
 use super::vm_spec_stack::SpecStack;
+use super::vm_spec_sub::SubEntry;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -234,6 +235,57 @@ pub(super) fn upvalue_index_op(op: &OpCode, declared: &[u32], params: usize) -> 
     })
 }
 
+/// A block's body for a second set of argument kinds, compiled when the first
+/// one refuses an element: a program that maps `Rat`s once and `Num`s from
+/// then on runs both. A third set is the frame's.
+pub(super) type SecondBody = std::sync::OnceLock<Option<Box<SpecBody>>>;
+
+impl SubEntry {
+    /// The body compiled for the kinds of `args`, compiled now when there is
+    /// room for one more.
+    // Cost: O(p), p = parameters; O(n) the first time for a set of kinds, n =
+    // body ops.
+    fn body_for_kinds(&self, cc: &CompiledCode, args: &[Value]) -> Option<&SpecBody> {
+        let name = crate::sym!("map");
+        let first = self.compiled(cc, args, name)?;
+        if first.takes_kinds(args) {
+            return Some(first);
+        }
+        let second = self
+            .second
+            .get_or_init(|| self.compile_now(cc, args, name).map(Box::new))
+            .as_deref()
+            .filter(|body| body.takes_kinds(args));
+        if second.is_none() {
+            super::vm_spec_tier::record_tuple_miss();
+        }
+        second
+    }
+}
+
+impl SpecBody {
+    /// Whether the body was compiled for the kinds of `args`.
+    // Cost: O(p), p = parameters.
+    fn takes_kinds(&self, args: &[Value]) -> bool {
+        self.entry_tuple.len() == args.len()
+            && self
+                .entry_tuple
+                .iter()
+                .zip(args)
+                .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
+    }
+
+    /// Whether the body has nothing to undo and needs no frame of its own.
+    // Cost: O(1).
+    fn runs_as_map_block(&self) -> bool {
+        self.leaf
+            && !self.calls()
+            && !self.stores
+            && self.kind_memos.is_empty()
+            && !self.disabled.load(Relaxed)
+    }
+}
+
 impl Interpreter {
     /// `op`, a `KeyUpvalue` or an `IndexUpvalue`: the frame reads the
     /// variable, then indexes it as `Index` does.
@@ -312,20 +364,7 @@ impl Interpreter {
         let package = self.current_package_sym();
         let known = self.closure_spec_entry(cc, package, 2 - skip);
         let entry = known.entry()?;
-        let block = match (entry.compiled_body(), items.first()) {
-            (Some(block), _) => block,
-            (None, Some(first)) => {
-                entry.compiled(cc, &pair(0, first)?[skip..], crate::sym!("map"))?
-            }
-            (None, None) => return None,
-        };
-        if !block.leaf
-            || block.calls()
-            || block.stores
-            || !block.kind_memos.is_empty()
-            || block.disabled.load(Relaxed)
-            || !self.spec_process_gates_ok(&entry.atomic_names)
-        {
+        if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
         let name = self.spec_array_decl_name(run, map.k)?;
@@ -349,13 +388,8 @@ impl Interpreter {
         for (i, item) in items.iter().enumerate() {
             let pair = pair(i, item)?;
             let args = &pair[skip..];
-            let same_kinds =
-                block.entry_tuple.len() == args.len()
-                    && block.entry_tuple.iter().zip(args).all(|(kind, arg)| {
-                        crate::opcode::spec_profile::observed_kind(arg) == *kind
-                    });
-            if !same_kinds {
-                super::vm_spec_tier::record_tuple_miss();
+            let block = entry.body_for_kinds(cc, args)?;
+            if !block.runs_as_map_block() {
                 return None;
             }
             let element = SpecRun {
@@ -385,8 +419,8 @@ impl Interpreter {
                     return None;
                 }
             }
+            block.bail_streak.store(0, Relaxed);
         }
-        block.bail_streak.store(0, Relaxed);
         let mut array = Value::real_array(out);
         array.stamp_descriptor_name(name);
         stack.pop()?;

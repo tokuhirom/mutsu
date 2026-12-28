@@ -259,6 +259,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
+    let is_lexical = is_lexical || super::super::simple::hides_used_type(&name);
     // Consume optional type adverbs (`:ver<...>`, etc.) on the grammar name
     // before the `is`/`does` parent clauses (e.g. `grammar Foo:ver<1> is Bar`).
     let (rest, name_adverbs) = parse_declarator_traits(rest)?;

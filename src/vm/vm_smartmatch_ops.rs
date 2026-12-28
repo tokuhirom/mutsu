@@ -489,6 +489,14 @@ impl Interpreter {
                 self.dispatch
                     .set_pending_call_arg_sources(Some(vec![Some(v.clone())]));
             }
+            // A text or a pattern reads the text of its topic, which an
+            // unhandled Failure answers by throwing.
+            if matches!(
+                right.view(),
+                ValueView::Str(_) | ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+            ) {
+                Interpreter::unhandled_failure_error(&left)?;
+            }
             // The subject of a bare `/regex/` is coerced quietly -- see
             // `quiet_topic_for_regex_match`. Only for a regex RHS: a value
             // smartmatch against a type object is a type test, not a string one.
@@ -506,6 +514,13 @@ impl Interpreter {
             if skip_undefined_topic {
                 // No match is attempted: `$/` and the regex's code blocks are untouched.
                 Value::NIL
+            } else if matches!(
+                right.view(),
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+            ) && matches!(left.view(), ValueView::Package(name) if name == crate::sym!("Mu"))
+            {
+                // `Mu` has no text to search, so nothing was matched.
+                Value::truth(negate)
             } else if let Some(matched) = native_lhs_match {
                 Value::truth(if negate { !matched } else { matched })
             } else {

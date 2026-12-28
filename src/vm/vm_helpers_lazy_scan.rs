@@ -1,4 +1,5 @@
 use super::*;
+use crate::value::JunctionKind;
 
 impl Interpreter {
     /// Pull the `idx`-th element of a pipeline source, or `None` when the source
@@ -281,8 +282,40 @@ impl Interpreter {
         let mut new_out: Vec<Value> = Vec::new();
         let mut computed = already;
 
+        let junction_kind = match base_op.trim_start_matches('R') {
+            _ if callable.is_some() || negate => None,
+            "|" => Some(JunctionKind::Any),
+            "&" => Some(JunctionKind::All),
+            "^" => Some(JunctionKind::One),
+            _ => None,
+        };
+        let plain_op = base_op.strip_prefix('R').unwrap_or(&base_op);
         for val in new_values {
+            // `infix:<|>` takes the whole prefix: no junction of junctions.
+            if let Some(kind) = junction_kind {
+                let mut values = match acc.as_ref().map(Value::view) {
+                    Some(ValueView::Junction { values, .. }) => values.to_vec(),
+                    _ => Vec::new(),
+                };
+                match plain_op == base_op {
+                    true => values.push(val),
+                    false => values.insert(0, val),
+                }
+                let row = Value::junction(kind, values);
+                new_out.push(row.clone());
+                acc = Some(row);
+                computed += 1;
+                continue;
+            }
             acc = Some(match acc.take() {
+                None if callable.is_none() => {
+                    let first = self.first_of_scan(None, plain_op, &val)?;
+                    new_out.push(first.clone());
+                    match plain_op {
+                        "," => first,
+                        _ => val,
+                    }
+                }
                 None => {
                     new_out.push(val.clone());
                     val

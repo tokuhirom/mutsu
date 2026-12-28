@@ -52,7 +52,7 @@ impl RoutineKind {
     }
 
     // Cost: O(1).
-    fn is_family(self) -> bool {
+    pub(super) fn is_family(self) -> bool {
         matches!(self, RoutineKind::Multi | RoutineKind::Proto)
     }
 
@@ -331,6 +331,9 @@ impl Ctx {
         {
             scope.constant_terms.insert(term.to_string());
         }
+        if written && !generated {
+            self.refuse_imported_variable(&symbol);
+        }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
             return Redeclares::No;
@@ -397,17 +400,50 @@ impl Ctx {
                 .is_some_and(|scope| scope.kind != super::ScopeKind::Method)
     }
 
+    /// Checks the `@!`, `%/`, `&!`, … of a group, which no code can name and
+    /// the tree has without a name: a second group of the scope may not declare
+    /// one again.
+    // Cost: O(n) for a group without one, n = the group's variables, else
+    // O(n + s), s = length of the statement.
+    fn check_redeclared_error_variables(&mut self, group: &SignatureDecl) {
+        let unnamed = |name: &str| {
+            let name = name.trim_start_matches(['@', '%', '&']);
+            name.starts_with("__ANON_") && !name.starts_with("__ANON_STATE")
+        };
+        if !group.declared_at.is_some() || !group.vars.iter().any(|var| unnamed(&var.name)) {
+            return;
+        }
+        let now = Declared::Variable(group.declared_at);
+        for symbol in ["@!", "%!", "&!", "@/", "%/", "&/"] {
+            let Some(place) = self.place_in_group(symbol, group.declared_at.at) else {
+                continue;
+            };
+            let earlier = self.declare_symbol(symbol.to_string(), now);
+            if self.found.is_none() && earlier.is_some_and(|earlier| earlier != now) {
+                let at = Some(place + symbol.len() as u32);
+                let line = self.line_of(at);
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                    symbol.to_string(),
+                    line,
+                    at,
+                ));
+            }
+        }
+    }
+
     /// Checks the variables of a group (`my ($x, $y)`), and records them.
     // Cost: O(n), n = the group's variables.
     pub(super) fn check_redeclared_group(&mut self, group: &SignatureDecl) {
         if self.repeats_declaration {
             return;
         }
+        self.check_redeclared_error_variables(group);
         let mut seen = std::collections::HashSet::new();
         for var in &group.vars {
             let Some(symbol) = symbol(&var.name, var.sigilless) else {
                 continue;
             };
+            self.refuse_imported_variable(&symbol);
             let now = Declared::Variable(group.declared_at);
             let earlier = self.declare_symbol(symbol.clone(), now);
             // The same declaration met again (`BEGIN my ($a, $b) = …` stands
@@ -424,7 +460,12 @@ impl Ctx {
                 let place = group
                     .declared_at
                     .is_some()
-                    .then(|| self.place_in_group(&symbol, group.declared_at.at))
+                    .then(|| match earlier == Some(Declared::Implied) && !unwritten {
+                        // The unit's own `$_`, `$/` or `$!`: already the first
+                        // one repeats it.
+                        true => self.place_in_statement(&symbol),
+                        false => self.place_in_group(&symbol, group.declared_at.at),
+                    })
                     .flatten();
                 let at = match unwritten {
                     true => place,
@@ -457,10 +498,9 @@ impl Ctx {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
-        let now = Declared::Routine {
-            kind: RoutineKind::of(family, false),
-            site,
-        };
+        let kind = RoutineKind::of(family, false);
+        self.refuse_imported_routine(&symbol, kind);
+        let now = Declared::Routine { kind, site };
         let earlier = if is_my {
             self.declare_symbol(symbol, now)
         } else {
@@ -494,6 +534,9 @@ impl Ctx {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
+        if site.is_some() {
+            self.refuse_imported_routine(&symbol, kind);
+        }
         let earlier = self.declare_symbol(symbol, Declared::Routine { kind, site });
         let refused = match earlier {
             Some(Declared::Implied | Declared::Variable(_)) => true,

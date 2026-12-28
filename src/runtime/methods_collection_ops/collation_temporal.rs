@@ -41,6 +41,11 @@ impl Interpreter {
             ValueView::Capture { positional, .. } => {
                 self.collate_list(positional.to_vec(), &settings)
             }
+            // So is a `Match`'s.
+            _ if target.is_match_instance() => {
+                let captures = self.call_method_with_values(target, "list", Vec::new())?;
+                self.collate_list(Self::value_to_list(&captures), &settings)
+            }
             _ => {
                 let values = Self::value_to_list(&target);
                 self.collate_list(values, &settings)

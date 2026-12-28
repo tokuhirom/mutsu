@@ -127,7 +127,8 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         // The traits of a type run between the BEGINs around it.
         for traited in std::mem::take(&mut lifted.traited_types).into_iter().rev() {
             if let Some(shell) = shells.iter().position(|shell| {
-                shell.packages.is_empty() && type_decl_id(&shell.decl) == Some(traited.decl_id)
+                (shell.packages.is_empty() || traited.decl_id != 0)
+                    && type_decl_id(&shell.decl) == Some(traited.decl_id)
             }) {
                 let shell = shells.remove(shell);
                 if !traited.declared_early {
@@ -788,8 +789,25 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
                         value.as_ref().is_some_and(|value| !is_written_value(value))
                     })
         }
-        Stmt::ClassDecl { custom_traits, .. }
-        | Stmt::Package { custom_traits, .. }
+        // An `is default(...)` is computed when the class is compiled (#24339).
+        Stmt::ClassDecl {
+            custom_traits,
+            body,
+            ..
+        } => {
+            !custom_traits.is_empty()
+                || crate::ast::scope_members(body).any(|member| {
+                    matches!(
+                        member,
+                        Stmt::HasDecl {
+                            type_constraint: Some(_),
+                            is_default: Some(value),
+                            ..
+                        } if !is_written_value(value)
+                    )
+                })
+        }
+        Stmt::Package { custom_traits, .. }
         | Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in

@@ -85,13 +85,18 @@ pub(crate) fn candidate_names(type_name: &str) -> std::sync::Arc<[&'static str]>
     // A type the catalog does not list (a user class, `Any`, `Mu`) answers to
     // what every object does: the `Any` and `Mu` methods.
     static ANY_MU: [&str; 2] = ["Any", "Mu"];
+    static MU: [&str; 1] = ["Mu"];
     let catalogued = builtin_type_mro_strs(type_name);
     let own: &'static [&'static str] = match catalogued {
         Some(_) => &[],
         None if ANY_MU.contains(&type_name) => &[],
         None => crate::builtins::method_introspection::snapshot_declared_base(type_name),
     };
-    let mro: &'static [&'static str] = catalogued.unwrap_or(&ANY_MU);
+    let mro: &'static [&'static str] = match catalogued {
+        _ if type_name == "Mu" => &MU,
+        Some(mro) => mro,
+        None => &ANY_MU,
+    };
     static MEMO: std::sync::OnceLock<std::sync::Mutex<CandidateMemo>> = std::sync::OnceLock::new();
     let memo = MEMO.get_or_init(Default::default);
     // The catalog's slices are distinct statics, so the address names the MRO.

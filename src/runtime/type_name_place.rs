@@ -31,16 +31,28 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
     };
     // A placeholder in a routine with a signature is refused where the routine
     // starts, and the parser refuses a trait at its statement.
+    // So is one in a method without a signature.
+    let in_method = placeholder_of_method(&exception);
+    // So is the default of a variable.
+    let of_variable = class_of(&exception).as_deref() == Some("X::Parameter::Default::TypeCheck")
+        && attribute(&exception, "what").is_some_and(|what| what.to_string_value() == "variable");
     let routine = err.parse_pos().filter(|_| {
-        matches!(
-            class_of(&exception).as_deref(),
-            Some("X::Signature::Placeholder" | "X::Comp::Trait::Unknown" | "X::Experimental")
-        )
+        in_method.is_some()
+            || of_variable
+            || matches!(
+                class_of(&exception).as_deref(),
+                Some("X::Signature::Placeholder" | "X::Comp::Trait::Unknown" | "X::Experimental")
+            )
     });
     if class_of(&exception).as_deref() == Some("X::Comp::Group") {
         let parts = placed_parts(&exception);
         if !parts.is_empty() {
             return place_parts(err, parts, source);
+        }
+        // `my foo (3)`: the parser points at the type alone.
+        if err.column().is_some() {
+            let from = err.line().map_or(0, |line| line_offset(source, line));
+            return place_declaration_type(err, &exception, source, from);
         }
     }
     if err.column().is_some() && routine.is_none() {
@@ -51,6 +63,13 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
         None => err.line().map_or(0, |line| line_offset(source, line)),
     };
     let text = |key: &str| attribute(&exception, key).map(|value| value.to_string_value());
+    if let Some((name, method)) = in_method {
+        let head = find(source, from, &method, &Ahead::Word(&["method", "submethod"]));
+        if let Some(at) = find(source, head.unwrap_or(from), &name, &Ahead::Use) {
+            place(&mut err, &exception, source, at);
+        }
+        return err;
+    }
     match class_of(&exception).as_deref() {
         Some("X::InvalidType") => {
             let Some(name) = text("typename") else {
@@ -85,8 +104,35 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             if name.starts_with("$.") {
                 return err;
             }
-            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+            // The type may be declared behind another use of the name on the
+            // line: `class A { has $!a }; class B is A { method m { $!a } }`.
+            let own_body = match (text("package-kind"), text("package-name")) {
+                (Some(kind), Some(package)) => {
+                    let declared = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(&package));
+                    find(source, from, declared.as_str(), &Ahead::Word(&[&kind]))
+                }
+                _ => None,
+            };
+            let at = own_body
+                .and_then(|body| find(source, body, &name, &Ahead::Use))
+                .or_else(|| find(source, from, &name, &Ahead::Use));
+            if let Some(at) = at {
                 place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Syntax::Variable::Initializer") => {
+            let at = text("name").and_then(|name| {
+                super::self_initializer_place::find_self_initialized(source, from, &name)
+            });
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Parameter::Default::TypeCheck") if of_variable => {
+            let variable = find(source, from, "default", &Ahead::Word(&["is"]))
+                .and_then(|end| carrier_of(&source[from..end - "default".len()], "variable"));
+            if let Some(at) = variable {
+                place(&mut err, &exception, source, from + at);
             }
         }
         Some("X::Parameter::Default::TypeCheck") => {
@@ -103,6 +149,20 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 return err;
             };
             if let Some(at) = find(source, from, &name, &Ahead::Use) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        // A computed `is default(...)`, which only its value refuses.
+        Some("X::TypeCheck::Attribute::Default") => {
+            let Some(name) = text("name") else {
+                return err;
+            };
+            let public = name.replacen('!', ".", 1);
+            let at = [public, name]
+                .iter()
+                .filter_map(|name| find(source, from, name, &Ahead::Use))
+                .min();
+            if let Some(at) = at {
                 place(&mut err, &exception, source, at);
             }
         }
@@ -266,6 +326,22 @@ pub(crate) fn infix_behind_undeclared(
         (word.to_string(), line, suggest(word))
     });
     super::undeclared_routines::undeclared_routines_report(named.chain(words).collect())
+}
+
+/// The `$^a` that `exception` refuses in a method without a signature, and the
+/// method's name. rakudo gives the error no class of its own.
+// Cost: O(m), m = length of the message.
+fn placeholder_of_method(exception: &Value) -> Option<(String, String)> {
+    if class_of(exception).as_deref() != Some("X::AdHoc") {
+        return None;
+    }
+    let text = ["message", "payload"].iter().find_map(|key| attribute(exception, key))?;
+    let text = text.to_string_value();
+    let named = text.strip_prefix("Placeholder variables (eg. ")?;
+    let (name, advice) = named.split_once(") cannot be used in a method.")?;
+    let (_, written) = advice.split_once("method ")?;
+    let (method, _) = written.split_once(" (")?;
+    Some((name.to_string(), method.to_string()))
 }
 
 /// Where the text behind the bare `name` and white space starts, for every

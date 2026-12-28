@@ -1,5 +1,6 @@
 use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
+use crate::vm::vm_match_operands::MatchRead;
 
 /// Whether `class_name` names the built-in `IO::Path` family — `IO::Path` plus
 /// its SPEC-variant subclasses. Rakudo declares `ACCEPTS` (and the file-test
@@ -155,7 +156,11 @@ pub(crate) fn positional_numeric_smart_match(left: &Value, right: &Value) -> Opt
         }
         _ => return None,
     };
-    pure_smart_match(&numeric, right)
+    // `NaN` asks whether the topic is one.
+    if Interpreter::value_is_nan(right) {
+        return Some(Interpreter::value_is_nan(&numeric));
+    }
+    Some(super::vm_match_operands::numbers_match(&numeric, right))
 }
 
 /// `IO::Path ~~ :e/:d/:f/:l/:r/:w/:x/:rw/:rwx/:s/:z` file-test result (and
@@ -196,6 +201,11 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
     {
         return pure_smart_match(left, inner);
     }
+    match super::vm_match_operands::read_match_operands(left, right) {
+        Some(MatchRead::Answer(answer)) => return Some(answer),
+        Some(MatchRead::Operands(left, right)) => return pure_smart_match(&left, &right),
+        None => {}
+    }
     // An allomorph / numeric mixin (`<5.0>` RatStr) on the LHS compares by its
     // numeric base when the matcher is numeric: `<5.0> ~~ 5` and `<5.0> ~~ <5>`
     // are True. Guard on a numeric RHS so a Str matcher keeps the allomorph's
@@ -209,7 +219,8 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
     // the RHS's numeric base (`5.0 ~~ <5>` is True). A Str LHS is excluded, so
     // `"5.0" ~~ <5>` keeps the RHS allomorph's string-matcher semantics (False).
     if let ValueView::Mixin(inner, _) = right.view()
-        && is_numericish_matcher(left)
+        && (is_numericish_matcher(left)
+            || matches!(left.view(), ValueView::Bool(_)) && is_numericish_matcher(right))
     {
         return pure_smart_match(left, &inner.as_ref().clone());
     }
@@ -306,7 +317,12 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (_, ValueView::Num(b)) if b.is_nan() && !needs_interpreter_lhs(left) => {
             Some(Interpreter::value_is_nan(left))
         }
-        (ValueView::Num(a), _) if a.is_nan() && !needs_interpreter_lhs(right) => {
+        (ValueView::Num(a), _)
+            if a.is_nan()
+            && !needs_interpreter_lhs(right)
+            // A Pair names a method to ask.
+            && !matches!(right.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) =>
+        {
             Some(Interpreter::value_is_nan(right))
         }
         // `0/0` is NaN too: cross-multiplied it would equal every number.
@@ -531,6 +547,8 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             if !matches!(
                 left.view(),
                 ValueView::Regex(_)
+                    // Its elements are the keys, once they are read.
+                    | ValueView::Seq(_)
                     | ValueView::RegexWithAdverbs { .. }
                     | ValueView::Hash(_)
                     | ValueView::Array(..)
@@ -571,7 +589,8 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                     left.view(),
                     ValueView::Instance { class_name, .. }
                         if Interpreter::is_io_path_lexical_class(class_name.as_str())
-                ) =>
+                )
+                && !super::vm_range_accepts::is_placed_by_cmp(left, right) =>
         {
             Some(Interpreter::value_in_range(left, right))
         }
@@ -719,6 +738,20 @@ fn matcher_reads_elements(matcher: &Value) -> bool {
     }
 }
 
+/// Whether `right` is a Capture and `left` a value that is not one, so that
+/// they cannot match. An object or a mixin is left to its own rules.
+// Cost: O(1).
+pub(crate) fn is_capture_matcher_refusal(left: &Value, right: &Value) -> bool {
+    matches!(right.view(), ValueView::Capture { .. })
+        && !matches!(
+            left.unwrap_varref().deref_container().descalarize().view(),
+            ValueView::Capture { .. }
+                | ValueView::Junction { .. }
+                | ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+        )
+}
+
 impl Interpreter {
     /// Perform a smart match, trying pure value matching first, falling back to
     /// the interpreter for complex cases (regex, callable, type checks, etc.).
@@ -787,6 +820,11 @@ impl Interpreter {
         // topic does not autothread (rakudo).
         if let ValueView::Bool(b) = right.view() {
             return b;
+        }
+        // `Capture.ACCEPTS` takes a Capture and nothing else: a list with the
+        // same elements is none.
+        if is_capture_matcher_refusal(left, right) {
+            return false;
         }
         // A native type object (`int`, `uint8`, `num64`, `str`) accepts only
         // itself: a value reaching here has no native container, so `when
@@ -1098,6 +1136,8 @@ impl Interpreter {
                     return self.match_answer_truth(Ok(result), err)
                         == self.match_answer_truth(Ok(val), err);
                 }
+                // `Nil` answers `Nil` to any method it does not have.
+                Err(_) if left.is_nil() => return !self.match_answer_truth(Ok(val), err),
                 Err(e) => {
                     // Non-existing method or attribute dies; the caller
                     // decides whether that propagates.

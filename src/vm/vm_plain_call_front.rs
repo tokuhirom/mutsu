@@ -342,7 +342,7 @@ impl Interpreter {
         let start = self.stack.len() - arity;
         if self.stack[start..]
             .iter()
-            .any(|v| v.is_junction_value() || v.is_any_pair_value())
+            .any(|v| v.passes_junction() || v.is_any_pair_value())
         {
             return None;
         }
@@ -366,7 +366,7 @@ impl Interpreter {
         }
         let start = self.stack.len() - arity;
         if self.stack[start..].iter().any(|v| {
-            v.is_junction_value()
+            v.passes_junction()
                 || v.is_any_pair_value()
                 || super::vm_call_helpers::bound_proxy(v).is_some()
         }) || !self.cached_light_args_admitted(code, cf, start, false)

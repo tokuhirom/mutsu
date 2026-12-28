@@ -3,6 +3,7 @@ use super::super::super::helpers::ws;
 use super::super::super::parse_result::{PError, PResult, take_while1};
 use super::super::ident;
 use crate::ast::HandleSpec;
+use crate::parser::fat_arrow::FatArrow;
 
 /// Parse a single handle spec item (colon-pair, word list, regex, wildcard, etc.)
 fn parse_single_handle_spec<'a>(input: &'a str, specs: &mut Vec<HandleSpec>) -> PResult<'a, ()> {
@@ -35,7 +36,7 @@ fn parse_single_handle_spec<'a>(input: &'a str, specs: &mut Vec<HandleSpec>) -> 
         let exposed = after_open[..end].to_string();
         let after_name = &after_open[end + 1..];
         let (after_name, _) = ws(after_name)?;
-        if let Some(after_arrow) = after_name.strip_prefix("=>") {
+        if let Some(after_arrow) = after_name.after_fat_arrow() {
             let (after_arrow, _) = ws(after_arrow)?;
             let (rest, target) = if after_arrow.starts_with('\'') || after_arrow.starts_with('"') {
                 let quote = after_arrow.as_bytes()[0] as char;
@@ -246,7 +247,7 @@ fn type_or_method_name(input: &str) -> PResult<'_, String> {
 fn names_pair(input: &str) -> bool {
     ident(input)
         .and_then(|(rest, _)| ws(rest))
-        .is_ok_and(|(rest, _)| rest.starts_with("=>"))
+        .is_ok_and(|(rest, _)| rest.starts_with_fat_arrow())
 }
 
 /// `exposed => target`: a rename when the target is written as a name or a

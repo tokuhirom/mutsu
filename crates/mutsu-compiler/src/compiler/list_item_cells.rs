@@ -39,6 +39,9 @@ const COPIES: &str = "__mutsu_item_copies";
 /// `(by, list)`: the items of `list`, or copies of them ([`COPIES`]) when the
 /// routine `by` maps an item to its key instead of comparing two.
 const SORTED_ITEMS: &str = "__mutsu_sorted_items";
+/// The start of the name of the variable a call's result is held in while an
+/// element of it is read and written.
+const CALL_RESULT: &str = "__mutsu_call_result_";
 /// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
@@ -175,6 +178,23 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 return None;
             }
             check_root(target)?;
+            // `$q = @a[0, 1].reverse`: the slice as a List of the containers.
+            if link.kept && is_slice(target.peel_parens()) {
+                let args = match args.as_slice() {
+                    [block] if matches!(method, "map" | "flatmap" | "duckmap") => {
+                        vec![container_block(block)?]
+                    }
+                    _ => args.clone(),
+                };
+                return Some(Expr::MethodCall {
+                    target: Box::new(call_helper(KEPT_SLICE, target.peel_parens().clone())),
+                    name: *name,
+                    args,
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             if let Some(held) = held_list(target) {
                 // `$x.list.map(...)`: the inner `.list` is rewritten, not its
                 // variable.
@@ -305,6 +325,13 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 ("reverse" | "sort" | "unique" | "squish" | "repeated", [list]) => {
                     vec![containers_arg(list)?]
                 }
+                ("unique" | "squish" | "repeated", [list, named @ ..])
+                    if named.iter().all(super::Compiler::is_named_arg_expr) =>
+                {
+                    let mut args = vec![containers_arg(list)?];
+                    args.extend_from_slice(named);
+                    args
+                }
                 ("sort", [by, list]) if sorts_items(std::slice::from_ref(by)) => {
                     vec![by.clone(), containers_arg(list)?]
                 }
@@ -414,6 +441,9 @@ fn held_source(
     };
     let held = below.unwrap_or_else(|| {
         let held = target.peel_parens();
+        // `(1 ?? @a[0, 1] !! 0).reverse`: a slice it answers is a list.
+        let kept = answering_kept_slices(held);
+        let held = kept.as_ref().unwrap_or(held);
         match cells_of(held, cells) {
             Expr::Call {
                 name,
@@ -540,6 +570,42 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
         _ => is_variable(held),
     };
     (hands_out_items && names_hash).then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// Whether `list` is spelled as a hash: `%h`, `%$h` or `%($h)`.
+// Cost: O(1).
+fn names_a_hash(list: &Expr) -> bool {
+    match list.peel_parens() {
+        Expr::HashVar(_)
+        | Expr::Contextualizer {
+            kind: ContextKind::Hash,
+            ..
+        } => true,
+        Expr::MethodCall {
+            name,
+            args,
+            sugar: true,
+            ..
+        } => name.as_str() == "hash" && args.is_empty(),
+        _ => false,
+    }
+}
+
+impl super::Compiler {
+    /// [`stored_containers`], and for `my @p = %h` in a unit that writes some
+    /// `.value` the Pairs that share the values' containers.
+    // Cost: that of `core_list_cells`.
+    pub(super) fn stored_source(&self, name: &str, bind: bool, value: &Expr) -> Option<Expr> {
+        self.core_list_cells(value, |list| stored_containers(name, bind, list))
+            .or_else(|| {
+                (!bind
+                    && self.unit_writes.pair_values
+                    && name.starts_with('@')
+                    && names_a_hash(value))
+                .then(|| pairs_source(value, "Array"))
+                .flatten()
+            })
+    }
 }
 
 /// The loop source `|%h` as the Pairs that share the values' containers:
@@ -762,6 +828,15 @@ pub(super) fn is_nested_slice(expr: &Expr) -> bool {
             if items.iter().any(|item| super::Compiler::for_index_is_slice(item.peel_parens()))))
 }
 
+/// [`answering_kept_slices`], also of an `expr` that is itself a slice.
+// Cost: O(n), n = AST nodes of `expr`.
+pub(super) fn keeping_slices(expr: &Expr) -> Option<Expr> {
+    if is_slice(expr) {
+        return Some(call_helper(KEPT_SLICE, expr.clone()));
+    }
+    answering_kept_slices(expr)
+}
+
 /// The slice of a call [`answering_kept_slices`] built.
 // Cost: O(1).
 pub(super) fn kept_slice(expr: &Expr) -> Option<&Expr> {
@@ -865,7 +940,68 @@ fn held_list(target: &Expr) -> Option<&Expr> {
         | Expr::ZenSlice(inner) => !matches!(inner.peel_parens(), Expr::ArrayVar(_)),
         _ => false,
     };
-    (accessor || listed || matches!(held, Expr::Var(_) | Expr::Index { .. })).then_some(held)
+    (accessor
+        || listed
+        || chooses(held)
+        || is_routine_call(held)
+        || matches!(held, Expr::Var(_) | Expr::Index { .. }))
+    .then_some(held)
+}
+
+/// Whether `expr` calls a routine whose answer may be an Array of the program,
+/// and not one of the list routines [`link_source`] knows.
+// Cost: O(1).
+fn is_routine_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::UserRoutineCall { .. } | Expr::CallOn { .. } => true,
+        Expr::Call { name, .. } => {
+            let name = name.as_str();
+            !(name.starts_with("__mutsu")
+                || matches!(
+                    name,
+                    "values"
+                        | "pairs"
+                        | "kv"
+                        | "keys"
+                        | "list"
+                        | "reverse"
+                        | "sort"
+                        | "unique"
+                        | "squish"
+                        | "repeated"
+                        | "flat"
+                        | "slip"
+                        | "map"
+                        | "grep"
+                        | "first"
+                ))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `expr` answers one of the operands or statements in it, which may be
+/// an Array: `$c ?? @a !! @b`, `@a // 0`, `(@a if $c)`, `do { @a }`.
+// Cost: O(1).
+fn chooses(expr: &Expr) -> bool {
+    match expr {
+        Expr::Ternary { .. } => true,
+        Expr::Binary { op, .. } => matches!(
+            op,
+            TokenKind::OrOr
+                | TokenKind::SlashSlash
+                | TokenKind::AndAnd
+                | TokenKind::OrWord
+                | TokenKind::AndWord
+                | TokenKind::AndThen
+        ),
+        Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::If { .. } | Stmt::Given { .. }),
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => true,
+        _ => false,
+    }
 }
 
 /// [`containers_source`] where the program only keeps the list (`$r = LIST`,
@@ -883,8 +1019,18 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
             )
     };
     while let Expr::MethodCall { target, name, .. } = link {
+        let method = name.as_str();
+        if is_slice(target.peel_parens())
+            && (lists(method)
+                || matches!(
+                    method,
+                    "cache" | "eager" | "flat" | "head" | "tail" | "skip"
+                ))
+        {
+            break;
+        }
         if let Some(held) = held_list(target) {
-            if !matches!(held, Expr::Var(_)) || !lists(name.as_str()) {
+            if !(matches!(held, Expr::Var(_)) || chooses(held)) || !lists(name.as_str()) {
                 return None;
             }
             break;
@@ -905,7 +1051,7 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
 /// `$r = @a.map({ $_ })` keeps the elements' containers where an `@` or `%`
 /// variable copies the values. A binding keeps them whatever the sigil.
 // Cost: O(n), n = AST nodes of `value`.
-pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
+fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
     // An array copies the items, but the Lists `.rotor` cut stay the same
     // Lists of the elements' containers.
     if !bind
@@ -923,6 +1069,13 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
                 reordered: false,
             },
         )
+        .or_else(|| {
+            // `@a.sort(-*)[0] += 5` holds the list in a temporary: the write
+            // goes to a copy there, too.
+            name.starts_with(CALL_RESULT)
+                .then(|| sorted_copies(value))
+                .flatten()
+        })
     } else {
         kept_source(value)
     }
@@ -1196,6 +1349,8 @@ fn keeps_containers(method: &str) -> bool {
             | "cache"
             | "pairs"
             | "kv"
+            | "deepmap"
+            | "nodemap"
     )
 }
 
@@ -1363,6 +1518,49 @@ pub(super) fn chained_items(list: &Expr) -> Option<Expr> {
     )
     .then(|| containers_source(list))
     .flatten()
+}
+
+/// An argument of `map BLOCK, LISTS` whose block writes the items: as
+/// [`chained_items`], and a slice hands out its elements.
+// Cost: O(n), n = AST nodes of `list`.
+pub(super) fn written_items(list: &Expr) -> Option<Expr> {
+    if is_slice(list.peel_parens()) {
+        return keeping_slices(list.peel_parens());
+    }
+    chained_items(list)
+}
+
+impl super::Compiler {
+    /// The `lists` of a `map`, `grep` or `first` handing out the containers of
+    /// their items if `block` writes those, and Pairs that share the values'
+    /// containers of a hash if the unit writes some `.value`. `None` when each
+    /// list does so as it is.
+    // Cost: that of `core_list_cells` for each list; O(n) more, n = AST nodes
+    // of the block.
+    pub(super) fn lists_of_written_items(&self, block: &Expr, lists: &[Expr]) -> Option<Vec<Expr>> {
+        let writes = block_writes_items(block);
+        let cells: Vec<Option<Expr>> = lists
+            .iter()
+            .map(|list| {
+                writes
+                    .then(|| self.core_list_cells(list, written_items))
+                    .flatten()
+                    .or_else(|| {
+                        // One of several hashes is an item itself.
+                        (self.unit_writes.pair_values && lists.len() == 1 && names_a_hash(list))
+                            .then(|| pairs_source(list, "map"))
+                            .flatten()
+                    })
+            })
+            .collect();
+        cells.iter().any(Option::is_some).then(|| {
+            lists
+                .iter()
+                .zip(cells)
+                .map(|(list, cells)| cells.unwrap_or_else(|| list.clone()))
+                .collect()
+        })
+    }
 }
 
 /// Whether the chain `expr` starts at an array, a hash or a list literal, so no

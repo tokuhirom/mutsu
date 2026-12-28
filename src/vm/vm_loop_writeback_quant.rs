@@ -464,6 +464,9 @@ impl Interpreter {
                         updated_value,
                     );
                 }
+            } else if kv_mode {
+                // `-> \k, *@r`: the items are keys and values in turn, whose
+                // positions are not the source's.
             } else if !rw_param_names.is_empty() {
                 // Multi-param rw: read each named param and write back to the
                 // array. Also the `arity == 1` multi-param case a trailing slurpy

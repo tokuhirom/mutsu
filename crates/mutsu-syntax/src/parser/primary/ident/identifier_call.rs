@@ -3,6 +3,7 @@ use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling
 use crate::parser::expr::{
     expression, expression_no_sequence, quoted_pair_value, should_wrap_whatevercode, term_expr,
 };
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::{
     consume_unspace, is_loop_label_name, is_raku_identifier_start, normalize_raku_identifier,
     skip_balanced_parens, ws, ws1,
@@ -670,10 +671,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // e.g., `(my => 1)`, `(sub => 1)`, `(class => 1)` are all valid pairs.
     {
         let after_ws = rest.trim_start();
-        if after_ws.starts_with("=>") && !after_ws.starts_with("==>") {
+        if after_ws.starts_with_fat_arrow() {
             let (r, _) = ws(rest)?;
-            let r2 = &r[2..];
-            let (r2, _) = ws(r2)?;
+            let (r2, _) = ws(r.after_fat_arrow().unwrap_or(r))?;
             let value_start = r2;
             let (r2, mut value) = quoted_pair_value(r2)?;
             // Wrap WhateverCode in the pair value (e.g. `foo => |*` should have
@@ -1886,7 +1886,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return parse_require_expr(input, rest);
         }
         "last" if !crate::parser::stmt::simple::is_user_declared_sub("last") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("last", rest)? {
@@ -1904,7 +1904,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "next" if !crate::parser::stmt::simple::is_user_declared_sub("next") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("next", rest)? {
@@ -1922,7 +1922,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         "redo" if !crate::parser::stmt::simple::is_user_declared_sub("redo") => {
-            if rest.trim_start().starts_with("=>") {
+            if rest.trim_start().starts_with_fat_arrow() {
                 return Ok((rest, Expr::BareWord(name)));
             }
             if let (rest, Some(call)) = loop_control_call_form("redo", rest)? {
@@ -1962,7 +1962,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `FOO(...)`, `FOO::Bar` and `FOO => ...` are not label references.
     if !rest.starts_with('(')
         && !rest.starts_with("::")
-        && !rest.trim_start().starts_with("=>")
+        && !rest.trim_start().starts_with_fat_arrow()
         && let Some(label) = crate::parser::stmt::simple::declared_loop_label_value(&name)
     {
         return Ok((
@@ -2383,8 +2383,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             "X::Comp: Unspace is not allowed in the middle of an identifier".to_string(),
         ));
     }
-    if r.starts_with("=>") && !r.starts_with("==>") && !name.contains("::") {
-        let r2 = &r[2..];
+    if let Some(r2) = r.after_fat_arrow().filter(|_| !name.contains("::")) {
         let (r2, _) = ws(r2)?;
         // Use quoted_pair_value for right-associative chaining:
         // a => b => c parses as a => (b => c)
@@ -2837,7 +2836,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !is_stmt_modifier_ahead(r)
         && !std::ptr::eq(rest, r)
     {
-        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name);
+        // An `our` routine seen declared is known by its qualified name too.
+        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::parser::stmt::simple::is_qualified_routine(&name);
         let is_user_prefix_sub = crate::parser::stmt::simple::is_user_declared_prefix_sub(&name);
         // Raku removed prefix/listop `int`; only `int(...)` should parse as the builtin.
         if name == "int" && !is_user_sub && !is_user_prefix_sub {
@@ -2901,13 +2902,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && name.contains('-');
         // A lowercase package-qualified name that is no known type, enum value
         // or value term names a routine (`Base58::decode`), whose listop
-        // argument may open with a glued prefix: `Base58::decode ~$/`.
-        let qualified_routine_prefix_arg = name.contains("::")
-            && short_name.starts_with(|c: char| c.is_ascii_lowercase())
-            && !name_is_declared_type
+        // argument may open with a glued prefix (`Base58::decode ~$/`), a
+        // statement prefix that begins a term (`Pkg::run supply { ... }`) or
+        // a pointy block.
+        let qualified_routine_prefix_arg = !name_is_declared_type
             && !name_is_enum_value
-            && !crate::parser::stmt::simple::is_user_declared_value_term(&name)
-            && starts_glued_prefix_arg(r);
+            && super::qualified_call::names_routine(&name, short_name)
+            && (starts_glued_prefix_arg(r)
+                || super::qualified_call::starts_with_term_prefix(r)
+                || super::qualified_call::starts_with_pointy_block_arg(r));
         if is_user_prefix_sub {
             // An operator's operand is positional: `s:foo` hands the Pair
             // `:foo` to `prefix:<s>`, not a named argument (Symbol).
@@ -3177,7 +3180,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // arguments do not start with a comma.
         if let Some(after) = rest_trimmed.strip_prefix(',')
             && rest_trimmed.len() < rest.len()
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
+            && (crate::parser::stmt::simple::is_user_declared_sub(&name)
+                || crate::parser::stmt::simple::is_imported_function(&name))
         {
             return Err(PError::fatal_infix_in_term_position(",", after));
         }
@@ -3371,7 +3375,8 @@ fn start_block_placeholder_error(placeholder: &str) -> PError {
     // rebuilds the error keeps the class (see
     // `placeholder_overrides_signature_error`).
     let message = format!(
-        "X::Placeholder::Block: Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."
+        "X::Placeholder::Block: {}",
+        crate::ast::stray_placeholders::signatureless_block_message(placeholder)
     );
     PError::fatal_with_exception(message, Box::new(exception))
 }

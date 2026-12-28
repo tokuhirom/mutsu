@@ -8,6 +8,8 @@ pub(in crate::runtime::begin_prologue) struct Enclosing {
     pub(super) lexicals: Vec<String>,
     pub(super) our_names: Vec<String>,
     pub(super) constants: Vec<String>,
+    /// The routines the body declares, which hide imported ones.
+    pub(super) routines: Vec<crate::symbol::Symbol>,
 }
 
 impl Enclosing {
@@ -57,6 +59,7 @@ impl Enclosing {
                 lexicals,
                 our_names,
                 constants: crate::compiler::Compiler::package_body_our_constants(body),
+                routines: crate::compiler::Compiler::import_hiding_routines(body).collect(),
             },
             body,
         ))
@@ -76,6 +79,7 @@ impl Enclosing {
             lexicals: self.lexicals.clone(),
             our_names: self.our_names.clone(),
             constants: self.constants.clone(),
+            routines: self.routines.clone(),
             decl: self.decl,
         }]
     }

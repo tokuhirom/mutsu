@@ -478,7 +478,7 @@ impl Interpreter {
                 }
                 ValueCheck::Where { arg, param } => {
                     let value = split_general::check_operand(&args[*arg]);
-                    if !self.simple_where_holds(&param_defs[*param], value) {
+                    if !self.simple_where_holds(&param_defs[*param], value)? {
                         return Ok(false);
                     }
                 }

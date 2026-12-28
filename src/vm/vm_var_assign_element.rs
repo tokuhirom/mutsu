@@ -447,9 +447,15 @@ impl Interpreter {
                 .into_iter()
                 .collect(),
         };
-        let values = match self.assignment_rhs_values(val) {
-            Ok(v) => v,
-            Err(e) => return Some(Err(e)),
+        // One element takes the value whole; a slice deals out its items.
+        let whole = !crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(idx);
+        let values = if whole {
+            vec![val.clone().into_deref()]
+        } else {
+            match self.assignment_rhs_values(val) {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }
         };
         for (value_index, element_index) in indices.iter().copied().enumerate() {
             // Past the end there is nothing at all to write: rakudo's `AT-POS`
@@ -470,15 +476,27 @@ impl Interpreter {
                 }
             }
             let ValueView::ContainerRef(cell) = slot.view() else {
-                return Some(Err(RuntimeError::assignment_ro_value(
-                    slot.deref_container(),
-                )));
+                // An Array or a Hash is a container itself, and a List hands
+                // its items to the containers it holds.
+                let held = slot.deref_container().into_descalarized();
+                if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                    match self.store_into_returned_aggregate(&held, assigned) {
+                        Ok(Some(_)) => continue,
+                        Ok(None) => {}
+                        Err(e) => return Some(Err(e)),
+                    }
+                }
+                return Some(Err(RuntimeError::assignment_ro_value(held)));
             };
             let assigned = match self.coerce_container_cell_store(&cell, assigned) {
                 Ok(assigned) => assigned,
                 Err(e) => return Some(Err(e)),
             };
-            cell.store(assigned);
+            cell.store(if whole {
+                assigned.itemize_for_element_store()
+            } else {
+                assigned
+            });
         }
         Some(Ok(()))
     }
@@ -954,9 +972,7 @@ impl Interpreter {
                 Some(ValueView::Whatever)
             )
         {
-            return Err(RuntimeError::new(
-                "Cannot assign to *, as the order of keys is non-deterministic",
-            ));
+            return Err(super::vm_plain_value_element_store::every_key_store_error());
         }
 
         // A variable still holding a DEFERRED vivification token has no
@@ -1267,7 +1283,24 @@ impl Interpreter {
                 // a method return, most visibly `.value` on a Pair carrying an
                 // element container (ADR-0036). Storing that cell would make
                 // every later write to the source rewrite this element.
-                self.stack[stack_len - 2] = old.into_deref().itemize_for_element_store();
+                let old = old.into_deref();
+                // `$seq[0] = 1, 2` with an Array in `$seq[0]` is a list
+                // assignment: `try_seq_element_cell_assign` decides.
+                let deals_out = is_positional
+                    && matches!(old.view(), ValueView::Array(_, kind) if !kind.is_itemized())
+                    && target_slot
+                        .and_then(|slot| self.locals.get(slot as usize))
+                        .or_else(|| self.env().get_sym(code.const_sym(name_idx)))
+                        .is_some_and(|held| {
+                            held.with_deref(|held| {
+                                matches!(held.descalarize().view(), ValueView::Seq(_))
+                            })
+                        });
+                self.stack[stack_len - 2] = if deals_out {
+                    old
+                } else {
+                    old.itemize_for_element_store()
+                };
             }
         }
         // A named receiver that holds a `Seq` is decided per ELEMENT by

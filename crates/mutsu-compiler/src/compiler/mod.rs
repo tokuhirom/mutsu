@@ -1088,6 +1088,7 @@ mod topic_choice;
 mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
+mod type_body_hides_imports;
 mod typed_scalar_container;
 mod undefine_target;
 mod unit_hidden_names;
@@ -1102,6 +1103,7 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
+mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
@@ -1120,6 +1122,7 @@ mod control_for;
 mod control_for_tail;
 mod control_if;
 mod control_repeat;
+mod copied_params;
 mod core_named_types;
 mod dd_call;
 mod decl_plan;
@@ -1470,6 +1473,12 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines of the type bodies around the code being compiled that hide
+    /// an import (`type_body_hides_imports.rs`).
+    type_body_import_hiders: Vec<Symbol>,
+    /// `(set, name)`: the imports that a routine around the call of an `EVAL`
+    /// or around a regex literal hides from the code compiled here.
+    hidden_imports: std::sync::Arc<Vec<(Symbol, Symbol)>>,
     /// The routines the scopes around this method body or declaration chunk
     /// declare (`own_list_routines.rs`). They only tell what a name means:
     /// calls reach them by name or through `enclosing_lexsubs`.
@@ -1763,7 +1772,7 @@ pub struct Compiler {
     /// code declares in another chunk, as spelled. This chunk must not take an
     /// outer constant of the same name for one of them
     /// (`Compiler::type_body_constant`).
-    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
+    pub type_body_constants: std::sync::Arc<HashMap<String, body_constants::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -2911,6 +2920,8 @@ impl Compiler {
             enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            type_body_import_hiders: Vec::new(),
+            hidden_imports: Default::default(),
             outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
@@ -3195,12 +3206,22 @@ impl Compiler {
 
     /// Resolve a constant type alias for compiler decisions that depend on the
     /// representation of the type. Keep an optional definedness smiley on the
-    /// resolved target; runtime checks still receive the original alias.
+    /// resolved target; runtime checks still receive the original alias. `L` of
+    /// `L[Int]` is resolved too.
+    // Cost: O(n + a), n = length of the constraint, a = length of the alias
+    // chain, at most 16.
     pub(super) fn resolve_type_alias_constraint(&self, constraint: &str) -> String {
         let (base, suffix) = [":D", ":U", ":_"]
             .iter()
             .find_map(|smiley| constraint.strip_suffix(smiley).map(|base| (base, *smiley)))
             .unwrap_or((constraint, ""));
+        if let Some((generic, _)) = base.split_once('[') {
+            let target = self.resolve_type_alias_constraint(generic);
+            return match target == generic {
+                true => constraint.to_string(),
+                false => target + &constraint[generic.len()..],
+            };
+        }
         let mut current = base.to_string();
         for _ in 0..16 {
             let Some(target) = self
@@ -3306,15 +3327,15 @@ impl Compiler {
         }
     }
 
-    /// Whether `my @name := expr` binds `@name` to the value held in a Scalar
+    /// Whether `@name := expr` or `%name := expr` binds the name to the value held in a Scalar
     /// container rather than aliasing that container: the RHS is a `$`
     /// variable or a single array element (`@a[0]`, `@a[*-1]`). The `@` name
     /// then holds the Array itself, so a later `$s = [..]` / `@a[0] = [..]`
     /// replaces the container's content without touching `@name`, and
     /// `@a[0] =:= @name` is False (rakudo). A slice (`@a[1,2]`) and an index
     /// whose arity is only known at run time keep the element-aliasing route.
-    fn array_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
-        if !name.starts_with('@') {
+    fn aggregate_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
+        if !name.starts_with(['@', '%']) {
             return false;
         }
         match expr {
@@ -4320,7 +4341,7 @@ impl Compiler {
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.outside_eval_names.clone_from(&self.outside_eval_names);
-        sub.type_body_constants = self.visible_type_body_constants();
+        sub.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
@@ -4423,6 +4444,7 @@ impl Compiler {
         sub.role_type_param_names = self.role_type_param_names.clone();
         sub.lexical_import_chain = self.lexical_import_chain.clone();
         sub.import_region_chain = self.import_region_chain.clone();
+        sub.hidden_imports = std::sync::Arc::clone(&self.hidden_imports);
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
         sub.lexical_set_scope = self.lexical_set_scope.clone();
         sub.unit_set_line = self.unit_set_line.clone();
@@ -6157,13 +6179,6 @@ impl Compiler {
         bare_items: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
-        // `rw_block` also holds for a block with a parameter that says `is rw`,
-        // which makes the others no more writable than they were.
-        let arrow_rw_block = rw_block
-            && !param_def
-                .iter()
-                .chain(params_def)
-                .any(|def| def.traits.iter().any(|t| t == "rw"));
         let mut bind_stmts = Vec::new();
         if let Some(single_param) = param
             && param_idx.is_none()
@@ -6178,7 +6193,7 @@ impl Compiler {
         if let Some(def) = param_def
             && let Some(sub_params) = &def.sub_signature
         {
-            let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            let sub_params = crate::param_destructure::rw_sub_params(sub_params, rw_block);
             // A sigilless target (`|c ($a)`) is read as the term it declares.
             let target = def.sigilless.then(|| def.storage_name().into_owned());
             destructure_binds(
@@ -6443,6 +6458,24 @@ impl Compiler {
             let term = crate::term_names::term_spelling(&actual_name).filter(|_| rw_scalar_alias);
             let stmt = if let Some(term) = term {
                 bound_term_decl(term.to_string(), value_expr)
+            } else if rw_scalar_alias
+                && params_def
+                    .get(i)
+                    .is_some_and(|d| d.traits.iter().any(|t| t == "raw"))
+            {
+                // `$x is raw` of an item with no container is a value, as
+                // `my $x := 1` is.
+                let mut decl = decl_stmt(actual_name.clone(), value_expr);
+                if let Stmt::VarDecl {
+                    bind,
+                    has_initializer,
+                    ..
+                } = &mut decl
+                {
+                    *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
+                    *has_initializer = true;
+                }
+                crate::ast::var_marks::bound_decl_group(decl)
             } else if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
@@ -6466,8 +6499,7 @@ impl Compiler {
             if let Some(sub_params) = &def.sub_signature
                 && let Some(name) = params.get(i)
             {
-                let sub_params =
-                    crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+                let sub_params = crate::param_destructure::rw_sub_params(sub_params, rw_block);
                 destructure_binds(name, &sub_params, &mut bind_stmts);
             }
         }

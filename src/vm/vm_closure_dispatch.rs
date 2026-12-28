@@ -868,7 +868,7 @@ impl Interpreter {
             }
         };
         self.arm_rw_param_rebinds(cc, &rw_bindings);
-        self.finish_call_capture(&args);
+        self.finish_closure_argument_binding(cc, &param_name_syms.params, &args);
 
         // Placeholder parameters (`{ $^x = ... }`) are readonly aliases in
         // Raku, just like ordinary non-rw scalar parameters. They use the
@@ -2140,9 +2140,16 @@ impl Interpreter {
                 // It still reaches the finalizer as a `return`: a definite
                 // return value (`sub (--> False) { if $x { return True } }`)
                 // replaces only a body that falls off its end (#20536).
+                let operand = |v: Value| {
+                    Self::native_return_operand(
+                        v,
+                        effective_return_spec.as_deref(),
+                        Self::closure_keeps_container(data, cc),
+                    )
+                };
                 let result = match explicit_return {
-                    Some(value) => Err(RuntimeError::return_signal(value)),
-                    None => Ok(ret_val),
+                    Some(value) => Err(RuntimeError::return_signal(operand(value))),
+                    None => Ok(operand(ret_val)),
                 };
                 let kept = Self::kept_by_block(cc, effective_return_spec.as_deref(), &result);
                 let finished = loan_env!(

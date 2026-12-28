@@ -95,7 +95,6 @@ fn general_for_params(input: &str) -> Option<(&str, ForParams)> {
         // `-> --> Int { }`
         return Some((r, (None, None, Vec::new(), Vec::new(), rw_block, true)));
     }
-    let any_rw = rw_block || defs.iter().any(|p| p.traits.iter().any(|t| t == "rw"));
     // A sigilless name is marked as the dedicated reader marks it.
     let names = defs
         .iter()
@@ -107,7 +106,7 @@ fn general_for_params(input: &str) -> Option<(&str, ForParams)> {
             }
         })
         .collect();
-    Some((r, (None, None, names, defs, any_rw, false)))
+    Some((r, (None, None, names, defs, rw_block, false)))
 }
 
 fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
@@ -323,7 +322,6 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
                 first
             };
             let mut params = vec![first_param];
-            let mut any_rw = rw_block || first_def.traits.iter().any(|t| t == "rw");
             // Keep the full ParamDef per multi-param so the compiler can emit an
             // arity check (required params) and default-value binds (`-> $a, $b = 7`).
             let mut params_def = vec![first_def];
@@ -352,9 +350,6 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
                 if next.name.is_empty() || next.name == FOR_UNPACK_ARRAY {
                     next.name = indexed_unpack_name(&next.name, params_def.len());
                 }
-                if next.traits.iter().any(|t| t == "rw") {
-                    any_rw = true;
-                }
                 // Prefix sigilless params with \\ so the compiler can
                 // mark them readonly.
                 if next.sigilless {
@@ -371,7 +366,7 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
                 r = r2;
             }
             let (r, _) = skip_pointy_return_type(r)?;
-            Ok((r, (None, None, params, params_def, any_rw, false)))
+            Ok((r, (None, None, params, params_def, rw_block, false)))
         } else if first_def.is_variadic() && !first_def.sigilless {
             // A lone sigil'd slurpy (`-> *@all`) still binds a *list* of the
             // iteration chunk, not the chunk element itself, so it needs the
@@ -379,8 +374,10 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
             // sigilless capture keeps the single-param shape: it binds the raw
             // element today and nothing here changes that.)
             let (r, _) = skip_pointy_return_type(r)?;
-            let any_rw = rw_block || first_def.traits.iter().any(|t| t == "rw");
-            Ok((r, (None, None, vec![first], vec![first_def], any_rw, false)))
+            Ok((
+                r,
+                (None, None, vec![first], vec![first_def], rw_block, false),
+            ))
         } else {
             let (r, _) = skip_pointy_return_type(r)?;
             Ok((
@@ -446,7 +443,6 @@ fn parse_multi_destructuring_params(input: &str, rw_block: bool) -> PResult<'_, 
     let mut r = input;
     let mut params = Vec::new();
     let mut params_def = Vec::new();
-    let mut any_rw = rw_block;
     loop {
         let (r2, _) = ws(r)?;
         if !params_def.is_empty() && ends_pointy_param_list(r2) {
@@ -456,9 +452,6 @@ fn parse_multi_destructuring_params(input: &str, rw_block: bool) -> PResult<'_, 
         let (r2, mut def) = parse_destructuring_or_plain_param(r2)?;
         if def.sub_signature.is_some() && (def.name.is_empty() || def.name == FOR_UNPACK_ARRAY) {
             def.name = indexed_unpack_name(&def.name, params_def.len());
-        }
-        if def.traits.iter().any(|t| t == "rw") {
-            any_rw = true;
         }
         params.push(if def.sigilless {
             format!("\\{}", def.name)
@@ -481,7 +474,7 @@ fn parse_multi_destructuring_params(input: &str, rw_block: bool) -> PResult<'_, 
     } else {
         r
     };
-    Ok((r, (None, None, params, params_def, any_rw, false)))
+    Ok((r, (None, None, params, params_def, rw_block, false)))
 }
 
 /// One entry of a pointy parameter list: a `[...]` / `(...)` destructuring
@@ -672,38 +665,13 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         return Ok((
             rest,
             ParamDef {
-                implicit_invocant: Default::default(),
-                does_target: Default::default(),
-                elems_exposed: Default::default(),
-                elems_slipped: Default::default(),
-                target: Default::default(),
-                spans: Default::default(),
-                trait_host: Default::default(),
-                type_capture: None,
-                type_capture_smiley: None,
-                name,
-                default: None,
-                multi_invocant: true,
-                required: false,
-                named: false,
-                named_alias: false,
-                slurpy: false,
-                double_slurpy: false,
-                onearg: false,
                 sigilless: true,
                 type_constraint,
-                literal_value: None,
-                sub_signature: None,
                 where_constraint,
                 traits,
-                optional_marker: false,
-                outer_sub_signature: None,
-                code_signature: None,
-                is_invocant: false,
-                shape_constraints: None,
                 block_param: true,
-                code: Default::default(),
                 trait_args,
+                ..ParamDef::blank(name)
             },
         ));
     }
@@ -767,38 +735,19 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     Ok((
         rest,
         ParamDef {
-            implicit_invocant: Default::default(),
-            does_target: Default::default(),
-            elems_exposed: Default::default(),
-            elems_slipped: Default::default(),
-            target: Default::default(),
-            spans: Default::default(),
-            trait_host: Default::default(),
-            type_capture: None,
-            type_capture_smiley: None,
-            name: param_name,
             default,
-            multi_invocant: true,
             required,
-            named: false,
-            named_alias: false,
             slurpy,
             double_slurpy,
             onearg,
-            sigilless: false,
             type_constraint,
-            literal_value: None,
-            sub_signature: None,
             where_constraint,
             traits,
             trait_args,
             optional_marker,
-            outer_sub_signature: None,
-            code_signature: None,
-            is_invocant: false,
             shape_constraints,
             block_param: true,
-            code: Default::default(),
+            ..ParamDef::blank(param_name)
         },
     ))
 }

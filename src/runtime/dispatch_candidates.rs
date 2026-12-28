@@ -70,7 +70,11 @@ impl Interpreter {
                 self.ambiguous_candidate_line(&sig, def.source_file.as_deref(), line)
             })
             .collect();
-        let arguments = super::method_ambiguity::ambiguous_arguments(args);
+        // A call without a positional argument shows as `f(...)`.
+        let arguments = match super::method_ambiguity::ambiguous_arguments(args) {
+            none if none.is_empty() => "...".to_string(),
+            types => types,
+        };
         super::method_ambiguity::ambiguous_call_error(&format!("{name}({arguments})"), &listed)
     }
 
@@ -1407,19 +1411,23 @@ impl crate::runtime::type_state::TypeState {
         if base == "UInt" {
             return Cow::Borrowed("Int");
         }
-        let Some(mut current) = self.registry().subsets.get(base).map(|d| d.base.clone()) else {
+        // `subset S of Int:D` refines `Int`: the smiley is part of the check, not
+        // of the type a distance is measured to.
+        let base_of = |name: &str| {
+            let registry = self.registry();
+            registry
+                .subsets
+                .get(name)
+                .map(|d| crate::type_smiley::strip_type_smiley(&d.base).to_string())
+        };
+        let Some(mut current) = base_of(base) else {
             return Cow::Borrowed(base);
         };
         for _ in 0..16 {
             if current == "UInt" {
                 return Cow::Owned("Int".to_string());
             }
-            let Some(next) = self
-                .registry()
-                .subsets
-                .get(&current)
-                .map(|d| d.base.clone())
-            else {
+            let Some(next) = base_of(&current) else {
                 break;
             };
             if next.is_empty() || next == current {

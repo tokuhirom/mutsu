@@ -319,7 +319,8 @@ pub fn refuse_c_operator(r: &str) -> Result<(), PError> {
         return Ok(());
     }
     if let Some(after) = r.strip_prefix('!')
-        && (after.is_empty() || after.starts_with(|c: char| c.is_whitespace() || c == ';'))
+        && (after.is_empty()
+            || after.starts_with(|c: char| c.is_whitespace() || ";)]}".contains(c)))
     {
         return Err(PError::comp_adhoc_at(
             "Negation metaoperator not followed by valid infix".to_string(),

@@ -44,6 +44,15 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        self.coerce_str_compare_sources(left, right, None)
+    }
+
+    pub(super) fn coerce_str_compare_sources(
+        &mut self,
+        left: Value,
+        right: Value,
+        sources: Option<[&Value; 2]>,
+    ) -> Result<(Value, Value), RuntimeError> {
         let caller_code = self.current_code;
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
@@ -55,7 +64,12 @@ impl Interpreter {
         // before the shared binary/junction evaluator keeps that evaluator
         // from pulling the sequence merely to compare two strings.
         let [left_name, right_name] = if left.is_package_value() || right.is_package_value() {
-            self.numeric_operand_var_names()
+            match sources {
+                Some(items) => {
+                    items.map(|v| super::vm_element_operand_name::list_element_name(v, v, 0))
+                }
+                None => self.numeric_operand_var_names(),
+            }
         } else {
             [None, None]
         };
@@ -362,6 +376,9 @@ impl Interpreter {
         if left.is_container_ref() || right.is_container_ref() {
             return self.cmp_value(left.into_deref(), right.into_deref());
         }
+        // Lists nested without an end, or inside themselves, are a catchable
+        // "Too deep recursion".
+        crate::guard_native_stack!(self, self.cmp_value(left, right));
         // A Range in a `$` variable is the Range.
         if matches!(left.view(), ValueView::Scalar(_))
             || matches!(right.view(), ValueView::Scalar(_))
@@ -371,7 +388,7 @@ impl Interpreter {
         if crate::vm::vm_undefined_operands::is_undefined_operand(&left)
             || crate::vm::vm_undefined_operands::is_undefined_operand(&right)
         {
-            return self.cmp_undefined(left, right);
+            return self.cmp_undefined(left, right, None);
         }
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
@@ -444,6 +461,9 @@ impl Interpreter {
         if let Some((left, right)) = crate::value::compare::as_pair_lists(&left, &right) {
             return self.cmp_value(left, right);
         }
+        if let Some((left, right)) = self.iterable_object_items(&left, &right)? {
+            return self.cmp_value(left, right);
+        }
         // An object of a list class is compared as the list it holds.
         let left = left.list_subclass_storage().unwrap_or(left);
         let right = right.list_subclass_storage().unwrap_or(right);
@@ -494,13 +514,17 @@ impl Interpreter {
             || is_neg_inf(&right)
         {
             let ord = cmp_values(&left, &right);
-            return Ok(runtime::make_order(ord));
+            return crate::value::render_guard::check_render(Ok(runtime::make_order(ord)));
         }
         // Rakudo's `infix:<cmp>(\a, \b)` falls back to `a.Stringy cmp
         // b.Stringy` once no Real/structural candidate applies, so an object
         // with its own `Str`/`Stringy` compares by that string, not its gist
         // (`S.new cmp "a"` with `method Str { "b" }` is More).
-        if self.has_user_stringifier_operand(&left) || self.has_user_stringifier_operand(&right) {
+        if self.has_user_stringifier_operand(&left)
+            || self.has_user_stringifier_operand(&right)
+            || self.is_unreal_with_number(&left)
+            || self.is_unreal_with_number(&right)
+        {
             let (left, right) = self.coerce_str_compare_operands(left, right)?;
             let ord = Self::stringify_compare_operand(&left)?
                 .cmp(&Self::stringify_compare_operand(&right)?);
@@ -524,7 +548,65 @@ impl Interpreter {
         if ord.is_eq() && is_allomorph(&left) && is_allomorph(&right) {
             ord = left.string_value_cow().cmp(&right.string_value_cow());
         }
-        Ok(runtime::make_order(ord))
+        crate::value::render_guard::check_render(Ok(runtime::make_order(ord)))
+    }
+
+    /// The two operands of `cmp` as lists, when both are `Iterable` and at
+    /// least one is an object of a class that declares its own `iterator`:
+    /// rakudo compares what the iterators give.
+    // Cost: O(1) to decline (memoized probes); else O(n), n = items of the
+    // objects' iterators.
+    fn iterable_object_items(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        if !self.is_own_iterable_object(left) && !self.is_own_iterable_object(right) {
+            return Ok(None);
+        }
+        if !self.type_matches_value("Iterable", left) || !self.type_matches_value("Iterable", right)
+        {
+            return Ok(None);
+        }
+        // One object beside itself is not read at all.
+        if crate::value::identity::values_same_object(left, right) {
+            let empty = || Value::array(Vec::new());
+            return Ok(Some((empty(), empty())));
+        }
+        let mut items = |side: &Value| -> Result<Value, RuntimeError> {
+            if self.is_own_iterable_object(side) {
+                return self.drive_user_iterator_items(side).map(Value::array);
+            }
+            if matches!(side.view(), ValueView::Hash(_)) {
+                return self.try_compiled_method_or_interpret(side.clone(), "sort", Vec::new());
+            }
+            Ok(side.clone())
+        };
+        Ok(Some((items(left)?, items(right)?)))
+    }
+
+    /// Whether `value` is an object of a user class that does `Iterable` with
+    /// an `iterator` of its own.
+    // Cost: O(1), two memoized probes.
+    fn is_own_iterable_object(&mut self, value: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        self.has_user_method(class_name.as_str(), "iterator")
+            && self.class_does_role(class_name.as_str(), "Iterable")
+    }
+
+    /// Whether `value` is an object with a `Numeric` or an `elems` of its own whose class is no
+    /// number: `cmp` asks a `Real` for its number, and no other object.
+    // Cost: one method lookup and one memoized role lookup.
+    fn is_unreal_with_number(&mut self, value: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        (self.has_user_method(class_name.as_str(), "Numeric")
+            || self.has_user_method(class_name.as_str(), "elems"))
+            && !crate::builtins::method_table::is_user_real_instance(self, value)
+            && crate::value::numeric_payload::numeric_subclass_payload(value).is_none()
     }
 
     /// `cmp` of two lists of which at least one is still lazy: both are read
@@ -587,41 +669,6 @@ impl Interpreter {
             }
         }
         Ok(None)
-    }
-
-    /// `cmp` with an undefined operand: a type object is itself, `Mu` has no
-    /// candidate, a `Range` or `Complex` reads a number through `Num`, and
-    /// anything else compares as `.Stringy`, where a type object is `""` with
-    /// a warning (#23116).
-    // Cost: as the operands' `.Stringy`.
-    fn cmp_undefined(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
-        crate::vm::vm_undefined_operands::refuse_mu_operand("cmp", &left, &right)?;
-        let same = match (left.view(), right.view()) {
-            (ValueView::Package(a), ValueView::Package(b)) => a == b,
-            (ValueView::Nil, ValueView::Nil) => true,
-            _ => false,
-        };
-        if same {
-            return Ok(runtime::make_order(std::cmp::Ordering::Equal));
-        }
-        if is_pos_inf(&left) || is_neg_inf(&left) || is_pos_inf(&right) || is_neg_inf(&right) {
-            return Ok(runtime::make_order(cmp_values(&left, &right)));
-        }
-        let wants_number =
-            |v: &Value| is_range_value(v) || matches!(v.view(), ValueView::Complex(..));
-        for (operand, other) in [(&left, &right), (&right, &left)] {
-            if wants_number(other)
-                && let ValueView::Package(name) = operand.view()
-                && let Some(err) =
-                    crate::runtime::undefined_numeric::num_coercion_refusal(name.as_str())
-            {
-                return Err(err);
-            }
-        }
-        let (left, right) = self.coerce_str_compare_operands(left, right)?;
-        let ord =
-            Self::stringify_compare_operand(&left)?.cmp(&Self::stringify_compare_operand(&right)?);
-        Ok(runtime::make_order(ord))
     }
 
     /// The refusal of a string-ordering operator (`coll`, `unicmp`) whose
@@ -1314,11 +1361,14 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 || is_range_value(left)
                 || is_range_value(right) =>
         {
+            // One value past the other list settles which one is longer, so an
+            // endless range is read no further.
+            let past = |v: &Value| get_list_elements(v).map_or(usize::MAX, |list| list.len() + 1);
             let l_vec;
             let l_elems: &[Value] = if let Some(elems) = get_list_elements(left) {
                 elems
             } else if is_range_value(left) {
-                l_vec = expand_range_to_list(left);
+                l_vec = expand_range_to_list(left, past(right));
                 &l_vec
             } else if left.is_quanthash() || left.is_hash_view_value() {
                 l_vec = runtime::value_to_list(left);
@@ -1331,7 +1381,7 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             let r_elems: &[Value] = if let Some(elems) = get_list_elements(right) {
                 elems
             } else if is_range_value(right) {
-                r_vec = expand_range_to_list(right);
+                r_vec = expand_range_to_list(right, past(left));
                 &r_vec
             } else if right.is_quanthash() || right.is_hash_view_value() {
                 r_vec = runtime::value_to_list(right);

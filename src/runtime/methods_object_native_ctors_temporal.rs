@@ -16,7 +16,7 @@ fn string_has_numeric_tz_offset(s: &str) -> bool {
 /// The Failure of `Date.new` and `DateTime.new` for a call with neither a
 /// positional argument nor a `:year` (or `:date`).
 // Cost: O(a), a = arguments.
-fn no_candidate_for_named(class: &str, args: &[Value]) -> Value {
+pub(super) fn no_candidate_for_named(class: &str, args: &[Value]) -> Value {
     let names: Vec<String> = args
         .iter()
         .filter_map(|arg| match arg.view() {

@@ -364,6 +364,7 @@ impl Interpreter {
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
             OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
+            | OpCode::BoxCopiedParam(..)
             | OpCode::ClaimTypeTraits { .. }
             | OpCode::ExistsEnvIndex(..)
             | OpCode::ExistsExpr
@@ -402,7 +403,7 @@ impl Interpreter {
             | OpCode::HyperOp { .. }
             | OpCode::IndirectCodeLookup(..)
             | OpCode::IndirectSymbolBind(..)
-            | OpCode::IndirectTypeLookup
+            | OpCode::IndirectTypeLookup { .. }
             | OpCode::IndirectTypeLookupStore
             | OpCode::InfixFunc { .. }
             | OpCode::MetaOp { .. }

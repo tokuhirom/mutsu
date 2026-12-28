@@ -2,6 +2,7 @@
 mod for_loop;
 #[path = "modifier_single.rs"]
 mod single;
+use crate::parser::fat_arrow::FatArrow;
 use for_loop::parse_for_modifier;
 use single::parse_single_modifier;
 
@@ -126,7 +127,7 @@ pub(in crate::parser) fn is_stmt_modifier_after_trailing_comma(input: &str) -> b
     };
     let after = &input[kw.len()..];
     // `kw(` glued to a paren is a sub call (`say 1, with(1)`), not a modifier.
-    !after.starts_with('(') && !after.trim_start().starts_with("=>")
+    !after.starts_with('(') && !after.trim_start().starts_with_fat_arrow()
 }
 
 /// The statement-modifier keyword at the start of `input`, if any.

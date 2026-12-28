@@ -32,7 +32,7 @@ use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
     LoopScopes, LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
-    loop_param_local_ok, while_shape, while_test,
+    loop_param_local_ok, stored_before_read, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
     SpecTopic, destructure, destructure_temp, item_of_container, lone_list_element, native_arith,
@@ -738,7 +738,10 @@ impl SpecBody {
                     .get(*slot as usize)
                     .is_some_and(|name| plain_scalar_name(name))
                     && (!declared.contains(slot) && declared.len() < MAX_SPEC_LOCALS
-                        || scopes.is_free(*slot) && !typed.contains(slot)) =>
+                        || !typed.contains(slot)
+                            && (scopes.is_free(*slot)
+                                || !loop_params.contains(slot)
+                                    && stored_before_read(body, i, *slot))) =>
                 {
                     if !declared.contains(slot) {
                         declared.push(*slot);

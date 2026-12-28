@@ -329,12 +329,7 @@ pub(super) fn assumed_signature_param_defs(
     // Build type capture mappings from assumed positional args
     let mut type_captures: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
-    // Helper to check if an assumed value is a Whatever placeholder
-    let is_placeholder = |v: &Value| {
-        matches!(v.view(), ValueView::Whatever)
-            || matches!(v.view(), ValueView::Num(f) if f.is_infinite())
-            || matches!(v.view(), ValueView::Rat(_, 0))
-    };
+    let is_placeholder = |v: &Value| matches!(v.view(), ValueView::Whatever);
     {
         let mut pos_idx = 0usize;
         for pd in &param_defs {

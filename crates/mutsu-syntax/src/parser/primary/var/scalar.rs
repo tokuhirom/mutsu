@@ -238,10 +238,10 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
                 ));
             }
         }
-        if let Ok(result) = parse_dollar_paren_block(inner) {
-            return Ok(result);
-        }
-        return crate::parser::primary::container::paren_expr(input);
+        return parse_dollar_paren_block(inner).or_else(|refused| {
+            let read = crate::parser::primary::container::paren_expr(input);
+            read.map_err(|error| if refused.is_fatal() { refused } else { error })
+        });
     }
     // Handle $@array (array in item context) and $%hash (hash in item context)
     if input.starts_with('@') || input.starts_with('%') {
@@ -612,8 +612,18 @@ pub fn statement_sequence(input: &str) -> PResult<'_, StatementSequence> {
         // The statement parser may swallow the line break after the statement,
         // so look at the text from the statement's start up to the next term.
         let (r, _) = ws(r)?;
-        let consumed = statement_start[..statement_start.len() - r.len()].trim_end();
-        let gap = &statement_start[consumed.len()..statement_start.len() - r.len()];
+        let written = &statement_start[..statement_start.len() - r.len()];
+        let consumed = crate::parser::stmt::without_trailing_pod(written.trim_end()).trim_end();
+        let gap = &written[consumed.len()..];
+        if !consumed.ends_with(';') && !r.is_empty() && !r.starts_with([';', ')', ',']) {
+            let expression = matches!(stmts.last(), Some(Stmt::Expr(_)));
+            let behind = &statement_start[consumed.len()..];
+            if let Some(error) =
+                crate::parser::broken_list::unseparated(consumed, gap, behind, expression)
+            {
+                return Err(error);
+            }
+        }
         // A single-line expression statement followed, on the next line, by a
         // plain term with no `;` between is a missing separator, as in a block
         // (rakudo: "Two terms in a row across lines").

@@ -877,7 +877,15 @@ impl Interpreter {
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {
+                let operand = |v: Value| {
+                    Self::native_return_operand(
+                        v,
+                        effective_return_spec.as_deref(),
+                        cf.returns_container(),
+                    )
+                };
                 let base_result = if let Some(v) = explicit_return {
+                    let v = operand(v);
                     let mut e = RuntimeError::new("return");
                     e.return_value = Some(v);
                     e.set_return_origin(explicit_origin);
@@ -887,7 +895,7 @@ impl Interpreter {
                     // FETCHes that one in the check and again at the caller).
                     loan_env!(
                         self,
-                        fetch_checked_proxy_return(ret_val, cf.returns_container())
+                        fetch_checked_proxy_return(operand(ret_val), cf.returns_container())
                     )
                 } else {
                     Ok(ret_val)

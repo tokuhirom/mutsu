@@ -1,8 +1,10 @@
+mod broken_list;
 pub mod comment_log;
 pub mod core_type_fold;
 mod dangling_prefix;
 pub mod decl_doc;
 mod expr;
+mod fat_arrow;
 mod fatal_worries;
 pub mod static_outer_latch;
 mod type_qualify;
@@ -564,7 +566,6 @@ pub fn restore_slang_state(
     stmt::simple::set_slang_modes(modes);
     stmt::simple::set_l10n_vocabulary(vocabulary);
 }
-pub(in crate::parser) use stmt::simple::installed_by;
 /// Re-exported crate-wide for the same twin: an imported `constant` may be a
 /// type alias, which only the runtime can tell (#11706).
 pub use stmt::simple::is_imported_value_term;
@@ -579,6 +580,7 @@ pub use stmt::simple::is_user_declared_enum_value;
 pub use stmt::simple::is_user_declared_type;
 pub use stmt::simple::module_declared_types;
 pub use stmt::simple::{DeclaredNameKind, declared_name_kind, term_keywords_shadowable};
+pub(in crate::parser) use stmt::simple::{InstalledName, exported_under, installed_by, of_package};
 
 /// Snapshot parse-time type facts that affect compiling a module's cached AST.
 /// The parser normally leaves these in its thread-local scope; precompilation
@@ -967,6 +969,7 @@ pub fn parse_fragment_unfinalized(
     let saved_source_state = primary::snapshot_source_state();
     let saved_scopes = stmt::simple::snapshot_scopes();
     let saved_package_path = stmt::simple::snapshot_package_path();
+    let saved_unit_package = stmt::simple::snapshot_unit_package();
     let saved_language_version = stmt::simple::current_language_version();
     // `parse_program` resets the unit's slang state (hooks, parser modes,
     // declarator keywords); a regex code block parsed in the middle of a unit
@@ -1029,6 +1032,7 @@ pub fn parse_fragment_unfinalized(
     primary::restore_source_state(saved_source_state);
     stmt::simple::restore_scopes(saved_scopes);
     stmt::simple::restore_package_path(saved_package_path);
+    stmt::simple::restore_unit_package(saved_unit_package);
     stmt::simple::set_current_language_version(&saved_language_version);
     stmt::simple::restore_hooks(saved_slang_hooks);
     stmt::simple::restore_slang_modes(saved_slang_modes);
@@ -1430,8 +1434,8 @@ fn dangling_assignment(text: &str) -> Option<usize> {
 // the current statement.
 fn source_ends_with_infix(before: &str) -> bool {
     const SYMBOLS: &[&str] = &[
-        "&&", "||", "^^", "//", ":=", "=>", "!!", ".=", "..", "...^", "^...", "...", "R-", "R+",
-        "R*", "=", "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
+        "&&", "||", "^^", "//", ":=", "=>", "⇒", "!!", ".=", "..", "...^", "^...", "...", "R-",
+        "R+", "R*", "=", "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
     ];
     const COMPARISONS: &[&str] = &[
         "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
@@ -1582,7 +1586,12 @@ fn place_of_missing_block(error: &PError, source: &str, at: usize) -> Option<(us
     }
     let header = source[..at].trim_end().len();
     let next = helpers::ws(&source[header..]).map_or(at, |(rest, _)| source.len() - rest.len());
-    let ends = source[next..].is_empty() || source[next..].starts_with('}');
+    // `sub f($x { }`: the block is there, inside the open signature.
+    let head = &source[..header];
+    let in_signature = head.rfind('(') > head.rfind(')');
+    let ends = source[next..].is_empty()
+        || source[next..].starts_with('}')
+        || in_signature && source[next..].starts_with('{');
     Some((if ends { next } else { header }, next))
 }
 

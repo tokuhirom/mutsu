@@ -1,7 +1,7 @@
 use Test;
 
 # Where a compile-time error about a type name points (#24339).
-plan 24;
+plan 30;
 
 # The excerpt around the position, `<HERE>` in it.
 sub place(Str $code) {
@@ -48,3 +48,10 @@ lives-ok { EVAL 'class B { has Exception $.a = X::AdHoc }' }, 'but it fits an Ex
     try EVAL 'sub f(Int $x) { }; f("a"); f("b")';
     is $!.gist.lines.head, '===SORRY!===', 'several errors: a heading without a file';
 }
+
+is place('my $x = $x'), 'my <HERE>$x = $x', 'a variable in its own initializer';
+is place('my Int $x = $x + 1'), 'my Int <HERE>$x = $x + 1', '... typed';
+is place('my $y = 3; my $x = $y + $x'), 'my $y = 3; my <HERE>$x = $y + $x', '... behind another one';
+is place('my $x = 5; { my $x = $x }'), 'my $x = 5; { my <HERE>$x = $x }', '... that hides an outer one';
+is place('sub f { my @x = 1, @x }'), 'sub f { my <HERE>@x = 1, @x }', '... an array in a sub';
+is place('say (my $x = $x)'), 'say (my <HERE>$x = $x)', '... in an expression';

@@ -129,6 +129,7 @@ impl crate::runtime::Interpreter {
             "STORE"
                 | "ASSIGN-POS"
                 | "ASSIGN-KEY"
+                | "AT-KEY"
                 | "DELETE-POS"
                 | "DELETE-KEY"
                 | "EXISTS-KEY"
@@ -214,6 +215,13 @@ impl crate::runtime::Interpreter {
                 )))
             }),
             "ASSIGN-KEY" => no_candidate(),
+            // An enum has no shape of `Any`'s, whose rows these are.
+            "AT-KEY" if positionals.len() == 1 && target.is_package_value() => {
+                Some(Ok(Value::package(crate::symbol::wk::any())))
+            }
+            "EXISTS-KEY" if positionals.len() == 1 && target.is_package_value() => {
+                Some(Ok(Value::FALSE))
+            }
             // A type object autovivifies.
             "BIND-POS" | "BIND-KEY" if matches!(target.view(), ValueView::Package(_) | ValueView::Nil) => {
                 None
@@ -231,7 +239,8 @@ impl crate::runtime::Interpreter {
                 let step =
                     match self.call_method_with_values(target.clone(), "AT-POS", vec![(*first).clone()])
                     {
-                        Ok(step) => step,
+                        // The element's container is read through.
+                        Ok(step) => step.into_deref(),
                         Err(error) => return Some(Err(error)),
                     };
                 if crate::runtime::types::is_failure_value(&step) {

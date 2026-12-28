@@ -144,7 +144,7 @@ pub(super) fn make_buf_value(bytes: &[u8]) -> Value {
 ///
 /// The merged stream's `Done` is deliberately NOT sent from a reader: the merge
 /// ends only once *both* readers have finished, so the `proc-wait` thread sends
-/// it after joining them (see [`crate::runtime::Interpreter::native_proc_async_mut`]).
+/// it after joining them (see `Interpreter::native_proc_async_mut`).
 pub(super) struct ChunkSinks {
     pub(super) stream: Option<crate::runtime::native_methods::supply_channel::SupplySender>,
     pub(super) merged: Option<crate::runtime::native_methods::supply_channel::SupplySender>,

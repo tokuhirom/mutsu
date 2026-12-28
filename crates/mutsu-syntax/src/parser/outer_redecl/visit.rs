@@ -135,6 +135,7 @@ impl VisitMut for Ctx {
         let stmt = stmt.peel_parsed_mut();
         self.check_redeclared_label(stmt);
         self.note_declared_names(stmt);
+        self.note_own_exports(stmt);
         match stmt {
             Stmt::SetLine(n, span) => {
                 self.reach_line(*n);

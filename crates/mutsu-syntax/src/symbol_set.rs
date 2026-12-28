@@ -1,4 +1,5 @@
-//! The constant names a [`sym_in!`](crate::sym_in) site compares with, and
+//! The constant name of a [`sym!`](crate::sym) site, the constant names a
+//! [`sym_in!`](crate::sym_in) site compares with, and
 //! [`FewAsks`], the counter that lets a table wait until it pays for itself.
 //!
 //! A one-line program reaches hundreds of tables and name lists once or twice.
@@ -37,6 +38,46 @@ impl FewAsks {
             self.0.store(asks + 1, Ordering::Relaxed);
         }
         asks < Self::FEW
+    }
+}
+
+/// The symbol of one constant name, interned at the first ask.
+///
+/// Not a `OnceLock`: its `get_or_init` takes a closure, so each of about a
+/// thousand [`sym!`](crate::sym) sites compiled its own copy of the whole
+/// initialization, 3% of the generated code of the `mutsu` crate. Interning
+/// the same name twice gives the same symbol, so a race here needs no lock.
+pub struct SymbolCell(AtomicU32);
+
+impl Default for SymbolCell {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SymbolCell {
+    pub const fn new() -> Self {
+        SymbolCell(AtomicU32::new(0))
+    }
+
+    /// The symbol of `name`, which is the same at every call.
+    // Cost: O(1); O(n) once to intern, n = bytes of the name.
+    #[inline]
+    pub fn get(&self, name: &'static str) -> Symbol {
+        // The id plus one, or 0 before the first ask.
+        match self.0.load(Ordering::Acquire) {
+            0 => self.intern(name),
+            id => Symbol::from_raw(id - 1),
+        }
+    }
+
+    // Cost: O(n), n = bytes of the name.
+    #[cold]
+    #[inline(never)]
+    fn intern(&self, name: &str) -> Symbol {
+        let sym = Symbol::intern(name);
+        self.0.store(sym.raw() + 1, Ordering::Release);
+        sym
     }
 }
 

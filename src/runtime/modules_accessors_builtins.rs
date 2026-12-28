@@ -93,6 +93,7 @@ mod cool_routine_forward;
 mod default_order;
 mod cool_type_object_gate;
 mod undefined_argument;
+mod undefined_receiver_argument;
 mod refused_type_object_argument;
 pub(crate) mod undefined_numeric;
 pub(crate) mod inherited_methods;

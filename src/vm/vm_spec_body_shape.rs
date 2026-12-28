@@ -66,6 +66,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Try(_)
         | SOp::SlipCallee(_)
         | SOp::AttrCodeArg { .. }
+        | SOp::ClearSource
         | SOp::Nop => (0, 0),
         SOp::AttrPush(_)
         | SOp::AttrHashAssign(_)
@@ -322,6 +323,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         },
         // A plain value needs no answer about the callee.
         OpCode::SinkPopCall(_) => SOp::Sink,
+        OpCode::ClearElementSource => SOp::ClearSource,
         OpCode::FatalizeCallResult | OpCode::ThrowIfFailure => SOp::Fatalize {
             at: u16::try_from(at).ok()?,
             any: matches!(op, OpCode::FatalizeCallResult),

@@ -210,6 +210,15 @@ pub struct TrParam {
     pub implicit_any: bool,
 }
 
+impl TrParam {
+    /// Whether a junction bound here threads the call instead. A parameter
+    /// with a written type has a check, which its binder settles.
+    // Cost: O(1).
+    pub fn threads_junction(&self) -> bool {
+        self.implicit_any && self.kind == TrKind::Obj
+    }
+}
+
 /// A boxed parameter's nominal type check.
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -368,6 +377,10 @@ pub struct TrInlineRegion {
     /// [`TrInnerCall::line`]: adopted on entry, so the callee's
     /// routine-stack entry records it as its call site (#22111).
     pub line: u32,
+    /// Where the arguments are, in signature order, when a parameter is
+    /// implicitly `Any`: a junction there threads the call, which the inlined
+    /// body cannot. Empty otherwise.
+    pub args: Vec<TrArg>,
 }
 
 /// A TRIR routine's declared return type and its precomputed check plan.

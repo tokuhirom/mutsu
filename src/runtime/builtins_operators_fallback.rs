@@ -844,7 +844,7 @@ impl Interpreter {
                 Symbol::intern(target)
             }
         };
-        if pkg == head {
+        if pkg == head || crate::qualified::is_full_name_near(name, pkg) {
             return None;
         }
         // On the bareword path a binding that is merely another type of the

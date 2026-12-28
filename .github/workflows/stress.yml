@@ -47,7 +47,7 @@ jobs:
   # The release binary for the two roast jobs, built once and shared as an
   # artifact (MUTSU_GC / MUTSU_JIT are runtime env vars, so one binary serves
   # both configurations). Two consumers make the separate job pay off here;
-  # ci.yml, with one consumer left, builds inside `test-suites` (ADR-11581).
+  # ci.yml does the same in `build-release` (ADR-23780).
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -68,7 +68,7 @@ jobs:
           save-if: false
 
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
@@ -158,12 +158,12 @@ jobs:
       # Link with mold instead of GNU ld — see the `build` job for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -260,7 +260,7 @@ jobs:
 
       - name: Crash reports (fatal signals, GC on)
         # `always()`, not `failure()` -- see the "Crash reports (fatal
-        # signals)" step in ci.yml's `test-suites` (todo/deep/procasync-stress-segv.md).
+        # signals)" step in ci.yml's `test-tap` (todo/deep/procasync-stress-segv.md).
         if: always()
         run: scripts/report-crash-reports.sh
 
@@ -333,7 +333,7 @@ jobs:
           chmod +x target/release/mutsu
           target/release/mutsu --version
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -387,7 +387,7 @@ jobs:
 
       - name: Crash reports (fatal signals, GC on)
         # `always()`, not `failure()` -- see the "Crash reports (fatal
-        # signals)" step in ci.yml's `test-suites` (todo/deep/procasync-stress-segv.md).
+        # signals)" step in ci.yml's `test-tap` (todo/deep/procasync-stress-segv.md).
         if: always()
         run: scripts/report-crash-reports.sh
 
@@ -463,12 +463,12 @@ jobs:
       # Link with mold instead of GNU ld — see the `build` job for why it comes
       # from its own release tarball rather than from apt.
       - name: Install mold
-        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        uses: rui314/setup-mold@994fdadcbca47d3bda98b229de2e82f050bd4bdf # v1
         with:
           mold-version: '2.42.0'
           make-default: false
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -522,7 +522,7 @@ jobs:
 
       - name: Crash reports (fatal signals, JIT on)
         # `always()`, not `failure()` -- see the "Crash reports (fatal
-        # signals)" step in ci.yml's `test-suites` (todo/deep/procasync-stress-segv.md).
+        # signals)" step in ci.yml's `test-tap` (todo/deep/procasync-stress-segv.md).
         if: always()
         run: scripts/report-crash-reports.sh
 
@@ -591,7 +591,7 @@ jobs:
           chmod +x target/release/mutsu
           target/release/mutsu --version
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -624,7 +624,7 @@ jobs:
 
       - name: Crash reports (fatal signals, JIT on)
         # `always()`, not `failure()` -- see the "Crash reports (fatal
-        # signals)" step in ci.yml's `test-suites` (todo/deep/procasync-stress-segv.md).
+        # signals)" step in ci.yml's `test-tap` (todo/deep/procasync-stress-segv.md).
         if: always()
         run: scripts/report-crash-reports.sh
 
@@ -687,7 +687,7 @@ jobs:
           chmod +x target/release/mutsu
           target/release/mutsu --version
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |
@@ -772,7 +772,7 @@ jobs:
           chmod +x target/release/mutsu
           target/release/mutsu --version
 
-      # A guard, not an install — see ci.yml's `test-suites` job for the reasoning,
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
       # and for why the apt mirror pin sits inside the fallback branch.
       - name: Ensure prove is available
         run: |

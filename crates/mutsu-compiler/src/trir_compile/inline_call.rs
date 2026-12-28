@@ -34,7 +34,7 @@ use std::collections::HashMap;
 
 use super::TrirCompiler;
 use super::inline_remap::{RegionShape, native_slot};
-use crate::trir_ir::{TrArg, TrCallee, TrInlineRegion, TrInnerCall, TrLink, TrOp};
+use crate::trir_ir::{TrArg, TrCallee, TrInlineRegion, TrInnerCall, TrLink, TrOp, TrParam};
 use crate::value::Value;
 
 /// The largest callee inlined, in ops (ADR-8673 D2). 32 takes JSON::Fast's
@@ -136,6 +136,10 @@ impl TrirCompiler<'_> {
                 _ => return None,
             }
         }
+        let threads = callee.params.iter().any(TrParam::threads_junction);
+        if threads && !refs.is_empty() {
+            return None;
+        }
         // A reference slot is only ever read and written through the
         // reference ops; anything else would need the index it holds.
         if callee
@@ -170,6 +174,7 @@ impl TrirCompiler<'_> {
         // proved, so these are collected first.
         let mut setup = Vec::new();
         let mut readonly = Vec::new();
+        let mut args = Vec::new();
         for (p, arg) in callee.params.iter().zip(plan).rev() {
             if let TrArg::Value(k) = arg {
                 setup.push(if k.is_native() {
@@ -203,6 +208,13 @@ impl TrirCompiler<'_> {
                     map.o(p.slot)?
                 };
                 readonly.push((slot, p.kind));
+                if threads {
+                    args.push(if p.kind.is_native() {
+                        TrArg::Native(slot, p.kind)
+                    } else {
+                        TrArg::Obj(slot)
+                    });
+                }
             }
         }
 
@@ -268,6 +280,7 @@ impl TrirCompiler<'_> {
             link: link.clone(),
             name,
             line: self.cur_line,
+            args,
         });
         self.readonly_slots.extend(readonly);
         self.ops.extend(setup);

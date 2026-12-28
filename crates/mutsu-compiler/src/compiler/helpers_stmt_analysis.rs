@@ -351,7 +351,7 @@ impl Compiler {
     /// Whether the set `id` names `name` as a family its block extends with a
     /// `multi` of its own (`BLOCK_MULTIS_MARK` / `BLOCK_OPS_MARK`).
     // Cost: O(n), n = length of the id.
-    fn set_extends_family(id: Symbol, name: Symbol) -> bool {
+    pub(super) fn set_extends_family(id: Symbol, name: Symbol) -> bool {
         use crate::lexical_import_marks::{BLOCK_MULTIS_MARK, BLOCK_OPS_MARK, id_section};
         let text = id.resolve();
         (text.contains(BLOCK_MULTIS_MARK) || text.contains(BLOCK_OPS_MARK))
@@ -970,6 +970,9 @@ impl Compiler {
                 // #19934): the block's declaration does not hide the set.
                 if Self::set_extends_family(*id, name) {
                     return true;
+                }
+                if self.hidden_imports.contains(&(*id, name)) {
+                    return false;
                 }
                 let mark = self.lexical_set_decl_mark.get(id).copied().unwrap_or(0);
                 !self

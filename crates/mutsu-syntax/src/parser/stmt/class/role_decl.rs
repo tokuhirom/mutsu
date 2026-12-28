@@ -203,38 +203,9 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
             {
                 params.push(name.clone());
                 param_defs.push(ParamDef {
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    spans: Default::default(),
-                    trait_host: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name,
                     default,
-                    multi_invocant: true,
-                    required: false,
-                    named: false,
-                    named_alias: false,
-                    slurpy: false,
-                    double_slurpy: false,
-                    onearg: false,
-                    sigilless: false,
                     type_constraint: Some(constraint.to_string()),
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
+                    ..ParamDef::blank(name)
                 });
                 continue;
             }
@@ -250,38 +221,10 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                 {
                     params.push(name.clone());
                     param_defs.push(ParamDef {
-                        implicit_invocant: Default::default(),
-                        does_target: Default::default(),
-                        elems_exposed: Default::default(),
-                        elems_slipped: Default::default(),
-                        spans: Default::default(),
-                        trait_host: Default::default(),
-                        type_capture: None,
-                        type_capture_smiley: None,
-                        name: format!("{}{}", crate::ast::TYPE_CAPTURE_PREFIX, name),
                         target: crate::ast::ParamTarget::TypeCapture,
                         default: Some(default_expr),
-                        multi_invocant: true,
-                        required: false,
-                        named: false,
-                        named_alias: false,
-                        slurpy: false,
-                        double_slurpy: false,
-                        onearg: false,
-                        sigilless: false,
                         type_constraint: Some(format!("::{}", name)),
-                        literal_value: None,
-                        sub_signature: None,
-                        where_constraint: None,
-                        traits: Vec::new(),
-                        optional_marker: false,
-                        outer_sub_signature: None,
-                        code_signature: None,
-                        is_invocant: false,
-                        shape_constraints: None,
-                        block_param: false,
-                        code: Default::default(),
-                        trait_args: Vec::new(),
+                        ..ParamDef::blank(format!("{}{}", crate::ast::TYPE_CAPTURE_PREFIX, name))
                     });
                     continue;
                 }
@@ -424,10 +367,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         .filter_map(|pd| pd.name.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX))
         .collect();
     let is_names = parent_roles.iter().filter(|(_, _, from_is)| *from_is);
-    // The `BEGIN`s of a declaration in term position keep running where they are.
-    if !as_term {
-        super::super::simple::note_type_traits(&custom_traits, is_names.map(|(name, ..)| name));
-    }
+    super::super::simple::note_type_traits(&custom_traits, is_names.map(|(name, ..)| name));
     let brace = rest;
     let (role_full_name, package_depth) = super::super::simple::role_full_name(&name);
     let role_body = super::super::simple::enter_role_body(role_full_name, package_depth);
@@ -518,7 +458,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         export_tags,
         body,
         is_rw: role_is_rw,
-        is_lexical: false,
+        is_lexical: super::super::simple::hides_used_type(&name),
         language_version: super::super::simple::current_language_version(),
         custom_traits,
         decl_id: crate::ast::next_class_decl_id(),

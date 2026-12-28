@@ -477,7 +477,7 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
     stmts: &[Stmt],
 ) -> Result<(), RuntimeError> {
     // What a loaded module brings in is unknown here.
-    check_terms_in_source_order(stmts, |_| true)?;
+    check_terms_in_source_order(stmts, |_, _| true)?;
     check_begin_time_order(stmts)?;
     let Some(found) = unexplained_calls(stmts, ScanMode::Mainline) else {
         return Ok(());
@@ -509,14 +509,15 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
 /// nothing else (the ordinary check reports the rest), and gives up exactly
 /// where that check does.
 ///
-/// `known` answers for the names that a loaded module brings in; a unit that
-/// loads none is not asked, for its own enum keys may be registered by now.
+/// `known` answers for the names that the loaded modules it is given bring in; a
+/// unit that loads none is not asked, for its own enum keys may be registered by
+/// now.
 // Cost: O(n + c), n = size of the unit's AST, c = bareword calls.
 pub(crate) fn check_terms_in_source_order(
     stmts: &[Stmt],
-    known: impl Fn(&str) -> bool,
+    known: impl Fn(&str, &[LoadedUse]) -> bool,
 ) -> Result<(), RuntimeError> {
-    match premature_term_use(stmts, |name, loads_modules| loads_modules && known(name)) {
+    match premature_term_use(stmts, |name, uses| !uses.is_empty() && known(name, uses)) {
         Some(found) => Err(found.into_error()),
         None => Ok(()),
     }
@@ -544,11 +545,11 @@ fn is_core_package(name: &str) -> bool {
     name == "X" || name == "CompUnit" || crate::ast::core_named_type::is_core_type_name(name)
 }
 
-/// `known` is told whether the unit loads modules.
+/// `known` is told which modules the unit loads.
 // Cost: O(n + c), as `check_terms_in_source_order`.
 fn premature_term_use(
     stmts: &[Stmt],
-    known: impl Fn(&str, bool) -> bool,
+    known: impl Fn(&str, &[LoadedUse]) -> bool,
 ) -> Option<PrematureTerm> {
     let scan = scan_unit_ordered(stmts, ScanMode::Mainline, true);
     if scan.bail || scan.all_terms.is_empty() || !scan.conditional_uses.is_empty() {
@@ -563,7 +564,7 @@ fn premature_term_use(
             && !Interpreter::is_builtin_enum_variant(name)
             // `say X if my \X = 5` reads the core's `X`.
             && !is_core_package(name)
-            && !known(name, !scan.loaded_uses.is_empty())
+            && !known(name, &scan.loaded_uses)
     })?;
     Some(PrematureTerm {
         name: name.clone(),
@@ -703,6 +704,7 @@ impl Interpreter {
         let term_known = |name: &str| {
             self.enum_bare_value(name).is_some()
                 || caller_has(name)
+                || self.has_type(name)
                 || self.has_our_term(name)
                 || {
                     let key = crate::term_names::term_key(name);
@@ -781,6 +783,20 @@ impl Interpreter {
         };
         found.calls.retain(|(name, _)| !explained(name));
         self.judge_found(&found, &mut Vec::new(), &[])
+    }
+
+    /// Whether `name`, which the unit declares as a term only elsewhere, comes
+    /// with one of the modules it loads: a key of an enum, a type (`unit class
+    /// C` is no export), or a type, constant or enum the module exports. It
+    /// does when a module is not loaded, whose
+    /// names nothing can tell.
+    // Cost: as `loaded_use_imports`.
+    pub(crate) fn loaded_uses_bring(&self, name: &str, uses: &[LoadedUse]) -> bool {
+        self.module.module_toplevel.enum_keys.read().contains_name(name)
+            || self.has_type(name)
+            || self
+                .loaded_use_imports(uses)
+                .is_none_or(|imports| imports.contains(name))
     }
 
     // Cost: O(n + c * r), as `check_eval_unit_routines`.

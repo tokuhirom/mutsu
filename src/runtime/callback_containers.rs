@@ -18,11 +18,17 @@ use crate::value::{SubData, Value, ValueView};
 pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
     // Only a lone parameter has its value read back after the call.
     let lone = data.param_defs.len() == 1;
+    // An `is copy` parameter is bound by a real call, which refuses a value
+    // for an `is rw` one.
+    let real_call = data
+        .param_defs
+        .iter()
+        .any(|pd| pd.traits.iter().any(|t| t == "copy"));
     data.param_defs.iter().any(|pd| {
         let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
         !pd.named
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
-            && uses_container(&data.body, &pd.name, pd.sigilless, lone)
+            && (real_call || uses_container(&data.body, &pd.name, pd.sigilless, lone))
     })
 }
 
@@ -55,6 +61,38 @@ pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bo
     data.param_defs
         .iter()
         .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+}
+
+/// Whether `func`, called on each element of a hyper (`@a>>.&{ $_++ }`), may
+/// write the element or hand its container on: it writes the topic, or its
+/// first positional parameter is `is rw`, `is raw` or a term. A block that
+/// passes its topic to a routine (`{ inc($_) }`) hands it on.
+// Cost: O(p + n), p = parameters, n = instructions of the block (AST nodes of
+// one without compiled code); that for each candidate of a multi.
+pub(crate) fn hyper_callback_takes_containers(func: &Value) -> bool {
+    let ValueView::Sub(data) = func.view() else {
+        return false;
+    };
+    if let Some(candidates) = crate::vm::vm_call_func_ops::dispatcher_candidates(&data) {
+        return candidates.iter().any(hyper_callback_takes_containers);
+    }
+    if let Some(first) = data.param_defs.iter().find(|pd| !pd.named) {
+        return first.sigilless || first.traits.iter().any(|t| t == "rw" || t == "raw");
+    }
+    match &data.compiled_code {
+        Some(code) => code.writes_topic || passes_topic(code),
+        None => crate::compiler::body_scans::writes_topic(&data.body),
+    }
+}
+
+/// Whether the block passes the variable `$_` itself to a routine.
+// Cost: O(n), n = instructions.
+fn passes_topic(code: &crate::opcode::CompiledCode) -> bool {
+    let topic = crate::symbol::wk::topic();
+    code.ops.iter().any(|op| {
+        matches!(op, crate::opcode::OpCode::WrapVarRef { name_idx, .. }
+            if code.const_sym(*name_idx) == topic)
+    })
 }
 
 /// Whether none of `args` is a container or `Iterable`: with either among

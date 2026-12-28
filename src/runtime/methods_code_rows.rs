@@ -4,9 +4,9 @@
 
 use super::*;
 use super::CodeOp;
-use super::assuming_surplus::{is_assumed_placeholder, open_assumed_places};
+use super::assuming_surplus::left_open;
 use crate::symbol::Symbol;
-use crate::value::ValueMap;
+
 use super::PrecQuery;
 
 impl Interpreter {
@@ -25,39 +25,8 @@ impl Interpreter {
         if op == CodeOp::Assuming {
             // Create a wrapper Sub that delegates to the multi-dispatch routine
             let mut sub_data = crate::value::SubData {
-                fixtures: None,
-                package: Symbol::intern(package),
-                name: assumed_name(Symbol::intern(name)),
-                params: crate::value::empty_params(),
-                param_defs: crate::value::empty_param_defs(),
-                body: std::sync::Arc::new(vec![]),
-                is_rw: false,
-                is_raw: false,
                 env: self.env().clone(),
-                assumed_positional: Vec::new(),
-                assumed_named: ValueMap::default(),
-                id: crate::value::next_instance_id(),
-                is_direct_code: false,
-                is_rebuilt: false,
-                loop_label: None,
-                empty_sig: false,
-                is_bare_block: false,
-                compiled_code: None,
-                compiled_fns: None,
-                compiled_routine: None,
-                is_decl_expr_thunk: false,
-                source_line: None,
-                source_file: None,
-                owned_captures: Vec::new(),
-                authoritative_captures: Vec::new(),
-                own_cell_captures: Vec::new(),
-                upvalues: Vec::new(),
-                captured_fatal_mode: false,
-                param_name_syms_cache: std::sync::OnceLock::new(),
-                _state_scope_guard: None,
-                captured_readonly: None,
-                routine_cell: Default::default(),
-                routine_ctx: Default::default(),
+                ..crate::value::SubData::empty(Symbol::intern(package), assumed_name(Symbol::intern(name)))
             };
             // Store the routine name so call_sub_value can dispatch
             sub_data.env.insert(
@@ -125,7 +94,8 @@ impl Interpreter {
             let mut given_positionals = 0;
             // The places an earlier `.assuming(*, ...)` left open are filled
             // first, in order.
-            let mut open_places = open_assumed_places(&next.assumed_positional).into_iter();
+            let open = left_open(&next).into_iter().enumerate();
+            let mut open_places = open.filter_map(|(place, open)| open.then_some(place));
             for arg in args {
                 let pair = if let ValueView::Pair(key, boxed) = arg.view() {
                     Some((key.clone(), boxed.clone()))
@@ -139,7 +109,7 @@ impl Interpreter {
                     incoming_named.insert(key.clone(), value.clone());
                     next.assumed_named.insert(key, value);
                 } else {
-                    given_positionals += usize::from(!is_assumed_placeholder(&arg));
+                    given_positionals += usize::from(!matches!(arg.view(), ValueView::Whatever));
                     match open_places.next() {
                         Some(place) => next.assumed_positional[place] = arg,
                         None => next.assumed_positional.push(arg),
@@ -170,6 +140,7 @@ impl Interpreter {
                     )));
                 }
             }
+            let open = left_open(&next);
             // Check positional type constraints (only for $-sigil params,
             // not @- or %-sigil where the constraint applies to elements)
             {
@@ -183,7 +154,7 @@ impl Interpreter {
                         break;
                     }
                     let assumed = &next.assumed_positional[pos_idx];
-                    if is_assumed_placeholder(assumed) || assumed.is_nil() {
+                    if open[pos_idx] || assumed.is_nil() {
                         continue;
                     }
                     // Skip type check for @-sigil and %-sigil params where the

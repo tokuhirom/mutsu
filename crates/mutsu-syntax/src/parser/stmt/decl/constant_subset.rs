@@ -7,6 +7,7 @@ use super::helpers::{
 };
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::stmt::assign::parse_feed_operand;
 use crate::symbol::Symbol;
 
@@ -18,7 +19,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         keyword("constant", input).ok_or_else(|| PError::expected("constant declaration"))?;
     let (rest, _) = ws1(rest)?;
     // `constant => 3` is a pair.
-    if rest.starts_with("=>") {
+    if rest.starts_with_fat_arrow() {
         return Err(PError::expected("a constant's name"));
     }
     // `constant ($a, $b) = ...` is a syntax error (X::Syntax::Missing)
@@ -247,6 +248,14 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         if constant == crate::ast::ConstantSigil::Term && !anonymous && holds_a_variable(&expr) {
             super::super::simple::note_run_time_term(&name);
         }
+        // Asked of the word as written, which a unit with imports keeps as an
+        // imported term (`constant T = long` behind `use NativeCall`).
+        let names_a_type =
+            crate::rakuast::written_word(expr.peel_spelled()).is_some_and(|target| {
+                crate::known_types::is_known_type_constraint(target)
+                    || crate::c_types::CType::from_type_name(target).is_some()
+                    || super::super::simple::is_user_declared_type(target)
+            });
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr {
@@ -276,11 +285,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // value term. Register it in the parser's type registry now so a
         // lowercase alias (for example `constant time = int64`) is treated as
         // a return type by the compiler's definite-return check below.
-        if let Expr::BareWord(target) = &expr
-            && (crate::known_types::is_known_type_constraint(target)
-                || crate::c_types::CType::from_type_name(target).is_some()
-                || super::super::simple::is_user_declared_type(target))
-        {
+        if names_a_type {
             super::super::simple::register_user_type(&name);
         }
         let expr = if bound {
@@ -427,6 +432,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let name_start = rest;
     let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
+    let is_my = is_my || super::super::simple::hides_used_type(&name);
     let mut spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()

@@ -137,7 +137,10 @@ pub(super) fn reads_type_objects(method: Symbol) -> bool {
             | "exp"
             | "atan2"
             | "polymod"
-    )
+            | "tree"
+            | "rotor"
+            | "subbuf-rw"
+    ) || super::undefined_receiver_argument::may_read(method)
 }
 
 /// What the built-in method `method` does with a type object as its positional
@@ -204,7 +207,7 @@ fn reading(method: Symbol, at: usize, invocant: Invocant) -> Option<Reading> {
         Some(Integer(OfInt::Native))
     } else if crate::sym_in!(method, "combinations" | "indent" | "base") {
         Some(Integer(OfInt::Operand))
-    } else if crate::sym_in!(method, "chop" | "roots") {
+    } else if crate::sym_in!(method, "chop" | "roots" | "tree" | "rotor" | "subbuf-rw") {
         Some(IntMethod)
     } else if crate::sym_in!(method, "split" | "join" | "fmt") {
         Some(Text)
@@ -284,11 +287,35 @@ impl Interpreter {
             return Ok(None);
         }
         let target = target.deref_container();
-        let target = target.descalarize();
+        let mut target = target.descalarize();
+        // The methods of `Any:U` and `Cool:U` that go to a list or a text made
+        // of the type.
+        let made;
+        if form == Form::Method
+            && target.is_package_value()
+            && builtin_type_declares(target, method.as_str())
+        {
+            if crate::sym_in!(method, "head" | "tail" | "skip" | "pick" | "roll" | "sort") {
+                made = Value::array(vec![target.clone()]);
+                target = &made;
+                if crate::sym_in!(method, "sort") {
+                    return Err(builtin_method_no_match(target, method.as_str(), args));
+                }
+            } else if crate::sym_in!(method, "split")
+                && self.type_matches_value("Cool", target)
+                && !self.type_matches_value("Str", target)
+            {
+                made = Value::str_from("");
+                target = &made;
+            }
+        }
         if matches!(
             target.view(),
             ValueView::Package(_) | ValueView::Nil | ValueView::Junction { .. }
         ) || !builtin_type_declares(target, method.as_str())
+            // The signatures of `IO::Path` are not all in the table.
+            && !(Self::is_io_path_value(target)
+                && super::undefined_receiver_argument::may_read(method))
             || self.type_matches_value("Supply", target)
         {
             return Ok(None);
@@ -312,10 +339,17 @@ impl Interpreter {
             if type_object_name(&args[at]).is_none() {
                 continue;
             }
+            let arg = args[at].deref_container().descalarize().clone();
+            if form == Form::Method
+                && let Some(value) =
+                    self.receiver_type_object_argument(target, method, args, nth, &arg)
+            {
+                read.get_or_insert_with(|| args.to_vec())[at] = value?;
+                continue;
+            }
             let Some(reading) = reading(method, nth, invocant) else {
                 continue;
             };
-            let arg = args[at].deref_container().descalarize().clone();
             if let Some(value) = self.type_object_argument(
                 target,
                 method,
@@ -471,7 +505,7 @@ impl Interpreter {
 
     /// What the coercion method `reader` of the type object `arg` answers.
     // Cost: one warning, or a method of a class of the program.
-    fn type_object_reads_as(&mut self, arg: &Value, reader: &str) -> Result<Value, RuntimeError> {
+    pub(super) fn type_object_reads_as(&mut self, arg: &Value, reader: &str) -> Result<Value, RuntimeError> {
         if !arg.is_nil() {
             return self.call_reader(arg, reader);
         }

@@ -55,11 +55,16 @@ impl Interpreter {
             if taps.is_empty() {
                 continue;
             }
+            // Every subscriber exists before the first tap runs. The taps' own
+            // come first: `take_supply_channel` would hand them the ones
+            // reserved for the `whenever`s, which then subscribed after the
+            // pump had begun and missed what it had delivered.
+            let served_taps: Vec<_> = taps
+                .into_iter()
+                .filter_map(|tap| Some((tap, take_supply_channel(sid)?)))
+                .collect();
             reserve_whenever_channels(sid, whenevers.len());
-            for tap in taps {
-                let Some(rx) = take_supply_channel(sid) else {
-                    continue;
-                };
+            for (tap, rx) in served_taps {
                 let close_flag = rx.close_flag();
                 let close_id = register_act_loop_close(close_flag.clone());
                 // Consumer-side tap callback: raku does not route its failure

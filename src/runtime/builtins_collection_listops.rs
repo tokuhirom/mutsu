@@ -573,8 +573,11 @@ impl Interpreter {
                 }
             }
             // A plain gather argument arrives as a pipe over its Seq
-            // (ADR-11678): run it, and touch the gathers it took.
-            ValueView::LazyList(list) if list.seq_stream_source().is_some() => {
+            // (ADR-11678), the rows of an `X` over one as a pipe of their own:
+            // run it, and touch the gathers it took.
+            ValueView::LazyList(list)
+                if list.seq_stream_source().is_some() || is_ending_pipe(&list) =>
+            {
                 for item in &self.force_lazy_list_vm(&list)? {
                     self.touch_flat_operand(item)?;
                 }
@@ -635,14 +638,17 @@ impl Interpreter {
 
     /// `flat(1, gather {...})`: a `Seq` of the flattened arguments that reads
     /// each gather among them as it is read itself, so one without an end is
-    /// no obstacle. `None` when no argument is a streamed gather.
+    /// no obstacle. `None` when no argument is a streamed gather or a pipe over
+    /// one (`gather { ... } X~ "a"`).
     // Cost: O(n), n = elements the other arguments flatten to.
     pub(crate) fn flat_around_streams(
         &mut self,
         args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
         let streams = |arg: &Value| match arg.view() {
-            ValueView::LazyList(list) => list.seq_stream_source().is_some(),
+            ValueView::LazyList(list) => {
+                list.seq_stream_source().is_some() || is_ending_pipe(&list)
+            }
             _ => Self::is_gather_seq(arg),
         };
         if !args.iter().any(streams) {
@@ -804,4 +810,11 @@ impl Interpreter {
         self.call_method_with_values(target, method, method_args)
             .map(Self::routine_seq)
     }
+}
+
+/// Whether `list` is a stage over other values that is not lazy: the rows of an
+/// `X` or a `Z` over a gather.
+// Cost: O(n), n = the stages of `list`.
+fn is_ending_pipe(list: &crate::value::LazyList) -> bool {
+    list.lazy_pipe.is_some() && !list.is_genuinely_lazy()
 }

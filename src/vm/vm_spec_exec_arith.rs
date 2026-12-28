@@ -8,10 +8,21 @@ use super::vm_spec_ops::DivOp;
 use super::*;
 use crate::builtins::arith::{RatOp, plain_rat_small};
 
+/// The number behind an array or hash element's own container.
+// Cost: O(1).
+#[inline]
+fn uncelled(v: &Value) -> std::borrow::Cow<'_, Value> {
+    match v.as_container_ref() {
+        Some(cell) => std::borrow::Cow::Owned(cell.load()),
+        None => std::borrow::Cow::Borrowed(v),
+    }
+}
+
 /// `a op b`, or `None` for operands the frame's op has to coerce, widen or
 /// refuse (a zero divisor's Failure belongs to the frame).
 // Cost: O(log min(|n|, |d|)) for a Rat result (its gcd); O(1) otherwise.
 pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
+    let (a, b) = (&*uncelled(a), &*uncelled(b));
     match op {
         DivOp::Div => plain_rat_small(a, b, RatOp::Div).or_else(|| {
             let (x, y) = float_pair(a, b)?;
@@ -40,23 +51,48 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
     }
 }
 
-/// `a op b` (`+ - *`) with at least one plain Rat.
+/// `a op b` (`+ - *`) with at least one plain Rat: exact with a Rat or Int,
+/// in floats with a Num.
 // Cost: O(log min(|n|, |d|)), the gcd.
 pub(super) fn rat_arith(op: u8, a: &Value, b: &Value) -> Option<Value> {
-    let op = match op {
+    let (a, b) = (&*uncelled(a), &*uncelled(b));
+    let exact = match op {
         b'+' => RatOp::Add,
         b'-' => RatOp::Sub,
         b'*' => RatOp::Mul,
         _ => return None,
     };
-    plain_rat_small(a, b, op)
+    plain_rat_small(a, b, exact).or_else(|| {
+        let (x, y) = float_pair(a, b)?;
+        Some(Value::num(match op {
+            b'+' => x + y,
+            b'-' => x - y,
+            _ => x * y,
+        }))
+    })
 }
 
-/// `a cmp b` with at least one plain Rat, the other a Rat or Int, exactly.
-/// `None` for any other operands, or a Rat with a zero denominator.
+/// `a cmp b` with at least one plain Rat: exactly against a Rat or Int, in
+/// floats against a Num. `None` for any other operands, or a Rat with a zero
+/// denominator.
 // Cost: O(1).
 pub(super) fn rat_cmp(cmp: NumCmp, a: &Value, b: &Value) -> Option<bool> {
-    let (an, ad, bn, bd) = crate::builtins::arith::plain_rat_pair(a, b)?;
+    let (a, b) = (&*uncelled(a), &*uncelled(b));
+    let Some((an, ad, bn, bd)) = crate::builtins::arith::plain_rat_pair(a, b) else {
+        // (Two Nums, or a Num and an Int, are `kv::num_cmp`'s.)
+        if a.as_rat_parts().is_none() && b.as_rat_parts().is_none() {
+            return None;
+        }
+        let (x, y) = float_pair(a, b)?;
+        return Some(match cmp {
+            NumCmp::Eq => x == y,
+            NumCmp::Ne => x != y,
+            NumCmp::Lt => x < y,
+            NumCmp::Le => x <= y,
+            NumCmp::Gt => x > y,
+            NumCmp::Ge => x >= y,
+        });
+    };
     if ad <= 0 || bd <= 0 {
         return None;
     }
@@ -71,13 +107,17 @@ pub(super) fn rat_cmp(cmp: NumCmp, a: &Value, b: &Value) -> Option<bool> {
     })
 }
 
-/// Two numbers of which at least one is a Num, as Nums.
+/// Two numbers of which at least one is a Num, as Nums. `None` for a Rat with
+/// a zero denominator.
 // Cost: O(1).
 fn float_pair(a: &Value, b: &Value) -> Option<(f64, f64)> {
-    match (a.as_num(), b.as_num()) {
-        (Some(x), Some(y)) => Some((x, y)),
-        (Some(x), None) => Some((x, b.as_int()? as f64)),
-        (None, Some(y)) => Some((a.as_int()? as f64, y)),
-        (None, None) => None,
-    }
+    let float = |v: &Value| {
+        v.as_num().or_else(|| match v.as_rat_parts() {
+            Some((n, d)) => (d > 0).then(|| crate::value::rat_to_f64(n, d)),
+            None => v.as_int().map(|i| i as f64),
+        })
+    };
+    (a.as_num().is_some() || b.as_num().is_some())
+        .then(|| Some((float(a)?, float(b)?)))
+        .flatten()
 }

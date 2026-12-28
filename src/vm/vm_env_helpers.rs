@@ -2410,6 +2410,12 @@ impl Interpreter {
                 // scoped key dropped on block exit). Nothing to reconcile.
                 continue;
             };
+            // The carrier rebound the variable (`eval_caller_rebind_cell`): the
+            // slot takes the new binding, whatever it was bound to.
+            if Self::binding_cell_of(&env_val).is_some() {
+                self.locals[i] = env_val;
+                continue;
+            }
             // A plain scalar is safe to copy from env: it carries no live `:=`
             // cell, so overwriting the slot cannot clobber shared state. This is
             // the common EVAL case (`$x = scalar`).
@@ -2694,7 +2700,7 @@ impl Interpreter {
     /// out-of-line call whose whole work is one `is_empty()` was pure call
     /// overhead (1.3% of `bench-fib`'s self time).
     #[inline]
-    pub(super) fn apply_pending_rw_writeback(&mut self, code: &CompiledCode) {
+    pub(crate) fn apply_pending_rw_writeback(&mut self, code: &CompiledCode) {
         if !self.coherence.pending_rw_writeback_sources.is_empty() {
             self.apply_pending_rw_writeback_slow(code);
         }

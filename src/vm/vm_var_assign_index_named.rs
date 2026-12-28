@@ -316,7 +316,8 @@ impl Interpreter {
             // An attribute (`has uint32 @!to; @!to[5] = 0`) has no
             // declaration in this frame: its own element-type metadata
             // names the native type whose zero fills the gap.
-            let tc = self.decl_type_constraint(decl, &var_name).or_else(|| {
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared).or_else(|| {
                 self.place_env_get_sym(place, var_sym)
                     .and_then(|container| self.types.container_type_metadata(container))
                     .map(|meta| meta.value_type)
@@ -1478,10 +1479,8 @@ impl Interpreter {
             if key >= 0 {
                 let (bound, promoted) = match bind_sources.first() {
                     Some(Some(source_name)) if !source_name.contains('\0') => {
-                        match self.env().get(source_name).map(Value::view) {
-                            Some(ValueView::ContainerRef(cell)) => {
-                                (Value::container_ref(cell.clone()), None)
-                            }
+                        match self.bind_source_container(source_name) {
+                            Some(cell) => (Value::container_ref(cell), None),
                             _ => {
                                 let cell = self.promote_bind_source_cell(source_name, val.clone());
                                 (Value::container_ref(cell), Some(source_name.clone()))
@@ -1611,10 +1610,8 @@ impl Interpreter {
             // later write to either side reaches the other.
             let (bound, promoted) = match bind_sources.first() {
                 Some(Some(source_name)) if bind_mode && !source_name.contains('\0') => {
-                    match self.env().get(source_name).map(Value::view) {
-                        Some(ValueView::ContainerRef(cell)) => {
-                            (Value::container_ref(cell.clone()), None)
-                        }
+                    match self.bind_source_container(source_name) {
+                        Some(cell) => (Value::container_ref(cell), None),
                         _ => {
                             let cell = self.promote_bind_source_cell(source_name, val.clone());
                             (Value::container_ref(cell), Some(source_name.clone()))
@@ -2727,8 +2724,8 @@ impl Interpreter {
                         } else if let Some(Some(source_name)) = bind_sources.get(i)
                             && !source_name.contains('\0')
                         {
-                            match self.env().get(source_name).map(Value::view) {
-                                Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+                            match self.bind_source_container(source_name) {
+                                Some(cell) => Some((None, cell)),
                                 _ => Some((
                                     Some(source_name.clone()),
                                     self.promote_bind_source_cell(source_name, v),
@@ -3099,8 +3096,8 @@ impl Interpreter {
                     } else if let Some(Some(source_name)) = bind_sources.first()
                         && !source_name.contains('\0')
                     {
-                        match self.env().get(source_name).map(Value::view) {
-                            Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+                        match self.bind_source_container(source_name) {
+                            Some(cell) => Some((None, cell)),
                             _ => Some((
                                 Some(source_name.clone()),
                                 self.promote_bind_source_cell(source_name, val.clone()),
@@ -3827,10 +3824,8 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(existing) = self.env().get(name)
-            && matches!(existing.view(), ValueView::ContainerRef(_))
-        {
-            return Some(existing.clone());
+        if let Some(existing) = self.bind_source_container(name) {
+            return Some(Value::container_ref(existing));
         }
         let bound = Value::container_ref(self.promote_bind_source_cell(name, val.clone()));
         self.set_env_with_main_alias(name, bound.clone());
@@ -4265,11 +4260,14 @@ impl Interpreter {
         let place = self.store_place(code, target_slot, false, &var_name);
         self.check_store_place(place, &var_name);
         let native_fill = {
-            let tc = self.decl_type_constraint(decl, &var_name);
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared);
             Self::native_fill_for_constraint(tc.as_deref())
         };
+        let row_fill = Self::native_fill_for_constraint(None);
         let inner_idx = self.stack.pop().unwrap_or(Value::NIL);
         let outer_idx = self.stack.pop().unwrap_or(Value::NIL);
+        self.refuse_every_key_store(&outer_idx, outer_positional)?;
         let inner_idx = self.itemized_as_single_subscript(inner_idx, inner_positional)?;
         let outer_idx = self.itemized_as_single_subscript(outer_idx, outer_positional)?;
         // The keys below are carried as strings; a positional subscript that is
@@ -5312,7 +5310,7 @@ impl Interpreter {
                                     Self::autoviv_resize_tracking(
                                         inner,
                                         j,
-                                        Self::missing_slot_fill(inner, &native_fill),
+                                        Self::missing_slot_fill(inner, &row_fill),
                                     )?;
                                     inner
                                         .assign_elem(j, val.clone(), *kind, row_nominal_fallback)
@@ -5665,18 +5663,17 @@ impl Interpreter {
     }
 
     /// What fills the slots a store past the end of `arr` skips: the array's
-    /// default or element type object, or the native zero of the store's own
-    /// variable.
+    /// default, element type object or native zero, else `declared`, what the
+    /// type of the store's own variable implies (`Any` for a nested row, which
+    /// that type does not describe).
     // Cost: O(|ty|), ty = the element type's name.
-    fn missing_slot_fill(arr: &crate::value::ArrayData, native_fill: &Value) -> Value {
-        let typed = arr
-            .value_type
-            .as_deref()
-            .is_some_and(|ty| !crate::runtime::native_types::is_native_array_element_type(ty));
-        if typed || arr.stored_default().is_some() {
-            arr.array_hole_value()
-        } else {
-            native_fill.clone()
+    fn missing_slot_fill(arr: &crate::value::ArrayData, declared: &Value) -> Value {
+        match arr.value_type.as_deref() {
+            Some(ty) if crate::runtime::native_types::is_native_array_element_type(ty) => {
+                arr.hole_value()
+            }
+            None if arr.stored_default().is_none() => declared.clone(),
+            _ => arr.array_hole_value(),
         }
     }
 
@@ -6208,9 +6205,11 @@ impl Interpreter {
         let place = self.store_place(code, target_slot, false, &var_name);
         self.check_store_place(place, &var_name);
         let native_fill = {
-            let tc = self.decl_type_constraint(decl, &var_name);
+            let declared = self.decl_type_constraint(decl, &var_name);
+            let tc = self.declared_element_type(&var_name, declared);
             Self::native_fill_for_constraint(tc.as_deref())
         };
+        let row_fill = Self::native_fill_for_constraint(None);
         let depth = depth as usize;
 
         // Pop indices from stack: innermost first (top of stack)
@@ -6219,6 +6218,10 @@ impl Interpreter {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let positional = flags_for_token.get(level).copied().unwrap_or(true);
             indices_val.push(self.itemized_as_single_subscript(index, positional)?);
+        }
+        if let Some(leaf) = indices_val.last() {
+            let positional = flags_for_token.get(depth - 1).copied().unwrap_or(true);
+            self.refuse_every_key_store(leaf, positional)?;
         }
         if indices_val.iter().any(Self::index_runs_str) {
             let root = self
@@ -6486,10 +6489,8 @@ impl Interpreter {
             bind_source.filter(|s| !s.contains("\x00idx\x00") && !s.starts_with(['@', '%']));
         let mut bind_cell: Option<crate::gc::Gc<crate::value::ContainerCell>> =
             bind_source.as_ref().map(|name| {
-                if let Some(source) = self.env().get(name)
-                    && let ValueView::ContainerRef(cell) = source.view()
-                {
-                    return cell.clone();
+                if let Some(cell) = self.bind_source_container(name) {
+                    return cell;
                 }
                 self.promote_bind_source_cell(name, val.clone())
             });
@@ -6786,7 +6787,7 @@ impl Interpreter {
                             let _structure = self.chained_root_guard(place, &var_name);
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, &native_fill))?;
+                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, if level == 0 { &native_fill } else { &row_fill }))?;
                                 // A defined non-container value in the slot is
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
@@ -7106,7 +7107,10 @@ hash.insert(
                                 Self::autoviv_resize_tracking(
                                     arr,
                                     i,
-                                    Self::missing_slot_fill(arr, &native_fill),
+                                    Self::missing_slot_fill(
+                                        arr,
+                                        if level == 0 { &native_fill } else { &row_fill },
+                                    ),
                                 )?;
                                 if is_bind_value {
                                     // A bind is not a store: a bound `Nil`
@@ -7194,7 +7198,7 @@ hash.insert(
                         if is_positional {
                             let mut arr = Vec::new();
                             if let Ok(i) = key.parse::<usize>() {
-                                Self::autoviv_resize(&mut arr, i + 1, native_fill.clone())?;
+                                Self::autoviv_resize(&mut arr, i + 1, row_fill.clone())?;
                                 arr[i] = leaf_val.clone();
                             }
                             *cur = Value::real_array(arr);
@@ -7311,6 +7315,25 @@ hash.insert(
             && crate::runtime::buf_elements::is_buffer_with_elements(target.descalarize())
         {
             return Err(RuntimeError::bind_lhs());
+        }
+        // `@a.squish[1] = 7`: a Seq that is pulled one element at a time is
+        // pulled up to the element that is written.
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && Self::is_gather_seq(&target)
+            && let Some(position) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
+        {
+            let at = Value::int(position as i64);
+            self.pull_pos_method_gather_prefix(&target, "AT-POS", &[at])?;
+            let element = target
+                .as_list_items()
+                .and_then(|items| items.get(position).cloned())
+                .unwrap_or(Value::NIL);
+            let stored = self
+                .assign_lvalue_container(&element, Self::itemize_value(raw_val))
+                .unwrap_or_else(|| Err(RuntimeError::assignment_ro_value(element)))?;
+            self.stack.push(stored);
+            return Ok(());
         }
         if is_positional
             && !Self::is_bind_index_value(&raw_val)
@@ -7596,8 +7619,8 @@ hash.insert(
         } else if let Some(source_name) = &bind_source
             && !source_name.contains('\0')
         {
-            match self.env().get(source_name).map(Value::view) {
-                Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+            match self.bind_source_container(source_name) {
+                Some(cell) => Some((None, cell)),
                 _ => Some((
                     Some(source_name.clone()),
                     self.promote_bind_source_cell(source_name, val.clone()),

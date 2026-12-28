@@ -497,6 +497,27 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
     }
 }
 
+/// The first `enum` of a unit whose body has to run to tell its keys
+/// (`enum E (<a b>.reverse)`): any bareword after it may be one of them, but
+/// none in the body itself is.
+#[derive(Default)]
+struct ComputedEnum<'ast> {
+    body: Option<&'ast Expr>,
+}
+
+impl<'ast> Visit<'ast> for ComputedEnum<'ast> {
+    // Cost: O(v) at an enum, v = its variants.
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::EnumDecl { variants, .. } = stmt
+            && self.body.is_none()
+            && !crate::parser::enum_value_names_are_complete(variants)
+        {
+            self.body = variants.iter().find_map(|(_, body)| body.as_ref());
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
 impl Interpreter {
     /// Every undeclared bareword term (`collect_all`), else only the first:
     /// a bareword of `stmts` that names nothing in `declared` or in the
@@ -738,7 +759,21 @@ impl Interpreter {
         // runs in (ADR-8751): the snippet's bare words read them.
         declared.extend(self.active_lexical_import_hook_terms());
         declared.extend(self.module.eval_unit_hook_terms(stmts));
-        let undeclared = self.undeclared_names(stmts, &declared, false, true);
+        let mut computed = ComputedEnum::default();
+        walk_stmts(&mut computed, stmts);
+        let mut undeclared = match computed.body {
+            Some(body) => {
+                self.undeclared_names(&[Stmt::Expr(body.clone())], &declared, false, true)
+            }
+            None => self.undeclared_names(stmts, &declared, false, true),
+        };
+        // The types the code of the call declares: a caller's own one of the
+        // same name may be bound while it runs.
+        let scopes = self.eval_scope_names();
+        undeclared.retain(|(name, _)| {
+            let mut packages = scopes.iter().flat_map(|scope| &scope.packages);
+            !packages.any(|package| package.name == *name)
+        });
         // A bareword term is a routine call to rakudo, so it is reported in one
         // "Undeclared routine(s):" list with the snippet's undeclared calls,
         // sorted by name (#20060).

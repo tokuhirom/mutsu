@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::fat_arrow::FatArrow;
 
 /// Does `rest` -- the input immediately after a parenthesized-assignment's
 /// closing `)` -- start with something an ENCLOSING layer is responsible for
@@ -33,7 +34,7 @@ pub(in crate::parser) fn paren_assign_rhs_is_complete(rest: &str) -> bool {
     if rest.starts_with(",,") {
         return false;
     }
-    if rest.starts_with(',') || rest.starts_with("=>") {
+    if rest.starts_with(',') || rest.starts_with_fat_arrow() {
         return true;
     }
     // Loose word-logicals and statement modifiers are looser than assignment

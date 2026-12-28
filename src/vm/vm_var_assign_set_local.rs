@@ -343,7 +343,7 @@ impl Interpreter {
 
     /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
     /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
-    /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
+    /// `LEAN` (see `Self::exec_set_local_scalar_lean`).
     // Cost: O(1).
     #[inline(always)]
     fn metadata_clear_except_type_impl<const LEAN: bool>(
@@ -918,6 +918,9 @@ impl Interpreter {
             && !self.rebind_context().get()
             && let Some(()) = self.maybe_tied_store_reassign(code, idx as usize)?
         {
+            // The store is made: its marks must not reach the next one
+            // (`b = 5,6; my $r = b` kept `$r` bare, #25249).
+            let _ = self.mark_ctx.consume_for_store();
             return Ok(());
         }
         // Declaration-site boxing: a scalar local that some nested code needs

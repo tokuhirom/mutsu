@@ -4715,6 +4715,7 @@ pub(super) fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
         ValueView::Num(f) => f,
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => crate::value::rat_to_f64(n, d),
         ValueView::Enum { .. } => val.range_endpoint().to_f64(),
+        ValueView::Bool(flag) => f64::from(u8::from(flag)),
         _ => 0.0,
     }
 }

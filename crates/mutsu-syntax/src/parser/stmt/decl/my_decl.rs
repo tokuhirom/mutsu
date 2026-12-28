@@ -18,6 +18,7 @@ use super::refused_variable::{
 use super::unreadable::unreadable_declaration;
 use super::{parse_char, proto_decl_scoped};
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 
 use super::super::sub::parse_type_constraint_expr;
 use super::super::sub_param::{check_invalid_type_smiley, parse_of_type_constraint_chain};
@@ -61,6 +62,11 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
         return Err(PError::expected(
             "statement (postfix operator on declarator requires expression context)",
         ));
+    }
+    // `my method m() { ... }(5)` calls the method on the spot: the declaration
+    // is a term too, and the brackets are its postfix.
+    if rest.starts_with('(') && matches!(&stmt, Stmt::MethodDecl { .. }) {
+        return Err(PError::expected("statement end after a method declaration"));
     }
     // A declaration with no initializer is a term, so an infix after it
     // applies to the declared variable: `my $*dyn //* 42` (Operator::DynvarOr),
@@ -199,7 +205,7 @@ fn my_decl_hoisting<'a>(
     // that the caller can fall back to treating it as a bareword.
     {
         let after_ws = rest.trim_start();
-        if after_ws.starts_with("=>") && !after_ws.starts_with("==>") {
+        if after_ws.starts_with_fat_arrow() && !after_ws.starts_with("==>") {
             return Err(PError::expected("my/our/state declaration"));
         }
     }

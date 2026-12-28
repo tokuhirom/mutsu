@@ -278,7 +278,8 @@ impl Interpreter {
             && registration_identity(existing) == registration_identity(new_def);
         let refines_aliases = same_decl
             && !multi
-            && (existing
+            && (existing.routine_cell().is_stand_in()
+                || existing
                 .return_type
                 .as_deref()
                 .is_some_and(|rt| self.declared_type_alias_target(rt).is_some())
@@ -292,7 +293,7 @@ impl Interpreter {
     /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
     // otherwise.
-    fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
+    pub(crate) fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
         let Some(current) = self.types.routines().functions.get(&fq_sym).cloned() else {
             return;
         };
@@ -1226,6 +1227,7 @@ impl Interpreter {
                 .get(&fq_sym)
                 .is_some_and(|(fp, installed)| {
                     *fp == site_fp
+                        && !installed.routine_cell().is_stand_in()
                         && self
                             .types.routines()
                             .functions
@@ -1240,7 +1242,19 @@ impl Interpreter {
                 self.note_declared_callable_id(&self.current_package(), name, pass);
                 // The routine the scope's entry installed may be wrapped or
                 // handed out by now: it stays the one.
-                if !pass.entered {
+                // One that stands for a declaration still to run stays until
+                // that runs in its place.
+                let ahead = self
+                    .types.routines()
+                    .functions
+                    .get(&fq_sym)
+                    .is_some_and(|current| current.routine_cell().is_ahead());
+                let stays = if ahead {
+                    pass.hoisted || crate::runtime::compile_time_begin::is_program_parse()
+                } else {
+                    pass.entered
+                };
+                if !stays {
                     self.reclone_wrapped_registration(fq_sym);
                 }
                 return Ok(SubRegisterOutcome::Unchanged);
@@ -1396,72 +1410,10 @@ impl Interpreter {
                 crate::method_signature_shared::auto_signature_uses(body);
             let mut defs = Vec::new();
             if use_positional {
-                defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name: "@_".to_string(),
-                    default: None,
-                    multi_invocant: true,
-                    required: false,
-                    named: false,
-                    named_alias: false,
-                    slurpy: true,
-                    double_slurpy: false,
-                    onearg: false,
-                    sigilless: false,
-                    type_constraint: None,
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
-                });
+                defs.push(ParamDef::slurpy("@_"));
             }
             if use_named {
-                defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name: "%_".to_string(),
-                    default: None,
-                    multi_invocant: true,
-                    required: false,
-                    named: false,
-                    named_alias: false,
-                    slurpy: true,
-                    double_slurpy: false,
-                    onearg: false,
-                    sigilless: false,
-                    type_constraint: None,
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
-                });
+                defs.push(ParamDef::slurpy("%_"));
             }
             // If neither @_ nor %_ is used, this is a true empty signature
             let is_empty = defs.is_empty();
@@ -2100,12 +2052,18 @@ impl Interpreter {
                 def.set_routine_cell(self.dispatch.fresh_clone_cell(altered.routine_cell()));
             }
             // The same declaration, registered at its scope's entry, is the
-            // same routine: what was done to it since then stays on it.
-            if pass.entered
-                && let Some(entered) = self.types.routines().functions.get(&fq_sym)
-                && self.hoisted_twin_of(entered, &def, multi, restarting_unit).0
+            // same routine: what was done to it since then stays on it. One
+            // that stood for the declaration until now hands on its wraps.
+            if let Some(twin) = self.types.routines().functions.get(&fq_sym)
+                && (pass.entered || twin.routine_cell().is_ahead())
+                && self.hoisted_twin_of(twin, &def, multi, restarting_unit).0
             {
-                def.set_routine_cell(entered.routine_cell().clone());
+                let cell = twin.routine_cell();
+                let replaced = cell.is_ahead() && !pass.hoisted;
+                def.set_routine_cell(match replaced {
+                    true => self.dispatch.fresh_clone_cell(cell),
+                    false => cell.clone(),
+                });
             }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
@@ -2593,6 +2551,13 @@ impl Interpreter {
             // so an explicit `&name` follows the local declaration too.
             self.env.remove(&format!("&{name}"));
             self.env.remove(&format!("&{package}::{name}"));
+        }
+        if !multi && crate::runtime::compile_time_begin::is_program_parse() {
+            self.types.note_routine_ahead(
+                self.current_package_sym(),
+                Symbol::intern(name),
+                false,
+            );
         }
         Ok(SubRegisterOutcome::Installed {
             multi_keys: installed_multi_keys,
@@ -3500,6 +3465,20 @@ impl crate::runtime::dispatch_state::DispatchState {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Note that the routine `name` of `package` is installed before its
+    /// declaration runs: the clone that makes takes over the wraps put on it.
+    /// `stand_in`: the declaration's own routine replaces it, too.
+    // Cost: O(1), one table probe.
+    pub(super) fn note_routine_ahead(&self, package: Symbol, name: Symbol, stand_in: bool) {
+        let own = crate::qualified::qualified(package, name);
+        if let Some(def) = self.routines().functions.get(&own) {
+            match stand_in {
+                true => def.routine_cell().note_stand_in(),
+                false => def.routine_cell().note_ahead(),
+            }
+        }
+    }
+
     /// Put back the subsets [`crate::runtime::Interpreter::hide_dynamic_callers_local_subs`] took out,
     /// unless the `EVAL` unit declared one of the same name meanwhile.
     // Cost: O(h), h = hidden subsets.

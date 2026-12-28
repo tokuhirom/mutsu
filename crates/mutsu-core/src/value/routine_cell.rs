@@ -97,6 +97,13 @@ struct Inner {
     /// its own, so a later `.wrap` of either clone leaves the other alone
     /// (ADR-20889 W1, #20889). Never set on a fork.
     handed_out: AtomicBool,
+    /// The routine stands for a declaration that has not run yet: every clone
+    /// a run of it makes takes over the wraps put on this one. Never set on a
+    /// fork.
+    ahead: AtomicBool,
+    /// It was compiled outside the class body that declares it, so the
+    /// declaration replaces it. Never set on a fork.
+    stand_in: AtomicBool,
     /// The code object a by-name call of this routine dispatches through
     /// while its chain is a bound `$!do` body alone (`wrapped_sub_for_call`):
     /// that body never defers to the declared one, so the object built for
@@ -571,12 +578,39 @@ impl RoutineCell {
         }
     }
 
+    /// Record that the routine is installed before its declaration runs.
+    // Cost: O(1).
+    pub fn note_ahead(&self) {
+        self.inner().ahead.store(true, Ordering::Relaxed);
+    }
+
+    /// Record that the routine is [`Self::note_ahead`] and only stands in for
+    /// the one its class body registers.
+    // Cost: O(1).
+    pub fn note_stand_in(&self) {
+        self.note_ahead();
+        self.inner().stand_in.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::note_stand_in`] was called for this very cell.
+    // Cost: O(1).
+    pub fn is_stand_in(&self) -> bool {
+        self.peek().stand_in.load(Ordering::Relaxed)
+    }
+
+    /// Whether [`Self::note_ahead`] was called for this very cell.
+    // Cost: O(1).
+    pub fn is_ahead(&self) -> bool {
+        self.peek().ahead.load(Ordering::Relaxed)
+    }
+
     /// Whether the next execution of the routine's declaration makes a clone
-    /// with a cell of its own: a run-time wrap sits on this one, or a value
-    /// of it was handed out that a later wrap could reach (#20889).
+    /// with a cell of its own: a run-time wrap sits on this one, a value of
+    /// it was handed out that a later wrap could reach (#20889), or no
+    /// execution has made one yet ([`Self::note_ahead`]).
     // Cost: O(1).
     pub fn clone_needs_own_cell(&self) -> bool {
-        self.has_wrappers() || self.peek().handed_out.load(Ordering::Relaxed)
+        self.has_wrappers() || self.peek().handed_out.load(Ordering::Relaxed) || self.is_ahead()
     }
 
     /// An owned copy of the routine's wrap chain (innermost first), `None`

@@ -55,6 +55,7 @@ mod outer_vars;
 mod pragma_preseed;
 mod precomp_pragma;
 mod prologue_effects;
+mod qualified_routines;
 mod registry;
 mod slang_hooks;
 mod slang_lang;
@@ -78,6 +79,7 @@ use begin_var_traits::innermost_role_body;
 pub(in crate::parser) use begin_var_traits::{enter_role_body, run_var_traits};
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub use outer_vars::visible_scope_vars;
+pub(in crate::parser) use qualified_routines::{is_qualified_routine, note_our_routine};
 
 // `pub` re-exports.
 pub use lib_paths::{
@@ -148,7 +150,9 @@ pub use module_exports::exported_types::{
 pub use module_exports::exported_vars::{
     ExportedVar, exports_unlisted_vars, scanned_exported_vars, scanned_exported_vars_complete,
 };
-pub(in crate::parser) use module_exports::installed_names::installed_by;
+pub(in crate::parser) use module_exports::installed_names::{
+    InstalledName, exported_under, installed_by, of_package,
+};
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};
 pub(in crate::parser) use module_exports::{
@@ -171,9 +175,10 @@ pub(in crate::parser) use pragma_preseed::{
     set_fatal_pragma, set_nqp_pragma, set_perl5_isms, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
-    enter_unnamed_package_body, in_package_body, in_unit_module_body, in_unnamed_package_body,
-    note_anonymous_package, note_package_declared, note_unit_declared, note_unit_package,
-    note_unit_role, package_declared, statement_package, take_package_body_next,
+    enter_unnamed_package_body, hides_used_type, in_package_body, in_unit_module_body,
+    in_unnamed_package_body, note_anonymous_package, note_package_declared, note_unit_declared,
+    note_unit_package, note_unit_role, package_declared, restore_unit_package,
+    snapshot_unit_package, statement_package, take_package_body_next, unit_uses_type,
 };
 pub use pragma_preseed::{
     has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
@@ -245,6 +250,9 @@ enum TermBinding {
 #[derive(Clone, Default)]
 pub(in crate::parser) struct LexicalScope {
     user_subs: HashSet<String>,
+    /// The `our` routines known by their package-qualified name
+    /// (`qualified_routines.rs`); only the outermost scope holds any.
+    qualified_routines: HashSet<String>,
     /// The statement-level variable declarations of this scope, by sigiled
     /// name, with the start offset of the statement (`outer_vars`).
     declared_vars: HashMap<String, u32>,
@@ -305,6 +313,8 @@ pub(in crate::parser) struct LexicalScope {
     /// User-declared class/role/grammar/enum names. Used to disambiguate
     /// identifiers like `S` from the `S///` substitution operator.
     user_types: HashSet<String>,
+    /// The type names a `use` in this scope imports.
+    used_types: HashSet<String>,
     /// The type names an `EVAL`'s calling unit declares, shared rather than
     /// copied into `user_types` (ADR-22586 D2). Only the unit's root scope
     /// holds them; read them through [`Self::has_user_type`] /

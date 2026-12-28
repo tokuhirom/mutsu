@@ -227,6 +227,15 @@ fn reverse(
         _ => None,
     };
     let Some((from, to, excl_start, excl_end)) = string_ends else {
+        if let Some((from, to)) = crate::value::flat::range_number_ends(target)
+            && from == f64::NEG_INFINITY
+            && to.is_finite()
+        {
+            // Walks down from its end, on demand.
+            let first = descent_start(target)?;
+            let bottom = Value::num(f64::NEG_INFINITY);
+            return Some(interp.eval_sequence_values(first, bottom, false));
+        }
         return super::list::reverse(target, args);
     };
     let mut steps =
@@ -285,6 +294,20 @@ pub(crate) fn rand(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
     let above = |from: f64| f64::from_bits(from.to_bits().saturating_add(1));
     let below = |to: f64| f64::from_bits(to.to_bits().saturating_sub(1));
     let sample = |from: f64, to: f64| from + builtin_rand() * (to - from);
+    let endless = |from: f64, to: f64| {
+        if from.is_nan() || to.is_nan() {
+            Some("Impossible to get a random from a range with a NaN endpoint")
+        } else if from < to && (from.is_infinite() || to.is_infinite()) {
+            Some("Impossible to get a random number from an infinite range")
+        } else {
+            None
+        }
+    };
+    if let Some(message) =
+        crate::value::flat::range_number_ends(target).and_then(|(from, to)| endless(from, to))
+    {
+        return Some(Ok(rand_failure(message)));
+    }
     let (from, to, excl_start, excl_end) = match target.view() {
         ValueView::Range(start, end) => (start, end, false, false),
         ValueView::RangeExcl(start, end) => (start, end, false, true),
@@ -303,7 +326,9 @@ pub(crate) fn rand(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
                     .flatten()
             };
             let (Some(mut from), Some(mut to)) = (real(start), real(end)) else {
-                return Some(Ok(non_numeric_failure()));
+                return Some(Ok(rand_failure(
+                    "Can only get a random value on Real values, did you mean .pick?",
+                )));
             };
             if from >= to {
                 return Some(Ok(invalid_endpoints_failure(start, end)));
@@ -364,18 +389,33 @@ fn invalid_endpoints_failure(min: &Value, max: &Value) -> Value {
     crate::value::failure_class::new_failure(failure_attrs)
 }
 
-/// The failure `Range.rand` answers for a non-numeric end.
+/// The failure `Range.rand` answers for a range it cannot choose from: a
+/// non-numeric end, or none at all.
 // Cost: O(1).
-fn non_numeric_failure() -> Value {
+fn rand_failure(message: &str) -> Value {
     let mut ex_attrs = std::collections::HashMap::new();
-    ex_attrs.insert(
-        "message".to_string(),
-        Value::str("Can only get a random value on Real values, did you mean .pick?".to_string()),
-    );
+    ex_attrs.insert("message".to_string(), Value::str(message.to_string()));
     let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
     crate::value::failure_class::new_failure(failure_attrs)
+}
+
+/// The first element of a range without a start when it is read backwards:
+/// its end, or one below it when the end is excluded.
+// Cost: O(1).
+fn descent_start(target: &Value) -> Option<Value> {
+    let (end, excluded) = match target.view() {
+        ValueView::Range(_, end) | ValueView::RangeExclStart(_, end) => (Value::int(end), false),
+        ValueView::RangeExcl(_, end) | ValueView::RangeExclBoth(_, end) => (Value::int(end), true),
+        ValueView::GenericRange { end, excl_end, .. } => (end.as_ref().clone(), excl_end),
+        _ => return None,
+    };
+    Some(if excluded {
+        crate::builtins::arith_sub(end, Value::int(1))
+    } else {
+        end
+    })
 }
 
 /// `Range.in-range($got)`.
@@ -479,7 +519,8 @@ pub(crate) fn elems(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
         }
         ValueView::RangeExclBoth(start, end) => (end - start - 1).max(0),
         ValueView::GenericRange { .. }
-            if crate::builtins::methods_0arg::is_infinite_range(target) =>
+            if crate::builtins::methods_0arg::is_infinite_range(target)
+                || crate::value::flat::endless_range_number(target).is_some() =>
         {
             return lazy();
         }

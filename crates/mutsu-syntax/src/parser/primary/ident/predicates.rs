@@ -1,3 +1,4 @@
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::consume_unspace;
 use crate::parser::helpers::ws1;
 use crate::parser::parse_result::PError;
@@ -500,7 +501,7 @@ pub fn next_is_bareword_fat_arrow_pair(input: &str) -> bool {
         }
     }
     let after = input[end..].trim_start_matches([' ', '\t']);
-    after.starts_with("=>") && !after.starts_with("==>")
+    after.starts_with_fat_arrow() && !after.starts_with("==>")
 }
 
 /// Check if `input` begins with a plain bareword identifier that a preceding
@@ -658,7 +659,7 @@ pub fn starts_with_extrema_infix(input: &str) -> bool {
     ["minmax", "min", "max"].iter().any(|word| {
         input.strip_prefix(word).is_some_and(|rest| {
             !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | '('))
-                && !rest.trim_start().starts_with("=>")
+                && !rest.trim_start().starts_with_fat_arrow()
         })
     })
 }
@@ -683,7 +684,7 @@ pub fn is_stmt_modifier_ahead(input: &str) -> bool {
                 .as_bytes()
                 .get(kw.len())
                 .is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'('))
-            && !input[kw.len()..].trim_start().starts_with("=>")
+            && !input[kw.len()..].trim_start().starts_with_fat_arrow()
             && !crate::parser::stmt::modifier::calls_sub_named_like_keyword(kw, input)
         {
             return true;

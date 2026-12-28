@@ -71,7 +71,9 @@ pub(super) fn of_second_part(middle: &str, error: PError) -> PError {
         let (after, _) = crate::parser::primary::misc::colonpair_expr(pair).ok()?;
         Some(&pair[..pair.len() - after.len()])
     });
-    pair.map_or(error, super::conditional_precedence_too_loose_error)
+    pair.map_or(error, |pair| {
+        super::conditional_precedence_too_loose_error(pair).or_at(middle)
+    })
 }
 
 /// The colonpair for which `error` refuses the term that starts at `text`.

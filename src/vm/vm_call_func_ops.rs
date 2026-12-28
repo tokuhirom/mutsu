@@ -856,7 +856,7 @@ impl Interpreter {
                         // Both are tag probes first: an argument decodes
                         // its view only when it is a Pair (#20099).
                         for v in stack_args {
-                            if v.is_junction_value() {
+                            if v.passes_junction() {
                                 has_junction = true;
                                 break;
                             }
@@ -4223,7 +4223,7 @@ fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
 
 /// The candidates `data` dispatches to when it is a multi dispatcher value.
 // Cost: O(c), c = captured candidates.
-fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
+pub(crate) fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
     match data
         .env
         .get_sym(crate::symbol::wk::multi_dispatch_candidates())?

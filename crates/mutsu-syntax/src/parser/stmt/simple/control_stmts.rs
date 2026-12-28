@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::primary::ident::infix_after_listop::refuse_spaced_comma;
 
 /// The listop invocant colon, for the listops that have a dedicated *statement*
 /// parser (`die`/`fail`/`take`/`take-rw`/`return`) instead of going through the
@@ -175,6 +176,7 @@ pub fn last_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_user_declared_sub("last") {
         return Err(PError::expected("last statement"));
     }
+    refuse_spaced_comma(rest)?;
     let (rest, _) = ws(rest)?;
     // `last |c` passes a slipped argument list and `last(LABEL)` a `Label`
     // value: the expression form owns both.
@@ -199,6 +201,7 @@ pub fn next_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_user_declared_sub("next") {
         return Err(PError::expected("next statement"));
     }
+    refuse_spaced_comma(rest)?;
     let (rest, _) = ws(rest)?;
     // `next |c` passes a slipped argument list and `next(LABEL)` a `Label`
     // value: the expression form owns both.
@@ -223,6 +226,7 @@ pub fn redo_stmt(input: &str) -> PResult<'_, Stmt> {
     if is_user_declared_sub("redo") {
         return Err(PError::expected("redo statement"));
     }
+    refuse_spaced_comma(rest)?;
     let (rest, _) = ws(rest)?;
     // `redo |c` passes a slipped argument list and `redo(LABEL)` a `Label`
     // value: the expression form owns both.
@@ -1116,6 +1120,9 @@ pub fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
     // (`T<cpu>` is `T()<cpu>`), left to the expression parser.
     if !had_ws && rest.starts_with('<') && !rest.starts_with("<=") && !rest.starts_with("<<") {
         return Err(PError::expected("known function call"));
+    }
+    if matches!(name.as_str(), "proceed" | "succeed") {
+        refuse_spaced_comma(rest)?;
     }
     let (rest, _) = ws(rest)?;
     if name == "int" && had_ws && !is_user_declared_sub("int") {

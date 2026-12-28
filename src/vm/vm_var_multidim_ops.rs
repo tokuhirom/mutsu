@@ -92,10 +92,9 @@ impl Interpreter {
         // AT-POS calls before falling through to the container reader.
         // A user class (or a role's pun) with its own `AT-POS` is read the
         // same way: `r[1;2]` is `r.AT-POS(1, 2)` (Dan's `DataFrame`, #21477).
-        if is_positional
-            && (reads_through_at_pos(&target) || self.instance_has_user_at_pos(&target))
-        {
-            let result = self.multi_dim_mixin_index_read(&target, &dims)?;
+        if self.is_read_by_own_method(target.descalarize(), is_positional) {
+            let result =
+                self.multi_dim_subscript_by_own_method(target.descalarize(), &dims, is_positional)?;
             self.stack.push(result);
             return Ok(());
         }
@@ -193,92 +192,6 @@ impl Interpreter {
         }
     }
 
-    /// Read a positional multi-dimensional subscript from a role-punned
-    /// value.  Scalar dimensions are passed to one AT-POS call.  A slice
-    /// dimension is expanded against the selected axis and each resulting
-    /// scalar coordinate is passed to AT-POS, preserving the distinction
-    /// between `df[0;1]` and `df[*;1]`.
-    fn multi_dim_mixin_index_read(
-        &mut self,
-        target: &Value,
-        dims: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        if !dims.iter().any(dim_is_read_slice) {
-            return Ok(self
-                .try_compiled_method_or_interpret(target.clone(), "AT-POS", dims.to_vec())
-                .unwrap_or(Value::NIL));
-        }
-
-        let mut prefix = Vec::with_capacity(dims.len());
-        let mut results = Vec::new();
-        self.collect_mixin_index_values(target, dims, &mut prefix, &mut results)?;
-        Ok(Value::array(results))
-    }
-
-    fn collect_mixin_index_values(
-        &mut self,
-        target: &Value,
-        dims: &[Value],
-        prefix: &mut Vec<Value>,
-        results: &mut Vec<Value>,
-    ) -> Result<(), RuntimeError> {
-        if prefix.len() == dims.len() {
-            if dims.len() == 1 {
-                self.stack.push(target.clone());
-                self.stack.push(prefix[0].clone());
-                self.exec_index_op_with_positional(true)?;
-                results.push(self.stack.pop().unwrap_or(Value::NIL));
-            } else {
-                results.push(
-                    self.try_compiled_method_or_interpret(target.clone(), "AT-POS", prefix.clone())
-                        .unwrap_or(Value::NIL),
-                );
-            }
-            return Ok(());
-        }
-
-        let dim = &dims[prefix.len()];
-        if dim_is_read_slice(dim) {
-            let axis = if prefix.is_empty() {
-                target.clone()
-            } else {
-                self.try_compiled_method_or_interpret(target.clone(), "AT-POS", prefix.clone())
-                    .unwrap_or(Value::NIL)
-            };
-            let elems = self
-                .try_compiled_method_or_interpret(axis, "elems", vec![])
-                .unwrap_or(Value::int(0));
-            let len = crate::runtime::to_int(&elems).max(0) as usize;
-            let indices = if let Some(indices) =
-                crate::runtime::utils::expand_unbounded_range_dim(dim, len)
-            {
-                indices
-            } else if matches!(dim.view(), ValueView::Whatever) {
-                (0..len as i64).map(Value::int).collect()
-            } else if let Some(resolved) = self.eval_whatever_code_index(dim, len as i64) {
-                match normalize_multidim_dim(&resolved).view() {
-                    ValueView::Array(items, ..) => items.to_vec(),
-                    _ => vec![resolved],
-                }
-            } else {
-                match normalize_multidim_dim(dim).view() {
-                    ValueView::Array(items, ..) => items.to_vec(),
-                    _ => Vec::new(),
-                }
-            };
-            for index in indices {
-                prefix.push(index);
-                self.collect_mixin_index_values(target, dims, prefix, results)?;
-                prefix.pop();
-            }
-        } else {
-            prefix.push(dim.clone());
-            self.collect_mixin_index_values(target, dims, prefix, results)?;
-            prefix.pop();
-        }
-        Ok(())
-    }
-
     /// Multi-dimensional index as an lvalue (`:=` bind RHS / raw `\target` /
     /// `is rw` argument). Stack: [target, dim0, ..., dimN-1] → [ref|value].
     /// Produces a shared `ContainerRef` cell for the leaf when every dimension
@@ -335,10 +248,9 @@ impl Interpreter {
         // already dispatches its AT-POS protocol method; call arguments use
         // this bind-capable opcode as well, even when the eventual parameter
         // is not writable, so they must retain the same value semantics.
-        if reads_through_at_pos(&target)
-            || (is_positional && self.instance_has_user_at_pos(&target))
-        {
-            let result = self.multi_dim_mixin_index_read(&target, &dims)?;
+        if self.is_read_by_own_method(target.descalarize(), is_positional) {
+            let result =
+                self.multi_dim_subscript_by_own_method(target.descalarize(), &dims, is_positional)?;
             self.stack.push(result);
             return Ok(());
         }
@@ -733,6 +645,9 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let first = normalize_multidim_dim(rest.first()?);
         let object = value.deref_container().into_descalarized();
+        if self.element_is_read_by_own_method(&object, false) {
+            return Some(self.multi_dim_read_by_own_method(&object, rest, false));
+        }
         let has_keys = match object.view() {
             ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
             ValueView::Instance { .. } => self.step_accessor(&object, false).is_some(),
@@ -789,7 +704,7 @@ impl Interpreter {
     /// - A scalar (Int, Str, Num, Rat, WhateverCode) — index into that level
     /// - Whatever (*) — iterate all elements at that level
     /// - An array/list — iterate specified indices at that level
-    fn multi_dim_index_read(
+    pub(super) fn multi_dim_index_read(
         &mut self,
         target: &Value,
         dims: &[Value],
@@ -816,10 +731,8 @@ impl Interpreter {
         // still owns the remaining positional dimensions through AT-POS;
         // treating the Mixin as a scalar here loses that protocol and turns a
         // valid `rows[1;1]` into Nil.
-        if matches!(target.view(), ValueView::Mixin(..))
-            && self.type_matches_value("Positional", target)
-        {
-            return self.multi_dim_mixin_index_read(target, dims);
+        if self.element_is_read_by_own_method(target, true) {
+            return self.multi_dim_read_by_own_method(target, dims, true);
         }
         // An intermediate level may be a `ContainerRef` element cell (Track B:
         // the celled atomic store boxes top-level elements; `:=` bindings can
@@ -1358,6 +1271,12 @@ impl Interpreter {
         } else {
             "ASSIGN-KEY"
         };
+        if let Some(stored) =
+            self.multi_dim_store_by_own_method(&target_val, &dims, &value, is_positional)?
+        {
+            self.stack.push(stored);
+            return Ok(());
+        }
         if is_positional
             && !is_slice_assignment
             && !var_name.starts_with(['@', '%'])
@@ -1859,6 +1778,12 @@ impl Interpreter {
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
+        if let Some(stored) =
+            self.multi_dim_store_by_own_method(&target, &dims, &value, is_positional)?
+        {
+            self.stack.push(stored);
+            return Ok(());
+        }
         let mut assigned_values = Vec::new();
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
@@ -2490,7 +2415,7 @@ fn may_hold_slots(target: &Value) -> bool {
 /// selected leaf, even when every dimension is a single key. 6.e replaced
 /// that with plain single-element semantics (`roast/S32-hash/
 /// multislice-6e.t` pins the 6.e side).
-fn assoc_multislice(is_positional: bool) -> bool {
+pub(super) fn assoc_multislice(is_positional: bool) -> bool {
     !is_positional && !crate::parser::current_language_version().starts_with("6.e")
 }
 
@@ -2667,7 +2592,7 @@ fn missing_multi_dim_read(rest: &[Value], is_positional: bool) -> Value {
 /// value with a role mixed in. An allomorph is a mixin only in how it is
 /// stored: it is read as the scalar it is.
 // Cost: O(1).
-fn reads_through_at_pos(target: &Value) -> bool {
+pub(super) fn reads_through_at_pos(target: &Value) -> bool {
     matches!(target.view(), ValueView::Mixin(..))
         && !crate::value::types::is_plain_allomorph(target)
 }
@@ -2676,7 +2601,7 @@ fn reads_through_at_pos(target: &Value) -> bool {
 /// `Associative`: the Failure of its `AT-KEY`, one per selected leaf. `None`
 /// for a value to walk into.
 // Cost: O(E + d), E = selected leaves, d = dimensions.
-fn not_associative(value: &Value, rest: &[Value]) -> Option<Value> {
+pub(super) fn not_associative(value: &Value, rest: &[Value]) -> Option<Value> {
     if rest.is_empty() {
         return None;
     }
@@ -2786,7 +2711,7 @@ pub(crate) fn normalize_multidim_dim(dim: &Value) -> Value {
         | ValueView::RangeExcl(..)
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
-        | ValueView::GenericRange { .. } => Value::array(expand_range_to_list(dim)),
+        | ValueView::GenericRange { .. } => Value::array(expand_range_to_list(dim, usize::MAX)),
         ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
             Value::array(items.to_vec())
         }
@@ -2828,7 +2753,7 @@ fn dim_is_multi(dim: &Value) -> bool {
 /// as the bare `42` under `use v6.e.PREVIEW`, where 6.d (rakudo's
 /// current default) gives `(42,)` -- the same 6.e exception
 /// `assoc_multislice` already carves out for an associative subscript.
-fn dim_is_read_slice(dim: &Value) -> bool {
+pub(super) fn dim_is_read_slice(dim: &Value) -> bool {
     match normalize_multidim_dim(dim).view() {
         ValueView::Whatever | ValueView::Array(..) => true,
         ValueView::Sub(..) => !crate::parser::current_language_version().starts_with("6.e"),

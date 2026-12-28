@@ -704,6 +704,9 @@ impl Interpreter {
         source_name: Option<&str>,
         source_constraint: Option<&str>,
     ) -> bool {
+        // A named argument read out of a hash (`|%h`) arrives in its element.
+        let value = value.deref_container();
+        let value = value.descalarize();
         let resolved_constraint = self.resolved_type_capture_name(constraint);
         // An object hash declares value and key type together
         // (`my Bool:D %k{Str}` stores the constraint `Bool:D{Str}`), but only
@@ -1051,6 +1054,9 @@ impl Interpreter {
         if self.type_matches_value_why_core(constraint, value, why) {
             return true;
         }
+        if self.does_augmented_role(constraint, value) {
+            return true;
+        }
         // A role's concretization in a class is a type of that class.
         if let Some(class) = concretization_owner(constraint) {
             return self.type_matches_value_why_core(&class, value, why);
@@ -1086,6 +1092,34 @@ impl Interpreter {
             return self.type_matches_value_why_core(bound.as_str(), value, why);
         }
         false
+    }
+
+    /// Whether `value`, a plain value of a core type, does the role
+    /// `constraint` through an `augment class Int does R`: what its type object
+    /// does. An instance is checked by its class already.
+    // Cost: O(1) while no core type is augmented with a role; else as the
+    // check of the type object.
+    fn does_augmented_role(&mut self, constraint: &str, value: &Value) -> bool {
+        if self.types.registry().augmented_with_roles.is_empty()
+            || matches!(
+                value.view(),
+                ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Nil
+            )
+        {
+            return false;
+        }
+        let base = constraint.split('[').next().unwrap_or(constraint);
+        if self.resolve_role_key(base).is_none() {
+            return false;
+        }
+        let name = crate::value::what_type_name(value);
+        let name = name.split('[').next().unwrap_or(&name);
+        // A type below the augmented one was composed without the role.
+        if !self.types.registry().augmented_with_roles.contains(name) {
+            return false;
+        }
+        let type_object = Value::package(Symbol::intern(name));
+        self.type_matches_value_why_core(constraint, &type_object, &mut None)
     }
 
     // Cost: as `type_matches_value`.

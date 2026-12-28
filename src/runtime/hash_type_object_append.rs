@@ -4,14 +4,19 @@
 //! into an Array as other undefined values are: the arguments are read as
 //! keys and values, a pair that is complete finds nothing to store it in, and
 //! a last item without a value is only warned about.
+//!
+//! A class outside `Any` has none of the methods that add elements, and a role
+//! has no place to put the Array that `Any`'s would make.
 
 use super::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
     /// The answer of `target.push(|args)` or `.append(|args)` when `target` is
-    /// the type object of `Hash` or of a class based on it. `None` for any
-    /// other receiver and method, and for a method of the program.
+    /// the type object of `Hash` or of a class based on it, and the refusal of
+    /// a method that adds elements when it is a role or a class outside `Any`.
+    /// `None` for any other receiver and method, and for a method of the
+    /// program.
     // Cost: O(1) for another method or receiver; otherwise O(m + n), m = the
     // MRO of the class, n = elements of the arguments up to the first pair.
     pub(crate) fn hash_type_object_append(
@@ -20,12 +25,26 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !matches!(method, "push" | "append") {
+        if !crate::builtins::method_table::appends_elements(method) {
             return None;
         }
         let ValueView::Package(class) = target.view() else {
             return None;
         };
+        if self.is_outside_any(target) {
+            return (!self.has_user_method(class.as_str(), method)).then(|| {
+                Err(super::methods_signature_errors::method_not_found_for_value(
+                    method, target,
+                ))
+            });
+        }
+        if self.types.is_role(class.as_str()) {
+            return (!self.types.role_or_parent_has_method(class.as_str(), method))
+                .then(|| Err(RuntimeError::assignment_ro_type_object(class.as_str())));
+        }
+        if !matches!(method, "push" | "append") {
+            return None;
+        }
         let is_hash = |name: &str| name.split('[').next() == Some("Hash");
         if !is_hash(class.as_str())
             && !(self.types.registry().classes.contains_key(class.as_str())

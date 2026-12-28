@@ -53,7 +53,7 @@ impl Interpreter {
     /// The value `Nil` resets to when assigned through a sigilless name bound
     /// to a shared Scalar cell (`for ($z,) -> \q { q = Nil }`): the cell's own
     /// `is default`, else its `of` type object, else `Any`. `None` when the
-    /// name is not bound to a cell; an alias reached by name decays through
+    /// name is bound to an aggregate or a Proxy; an alias reached by name decays through
     /// `sigilless_alias_nil_decay` instead.
     // Cost: O(1).
     fn sigilless_nil_reset_value(&mut self, name: Symbol, bound: Option<&Value>) -> Option<Value> {
@@ -64,10 +64,14 @@ impl Interpreter {
         {
             return None;
         }
-        let Some(ValueView::ContainerRef(cell)) = bound.map(Value::view) else {
-            return None;
-        };
-        Some(self.cell_nil_reset_value(&cell))
+        match bound.map(Value::view)? {
+            ValueView::ContainerRef(cell) => Some(self.cell_nil_reset_value(&cell)),
+            // Aggregates and Proxies take the `Nil` by rules of their own.
+            ValueView::Proxy { .. } | ValueView::Array(..) | ValueView::Hash(_) => None,
+            // The topic of the caller (`f($_)`), written back by name once the
+            // call returns: an untyped container (#25198).
+            _ => Some(Value::package(crate::symbol::wk::any())),
+        }
     }
 
     /// `OpCode::SigillessAggregateStore`: when the sigilless name (local
@@ -95,7 +99,12 @@ impl Interpreter {
         // `*@x`) is the value itself.
         if let Some(element) = bound.as_ref().filter(|v| v.is_immutable_element()) {
             let held = element.deref_container();
-            if !matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+            // An object with a `STORE` of its own takes the assignment.
+            if !matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_))
+                && !Self::tied_instance_type_name(&held).is_some_and(|class| {
+                    self.has_user_method_including_role(class.as_str(), "STORE")
+                })
+            {
                 return Err(self.assignment_ro_error_for(held));
             }
         }

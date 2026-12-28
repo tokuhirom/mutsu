@@ -244,7 +244,7 @@ impl Interpreter {
     /// What `await` dies with when it is handed something that is not a
     /// defined `Awaitable`; `alone` when it was the only thing awaited.
     // Cost: O(1).
-    fn await_refusal(&mut self, value: &Value, alone: bool) -> RuntimeError {
+    pub(super) fn await_refusal(&mut self, value: &Value, alone: bool) -> RuntimeError {
         let type_name = crate::value::types::what_type_name(value);
         let message = if (alone && !crate::runtime::types::value_is_defined(value))
             || self.type_matches_value("Awaitable", value)
@@ -299,8 +299,12 @@ impl Interpreter {
                 "Must specify an Awaitable to await (got an empty list)",
             ));
         }
+        // An awaiter the program bound is asked, as rakudo's `await` asks
+        // `$*AWAITER`; the built-in ones wait natively, below.
+        let user_awaiter = self.user_awaiter();
         // ADR-17790: the `start` body's own `await` parks instead of blocking.
         if let Some(armed) = self.async_state.task_park.armed.take()
+            && user_awaiter.is_none()
             && armed.call_depth == self.call_frames.len()
             && let Some(on) = self.threads.await_park_target(args)
         {
@@ -311,6 +315,9 @@ impl Interpreter {
             return Err(RuntimeError::new(
                 crate::runtime::start_task::AWAIT_PARK_SIGNAL,
             ));
+        }
+        if let Some(awaiter) = user_awaiter {
+            return self.await_through_awaiter(awaiter, args);
         }
         // ADR-0058: `await (^10).map({ start { … } })` hands us a Seq whose
         // callback has not run yet — the Promises only exist once it does.

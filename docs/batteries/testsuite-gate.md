@@ -191,7 +191,7 @@ fetched checkouts: with `BATTERY_SRC_CACHE=<dir>` the script reuses
 after checkout, before any test runs in it. It also drops entries for commits
 `batteries.lock` no longer pins. The commits are pinned, so a cached checkout
 holds exactly the files a fetch would. The cache changes where the bytes come
-from, not what the gate runs. `ci.yml`'s `test-suites` job keeps the directory
+from, not what the gate runs. `ci.yml`'s `test-roast` job keeps the directory
 in `actions/cache`, keyed on `batteries.lock`. Local runs leave it unset and
 always fetch.
 

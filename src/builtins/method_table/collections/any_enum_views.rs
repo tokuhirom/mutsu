@@ -136,7 +136,11 @@ fn answer(interp: &Interpreter, target: &Value, kind: View) -> Answer {
     if let Some(variants) = interp.types.enumeration_variants(target) {
         return Some(Ok(view(kind, &variants)));
     }
-    matches!(target.view(), ValueView::Package(_)).then(|| Ok(Value::array(Vec::new())))
+    matches!(
+        target.view(),
+        ValueView::Package(_) | ValueView::ParametricRole { .. }
+    )
+    .then(|| Ok(Value::array(Vec::new())))
 }
 
 // Cost: O(v), v = values of the enumeration.

@@ -68,7 +68,16 @@ pub fn parse_param_default_expr(input: &str) -> PResult<'_, Expr> {
     let _guard = ParamDefaultGuard::enter();
     match crate::parser::expr::tighter_than_assignment(input) {
         // The expression's own compile error says what is wrong with it.
-        Err(error) if !error.is_fatal() => {}
+        Err(error) if !error.is_fatal() => {
+            if let Some(refused) = crate::parser::broken_list::of_failure(error, input) {
+                return Err(refused);
+            }
+        }
+        // `sub f($a = 1 +) { }`.
+        Ok((rest, _)) if crate::parser::stmt::dangling_infix(rest.trim_start()).is_some() => {
+            let refused = crate::parser::broken_list::after_term(rest);
+            return Err(refused.unwrap_or_else(|| PError::expected("parameter default expression")));
+        }
         read => return read,
     }
     if let Some(after_my) = input.strip_prefix("my ")

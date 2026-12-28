@@ -221,7 +221,7 @@ impl OpCode {
             | OpCode::GetCallerVar { .. }
             | OpCode::GetCallersVar { .. }
             | OpCode::GetCallerOuterVar { .. }
-            | OpCode::IndirectTypeLookup
+            | OpCode::IndirectTypeLookup { .. }
             | OpCode::IndirectCodeLookup(..)
             | OpCode::SymbolicDeref { .. } => FrameOpClass::Reflective,
             OpCode::CheckPhaser { .. }
@@ -525,6 +525,7 @@ impl OpCode {
             | OpCode::ClearPackageStub { .. }
             | OpCode::SeedPackageBodySlots { .. }
             | OpCode::ShadowedBodySlots { .. }
+            | OpCode::BoxCopiedParam(..)
             | OpCode::SetCurrentPackage { .. }
             | OpCode::HyperMethodCall { .. }
             | OpCode::HyperOp { .. }

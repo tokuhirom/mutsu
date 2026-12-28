@@ -752,7 +752,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::ReduceSlip { op, import } => {
@@ -985,6 +985,7 @@ impl Interpreter {
             SOp::SlipCallee(at) => {
                 self.spec_attr_code_callee(run, at)?;
             }
+            SOp::ClearSource => self.clear_element_source(),
             SOp::IntRange { upto, excl } => Self::spec_int_range(stack, upto, excl)?,
             SOp::AttrCodeArg { mark, call } => self.spec_attr_code_arg(run, mark, call)?,
             SOp::SlipArg => Self::spec_slip_arg(stack)?,

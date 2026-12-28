@@ -561,6 +561,11 @@ impl Interpreter {
         if let Some(answer) = self.scalar_subclass_answer(&target, method, &args) {
             return answer;
         }
+        if let Some(answer) =
+            self.try_hash_storage_delegate(&target, crate::symbol::Symbol::intern(method), &args)
+        {
+            return answer;
+        }
         if self.delegates_to_array_storage(&target, method)
             && let ValueView::Instance {
                 class_name,
@@ -880,8 +885,11 @@ impl Interpreter {
             return Ok(answer);
         }
         // A type object's key/value views are `Any`'s `Any(Enumeration)` and
-        // `Any:U` rows (ADR-11276 §9.145).
-        if matches!(target.view(), ValueView::Package(_))
+        // `Any:U` rows (ADR-11276 §9.145). A method of the type's own comes
+        // first: the pun of `R[5]` arrives here with the role's `keys`.
+        if matches!(target.view(), ValueView::Package(_) | ValueView::ParametricRole { .. })
+            && crate::builtins::method_table::any_enum_views::declares(method)
+            && !self.user_shadows_builtin(&target, method_sym(), &args)?
             && let Some(result) =
                 crate::builtins::method_table::any_enum_views::invoke(self, &target, method, &args)
         {

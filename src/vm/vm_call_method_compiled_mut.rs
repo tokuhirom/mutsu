@@ -228,68 +228,11 @@ impl Interpreter {
             }
             return result;
         }
-        // Native built-in construction (mut path twin of the above).
+        // A built-in class's own `new` (`vm_native_package_new`).
         if let Some(class_name) = new_on_package
-            // Augmented `multi method new` candidates must reach dispatch_new
-            // (see the non-mut twin).
-            && !self.has_user_method(class_name.as_str(), "new")
-            && let Some(result) =
-                self.try_native_builtin_construct(class_name, &args)
+            && let Some(result) = self.try_native_package_new(class_name, &args)
         {
-            self.dispatch.method_dispatch_pure = true;
             return result;
-        }
-        // Native QuantHash construction (mut path twin of the above).
-        if let Some(class_name) = new_on_package
-            && !self
-                .types
-                .user_declared_classes
-                .contains(class_name.as_str())
-            && let Some(result) = self.try_native_quanthash_construct_for_package(class_name, &args)
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return result;
-        }
-        // Native aggregate construction (mut path twin of the above).
-        if let Some(class_name) = new_on_package
-            && !self
-                .types
-                .user_declared_classes
-                .contains(class_name.as_str())
-            && let Some(result) = self.try_native_aggregate_construct_for_package(class_name, &args)
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return result;
-        }
-        // Native IO::Path family construction (mut path twin of the above).
-        if let Some(class_name) = new_on_package
-            && let Some(result) = self.try_native_io_path_construct(class_name, &args)
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return result;
-        }
-        // Native Failure construction (mut path twin of the above).
-        // A class derived from `Failure` inherits this constructor unless it
-        // declares its own `new` (#20062).
-        if let Some(class_name) = new_on_package
-            && self.failure_new_applies(class_name)
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return self.build_native_failure_of(class_name, &args);
-        }
-        // Native Seq construction (mut path twin of the above).
-        if let Some(class_name) = new_on_package
-            && class_name == crate::sym!("Seq")
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return self.native_seq_new(&args);
-        }
-        // Native IO::Socket::INET construction (mut path twin of the above).
-        if let Some(class_name) = new_on_package
-            && class_name == crate::sym!("IO::Socket::INET")
-        {
-            self.dispatch.method_dispatch_pure = true;
-            return self.dispatch_socket_inet_new(&args);
         }
         // Native built-in class method (mut path twin of the above).
         if let Some(class_name) = package_sym

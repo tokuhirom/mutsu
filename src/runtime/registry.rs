@@ -411,6 +411,9 @@ pub(crate) struct Registry {
     // ----- class metadata (PR-A slice 2) -----
     /// Classes declared as a C `union` (native interop helper set).
     pub(crate) cunion_classes: CowTable<HashSet<String>>,
+    /// Core types an `augment class Int does R` composed a role into: their
+    /// plain values do it too.
+    pub(crate) augmented_with_roles: CowTable<HashSet<String>>,
     /// Classes declared `is repr('CStruct')` (native interop). Used by
     /// NativeCall to recognize a signature type as an opaque native handle
     /// passed by pointer, even when the class name is lowercase (e.g.

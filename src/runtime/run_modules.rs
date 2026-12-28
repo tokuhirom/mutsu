@@ -520,6 +520,7 @@ impl Interpreter {
         crate::runtime::run_prelude_tappable::inject_tappable_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_awaitable_handle::inject_awaitable_handle_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_awaiter::inject_awaiter_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_x_comp::inject_x_comp_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_formatter::inject_formatter_syntax_prelude(&code, &mut stmts);
@@ -970,8 +971,8 @@ impl Interpreter {
                 }
                 // A term used before its declaration, judged in source order,
                 // before the BEGIN-time effects move to the head.
-                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name| {
-                    self.module.module_toplevel.enum_keys.read().contains_name(name)
+                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
+                    self.loaded_uses_bring(name, uses)
                 })?;
                 crate::runtime::undeclared_routines::check_begin_time_order(&stmts)?;
                 // The module's BEGIN-time effects run first, in source order (ADR-0134).

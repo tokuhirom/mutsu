@@ -164,6 +164,43 @@ impl Interpreter {
         }
     }
 
+    /// The plain routine `name` of the innermost package on `pkgs` that
+    /// declares the name at all, where the packages around it have `multi`
+    /// candidates: `multi f(Int) {…}; class C { sub f($x) {…}; method m { f(1) } }`
+    /// calls the class's. `GLOBAL` holds the routines of several units, so its
+    /// plain ones take part in the ranking (#7539).
+    // Cost: O(p * k), p = `pkgs`, k = the registered keys of the name.
+    fn plain_routine_over_outer_family(
+        &mut self,
+        name: &str,
+        pkgs: &crate::runtime::BareNamePackages,
+    ) -> Option<Arc<FunctionDef>> {
+        let global = crate::symbol::wk::global_package();
+        if pkgs.first().is_none_or(|&pkg| pkg == global) {
+            return None;
+        }
+        let keys = self.peek_fn_keys_for_base(name)?;
+        for &pkg in pkgs.iter().take_while(|&&pkg| pkg != global) {
+            if keys
+                .iter()
+                .any(|key| dispatch_key::key_is_candidate_of(key.as_str(), pkg.as_str(), name))
+            {
+                return None;
+            }
+            let Some(key) = dispatch_key::qualified_lookup(pkg.as_str(), name) else {
+                continue;
+            };
+            let Some(def) = self.types.routines().functions.get(&key).cloned() else {
+                continue;
+            };
+            return self
+                .module_routine_visible_here(key)
+                .then(|| self.visible_operator_def(name, def))
+                .flatten();
+        }
+        None
+    }
+
     /// Whether ANY registered function key carries `name`'s base name — a
     /// cheap negative gate for [`Self::resolve_function_with_types`]. When
     /// this is `false`, no lookup pattern in the resolver (qualified, typed,
@@ -751,6 +788,10 @@ impl Interpreter {
                     return Ok(Some(def));
                 }
             }
+        }
+        // A plain routine of a package hides the candidates around it.
+        if let Some(def) = self.plain_routine_over_outer_family(name, &search_pkgs) {
+            return Ok(Some(def));
         }
         // Gather, rank and bind, with the type-keyed half cached (#9967,
         // `multi_dispatch_plan.rs`).

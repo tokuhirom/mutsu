@@ -1,6 +1,7 @@
 pub mod container;
 // Re-exported so other parser subtrees (e.g. crate::parser::expr postfix
 // parsing) can build the same X::Comp::FailGoal for unterminated brackets.
+use crate::parser::fat_arrow::FatArrow;
 pub(in crate::parser) use container::{
     Operands, sequence_from_first_seed, try_parse_sequence_list,
 };
@@ -1152,8 +1153,8 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // not a generic "Confused". Nor does one begin with an `=`, so the
         // longest infix spelled there is the one to name.
         let operator = input
-            .starts_with("=>")
-            .then_some("=>")
+            .after_fat_arrow()
+            .and_then(|after| input.strip_suffix(after))
             .or_else(|| ident::infix_after_listop::infix_only(input))
             .or_else(|| input.starts_with(',').then_some(","));
         if let Some(op) = operator {

@@ -122,6 +122,7 @@ impl Compiler {
         // bound (ADR-8751).
         method_compiler.lexical_import_chain = self.lexical_import_chain.clone();
         method_compiler.import_region_chain = self.import_region_chain.clone();
+        self.hand_down_import_hiders(&mut method_compiler);
         self.inherit_deferred_unit_sets(&mut method_compiler);
         self.inherit_my_over_our(&mut method_compiler);
         // Only the enclosing `my &k` Callable containers are handed down (not the
@@ -165,6 +166,9 @@ impl Compiler {
                 .filter(|name| !self.type_body_declares_term(name))
                 .cloned(),
         );
+        // An `our \x` of a body around the method hides such a binding (#25204).
+        // One that hides none is found by its name.
+        method_compiler.seed_constants_over_terms(&self.constants_over_terms());
         // A `use`d constant among them names what it holds: `Pointer[uint8]` is
         // a type in a method body as it is in a sub's (#23363).
         self.inherit_imported_terms(&mut method_compiler);

@@ -296,7 +296,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let (after_ws, _) = ws(after_op)?;
         let comma_level = matches!(op, crate::parser::stmt::assign::CompoundAssignOp::Comma);
         if let Some((r, rhs)) = crate::parser::parse_result::matched(
-            parse_compound_assign_rhs_mode(after_ws, comma_level, mode),
+            super::assign::compound_source(&expr, after_ws, comma_level, mode),
         )? && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
             expr.clone(),
             op,
@@ -314,7 +314,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     {
         let (after_ws, _) = ws(after_op)?;
         if let Some((r, rhs)) = crate::parser::parse_result::matched(
-            parse_compound_assign_rhs_mode(after_ws, false, mode),
+            super::assign::compound_source(&expr, after_ws, false, mode),
         )? {
             return Ok((
                 r,
@@ -358,7 +358,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if let Some((after_op, op_name)) = parse_custom_compound_assign_op(r) {
         let (after_ws, _) = ws(after_op)?;
         if let Some((r, rhs)) = crate::parser::parse_result::matched(
-            parse_compound_assign_rhs_mode(after_ws, false, mode),
+            super::assign::compound_source(&expr, after_ws, false, mode),
         )? && let Ok(result) = crate::parser::stmt::assign::written_routine_compound_assignment(
             expr.clone(),
             op_name,
@@ -381,9 +381,13 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let (after, _) = ws(after)?;
         // A bind is looser than the comma: its value is the rest of the list
         // (`@a[@i] := 8, 9`).
-        if let Ok((r2, rhs)) =
+        // Where a comma ends the expression it takes one item.
+        let source = if super::brace_goal::ends_at_comma() {
+            super::assign::item_assignment_rhs(after, mode)
+        } else {
             crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after)
-        {
+        };
+        if let Ok((r2, rhs)) = source {
             match expr.clone() {
                 // A signature literal is a target (`:($a, $b) := (1, 2)`).
                 call if crate::ast::signature_bind::run_time_signature_literal(&call).is_some() => {
@@ -561,7 +565,11 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // it binds tighter than the comma (`flat $::('b') = l(), l()` is
     // `flat (($::('b') = l()), l())`). An `@`/`%` symbolic deref keeps the
     // comma-absorbing list-assignment RHS.
+    // Where a comma ends the expression (`my $z = @b = 1, 2`, `k => $a.x = 1, 2`)
+    // every assignment takes one item.
+    let ends_at_comma = super::brace_goal::ends_at_comma();
     let scalar_item_assign = after_item_assign.is_some()
+        || ends_at_comma
         || matches!(&expr, Expr::Var(_))
         || matches!(&expr, Expr::SymbolicDeref { sigil, .. } if sigil == "$")
         || matches!(&expr, Expr::IndirectTypeLookup(_));
@@ -598,12 +606,24 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             ));
         }
         // A value is refused when the assignment runs: `map(* = 5, @a)`.
+        // `BEGIN { 1 }` has run and left its value here.
         if matches!(
-            &expr,
-            Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::Whatever | Expr::HyperWhatever
+            expr.peel_spelled(),
+            Expr::Literal(_)
+                | Expr::LiteralSrc(..)
+                | Expr::Host(_)
+                | Expr::Whatever
+                | Expr::HyperWhatever
         ) || crate::rakuast::is_written_value(&expr)
         {
             let (r, rhs) = item_expr(after_equals, mode)?;
+            return Ok((
+                r,
+                crate::parser::stmt::assign::written_assignment(expr, rhs),
+            ));
+        }
+        // `f(do { $x } = 5, 6)`: what the block answers takes a list.
+        if !ends_at_comma && crate::rakuast::is_block_answer(&expr) {
             return Ok((
                 r,
                 crate::parser::stmt::assign::written_assignment(expr, rhs),
@@ -614,7 +634,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         // decides whose it is.
         if crate::rakuast::is_callable_lvalue_assign_target(&expr)
             && let Ok((r, rhs)) = item_expr(after_equals, mode)
-            && ends_item_assignment(ws(r)?.0)
+            && (ends_at_comma || ends_item_assignment(ws(r)?.0))
         {
             return Ok((
                 r,

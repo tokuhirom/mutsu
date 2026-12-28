@@ -3,6 +3,7 @@ use crate::parser::expr::precedence_meta_ops::{
     ReverseLevel, Shifted, loose_hyper_tail, redeclared_set_algebra, reject_list_op_after_reversed,
     reversed_infix, set_algebra_at,
 };
+use crate::parser::fat_arrow::FatArrow;
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if input.starts_with("not")
@@ -275,7 +276,7 @@ pub fn is_loose_not_or_so_prefix(input: &str) -> bool {
 /// is a Pair key, not the loose prefix operator.
 fn followed_by_fat_arrow(rest: &str) -> bool {
     let trimmed = rest.trim_start();
-    trimmed.starts_with("=>") && !trimmed.starts_with("==>")
+    trimmed.starts_with_fat_arrow() && !trimmed.starts_with("==>")
 }
 
 /// The right operand of a reversed `&&` or `||`: a loose `not`/`so`, or what

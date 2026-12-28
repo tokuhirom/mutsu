@@ -144,7 +144,7 @@ impl Interpreter {
 
 
 
-    fn role_candidate_arity_ok(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
+    pub(crate) fn role_candidate_arity_ok(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
         if param_defs.is_empty() {
             return args.is_empty();
         }
@@ -564,7 +564,7 @@ impl crate::runtime::type_state::TypeState {
         8
     }
 
-    fn role_candidate_specificity_score(&self, param_defs: &[ParamDef]) -> i32 {
+    pub(crate) fn role_candidate_specificity_score(&self, param_defs: &[ParamDef]) -> i32 {
         let mut score = 0i32;
         for pd in param_defs.iter().filter(|pd| !pd.named) {
             // A bare `::T` type parameter is generic: it scores 1, like the

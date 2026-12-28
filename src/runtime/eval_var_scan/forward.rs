@@ -46,6 +46,7 @@ pub(in crate::runtime) fn first_var_used_before_unit_declares(
         }),
         bind_mode: false,
         outer_bind: None,
+        in_signature_bind: false,
         found: None,
         line: 0,
     };

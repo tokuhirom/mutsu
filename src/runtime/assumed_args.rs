@@ -6,26 +6,28 @@ use super::*;
 /// call as written, `None` for a primer.
 type Origin = Option<usize>;
 
-/// The place in the primed signature of the call's `positional`-th argument
-/// (a signature index as [`rw_arg_container::split_positional`] reads it).
-// Cost: O(p), p = primers.
-pub(crate) fn place_after_primers(primers: &[Value], positional: usize) -> usize {
+/// The place in the signature of the call's `positional`-th argument of the
+/// primed code `data` (a signature index as
+/// [`rw_arg_container::split_positional`] reads it).
+// Cost: O(a + p), a = primers, p = parameters.
+pub(crate) fn place_after_primers(data: &crate::value::SubData, positional: usize) -> usize {
     let (index, _) = rw_arg_container::split_positional(positional);
     if index >= crate::opcode::RWARG_NAMED as usize
         || index == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize
     {
         return positional;
     }
+    let left_open = super::assuming_surplus::left_open(data);
     let mut open = 0;
-    for (place, primer) in primers.iter().enumerate() {
-        if super::assuming_surplus::is_assumed_placeholder(primer) {
+    for (place, is_open) in left_open.iter().enumerate() {
+        if *is_open {
             if open == index {
                 return positional - index + place;
             }
             open += 1;
         }
     }
-    positional - open + primers.len()
+    positional - open + left_open.len()
 }
 
 impl Interpreter {
@@ -60,8 +62,9 @@ impl Interpreter {
         }
         let mut incoming = incoming_positional.into_iter();
         let mut merged: Vec<(Value, Origin)> = Vec::new();
-        for assumed in &data.assumed_positional {
-            if super::assuming_surplus::is_assumed_placeholder(assumed) {
+        let left_open = super::assuming_surplus::left_open(data);
+        for (assumed, is_open) in data.assumed_positional.iter().zip(left_open) {
+            if is_open {
                 merged.extend(incoming.next());
             } else {
                 merged.push((assumed.clone(), None));

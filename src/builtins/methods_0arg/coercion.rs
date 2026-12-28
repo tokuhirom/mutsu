@@ -382,7 +382,10 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             named.insert("is-int".to_string(), Value::truth(is_int));
             named.insert(
                 "infinite".to_string(),
-                Value::truth(super::is_infinite_range(target)),
+                Value::truth(
+                    super::is_infinite_range(target)
+                        || crate::value::flat::is_range_from_nan(target),
+                ),
             );
             Ok(Value::capture(vec![], named))
         }

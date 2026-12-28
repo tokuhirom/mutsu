@@ -31,6 +31,7 @@ pub(super) fn interp_call_args(input: &str) -> Option<(Vec<Expr>, &str)> {
             interp_error::refuse(error);
             None
         }
+        Err(_) if interp_error::refuse_brackets(input) => None,
         Err(_) => {
             interp_error::refuse(crate::parser::primary::container::fail_goal_error_at(
                 "argument list",

@@ -205,7 +205,7 @@ impl Interpreter {
     /// (#17874) whose subscript has already run: the stack holds the
     /// per-site `__mutsu_bind_index_ref_N` tag around the element's own
     /// promoted cell. This is the tail of
-    /// [`Self::try_fused_element_bind_decl`] for a subscript the fused step
+    /// `Self::try_fused_element_bind_decl` for a subscript the fused step
     /// does not take (a computed key, `@ch[$i]`): the tag names no source
     /// (`scalar_index_bind_names_no_source`), so on an env-free untyped slot
     /// the general store's whole effect is the declaration steps and seating
@@ -290,7 +290,7 @@ impl Interpreter {
     }
 
     /// The checks [`Self::exec_set_local_bind_decl_var_fast`] and
-    /// [`Self::try_fused_scalar_alias_bind_decl`] share for binding slot
+    /// `Self::try_fused_scalar_alias_bind_decl` share for binding slot
     /// `idx` to slot `src`'s container: `None` declines; `Some(true)` reuses
     /// the source's own cell, `Some(false)` boxes its plain value in a fresh
     /// one. The caller checks the store flavour and the target slot's value.

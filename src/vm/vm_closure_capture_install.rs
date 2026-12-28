@@ -2,18 +2,13 @@
 //! a tier of the call's frame, and the names that must beat the caller's.
 
 use super::*;
-use crate::runtime::scope_stack::ScopeFrame;
 
 /// The creating-frame state of a caller, put aside while a closure's body that
 /// makes closures runs on the light call: what `VmCallFrame` keeps of it for
 /// the full call. Creating a closure asks it which captures are fresh for each
 /// iteration of a loop and which names the frame vouches for.
 pub(super) struct ClosureMakingFrame {
-    loop_local_vars: ScopeFrame,
-    loop_local_saved_env: ScopeFrame,
-    block_declared_vars: ScopeFrame,
-    active_loop_param_names: ScopeFrame,
-    active_loop_rw_param_names: ScopeFrame,
+    scopes: super::vm_caller_scopes::DeclarationScopes,
     authoritative: Vec<Symbol>,
     owned: Vec<Symbol>,
 }
@@ -33,11 +28,7 @@ impl Interpreter {
             &data.own_cell_captures,
         );
         Box::new(ClosureMakingFrame {
-            loop_local_vars: self.topic_state.loop_local_vars.push_frame(),
-            loop_local_saved_env: self.topic_state.loop_local_saved_env.push_frame(),
-            block_declared_vars: self.lexicals.block_declared_vars.push_frame(),
-            active_loop_param_names: self.topic_state.active_loop_param_names.push_frame(),
-            active_loop_rw_param_names: self.topic_state.active_loop_rw_param_names.push_frame(),
+            scopes: self.enter_declaration_scopes(),
             authoritative: std::mem::replace(&mut self.frame_authoritative, authoritative),
             owned: std::mem::replace(&mut self.frame_owned, data.owned_captures.clone()),
         })
@@ -46,21 +37,7 @@ impl Interpreter {
     /// Give the caller back what [`Self::enter_closure_making_frame`] put aside.
     // Cost: O(1) plus the scopes an abandoned body left open.
     pub(super) fn leave_closure_making_frame(&mut self, caller: ClosureMakingFrame) {
-        self.topic_state
-            .loop_local_vars
-            .pop_frame(caller.loop_local_vars);
-        self.topic_state
-            .loop_local_saved_env
-            .pop_frame(caller.loop_local_saved_env);
-        self.lexicals
-            .block_declared_vars
-            .pop_frame(caller.block_declared_vars);
-        self.topic_state
-            .active_loop_param_names
-            .pop_frame(caller.active_loop_param_names);
-        self.topic_state
-            .active_loop_rw_param_names
-            .pop_frame(caller.active_loop_rw_param_names);
+        self.leave_declaration_scopes(caller.scopes);
         self.frame_authoritative = caller.authoritative;
         self.frame_owned = caller.owned;
     }

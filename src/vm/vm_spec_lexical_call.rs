@@ -70,7 +70,7 @@ impl Interpreter {
                     return false;
                 }
                 a.is_any_pair_value()
-                    || a.is_junction_value()
+                    || a.passes_junction()
                     || super::vm_call_helpers::bound_proxy(a).is_some()
                     || matches!(a.view(), ValueView::Slip(_))
             })

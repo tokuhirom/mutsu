@@ -359,7 +359,7 @@ impl Interpreter {
             || cf.has_sigilless_positional_param
             || args.iter().any(|a| {
                 a.is_any_pair_value()
-                    || a.is_junction_value()
+                    || a.passes_junction()
                     || super::vm_call_helpers::bound_proxy(a).is_some()
             })
             || (cf.light_full_arity_only

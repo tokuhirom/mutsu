@@ -569,33 +569,8 @@ impl Interpreter {
                 .owed_mut()
                 .owe_result_of(Arc::as_ptr(&cf.code) as usize);
         }
-        // Isolate the caller's loop-body-local declaration scope (mirrors
-        // `call_compiled_function` in vm_call_fast.rs). This fast path bypasses
-        // `push_call_frame`/`run()`, so without clearing these a callee's
-        // body-local `my $x` — e.g. a recursive call from inside the caller's
-        // `while`/`for` loop — would register in the *caller's* active loop-local
-        // scope and be restored (clobbered) at the caller's loop exit. Repro:
-        // `sub f($n){ my $r=0; my @w=(1,); while @w.splice { f($n-1) if $n>0; $r+=10 }; $r }`
-        // returned 0 instead of 10. Restored on every exit path.
-        let saved_loop_local_vars = self.topic_state.loop_local_vars.push_frame();
-        let saved_loop_local_saved_env = self.topic_state.loop_local_saved_env.push_frame();
-        // ADR-0023: isolate the caller's active-loop-param stack the same way
-        // (mirrors vm_call_fast.rs) — this path also bypasses
-        // `with_nested_registers`.
-        let saved_active_loop_param_names = self.topic_state.active_loop_param_names.push_frame();
-        let saved_active_loop_rw_param_names =
-            self.topic_state.active_loop_rw_param_names.push_frame();
-        // Isolate the caller's block-scope `my`-declaration tracking (mirrors the
-        // loop-local isolation above). Without this, the callee's routine-level
-        // `my $x` — which runs before the callee enters any of its own blocks —
-        // registers in the *caller's* active `BlockScope` frame and gets reverted
-        // to the pre-block value at the caller's block exit. Repro:
-        // `sub f($n){ my $r=0; { $r=10; f($n-1) if $n>0 }; $r }` returned 0.
-        let saved_block_declared_vars = self.lexicals.block_declared_vars.push_frame();
-        // `:=` / sigilless bind pairs are per-frame slot indices: a callee's
-        // pairs must neither see the caller's nor outlive the call (they
-        // accumulated once per call and made every later store scan them).
-        let mut saved_local_bind_pairs = std::mem::take(&mut self.local_bind_pairs);
+        // The callee declares into scopes of its own (see `DeclarationScopes`).
+        let caller_scopes = self.enter_light_scopes();
 
         // Scoped-overlay (docs/vm-dual-store.md Slice 6): install an empty
         // born-owned overlay over the caller. Param / local env writes land in a
@@ -957,22 +932,7 @@ impl Interpreter {
                 }
             }
             self.locals.pop_frame(saved_locals_base);
-            self.topic_state
-                .loop_local_vars
-                .pop_frame(saved_loop_local_vars);
-            self.topic_state
-                .loop_local_saved_env
-                .pop_frame(saved_loop_local_saved_env);
-            self.topic_state
-                .active_loop_param_names
-                .pop_frame(saved_active_loop_param_names);
-            self.topic_state
-                .active_loop_rw_param_names
-                .pop_frame(saved_active_loop_rw_param_names);
-            self.lexicals
-                .block_declared_vars
-                .pop_frame(saved_block_declared_vars);
-            self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
+            self.leave_light_scopes(caller_scopes);
             self.current_unit = saved_unit;
             // An earlier parameter's default or `where` runs before this
             // check is reached: the general binder does both in order. Nothing
@@ -1385,125 +1345,30 @@ impl Interpreter {
                 result = Err(e);
                 ip = cf.code.ops.len();
             }
-            let mut explicit_return: Option<Value> = None;
-            let mut explicit_origin = crate::value::ReturnOrigin::Routine;
-            let mut fail_bypass = false;
-            let polls = crate::vm::vm_poll::DispatchPolls::enter(&cf.code);
-            let frame_caller_code = self.current_code;
-            while ip < cf.code.ops.len() {
-                // JIT entry (ADR-0004 J1): at body start, run the whole body
-                // natively when the chunk is hot and Tier A-compilable. The
-                // native outcome has the same shape as one `exec_one` step
-                // (explicit return / fail / error travel as `Err`), so it
-                // threads through the same match arms below.
-                let step = if ip == 0
-                    && !is_task_root
-                    && !resumed
-                    && let Some(r) =
-                        crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
-                {
-                    ip = cf.code.ops.len();
-                    r
-                } else {
-                    self.exec_one_ladder_polled(
-                        &cf.code,
-                        &mut ip,
-                        compiled_fns,
-                        polls,
-                        entry_given_depth,
-                    )
-                };
-                match step {
-                    Ok(()) => {}
-                    // CX::Warn carries its resume value in `return_value`; it is a
-                    // control signal for the caller's loop / CONTROL handler, NOT
-                    // an explicit return — don't let the next arm swallow it.
-                    Err(e) if e.is_warn() => {
-                        loan_env!(self, restore_let_saves(let_mark));
-                        result = Err(e);
-                        break;
-                    }
-                    Err(e)
-                        if e.return_value.is_some()
-                            && !e.is_yield_signal()
-                            && !cf.code.lets_succeed_through(&e) =>
-                    {
-                        // Non-local return: if the signal targets a specific
-                        // callable, only catch it if this routine is the target
-                        // (mirrors `call_compiled_function_named`'s decline
-                        // check). This path skips the callable_id env-marker
-                        // insert other dispatch paths do (a documented perf
-                        // trade-off — see this fn's doc comment), so resolve it
-                        // lazily here, only when a signal actually carries a
-                        // target: the overwhelmingly common case (an ordinary
-                        // untargeted `return`) never pays this lookup. Without
-                        // this check, a targeted return (ADR-0037 Slice 4's
-                        // `EVAL ..., context => $ctx`, or a bare block's `return`
-                        // escaping toward an enclosing routine past this one) was
-                        // swallowed here unconditionally instead of propagating
-                        // to its actual target.
-                        let catch_verdict = e.catch_return_passes_frame(routine_frame_index);
-                        if catch_verdict == Some(true) {
-                            loan_env!(self, restore_let_saves(let_mark));
-                            result = Err(e);
-                            break;
-                        }
-                        if catch_verdict.is_none()
-                            && let Some(target_id) = e.return_target_callable_id()
-                        {
-                            let my_id = self.registration_clone_id(&cf.package, func_name);
-                            if my_id != Some(target_id) {
-                                loan_env!(self, restore_let_saves(let_mark));
-                                result = Err(e);
-                                break;
-                            }
-                        }
-                        explicit_origin = e.return_origin();
-                        let ret_val = e.return_value.unwrap();
-                        explicit_return = Some(ret_val.clone());
-                        self.stack.truncate(saved_stack_depth);
-                        self.stack.push(ret_val.clone());
-                        self.resolve_frame_let_saves(let_mark, &ret_val);
-                        result = Ok(());
-                        break;
-                    }
-                    Err(e) if e.is_fail() => {
-                        if e.fail_passes_frame(self.registration_clone_id(&cf.package, func_name)) {
-                            loan_env!(self, restore_let_saves(let_mark));
-                            result = Err(e);
-                            break;
-                        }
-                        fail_bypass = true;
-                        let failure = self.fail_error_to_failure_value(&e);
-                        loan_env!(self, restore_let_saves(let_mark));
-                        self.stack.truncate(saved_stack_depth);
-                        self.stack.push(failure);
-                        result = Ok(());
-                        break;
-                    }
-                    Err(mut e) => {
-                        if is_task_root
-                            && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
-                        {
-                            self.park_routine_frame(cf, ip);
-                        }
-                        loan_env!(self, restore_let_saves(let_mark));
-                        result = Err(e);
-                        break;
-                    }
-                }
-                if self.control.is_halted() {
-                    break;
-                }
-            }
-            self.current_code = frame_caller_code;
-            if task_frame {
-                self.async_state.leave_task_frame(&result);
-            }
-            (result, explicit_return, fail_bypass, explicit_origin)
+            self.run_light_body(
+                cf,
+                compiled_fns,
+                super::vm_light_body::LightBodyFrame {
+                    func_name,
+                    start_ip: ip,
+                    entry_result: result,
+                    is_task_root,
+                    task_frame,
+                    spec_resumed: resumed,
+                    saved_stack_depth,
+                    let_mark,
+                    entry_given_depth,
+                    routine_frame_index,
+                },
+            )
         }));
-        let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
-            Ok(triple) => triple,
+        let super::vm_method_body_run::MethodBodyOutcome {
+            result,
+            explicit_return,
+            explicit_origin,
+            fail_bypass,
+        } = match body_outcome {
+            Ok(outcome) => outcome,
             Err(panic_payload) => {
                 self.unwind_call_frames_to(entry_call_depth);
                 // Restore every piece of caller-side state this function
@@ -1522,22 +1387,7 @@ impl Interpreter {
                 self.stack.truncate(saved_stack_depth.min(self.stack.len()));
                 self.cur_source_line = saved_line;
                 self.locals.pop_frame(saved_locals_base);
-                self.topic_state
-                    .loop_local_vars
-                    .pop_frame(saved_loop_local_vars);
-                self.topic_state
-                    .loop_local_saved_env
-                    .pop_frame(saved_loop_local_saved_env);
-                self.topic_state
-                    .active_loop_param_names
-                    .pop_frame(saved_active_loop_param_names);
-                self.topic_state
-                    .active_loop_rw_param_names
-                    .pop_frame(saved_active_loop_rw_param_names);
-                self.lexicals
-                    .block_declared_vars
-                    .pop_frame(saved_block_declared_vars);
-                self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
+                self.leave_light_scopes(caller_scopes);
                 self.finish_light_env(cf, caller_env);
                 self.leave_routine_package(saved_package);
                 self.current_unit = saved_unit;
@@ -1594,22 +1444,7 @@ impl Interpreter {
         };
         let owed_returned = self.locals.owed().result_owed();
         self.locals.pop_frame(saved_locals_base);
-        self.topic_state
-            .loop_local_vars
-            .pop_frame(saved_loop_local_vars);
-        self.topic_state
-            .loop_local_saved_env
-            .pop_frame(saved_loop_local_saved_env);
-        self.topic_state
-            .active_loop_param_names
-            .pop_frame(saved_active_loop_param_names);
-        self.topic_state
-            .active_loop_rw_param_names
-            .pop_frame(saved_active_loop_rw_param_names);
-        self.lexicals
-            .block_declared_vars
-            .pop_frame(saved_block_declared_vars);
-        self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
+        self.leave_light_scopes(caller_scopes);
         // (Readonly scope closed by `_readonly_guard`'s `Drop`.)
 
         // Restore the caller env, dropping the callee's own bindings (nothing

@@ -421,7 +421,7 @@ pub(super) fn splice(
     }
     let args = read_args.as_slice();
     // Resolve a callable offset/count (`*-1`) against the array's length.
-    let resolved_args = interp.resolve_splice_callable_args(arr_len, args);
+    let resolved_args = interp.resolve_splice_callable_args(arr_len, args)?;
     // The offset and size take `Int` (plus `Whatever`/`Callable`, resolved
     // above): a `Num`, `Str` or `Array` there matches no candidate and must throw
     // `X::Multi::NoMatch`, not coerce.

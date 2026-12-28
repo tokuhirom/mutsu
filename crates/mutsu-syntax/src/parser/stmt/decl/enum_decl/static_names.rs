@@ -192,6 +192,18 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
                 .take(left)
                 .zip(self.take(right))
                 .and_then(|(left, right)| cross_names(left, right, op == "R~")),
+            // `<a b> Z=> ...` and `<a b> X=> ...` name the keys on the left;
+            // a shorter right side of `Z=>` leaves some of them out, which only
+            // makes the list of names too long.
+            Expr::MetaOp {
+                meta,
+                op,
+                left,
+                right,
+            } if (meta == "Z" || meta == "X") && op == "=>" => {
+                self.take(right);
+                self.take(left)
+            }
             // A word list: every element must be static.
             Expr::ArrayLiteral(items) => {
                 let mut names = Vec::new();

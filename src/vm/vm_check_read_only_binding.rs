@@ -253,6 +253,15 @@ impl Interpreter {
             return true;
         }
         self.running_code().is_some_and(|code| {
+            // `my $x := 3; sub g { $x := my $ }`: the sub gave the variable of
+            // this frame another container, and its cell says so.
+            if let &[slot] = code.local_slots_of(sym) {
+                return self.locals.get(slot as usize).is_some_and(|binding| {
+                    !code.param_locals.contains(&sym)
+                        && Self::binding_cell_of(binding).is_some()
+                        && Self::binding_chain_readonly_kind(binding) == Some(None)
+                });
+            }
             // The capture of a sub says on the cell that the variable is
             // writable (`decide_captured_cell`): the registry's mark is then
             // another variable's.

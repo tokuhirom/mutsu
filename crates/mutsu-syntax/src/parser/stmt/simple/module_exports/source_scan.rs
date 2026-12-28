@@ -326,14 +326,25 @@ pub(super) fn unit_scope_routine_names(code: &str) -> Vec<String> {
     names
 }
 
-/// Is there a column-0 `[my|our] sub EXPORT\b`?
+/// Whether the identifier at `at` is `EXPORT`, and not `EXPORT-ALL`.
+// Cost: O(1).
+fn is_export_word(code: &str, at: usize) -> bool {
+    let Some(rest) = code[at..].strip_prefix("EXPORT") else {
+        return false;
+    };
+    let mut rest = rest.chars();
+    let next = rest.next();
+    let joined = matches!(next, Some('-' | '\'')) && rest.next().is_some_and(char::is_alphabetic);
+    boundary(Some('T'), next) && !joined
+}
+
+/// Is there a column-0 `[my|our] sub EXPORT`?
 // Cost: O(n), n = source length.
 pub(super) fn declares_export_sub(code: &str) -> bool {
     line_starts(code).any(|at| {
-        line_start_sub(code, at, &[]).into_iter().any(|name_at| {
-            let end = name_at + "EXPORT".len();
-            code[name_at..].starts_with("EXPORT") && boundary(Some('T'), next_char(code, end))
-        })
+        line_start_sub(code, at, &[])
+            .into_iter()
+            .any(|name_at| is_export_word(code, name_at))
     })
 }
 
@@ -356,11 +367,9 @@ pub(super) fn declares_export_sub_mid_line(code: &str) -> bool {
                 let next = at + 1;
                 let start = skip_ws1(line, next).unwrap_or(next);
                 open <= 0
-                    && line_start_sub(line, start, &[]).into_iter().any(|name_at| {
-                        let end = name_at + "EXPORT".len();
-                        line[name_at..].starts_with("EXPORT")
-                            && boundary(Some('T'), next_char(line, end))
-                    })
+                    && line_start_sub(line, start, &[])
+                        .into_iter()
+                        .any(|name_at| is_export_word(line, name_at))
             })
         })
 }

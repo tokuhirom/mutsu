@@ -22,9 +22,11 @@ impl Interpreter {
         let line = i64::from(self.current_source_line().unwrap_or(0));
         // The check of an `is default(...)` value belongs to the declaration;
         // no `BEGIN` of the program raised it.
-        if Self::is_default_type_refusal(&inner)
-            || missing_operator(&inner).is_some_and(|name| !self.begin_time_hides(name))
-        {
+        if Self::is_default_type_refusal(&inner) {
+            let source = crate::unit_source_text::innermost_source();
+            return crate::runtime::type_name_place::place_type_name(inner, source.as_deref());
+        }
+        if missing_operator(&inner).is_some_and(|name| !self.begin_time_hides(name)) {
             return inner;
         }
         if let Some(early) = &self.control.early_routine_use {
@@ -154,6 +156,7 @@ impl Interpreter {
                 "X::Comp::AdHoc",
                 "X::Inheritance::Unsupported",
                 "X::Composition::NotComposable",
+                "X::TypeCheck::Attribute::Default",
             ]
             .contains(&class_name)
         {

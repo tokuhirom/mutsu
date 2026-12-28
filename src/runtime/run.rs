@@ -763,8 +763,8 @@ impl Interpreter {
         );
         // A term used before its declaration, judged in source order for the
         // same reason (ADR-15760 Amendment 1, 1b).
-        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name| {
-            self.module.module_toplevel.enum_keys.read().contains_name(name)
+        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
+            self.loaded_uses_bring(name, uses)
         });
         // So are the packages it leaves undefined.
         let unresolved_packages =

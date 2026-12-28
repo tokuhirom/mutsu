@@ -71,6 +71,7 @@ mod rakuast_capture_var_queries;
 mod rakuast_check_time_routine;
 mod rakuast_compile_state;
 mod rakuast_declaration_edits;
+mod rakuast_declaration_scope;
 mod rakuast_diagnostics;
 mod rakuast_doc_edit;
 mod rakuast_doc_row;
@@ -168,6 +169,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     rakuast_walk::ROWS,
     rakuast_doc_edit::ROWS,
     rakuast_operand_queries::ROWS,
+    rakuast_declaration_scope::ROWS,
     rakuast_operator_props::ROWS,
     rakuast_operator_props::DEFAULT_ROWS,
     rakuast_operator_purity::ROWS,

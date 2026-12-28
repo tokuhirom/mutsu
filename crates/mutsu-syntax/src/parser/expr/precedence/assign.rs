@@ -277,6 +277,25 @@ pub fn parse_compound_assign_rhs_mode(
     }
 }
 
+/// The source of a compound assignment to `target`. A comma ends it if `target`
+/// is a scalar variable (`$x += @a = 1, 2` assigns `1` to `@a`); behind any other
+/// target an assignment in the source takes its list (`@b[0] += @a = 1, 2`).
+// Cost: O(n), n = length of the source.
+pub(super) fn compound_source<'a>(
+    target: &Expr,
+    input: &'a str,
+    comma_level: bool,
+    mode: ExprMode,
+) -> PResult<'a, Expr> {
+    use super::brace_goal::{ends_at_comma, with_comma_goal};
+    let read = || parse_compound_assign_rhs_mode(input, comma_level, mode);
+    if ends_at_comma() || comma_level || !matches!(target, Expr::Var(_)) {
+        return read();
+    }
+    let (rest, source) = with_comma_goal(true, read)?;
+    crate::parser::stmt::assign::with_subscript_list(rest, source)
+}
+
 /// The right-hand side of an item assignment. `=>` is an item assignment
 /// itself, and right-associative: `$c.h = 1 => 2` assigns the pair. An infix
 /// declared at the level of the `=` or looser is not part of it.

@@ -56,10 +56,7 @@ impl Interpreter {
             attrs.insert("placeholder".to_string(), Value::str(ph.clone()));
             attrs.insert(
                 "message".to_string(),
-                Value::str(format!(
-                    "Placeholder variable '{ph}' may not be used here because the \
-                     surrounding block does not take a signature."
-                )),
+                Value::str(crate::ast::stray_placeholders::signatureless_block_message(&ph)),
             );
             return Err(RuntimeError::typed("X::Placeholder::Block", attrs));
         }

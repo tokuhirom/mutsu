@@ -58,10 +58,14 @@ impl Compiler {
     /// constant is set when the program is compiled, whether or not its body
     /// ever runs. Only an initializer the compiler or the prologue evaluated is handled
     /// here; any other one still runs where it is written.
-    // Cost: O(n), n = size of `stmts`.
+    // Cost: O(n + c²), n = size of `stmts`, c = names of such constants.
     pub(super) fn publish_nested_constants(&mut self, stmts: &[Stmt]) {
         // A type of the unit's own by that name is what the unit reads.
         let types = super::body_scans::declared_type_names(stmts);
+        // Two bodies may each declare a constant of the same name: the package
+        // keeps the later one, as if set once.
+        let mut published: Vec<(String, Value)> = Vec::new();
+        let own = super::body_scans::own_constant_names(stmts);
         for decl in super::body_scans::nested_constants(stmts) {
             let Stmt::VarDecl {
                 name,
@@ -76,6 +80,7 @@ impl Compiler {
             // A name the setting has too is the setting's outside the body.
             if name.starts_with(['@', '%', '&'])
                 || types.contains(name.as_str())
+                || own.contains(name.as_str())
                 || crate::ast::core_named_type::is_core_type_name(name)
                 || mutsu_syntax::rakuast::frontend::is_setting_term(name)
                 || matches!(name.as_str(), "X" | "CX" | "Metamodel" | "Rakudo")
@@ -104,6 +109,12 @@ impl Compiler {
                 },
             };
             self.note_published_constant(name);
+            match published.iter_mut().find(|(name, _)| *name == qualified) {
+                Some((_, earlier)) => *earlier = value,
+                None => published.push((qualified, value)),
+            }
+        }
+        for (qualified, value) in published {
             let value_idx = self.code.add_constant(value);
             self.code.emit(OpCode::LoadConst(value_idx));
             self.publish_constant(qualified);
@@ -189,18 +200,92 @@ impl Compiler {
     /// resolution order.
     // Cost: O(|name|).
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
+        if self.scope_declares_term(name) {
+            return;
+        }
         if self.hide_term(name) {
             self.types_over_terms.insert(name.to_string());
             self.lexical_type_shadows.insert(name.to_string());
         }
     }
 
+    /// The words read as [`Self::types_over_terms`] here, sorted.
+    // Cost: O(n log n), n = such words.
+    pub(super) fn words_of_types_over_terms(&self) -> Vec<String> {
+        let shadows = &self.lexical_type_shadows;
+        let words = self.types_over_terms.intersection(shadows);
+        let nearer_term = |word: &String| {
+            self.sigilless_locals.contains(word)
+                || self.enclosing_sigilless.contains(word)
+                || self.constant_vars_in_scope.contains(word)
+        };
+        let mut words: Vec<String> = words.filter(|word| !nearer_term(word)).cloned().collect();
+        words.sort_unstable();
+        words
+    }
+
+    /// Emit the lookup of the name on the stack (`::('Dir')`), telling it the
+    /// types that hide a term of their name here.
+    // Cost: O(1) where no type hides a term, else as `packages_here`.
+    pub(super) fn emit_indirect_type_lookup(&mut self) {
+        let hiding = self.words_of_types_over_terms();
+        let types_idx = (!hiding.is_empty()).then(|| {
+            let types = self
+                .packages_here()
+                .into_iter()
+                .filter(|package| hiding.contains(&package.name))
+                .flat_map(|package| [Value::str(package.name), Value::str(package.full)])
+                .collect();
+            self.code.add_constant(Value::array(types))
+        });
+        self.code.emit(OpCode::IndirectTypeLookup { types_idx });
+    }
+
+    /// Compile the unit of an `EVAL` where `words` name types that hide the
+    /// terms of the same spelling ([`Self::words_of_types_over_terms`]). Called
+    /// behind the seeding of those terms.
+    // Cost: O(n), n = `words`.
+    pub fn seed_types_over_terms(&mut self, words: &[String]) {
+        for word in words {
+            self.eval_outer_term_names.remove(word);
+            self.enclosing_sigilless.remove(word);
+            self.types_over_terms.insert(word.clone());
+            self.lexical_type_shadows.insert(word.clone());
+        }
+    }
+
+    /// Whether the innermost scope declares the sigilless variable `name`
+    /// itself, by no import. Only an `our \x` can stand beside a type `x` of its
+    /// scope, and is what the word `x` means there.
+    // Cost: O(|name|).
+    fn scope_declares_term(&self, name: &str) -> bool {
+        let key = crate::term_names::term_key(name);
+        self.sigilless_locals.contains(name)
+            && !self.names_imported_term(name)
+            && self
+                .local_scopes
+                .last()
+                .is_some_and(|frame| frame.contains_key(key.as_str()))
+    }
+
+    /// Whether the innermost scope declares a type `spelled` that its package
+    /// holds under the name, where an `our \x` of the scope would be kept.
+    // Cost: O(|spelled|).
+    pub(super) fn package_symbol_is_a_type(&self, spelled: &str) -> bool {
+        self.local_scopes.last().is_some_and(|frame| {
+            frame.names_type(spelled)
+                && !frame
+                    .declared_type(spelled)
+                    .is_some_and(|registered| registered.contains('\u{0}'))
+        })
+    }
+
     /// [`Self::shadow_constant_with_lexical_type`] for a type declared with
     /// `my` (`lexical`) or for its package. The latter leaves an imported name
-    /// alone: the signatures of the block name the imported type by it.
+    /// alone in `GLOBAL`, where the run time finds the import by it.
     // Cost: O(|name|).
     pub(super) fn shadow_term_with_type(&mut self, name: &str, lexical: bool) {
-        if lexical || !self.names_imported_term(name) {
+        if lexical || self.current_package != "GLOBAL" || !self.names_imported_term(name) {
             self.shadow_constant_with_lexical_type(name);
         }
     }
@@ -360,10 +445,12 @@ impl Compiler {
 
     /// Whether a lexical `&name` (a `my &name`, a `&name` parameter) is
     /// visible here, in this scope or an enclosing one.
-    // Cost: O(|name|).
+    // Cost: as `amp_binding_state`.
     pub(super) fn names_lexical_code_var(&self, name: &str) -> bool {
-        let amp = format!("&{name}");
-        self.local_map.contains_key(amp.as_str()) || self.code.outer_code_var_names.contains(&amp)
+        // Not `local_map`, which keeps the names of the blocks that ended
+        // (`{ my &foo = { 1 } }; enum E <foo>; foo`).
+        self.amp_binding_in_active_scope(name)
+            || self.code.outer_code_var_names.contains(&format!("&{name}"))
     }
 
     /// The storage key of the target of a `name = …` statement whose source

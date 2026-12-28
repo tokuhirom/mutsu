@@ -273,6 +273,8 @@ pub struct LoadedFacts {
     /// The literal keys of the map a `sub EXPORT` returned for this `use`
     /// that name no type (`'$x'`, `'@x'`, `'vrai'`).
     pub hook_vars: Vec<String>,
+    /// Every key of that map, as written (`'&describe'`).
+    pub hook_keys: Vec<String>,
 }
 
 /// Implemented by the interpreter that compiles and will run a unit.

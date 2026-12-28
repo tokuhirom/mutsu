@@ -324,6 +324,14 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
+    // A value nested without an end: any order but `Equal` ends the walk, and
+    // `cmp_value` raises the overflow.
+    if let Some(order) = crate::value::render_guard::on_fresh_segment(
+        || cmp_values(left, right),
+        || std::cmp::Ordering::Less,
+    ) {
+        return order;
+    }
     if let Some((left, right)) = crate::value::compare::as_pair_lists(left, right) {
         return cmp_values(&left, &right);
     }
@@ -350,13 +358,19 @@ pub(super) fn is_range_value(v: &Value) -> bool {
     extract_range_parts(v).is_some()
 }
 
-/// Expand a range value into a list of integer values (for list-based comparison).
-pub(super) fn expand_range_to_list(v: &Value) -> Vec<Value> {
+/// Expand a range value into a list of its first `limit` integer values (for
+/// list-based comparison).
+// Cost: O(n), n = `limit` or the values of the range, if fewer.
+pub(super) fn expand_range_to_list(v: &Value, limit: usize) -> Vec<Value> {
+    let ints = |from: i64, to: i64| (from..to).take(limit).map(Value::int).collect();
     match v.view() {
-        ValueView::Range(a, b) => (a..=b).map(Value::int).collect(),
-        ValueView::RangeExcl(a, b) => (a..b).map(Value::int).collect(),
-        ValueView::RangeExclStart(a, b) => ((a + 1)..=b).map(Value::int).collect(),
-        ValueView::RangeExclBoth(a, b) => ((a + 1)..b).map(Value::int).collect(),
+        ValueView::Range(a, b) => (a..=b).take(limit).map(Value::int).collect(),
+        ValueView::RangeExcl(a, b) => ints(a, b),
+        ValueView::RangeExclStart(a, b) => (a.saturating_add(1)..=b)
+            .take(limit)
+            .map(Value::int)
+            .collect(),
+        ValueView::RangeExclBoth(a, b) => ints(a.saturating_add(1), b),
         ValueView::GenericRange {
             start,
             end,
@@ -365,9 +379,9 @@ pub(super) fn expand_range_to_list(v: &Value) -> Vec<Value> {
         } => {
             // For GenericRange with integer endpoints, expand to list
             if let (Some(s), Some(e)) = (value_to_i64(start), value_to_i64(end)) {
-                let s = if excl_start { s + 1 } else { s };
-                let e = if excl_end { e } else { e + 1 };
-                (s..e).map(Value::int).collect()
+                let s = if excl_start { s.saturating_add(1) } else { s };
+                let e = if excl_end { e } else { e.saturating_add(1) };
+                ints(s, e)
             } else {
                 // For non-integer ranges, return as-is (shouldn't happen in practice for cmp)
                 vec![v.clone()]

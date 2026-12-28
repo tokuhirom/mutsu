@@ -305,6 +305,7 @@ impl CompileTimeLoader for Interpreter {
             vars,
             table_vars,
             hook_vars,
+            hook_keys: self.parse_time_hook_keys(bare, site),
         }
     }
 

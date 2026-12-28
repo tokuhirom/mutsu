@@ -3,6 +3,7 @@
 //! interpreter's mutable dispatch and the VM's `vm_map_rw_lane`.
 
 use super::*;
+use crate::core_ext::MapGrepPlanSlotSourceExt;
 
 impl Interpreter {
     /// Iteration of a named Hash exposes pairs backed by the original element
@@ -76,13 +77,19 @@ impl Interpreter {
         // at consumption too (`my @a=1,2,3; @a.map({$_++})` leaves
         // `[2 3 4]` only because a sunk statement consumes the Seq).
         let func = self.loop_callback(args.iter().take(1).cloned().collect()).pop();
+        // `my @l := (1, 2)`: a List has no elements to write.
+        let list = matches!(target.view(), ValueView::Array(_, kind) if kind.is_immutable_list());
         Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
             items,
             pos: 0,
             func,
             fatal: self.module.fatal_mode,
-            mode: crate::value::MapGrepMode::MapRw(target.clone()),
-            plan: Default::default(),
+            mode: if list {
+                crate::value::MapGrepMode::Map
+            } else {
+                crate::value::MapGrepMode::MapRw(target.clone())
+            },
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(list),
         }))
     }
 }

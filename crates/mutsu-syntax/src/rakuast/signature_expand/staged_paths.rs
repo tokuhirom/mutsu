@@ -1,6 +1,6 @@
 //! Where each target of a declaration group reads from the staged RHS.
 
-use crate::ast::{Expr, SignatureDecl, SignatureGroup, SignatureVar};
+use crate::ast::{Expr, ParamDef, ParamTarget, SignatureDecl, SignatureGroup, SignatureVar};
 
 /// Where one flattened target reads its value.
 #[derive(Clone, Default)]
@@ -53,7 +53,7 @@ pub(super) fn staging_plan(decl: &SignatureDecl, array: &str) -> StagingPlan {
     if decl.init.as_ref().is_some_and(|init| init.is_binding) {
         bound_paths(shape, array, &[], &mut plan.leaves);
     } else {
-        plan.values = plan.assign(shape, &decl.vars, array);
+        plan.values = plan.assign(shape, decl.params.as_deref(), &decl.vars, array);
     }
     plan
 }
@@ -81,18 +81,24 @@ fn bound_paths(members: &[SignatureGroup], array: &str, prefix: &[usize], leaves
 }
 
 impl StagingPlan {
-    /// Plan the assignment of the list in `array` to `members`. Answers the
-    /// value each of them was given.
+    /// Plan the assignment of the list in `array` to `members`, written as
+    /// `params`. Answers the value each of them was given. A bare `::T` is
+    /// no container and takes none (#25198).
     // Cost: O(n), n = targets and groups.
     fn assign(
         &mut self,
         members: &[SignatureGroup],
+        params: Option<&[ParamDef]>,
         vars: &[SignatureVar],
         array: &str,
     ) -> Vec<Expr> {
         let mut values = Vec::with_capacity(members.len());
         let mut exhausted = false;
-        for member in members {
+        for (at, member) in members.iter().enumerate() {
+            let param = params.and_then(|params| params.get(at));
+            if param.is_some_and(|param| param.target == ParamTarget::TypeCapture) {
+                continue;
+            }
             let position = values.len();
             let (value, nested) = match member {
                 SignatureGroup::Var(index) | SignatureGroup::Destructured(index, _) => {
@@ -150,7 +156,8 @@ impl StagingPlan {
                     array: stage.clone(),
                     source,
                 });
-                self.assign(inner, vars, &stage);
+                let nested = param.and_then(|param| param.sub_signature.as_deref());
+                self.assign(inner, nested, vars, &stage);
             }
         }
         values

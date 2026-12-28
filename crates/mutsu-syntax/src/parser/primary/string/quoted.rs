@@ -281,6 +281,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             {
                 return Err(error);
             }
+            if let Some(error) = crate::parser::broken_list::error_in(&rest[1..]) {
+                return Err(error);
+            }
             return Err(crate::parser::primary::container::fail_goal_error(
                 "double quotes",
                 "'\"'",

@@ -7,38 +7,8 @@ use crate::symbol::Symbol;
 // Cost: O(|name|).
 pub(super) fn raw_param(name: &str) -> crate::ast::ParamDef {
     crate::ast::ParamDef {
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: name.to_string(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: false,
-        sigilless: false,
-        type_constraint: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
         traits: vec!["raw".to_string()],
-        double_slurpy: false,
-        onearg: false,
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
+        ..crate::ast::ParamDef::blank(name.to_string())
     }
 }
 
@@ -809,8 +779,9 @@ impl Compiler {
         }
         if outer_positional
             && !matches!(value, Expr::IndexBindValue(_))
-            && let Some(cells) =
-                self.core_list_cells(target, super::list_item_cells::containers_source)
+            && let Some(cells) = self
+                .core_list_cells(target, super::list_item_cells::containers_source)
+                .or_else(|| self.core_list_cells(target, super::list_item_cells::sorted_copies))
         {
             self.compile_expr_index_assign(&cells, index, value, outer_positional, spelling);
             return;

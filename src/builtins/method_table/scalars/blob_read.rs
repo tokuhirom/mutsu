@@ -320,8 +320,9 @@ fn subbuf_in(
         return subbuf(target, &[Value::int(0)]);
     }
     let answer = match interp.resolve_subbuf_callable_args(target, args) {
-        Some(resolved) => subbuf(target, &resolved),
-        None => subbuf(target, args),
+        Ok(Some(resolved)) => subbuf(target, &resolved),
+        Ok(None) => subbuf(target, args),
+        Err(error) => return Some(Err(error)),
     };
     match answer {
         // A window outside the buffer is a `fail`.

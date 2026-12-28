@@ -515,6 +515,10 @@ impl Interpreter {
         dwim_left: bool,
         dwim_right: bool,
     ) -> Result<Value, RuntimeError> {
+        crate::guard_native_stack!(
+            self,
+            self.hyper_op_pair(op, left, right, dwim_left, dwim_right)
+        );
         let object = Self::hyper_class_donor(left, right);
         let answer = self.hyper_op_pair_elements(op, left, right, dwim_left, dwim_right)?;
         Ok(match object {

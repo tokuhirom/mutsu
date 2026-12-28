@@ -5,6 +5,49 @@ use super::*;
 use crate::value::AttrMap;
 
 impl Interpreter {
+    /// `Supply.repeated` on a cold supply: the values already seen before.
+    // Cost: O(n * k), n = values, k = distinct keys.
+    pub(super) fn supply_repeated(
+        &mut self,
+        attributes: &AttrMap,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let as_fn = crate::runtime::call_helpers::named_value(args, "as");
+        let with_fn = crate::runtime::call_helpers::named_value(args, "with");
+        let values = match attributes.get("values").map(Value::view) {
+            Some(ValueView::Array(items, ..)) => items.to_vec(),
+            _ => Vec::new(),
+        };
+        let mut seen_keys: Vec<Value> = Vec::new();
+        let mut result = Vec::new();
+        for val in &values {
+            let key = if let Some(ref f) = as_fn {
+                self.call_supply_callback(f.clone(), vec![val.clone()])?
+            } else {
+                val.clone()
+            };
+            let found = seen_keys.iter().any(|s| {
+                if let Some(ref f) = with_fn {
+                    self.call_supply_callback(f.clone(), vec![s.clone(), key.clone()])
+                        .map(|v| v.truthy())
+                        .unwrap_or(false)
+                } else {
+                    s == &key
+                }
+            });
+            if found {
+                result.push(val.clone());
+            } else {
+                seen_keys.push(key);
+            }
+        }
+        let mut new_attrs = HashMap::new();
+        new_attrs.insert("values".to_string(), Value::array(result));
+        new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+        new_attrs.insert("live".to_string(), Value::FALSE);
+        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
+    }
+
     pub(super) fn native_supply(
         &mut self,
         attributes: &AttrMap,
@@ -270,42 +313,7 @@ impl Interpreter {
                 new_attrs.insert("live".to_string(), Value::FALSE);
                 Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
-            "repeated" => {
-                let as_fn = crate::runtime::call_helpers::named_value(&args, "as");
-                let with_fn = crate::runtime::call_helpers::named_value(&args, "with");
-                let values = match attributes.get("values").map(Value::view) {
-                    Some(ValueView::Array(items, ..)) => items.to_vec(),
-                    _ => Vec::new(),
-                };
-                let mut seen_keys: Vec<Value> = Vec::new();
-                let mut result = Vec::new();
-                for val in &values {
-                    let key = if let Some(ref f) = as_fn {
-                        self.call_supply_callback(f.clone(), vec![val.clone()])?
-                    } else {
-                        val.clone()
-                    };
-                    let found = seen_keys.iter().any(|s| {
-                        if let Some(ref f) = with_fn {
-                            self.call_supply_callback(f.clone(), vec![s.clone(), key.clone()])
-                                .map(|v| v.truthy())
-                                .unwrap_or(false)
-                        } else {
-                            s == &key
-                        }
-                    });
-                    if found {
-                        result.push(val.clone());
-                    } else {
-                        seen_keys.push(key);
-                    }
-                }
-                let mut new_attrs = HashMap::new();
-                new_attrs.insert("values".to_string(), Value::array(result));
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
-            }
+            "repeated" => self.supply_repeated(attributes, &args),
             "tap" | "act" => {
                 // Delegate to the canonical (mut) tap/act implementation so
                 // there is a single source of truth. The &self path does not

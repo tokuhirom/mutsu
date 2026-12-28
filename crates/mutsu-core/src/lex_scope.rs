@@ -40,6 +40,10 @@ pub struct ScopeFrame {
     /// from the scope's start (`EVAL` before `my $y` names it, #10511).
     /// Compile-time only, like `scalar_types`.
     predeclared: std::collections::HashSet<String>,
+    /// The written types of those of `predeclared` that have one: a pad holds
+    /// a variable's default from the scope's start. Compile-time only, like
+    /// `scalar_types`.
+    predeclared_types: HashMap<String, String>,
     /// Those of `predeclared` that are `our` declarations. Compile-time only,
     /// like `scalar_types`.
     our_names: std::collections::HashSet<String>,
@@ -163,6 +167,17 @@ impl ScopeFrame {
             .or_else(|| self.open_packages.get(name).map(String::as_str))
     }
 
+    /// The types and packages this scope declares, by spelling.
+    // Cost: O(1), the iteration O(n), n = the types and packages.
+    pub fn package_names(&self) -> impl Iterator<Item = &str> {
+        self.lexical_packages
+            .keys()
+            .chain(self.open_packages.keys())
+            .chain(self.types.keys())
+            .chain(self.types_ahead.keys())
+            .map(String::as_str)
+    }
+
     /// What this scope declares under the type spelling `name`, before or
     /// after the point being compiled: `None` for nothing, `Some(None)` for
     /// something whose registered name is not known.
@@ -253,6 +268,27 @@ impl ScopeFrame {
         }
     }
 
+    /// Note the type `ty` that the declaration of `name`, one of this scope's
+    /// statement list, is written with.
+    // Cost: O(|name| + |ty|).
+    pub fn note_predeclared_type(&mut self, name: &str, ty: &str) {
+        self.predeclared_types
+            .insert(name.to_string(), ty.to_string());
+    }
+
+    /// The variables this scope's statement list declares after the point
+    /// being compiled, each with the type it is written with.
+    // Cost: O(1) to build the iterator, a hash probe per name.
+    pub fn declared_later(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.predeclared
+            .iter()
+            .filter(|name| !self.slots.contains_key(*name))
+            .map(|name| {
+                let ty = self.predeclared_types.get(name).map(String::as_str);
+                (name.as_str(), ty)
+            })
+    }
+
     /// Whether this scope's statement list declares `name` with `our`.
     // Cost: O(|name|).
     pub fn declares_our(&self, name: &str) -> bool {
@@ -311,6 +347,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             scalar_types: HashMap::new(),
             our_names: Default::default(),
             predeclared: std::collections::HashSet::new(),
+            predeclared_types: HashMap::new(),
             future_sigilless: std::collections::HashSet::new(),
             types_ahead: HashMap::new(),
             enum_keys: HashMap::new(),

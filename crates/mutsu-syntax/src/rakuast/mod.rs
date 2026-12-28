@@ -30,6 +30,7 @@ mod attribute_decl;
 mod attribute_group;
 mod bare_prefix;
 mod bareword;
+pub(crate) use bareword::written_word;
 pub mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;
@@ -260,7 +261,7 @@ mod regex_view;
 pub mod render;
 pub mod resolve;
 pub use resolve::{
-    DECLARED_BY, FULL_NAME, declared_lookup, regex_with_declarations, resolve_lexical,
+    DECLARED_BY, FULL_NAME, Outer, declared_lookup, regex_with_declarations, resolve_lexical,
     resolve_node_in,
 };
 mod colon_pairs;
@@ -1744,6 +1745,13 @@ pub fn is_callable_lvalue_assign_target(target: &crate::ast::Expr) -> bool {
     assign_lower::is_callable_lvalue_target(target)
 }
 
+/// Whether `target` is a block behind a prefix, whose answer is assigned to
+/// (`do { $x } = 5`).
+// Cost: O(1).
+pub fn is_block_answer(target: &crate::ast::Expr) -> bool {
+    assign_lower::is_block_answer(target)
+}
+
 /// Whether `target` is written as a value that nothing can be assigned to
 /// (`sub { } = 3`, `start { } = 3`).
 // Cost: O(1).
@@ -2226,7 +2234,13 @@ pub fn compile_time_compunit(
         return Ok(cu);
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type, &|_| false, false);
+    resolve::annotate(
+        &mut node,
+        imported,
+        imported_type,
+        resolve::Outer::NONE,
+        false,
+    );
     Ok(Item::rakuast(Box::new(node)))
 }
 
@@ -2238,7 +2252,13 @@ pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, &|_| false, &|_| false, &|_| false, false);
+    resolve::annotate(
+        &mut node,
+        &|_| false,
+        &|_| false,
+        resolve::Outer::NONE,
+        false,
+    );
     Item::rakuast(Box::new(node))
 }
 
@@ -2246,14 +2266,13 @@ pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
 /// out a resolved tree: `resolved-value` answers from it (#24873), and Red's
 /// regex compiler inlines a `my regex` it finds this way (#17501).
 ///
-/// `outer` answers whether the calling scope declares a name (with its sigil),
-/// `outer_type` whether a qualified name is a type there.
+/// `outer` answers for the names of the calling scope, `outer_type` whether a qualified name is a type there.
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
 pub fn annotate_str_ast(
     tree: Item,
     imported: &dyn Fn(&str) -> bool,
     outer_type: &dyn Fn(&str) -> bool,
-    outer: &dyn Fn(&str) -> bool,
+    outer: Outer,
 ) -> Item {
     let ItemView::RakuAst(node) = tree.view() else {
         return tree;
@@ -2323,7 +2342,13 @@ pub fn compunit_of_tree(
         return cu;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type, &|_| false, false);
+    resolve::annotate(
+        &mut node,
+        imported,
+        imported_type,
+        resolve::Outer::NONE,
+        false,
+    );
     Item::rakuast(Box::new(node))
 }
 

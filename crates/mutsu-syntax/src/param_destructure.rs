@@ -370,7 +370,7 @@ fn unpack_binds(
                 ],
                 true,
             );
-            bind_stmts.push(bind_stmt(sub.name.clone(), capture_expr));
+            bind_stmts.push(bound_term_decl(sub.name.clone(), capture_expr));
             // No need to increment positional_index; capture consumes all remaining
         } else if sub.is_variadic() && sub.name.starts_with('%') {
             // `*%rest`: the named part of the value's Capture minus the keys
@@ -638,33 +638,14 @@ fn nested_temp_name(target_name: &str, sub_name: &str, position: usize) -> Strin
     format!("__destructure_{base}_{sub_name}_{position}")
 }
 
-/// [`destructure_binds`] for a construct whose parameters the scope passes read
-/// from the lowered statements alone (`given`/`with`): a `|rest` capture is a
-/// fresh sigilless lexical, so it is declared and marked rather than assigned.
+/// [`destructure_binds`], with the read-only marks of its targets
+/// (`given`/`with`, `if`).
 // Cost: O(n), n = statements produced plus sub-parameters.
 pub fn destructure_declaring(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
     bind_stmts: &mut Vec<Stmt>,
 ) {
-    let from = bind_stmts.len();
     destructure_binds(target_name, sub_params, bind_stmts);
-    for stmt in &mut bind_stmts[from..] {
-        let Stmt::Assign { name, expr, .. } = stmt else {
-            continue;
-        };
-        if sub_params
-            .iter()
-            .any(|p| p.slurpy && p.sigilless && p.name == *name)
-        {
-            *stmt = with_term_mark(
-                decl_stmt(
-                    name.clone(),
-                    std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL)),
-                ),
-                TermMark::Readonly,
-            );
-        }
-    }
     mark_readonly_targets(sub_params, bind_stmts);
 }

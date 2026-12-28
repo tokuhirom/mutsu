@@ -598,7 +598,7 @@ impl Interpreter {
         };
         let capture = ParamDef {
             slurpy: true,
-            ..super::methods_format::positional_param("_capture")
+            ..ParamDef::plain_positional("_capture")
         };
         vec![invocant, capture]
     }

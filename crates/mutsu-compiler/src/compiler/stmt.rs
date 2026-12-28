@@ -1088,13 +1088,7 @@ impl Compiler {
                 }
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        bind.is_some() || marks.bound,
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, bind.is_some() || marks.bound, expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {
@@ -1326,8 +1320,11 @@ impl Compiler {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
-                    // An inner constant shadows an enclosing `my class` of the
-                    // same spelling in turn.
+                    // An inner constant shadows a sigilless variable and an
+                    // enclosing `my class` of the same spelling in turn.
+                    if constant_key == *spelled {
+                        self.hide_term(spelled);
+                    }
                     self.lexical_type_shadows.remove(spelled.as_str());
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
@@ -1780,7 +1777,7 @@ impl Compiler {
                     let idx = self.code.add_constant(Value::str(qualified));
                     self.code.emit(OpCode::GetOurVar(idx));
                 } else if bind_vardecl
-                    && !Self::array_bind_takes_item_value(name, expr)
+                    && !Self::aggregate_bind_takes_item_value(name, expr)
                     && (!name.starts_with('@') && !name.starts_with('%')
                         || Self::is_simple_var_expr(expr)
                         // `my @slice := @array[1,2]` (an `@`-sigil bind to an
@@ -2396,6 +2393,14 @@ impl Compiler {
                             // binding just made (#23620).
                             debug_assert!(our_dup);
                             self.code.emit(OpCode::Pop);
+                        } else if *is_our
+                            && our_dup
+                            && marks.term != TermMark::No
+                            && self.package_symbol_is_a_type(spelled)
+                        {
+                            // `our \x = 1; class x { }`: the package's symbol `x`
+                            // is the type.
+                            self.code.emit(OpCode::Pop);
                         } else if *is_our && !(shadows_outer_constant && *is_export) {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
@@ -2539,13 +2544,7 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        matches!(op, AssignOp::Bind),
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, matches!(op, AssignOp::Bind), expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 if matches!(op, AssignOp::Assign) && self.compile_scope_name_store(name, expr) {
@@ -2777,6 +2776,10 @@ impl Compiler {
                         self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
+                    } else if Self::aggregate_bind_takes_item_value(effective_name, expr) {
+                        // `@a := $x` binds the array `$x` holds, so a later
+                        // assignment to `$x` leaves `@a` alone.
+                        self.compile_expr(expr);
                     } else if let Expr::BareWord(word) = expr
                         && !self.bareword_denotes_variable(word)
                     {
@@ -3809,9 +3812,12 @@ impl Compiler {
                     })
                 };
                 let pointy_param_name = match body.first() {
+                    // `my $x := $_ given 5` declares a variable of the scope
+                    // around it; a modifier has no parameter.
                     Some(group @ crate::ast::sequence!(inner))
-                        if matches!(group, Stmt::BindGroup(_))
-                            || inner.iter().any(is_pointy_native_decl) =>
+                        if !*is_statement_modifier
+                            && (matches!(group, Stmt::BindGroup(_))
+                                || inner.iter().any(is_pointy_native_decl)) =>
                     {
                         param_name_of(inner)
                     }
@@ -4356,15 +4362,8 @@ impl Compiler {
                     // A `my package` is stored under its declaration's own name
                     // (`Name\0<decl_id>`), as a `my class` is: two declarations of
                     // one name keep separate stashes (#17477).
-                    // `EXPORT` / `EXPORTHOW` (and their tags) are found by name
-                    // by the export machinery, so they keep it.
-                    // A qualified name (`my package My::Package`) is looked up
-                    // segment by segment, which a storage name would break.
-                    let export_stash = matches!(
-                        name.resolve().split("::").next(),
-                        Some("EXPORT" | "EXPORTHOW")
-                    ) || crate::qualified::is_qualified_str(name.as_str());
-                    let qualified_name = if *is_my && *decl_id != 0 && !export_stash {
+                    let own_name = Self::keeps_package_name(name.as_str());
+                    let qualified_name = if *is_my && *decl_id != 0 && !own_name {
                         format!("{qualified_name}\u{0}{decl_id}")
                     } else {
                         qualified_name
@@ -4442,11 +4441,13 @@ impl Compiler {
                     let saved_fatalize_calls = self.fatalize_calls;
                     self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
+                    let outer_constants = self.enter_package_body_constants(body);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     self.compile_package_body_stmts(body, has_handler);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
+                    self.type_body_constants = outer_constants;
                     self.package_body_level = outer_level;
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();
@@ -4479,18 +4480,7 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody {
-                name,
-                body,
-                lexicals,
-                our_names,
-                constants,
-                decl,
-            } => {
-                self.compile_package_runtime_body(
-                    *name, body, lexicals, our_names, constants, *decl,
-                );
-            }
+            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is
@@ -5530,6 +5520,7 @@ impl Compiler {
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
+                    self.record_block_enum_key_decl(variant);
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
                 self.code.emit(OpCode::RegisterEnum(idx));

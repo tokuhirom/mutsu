@@ -135,16 +135,36 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
     }
 }
 
+/// Whether `target` is a block behind a prefix (`do { }`, `try { }`,
+/// `BEGIN { }`), whose answer is assigned to.
+// Cost: O(1).
+pub fn is_block_answer(target: &Expr) -> bool {
+    match target.peel_spelled() {
+        Expr::DoBlock { origin, .. } => *origin == crate::ast::DoBlockOrigin::SourceBlock,
+        Expr::Try { .. }
+        | Expr::Gather(..)
+        | Expr::Eager(_)
+        | Expr::Once { .. }
+        | Expr::PhaserExpr { .. } => true,
+        Expr::DoStmt(stmt) => matches!(
+            stmt.as_ref(),
+            Stmt::If { .. } | Stmt::Given { .. } | Stmt::React { .. } | Stmt::Phaser { .. }
+        ),
+        _ => false,
+    }
+}
+
 /// Whether `target` is a block, a routine or a declared type as written, or what
 /// `start { }` and `supply { }` make: a value that no call answers.
 // Cost: O(1).
 pub fn is_written_value(target: &Expr) -> bool {
-    match target {
+    match target.peel_spelled() {
         Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => true,
         Expr::DoStmt(stmt) => matches!(
             stmt.as_ref(),
             Stmt::SubDecl { .. } | Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. }
         ),
+        Expr::Ast(node) => matches!(node.as_ref(), ParsedExpr::Supply(_)),
         Expr::Call { name, args, .. } => {
             *name == crate::sym!("start")
                 && matches!(args.as_slice(), [Expr::AnonSub { is_block: true, .. }])

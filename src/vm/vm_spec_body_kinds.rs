@@ -41,6 +41,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::DecontResult
         | SOp::SlipCallee(_)
         | SOp::AttrCodeArg { .. }
+        | SOp::ClearSource
         | SOp::IntRange { .. }
         | SOp::SlipArg
         | SOp::Nop
@@ -203,6 +204,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::CallAttrCode { .. }
             | SOp::SlipCallee(_)
             | SOp::AttrCodeArg { .. }
+            | SOp::ClearSource
             | SOp::IntRange { .. }
             | SOp::SlipArg
             | SOp::Try(_)

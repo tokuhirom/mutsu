@@ -40,6 +40,8 @@ pub(super) struct SubEntry {
     /// The code is a closure's (`vm_spec_closure`).
     closure: bool,
     pub(super) cell: SpecCell,
+    /// The body for a second set of argument kinds (`vm_spec_map_decl`).
+    pub(super) second: super::vm_spec_map_decl::SecondBody,
     pub(super) atomic_names: crate::local_read_names::NameMask,
     /// Per parameter: its default is computed before the body starts
     /// (`vm_spec_sub_default`).
@@ -87,20 +89,30 @@ impl SubEntry {
         args: &[Value],
         name: Symbol,
     ) -> Option<&super::vm_spec_body::SpecBody> {
-        self.cell.get_or_compile(|| {
-            let compiled = super::vm_spec_body::SpecBody::compile(self.target(), cc, cc, args);
-            match &compiled {
-                Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
-                None => {
-                    super::vm_spec_tier::record_declined();
-                    if super::vm_spec_tier::spec_tier_why() {
-                        let kind = if self.closure { "closure" } else { "sub" };
-                        eprintln!("[mutsu spec-tier] declined {kind} {name}");
-                    }
+        self.cell
+            .get_or_compile(|| self.compile_now(cc, args, name))
+    }
+
+    /// Compile code `cc` for `args`.
+    // Cost: O(n), n = body ops.
+    pub(super) fn compile_now(
+        &self,
+        cc: &CompiledCode,
+        args: &[Value],
+        name: Symbol,
+    ) -> Option<super::vm_spec_body::SpecBody> {
+        let compiled = super::vm_spec_body::SpecBody::compile(self.target(), cc, cc, args);
+        match &compiled {
+            Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
+            None => {
+                super::vm_spec_tier::record_declined();
+                if super::vm_spec_tier::spec_tier_why() {
+                    let kind = if self.closure { "closure" } else { "sub" };
+                    eprintln!("[mutsu spec-tier] declined {kind} {name}");
                 }
             }
-            compiled
-        })
+        }
+        compiled
     }
 }
 
@@ -355,6 +367,7 @@ impl Interpreter {
                     cell: SpecCell::default(),
                     atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
                     arithmetic_defaults: super::vm_spec_sub_default::arithmetic_defaults(cf),
+                    second: Default::default(),
                 }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
@@ -385,6 +398,7 @@ impl Interpreter {
                 cell: SpecCell::default(),
                 atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(cc),
                 arithmetic_defaults: Box::default(),
+                second: Default::default(),
             }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());

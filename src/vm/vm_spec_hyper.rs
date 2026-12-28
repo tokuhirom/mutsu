@@ -8,6 +8,18 @@ use super::vm_spec_leaf_call::{Leaf, leaf_callee};
 use super::vm_spec_ops::SOp;
 use super::*;
 
+/// The method a hyper call's name constant names, and whether the compiler
+/// asked for the elements' containers (`list_item_cells.rs`), as it does when
+/// the results are stored: `$x = @a>>.sign`.
+// Cost: O(n), n = the name's length.
+fn hyper_method_name(body: &CompiledCode, name_idx: u32) -> (&str, bool) {
+    let raw = crate::vm::vm_value_helpers::const_str(body, name_idx);
+    match raw.strip_prefix("__mutsu_cells:") {
+        Some(method) => (method, true),
+        None => (raw, false),
+    }
+}
+
 /// The op for `op` when it is a hyper call of a method that only reads a
 /// scalar and answers one.
 // Cost: O(1).
@@ -24,7 +36,7 @@ pub(super) fn hyper_shape(body: &CompiledCode, op: &OpCode) -> Option<SOp> {
         return None;
     };
     matches!(
-        body.const_sym(*name_idx).as_str(),
+        hyper_method_name(body, *name_idx).0,
         "sign" | "abs" | "WHICH" | "Str" | "Num" | "Int" | "floor" | "ceiling"
     )
     .then_some(SOp::HyperScalar(*name_idx))
@@ -72,9 +84,15 @@ impl Interpreter {
     pub(super) fn spec_hyper_scalar(
         &mut self,
         run: &SpecRun<'_>,
-        method: Symbol,
+        name_idx: u32,
         list: &Value,
     ) -> Option<Value> {
+        let (method, wants_cells) = hyper_method_name(run.body, name_idx);
+        let method = if wants_cells {
+            Symbol::intern(method)
+        } else {
+            run.body.const_sym(name_idx)
+        };
         let list = list.deref_container().into_descalarized();
         let ValueView::Array(source, kind) = list.view() else {
             return None;
@@ -90,8 +108,9 @@ impl Interpreter {
             }
             let item = item.deref_container();
             if let Some(class) = item.plain_instance_class() {
-                // (An `Iterable` object is descended into.)
-                if item.is_iterable_instance() {
+                // (An `Iterable` object is descended into, and an accessor
+                // may hand out its attribute's container.)
+                if wants_cells || item.is_iterable_instance() {
                     return None;
                 }
                 // The plan the frame's own run of this call decided

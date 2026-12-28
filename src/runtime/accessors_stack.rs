@@ -1415,13 +1415,17 @@ impl Interpreter {
     /// loop used as an expression.
     // Cost: O(1) amortized, plus the loop sequences passed by.
     pub(crate) fn take_value(&mut self, val: Value) -> Result<(), RuntimeError> {
-        let val = if val.holds_proxy()
-            && let Some(gather) = self.async_state.gathers.iter().rfind(|g| !g.loop_values)
-            && gather.reads_values
-        {
+        let reads_values = (val.is_container_ref() || val.holds_proxy())
+            && self
+                .async_state
+                .taking_gather()
+                .is_some_and(|gather| gather.reads_values);
+        let val = if !reads_values {
+            val
+        } else if val.holds_proxy() {
             self.fetch_proxy_for_store(val.deref_container())?
         } else {
-            val
+            val.deref_container()
         };
         let gathers = &mut self.async_state.gathers;
         match gathers.iter().rposition(|gather| !gather.loop_values) {
