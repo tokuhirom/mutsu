@@ -3,7 +3,7 @@ use Test;
 # The arguments of a declaration's type are read while it is compiled: literals,
 # types and lists of them have a value, anything to compute is refused.
 
-plan 35;
+plan 43;
 
 role P[$a] { method a { $a } }
 
@@ -17,6 +17,12 @@ role P[$a] { method a { $a } }
     my P[(a => 1, 2)] $pairs;
     my P[(1, <a b>)] $nested;
     my P[(1,)] $one;
+    my P[(1;)] $single;
+    my P[(Int;)] $terminated;
+    my P[("a;b", 2)] $quoted;
+    is-deeply $single.a, 1, 'a trailing statement terminator is allowed';
+    is-deeply $terminated.a, Int, 'the terminator is not part of the type name';
+    is $quoted.a[0], 'a;b', 'a quoted semicolon does not separate statements';
     is-deeply $num.a, 1e3, 'a Num';
     is $word.a, 'a', 'a word';
     is $allomorph.a.^name, 'IntStr', 'a word that is a number';
@@ -48,6 +54,11 @@ refused 'my P["x".uc] $v', 'a method call';
 refused 'my P[[1, 2]] $v', 'an array';
 refused 'my P[{a => 1}] $v', 'a hash';
 refused 'my P[()] $v', 'an empty list';
+refused 'my P[(1; 2)] $v', 'two statements';
+refused 'my P[(1, 2; 3)] $v', 'a list followed by another statement';
+refused 'my P[((1; 2), 3)] $v', 'several statements nested inside a list';
+refused 'my P[(;1)] $v', 'a leading empty statement';
+refused 'my P[(1;;)] $v', 'an extra empty statement';
 refused 'my P[(a => 1)] $v', 'a pair in parentheses';
 refused 'my P[*] $v', 'a Whatever';
 refused 'my P[now] $v', 'a term that runs';
