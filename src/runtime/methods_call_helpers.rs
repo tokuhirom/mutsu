@@ -5,7 +5,7 @@ use crate::value::ValueView;
 
 /// The methods a junction answers itself rather than per value: see
 /// [`Interpreter::junction_invocant_autothreads`].
-const JUNCTION_ANSWERS_ITSELF: [&str; 26] = [
+const JUNCTION_ANSWERS_ITSELF: &[&str] = &[
     // The compiler's pseudo-methods.
     "WHAT", "HOW", "WHO", "VAR", "^name",
     // `Junction`'s own methods that do not thread (`Str` threads in its row).
@@ -13,7 +13,7 @@ const JUNCTION_ANSWERS_ITSELF: [&str; 26] = [
     // `Mu`'s methods about the object itself.
     // `put` and `print` thread: they write each value's `Str`.
     "so", "not", "isa", "does", "can", "DEFINITE", "WHERE", "say", "note", "return", "take",
-    "is-lazy",
+    "is-lazy", "Capture", "new",
 ];
 
 impl Interpreter {
@@ -101,7 +101,7 @@ impl Interpreter {
     /// `Junction`'s coercions (`Int`, `Numeric`, `Real`, `Str`), whose bodies
     /// are `self.THREAD`. Measured against Rakudo 2026.09. One list for the
     /// interpreter's and the VM's two call paths, which each kept their own.
-    // Cost: O(n), n = 26 names.
+    // Cost: O(n), n = names in JUNCTION_ANSWERS_ITSELF.
     pub(crate) fn junction_invocant_autothreads(method: &str) -> bool {
         // A metamethod call `$j.^m(...)` is `$j.HOW.m($j, ...)`: the receiver
         // is the metaobject, whose methods take the described object as `Mu`,
@@ -122,7 +122,18 @@ impl Interpreter {
         if !target.is_junction_value() {
             return None;
         }
-        crate::builtins::method_table::invoke_owner(self, &["Junction"], method, args, || {
+        if method == "new" {
+            return Some(Self::construct_junction(target, args));
+        }
+        let owner = if method == "Capture" {
+            if let Some(error) = super::type_object_refusal::core_arity_refusal("Mu", method, args) {
+                return Some(Err(error));
+            }
+            "Mu"
+        } else {
+            "Junction"
+        };
+        crate::builtins::method_table::invoke_owner(self, &[owner], method, args, || {
             target.clone()
         })
     }
