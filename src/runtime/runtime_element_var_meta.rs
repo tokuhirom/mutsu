@@ -353,13 +353,7 @@ fn missing_element_suffix(container: Option<&Value>, subscript: Option<&Value>) 
 /// the same class (`int8`/`int64` are both `IntPosRef`); `uint*` has its
 /// own (`UIntPosRef`).
 fn native_element_pos_ref_class(element_type: &str) -> Option<&'static str> {
-    match element_type {
-        "int" | "int8" | "int16" | "int32" | "int64" => Some("IntPosRef"),
-        "uint" | "uint8" | "uint16" | "uint32" | "uint64" => Some("UIntPosRef"),
-        "num" | "num32" | "num64" => Some("NumPosRef"),
-        "str" => Some("StrPosRef"),
-        _ => None,
-    }
+    super::native_pos_ref::NativeRefKind::of_element(element_type).map(|kind| kind.type_name())
 }
 
 impl crate::runtime::type_state::TypeState {

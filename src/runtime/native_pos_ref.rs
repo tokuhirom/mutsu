@@ -1,5 +1,5 @@
-//! `IntPosRef` / `UIntPosRef` / `NumPosRef`: the lvalue `nqp::atposref_i`,
-//! `_u` and `_n` answer for an element of native storage (#11209).
+//! Native positional references for `nqp::atposref_i`, `_u`, `_n` and the
+//! elements a loop aliases in a native array (including `StrPosRef`).
 //!
 //! An element of a plain array is a `Value` slot, and `atposref_*` on one
 //! hands out that slot's shared cell (`array_slot_ref`). An element of native
@@ -31,9 +31,24 @@ pub(crate) enum NativeRefKind {
     Int,
     UInt,
     Num,
+    Str,
 }
 
 impl NativeRefKind {
+    // Cost: O(1).
+    pub(crate) fn of_element(ty: &str) -> Option<Self> {
+        if !crate::native_types::is_native_array_element_type(ty) {
+            return None;
+        }
+        Some(match crate::native_types::native_family(ty)? {
+            "int" => Self::Int,
+            "uint" => Self::UInt,
+            "num" => Self::Num,
+            "str" => Self::Str,
+            _ => return None,
+        })
+    }
+
     /// The kind `nqp::atposref_{i,u,n}` asks for.
     // Cost: O(1).
     pub(crate) fn of_op(op: &str) -> Self {
@@ -62,7 +77,7 @@ impl NativeRefKind {
         let (what, of) = match self {
             Self::Int => ("integer", "a native int"),
             Self::UInt => ("unsigned integer", "an unsigned int"),
-            Self::Num => return None,
+            Self::Num | Self::Str => return None,
         };
         if v.as_int().is_some() {
             return None;
@@ -136,11 +151,12 @@ impl NativeRefKind {
 
     /// MoarVM's name for this reference type, which `.VAR.^name` reports.
     // Cost: O(1).
-    fn type_name(self) -> &'static str {
+    pub(crate) fn type_name(self) -> &'static str {
         match self {
             Self::Int => "IntPosRef",
             Self::UInt => "UIntPosRef",
             Self::Num => "NumPosRef",
+            Self::Str => "StrPosRef",
         }
     }
 
@@ -151,6 +167,7 @@ impl NativeRefKind {
             "IntPosRef" => Self::Int,
             "UIntPosRef" => Self::UInt,
             "NumPosRef" => Self::Num,
+            "StrPosRef" => Self::Str,
             _ => return None,
         })
     }
@@ -162,6 +179,7 @@ impl NativeRefKind {
             Self::Int => Value::int(crate::runtime::to_int(v)),
             Self::UInt => super::nqp_ops_native::uint64_value(v),
             Self::Num => Value::num(v.to_f64()),
+            Self::Str => v.clone(),
         }
     }
 
@@ -170,6 +188,7 @@ impl NativeRefKind {
     fn zero(self) -> Value {
         match self {
             Self::Num => Value::num(0.0),
+            Self::Str => Value::str_from(""),
             _ => Value::int(0),
         }
     }
@@ -190,7 +209,7 @@ struct RefSymbols {
     store: Symbol,
     target: Symbol,
     index: Symbol,
-    type_names: [Symbol; 3],
+    type_names: [Symbol; 4],
 }
 
 fn ref_symbols() -> &'static RefSymbols {
@@ -205,8 +224,22 @@ fn ref_symbols() -> &'static RefSymbols {
             Symbol::intern(NativeRefKind::Int.type_name()),
             Symbol::intern(NativeRefKind::UInt.type_name()),
             Symbol::intern(NativeRefKind::Num.type_name()),
+            Symbol::intern(NativeRefKind::Str.type_name()),
         ],
     })
+}
+
+/// A loop holds a native element by index even when shift or splice moves
+/// values. A boxed element keeps its own cell. The caller holds the array's
+/// structure guard through this lookup.
+// Cost: O(1).
+pub(crate) fn loop_slot_ref(arr: &Value, idx: usize) -> Option<Value> {
+    if let ValueView::Array(data, _) = arr.view()
+        && let Some(kind) = data.value_type.as_deref().and_then(NativeRefKind::of_element)
+    {
+        return Some(native_pos_ref(arr.clone(), idx as i64, kind));
+    }
+    arr.array_slot_ref(idx, true)
 }
 
 /// A reference to element `idx` of `holder`'s native storage.
@@ -225,8 +258,7 @@ pub(crate) fn native_pos_ref(holder: Value, idx: i64, kind: NativeRefKind) -> Va
     )
 }
 
-/// Whether `v` is one of these references (`IntPosRef`, `UIntPosRef`,
-/// `NumPosRef`).
+/// Whether `v` is a native positional reference.
 // Cost: O(1).
 pub(crate) fn is_native_pos_ref(v: &Value) -> bool {
     v.is_proxy_value()
@@ -290,8 +322,9 @@ fn parts(proxy: &Value) -> Result<(Value, i64, NativeRefKind), RuntimeError> {
 // Cost: O(1) (one element decoded at the storage's own width).
 fn fetch(args: &[Value]) -> Result<Value, RuntimeError> {
     let (target, idx, kind) = parts(args.first().unwrap_or(&Value::NIL))?;
+    let _guard = target.is_array_view_value().then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target));
     Ok(crate::runtime::nqp_backing::elem_at(&target, idx)?
-        .map_or_else(|| kind.zero(), |v| kind.native(&v)))
+        .map_or_else(|| kind.zero(), |v| kind.native(&v.into_deref())))
 }
 
 /// STORE: encode the value into the element (growing the storage when the
@@ -300,6 +333,22 @@ fn fetch(args: &[Value]) -> Result<Value, RuntimeError> {
 fn store(args: &[Value]) -> Result<Value, RuntimeError> {
     let (target, idx, kind) = parts(args.first().unwrap_or(&Value::NIL))?;
     let val = args.get(1).cloned().unwrap_or(Value::NIL).deref_container();
+    let _guard = target.is_array_view_value().then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target));
+    if let Some((data, _)) = target.as_array()
+        && let Some(ty) = data.value_type.as_deref()
+        && NativeRefKind::of_element(ty).is_some()
+    {
+        let val = super::native_elements::plain_native_element(ty, val)?;
+        // An explicit binding may already have promoted this slot. Keep
+        // that binding live when writing through the positional reference.
+        if let Some(slot) = data.get(idx as usize)
+            && let ValueView::ContainerRef(cell) = slot.view()
+        {
+            Value::store_through_cell(&cell, &val);
+            return Ok(val);
+        }
+        return crate::runtime::nqp_backing::bind_elem("bindpos", &target, idx, val, kind.zero());
+    }
     // A `Buf` element takes an integer only; a `CArray` one converts.
     if crate::value::value_buf::buf_target(&target).is_some()
         && let Some(error) = kind.unbox_error(&val)

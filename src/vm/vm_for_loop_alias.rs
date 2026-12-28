@@ -47,6 +47,7 @@
 
 use super::vm_control_ops::ForLoopSpec;
 use super::*;
+use crate::runtime::native_pos_ref::loop_slot_ref;
 
 /// How a `for` loop's binding aliases its source's elements, decided once per
 /// loop. Carrying the resolved source name (and, for a hash, the key order the
@@ -489,7 +490,7 @@ impl Interpreter {
                 if !array_is_aliasable(arr, Some(idx)) {
                     return None;
                 }
-                Some(name_element_owner(arr.array_slot_ref(idx, true)?, source))
+                Some(name_element_owner(loop_slot_ref(arr, idx)?, source))
             }
             ForElementAlias::ArrayValue(arr) => Self::for_alias_array_element(arr, idx),
             ForElementAlias::ShapedLeaf(source, arr) => {
@@ -615,7 +616,7 @@ impl Interpreter {
             .is_some_and(|raw| hash_is_aliasable(&raw.deref_container()))
     }
 
-    /// The container of element `idx` of `arr`, promoted to a shared cell,
+    /// The container of element `idx` of `arr`, a native reference or a shared cell,
     /// when `arr` is a real mutable `Array` a loop topic may alias; `None`
     /// otherwise. Shared by the bytecode loop (`ForElementAlias::ArrayValue`)
     /// and TRIR's `ForNext`.
@@ -625,7 +626,7 @@ impl Interpreter {
         if !array_is_aliasable(arr, Some(idx)) {
             return None;
         }
-        arr.array_slot_ref(idx, true)
+        loop_slot_ref(arr, idx)
     }
 
     /// A `for` loop's `@`/`%` parameter carries the implicit `Positional` /
