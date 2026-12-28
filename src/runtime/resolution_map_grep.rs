@@ -74,6 +74,16 @@ pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
     crate::compiler::Compiler::stmts_declare_named_routines(&data.body)
 }
 
+/// Whether the block declares what it returns (`-> $x --> Str { ... }`). The
+/// value of each call is checked, coerced or replaced (`--> 5`) as the call
+/// ends, which the inline loops, running the body alone, do not do.
+// Cost: O(1) avg.
+pub(crate) fn sub_declares_return(data: &SubData) -> bool {
+    data.env
+        .get_sym(crate::symbol::well_known::return_type())
+        .is_some()
+}
+
 /// Whether the block's own bytecode reads `&?BLOCK`, or it (or a closure nested
 /// in it) reads `&?ROUTINE`. The batched inline loops run the body without the
 /// call machinery that installs the `&?BLOCK` self-reference and the frame
@@ -887,7 +897,8 @@ impl Interpreter {
                     || !data.assumed_named.is_empty()
                     || sub_reads_block_var(&data)
                     || super::callback_containers::hands_out_capture(&data)
-                    || sub_declares_named_routines(&data));
+                    || sub_declares_named_routines(&data)
+                    || sub_declares_return(&data));
             // A routine callback (`map $f, @xs` / `@xs.map($f)` where `$f` is a
             // `sub`) must run through the real call path so a `return` in its
             // body ends THAT call with the returned value (routine semantics).
@@ -1624,6 +1635,7 @@ impl Interpreter {
         if sub_is_call_carrier(&data)
             || sub_reads_block_var(&data)
             || sub_declares_named_routines(&data)
+            || sub_declares_return(&data)
         {
             return None;
         }

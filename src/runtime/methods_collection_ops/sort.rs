@@ -133,9 +133,13 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
 /// Whether every parameter of `data` accepts each of `items`, as far as that
 /// shows without a bind: the shortcuts that read a block's source instead of
 /// calling it must not order what the call would refuse. `Int` and the like
-/// are asked of the values; any other constraint is left to the call.
+/// are asked of the values; any other constraint is left to the call. So is
+/// a block that declares its return type, which the call checks.
 // Cost: O(p) for untyped parameters, else O(p * e), p = parameters, e = items.
 pub(crate) fn parameters_take_all(data: &crate::value::SubData, items: &[Value]) -> bool {
+    if crate::runtime::resolution_map_grep::sub_declares_return(data) {
+        return false;
+    }
     data.param_defs.iter().all(|pd| {
         pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
