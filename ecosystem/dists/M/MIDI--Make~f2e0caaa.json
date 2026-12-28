@@ -16,11 +16,11 @@
     {
       "cmp": "regression",
       "mutsu": {
-        "first_failure": "Useless declaration of a has-scoped method in the mainline. Did you",
+        "first_failure": "No usage information could be determined",
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 0.3,
+        "secs": 1.05,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -30,7 +30,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 5.36,
+        "secs": 11.72,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -42,10 +42,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "f178d70a",
+    "mutsu_commit": "1dfd2903",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

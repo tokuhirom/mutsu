@@ -1,0 +1,62 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Tron::USDT::Fee",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-plan.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.82,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Tron::USDT::Fee": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-28",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "1dfd2903",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/T/RO/TRON_USDT_FEE/6fd96f9bf67f17d09f1baf67cce4d68a4f065ac5.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 9,
+    "baseline_files": 1,
+    "mutsu_assertions": 9,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}

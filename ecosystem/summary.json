@@ -1,10 +1,10 @@
 {
   "accepted_files": 14,
-  "assertion_parity": 98.8,
-  "baseline_assertions": 201586,
-  "baseline_files": 5253,
-  "dist_parity": 98.2,
-  "distributions": 1739,
+  "assertion_parity": 99.5,
+  "baseline_assertions": 201972,
+  "baseline_files": 5235,
+  "dist_parity": 98.8,
+  "distributions": 1744,
   "excluded_dists": [
     "App::MoarVM::Debug",
     "App::MoarVM::HeapAnalyzer::Model",
@@ -24,22 +24,22 @@
     "Template::HAML",
     "uniprop"
   ],
-  "file_parity": 97.4,
+  "file_parity": 98.1,
   "generated": "2026-12-28",
-  "generated_at": "2026-12-28T00:23:02Z",
-  "graded_distributions": 1353,
-  "green_distributions": 1328,
-  "mutsu_assertions": 199261,
-  "parity_files": 5115,
+  "generated_at": "2026-12-28T19:17:39Z",
+  "graded_distributions": 1365,
+  "green_distributions": 1348,
+  "mutsu_assertions": 200954,
+  "parity_files": 5137,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
-    "blocked_load": 27,
-    "green": 1331,
-    "no_baseline": 338,
-    "partial": 15,
+    "blocked_load": 16,
+    "green": 1351,
+    "no_baseline": 349,
+    "partial": 7,
     "red": 16,
-    "skipped": 9
+    "skipped": 2
   },
   "status_table": [
     [
@@ -48,19 +48,19 @@
     ],
     [
       "blocked_load",
-      19
+      8
     ],
     [
       "green",
-      1328
+      1348
     ],
     [
       "no_baseline",
-      338
+      349
     ],
     [
       "partial",
-      15
+      7
     ],
     [
       "red",
@@ -68,7 +68,7 @@
     ],
     [
       "skipped",
-      9
+      2
     ],
     [
       "excluded",

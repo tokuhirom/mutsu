@@ -42,7 +42,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.64,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -59,10 +59,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "f178d70a",
+    "mutsu_commit": "1dfd2903",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -71,7 +71,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/S/PA/SPARROWDO/5c578cdf01f17b70d3f29906a473e4cc5a46867b.tar.gz"
+    "url": "https://360.zef.pm/S/PA/SPARROWDO/d560c78261e31743ddf022068ac8d8dd6662c91f.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -81,5 +81,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.1.58"
+  "version": "0.1.60"
 }
