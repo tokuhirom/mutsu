@@ -413,6 +413,21 @@ impl Interpreter {
             {
                 return value.clone();
             }
+            // Match GetUpvalue when a closure holds the aggregate in a
+            // captured cell that is no longer present in the environment.
+            if !self.lexicals.escaping_our_lexical_names.is_empty()
+                && let Some(value) = self.escaping_our_read(name)
+            {
+                return value;
+            }
+            if let Some(index) = code
+                .upvalue_syms
+                .iter()
+                .position(|sym| sym.as_str() == name)
+                && let Some(Some(value)) = self.upvalues.get(index)
+            {
+                return value.clone();
+            }
         }
         self.env().get(name).cloned().unwrap_or(Value::NIL)
     }

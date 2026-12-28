@@ -4,6 +4,8 @@
 //! already decontainerized by the time the op sees it, so the name has to come
 //! from the source; see `CompiledCode::numeric_operand_names`.
 use super::*;
+mod literal;
+use literal::literal_item;
 use mutsu_core::operand_path::{self, OperandKey};
 
 impl Compiler {
@@ -14,6 +16,14 @@ impl Compiler {
         let Expr::Var(name) = expr else {
             return None;
         };
+        // A WhateverCode operand can alias the caller's container. Only
+        // its descriptor can name it, never the generated parameter.
+        if name
+            .strip_prefix("__wc_")
+            .is_some_and(|n| n.parse::<usize>().is_ok())
+        {
+            return Some(Symbol::intern(&format!("\\{name}")));
+        }
         if name.is_empty()
             || name.starts_with('^')
             || name.contains("__")
@@ -345,7 +355,7 @@ impl Compiler {
     /// The encoded path (`mutsu_core::operand_path`) of an element operand
     /// whose variable and keys the source spells; `None` when a part of it is
     /// computed.
-    // Cost: O(d), d = subscripts.
+    // Cost: O(d + n), d = subscripts, n = items of a literal root.
     fn element_operand_path(&self, element: &Expr) -> Option<Symbol> {
         let mut steps = Vec::new();
         let mut at = element.peel_parens();
@@ -361,6 +371,19 @@ impl Compiler {
                     at = target.peel_parens();
                 }
                 Expr::ArrayVar(name) => break Self::spelled_container('@', name),
+                Expr::ArrayLiteral(items) | Expr::CaptureLiteral(items, _) => {
+                    let (positional, key) = steps.pop()?;
+                    at = literal_item(
+                        items,
+                        matches!(at, Expr::CaptureLiteral(..)),
+                        positional,
+                        key,
+                    )?
+                    .peel_parens();
+                    if steps.is_empty() && !matches!(at, Expr::Index { .. }) {
+                        return self.numeric_operand_name(at);
+                    }
+                }
                 Expr::HashVar(name) => break Self::spelled_container('%', name),
                 Expr::Var(name) if !name.is_empty() && !name.contains("__") => {
                     break name.clone();
@@ -402,7 +425,20 @@ impl Compiler {
                     _ => None,
                 }
             }
-            Expr::WhateverCurry(..) => Some(OwnedKey::FromEnd),
+            Expr::WhateverCurry(body, _) => {
+                if let Expr::Binary {
+                    left,
+                    op: TokenKind::Minus,
+                    right,
+                    ..
+                } = body.as_ref()
+                    && matches!(left.as_ref(), Expr::WhateverArg)
+                    && let Expr::Literal(n) = right.as_ref()
+                {
+                    return Some(OwnedKey::OffsetFromEnd(n.as_int()?.try_into().ok()?));
+                }
+                Some(OwnedKey::FromEnd)
+            }
             _ => None,
         }
     }
@@ -410,6 +446,7 @@ impl Compiler {
 
 /// An [`OperandKey`] that owns its text.
 enum OwnedKey {
+    OffsetFromEnd(usize),
     Literal(String),
     Variable(String, i64),
     FromEnd,
@@ -422,6 +459,7 @@ impl OwnedKey {
             OwnedKey::Literal(text) => OperandKey::Literal(text),
             OwnedKey::Variable(name, offset) => OperandKey::Variable(name, *offset),
             OwnedKey::FromEnd => OperandKey::FromEnd,
+            OwnedKey::OffsetFromEnd(n) => OperandKey::OffsetFromEnd(*n),
         }
     }
 }

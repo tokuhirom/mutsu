@@ -44,6 +44,15 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        self.coerce_str_compare_sources(left, right, None)
+    }
+
+    pub(super) fn coerce_str_compare_sources(
+        &mut self,
+        left: Value,
+        right: Value,
+        sources: Option<[&Value; 2]>,
+    ) -> Result<(Value, Value), RuntimeError> {
         let caller_code = self.current_code;
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
@@ -55,7 +64,12 @@ impl Interpreter {
         // before the shared binary/junction evaluator keeps that evaluator
         // from pulling the sequence merely to compare two strings.
         let [left_name, right_name] = if left.is_package_value() || right.is_package_value() {
-            self.numeric_operand_var_names()
+            match sources {
+                Some(items) => {
+                    items.map(|v| super::vm_element_operand_name::list_element_name(v, v, 0))
+                }
+                None => self.numeric_operand_var_names(),
+            }
         } else {
             [None, None]
         };
@@ -371,7 +385,7 @@ impl Interpreter {
         if crate::vm::vm_undefined_operands::is_undefined_operand(&left)
             || crate::vm::vm_undefined_operands::is_undefined_operand(&right)
         {
-            return self.cmp_undefined(left, right);
+            return self.cmp_undefined(left, right, None);
         }
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
@@ -603,41 +617,6 @@ impl Interpreter {
             }
         }
         Ok(None)
-    }
-
-    /// `cmp` with an undefined operand: a type object is itself, `Mu` has no
-    /// candidate, a `Range` or `Complex` reads a number through `Num`, and
-    /// anything else compares as `.Stringy`, where a type object is `""` with
-    /// a warning (#23116).
-    // Cost: as the operands' `.Stringy`.
-    fn cmp_undefined(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
-        crate::vm::vm_undefined_operands::refuse_mu_operand("cmp", &left, &right)?;
-        let same = match (left.view(), right.view()) {
-            (ValueView::Package(a), ValueView::Package(b)) => a == b,
-            (ValueView::Nil, ValueView::Nil) => true,
-            _ => false,
-        };
-        if same {
-            return Ok(runtime::make_order(std::cmp::Ordering::Equal));
-        }
-        if is_pos_inf(&left) || is_neg_inf(&left) || is_pos_inf(&right) || is_neg_inf(&right) {
-            return Ok(runtime::make_order(cmp_values(&left, &right)));
-        }
-        let wants_number =
-            |v: &Value| is_range_value(v) || matches!(v.view(), ValueView::Complex(..));
-        for (operand, other) in [(&left, &right), (&right, &left)] {
-            if wants_number(other)
-                && let ValueView::Package(name) = operand.view()
-                && let Some(err) =
-                    crate::runtime::undefined_numeric::num_coercion_refusal(name.as_str())
-            {
-                return Err(err);
-            }
-        }
-        let (left, right) = self.coerce_str_compare_operands(left, right)?;
-        let ord =
-            Self::stringify_compare_operand(&left)?.cmp(&Self::stringify_compare_operand(&right)?);
-        Ok(runtime::make_order(ord))
     }
 
     /// The refusal of a string-ordering operator (`coll`, `unicmp`) whose

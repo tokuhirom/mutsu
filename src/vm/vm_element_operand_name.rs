@@ -2,10 +2,97 @@
 //! `@a[7]` / `%h{'k'}` for an element the aggregate does not hold, the bare
 //! aggregate for one it does, and `element` for an array no variable was
 //! declared as (`$r[0]`, `@m[1][2]`), as rakudo's descriptors say (#23062).
+use super::vm_comparison_ops::{cmp_values, is_neg_inf, is_pos_inf, is_range_value};
 use super::*;
 use mutsu_core::operand_path::{self, OperandKey, OperandStep};
 
 impl Interpreter {
+    /// Keep the source cells of a default-order comparison for warnings.
+    // Cost: as FETCH and cmp.
+    pub(crate) fn cmp_sort_elements(
+        &mut self,
+        a: &Value,
+        b: &Value,
+    ) -> Result<Value, RuntimeError> {
+        use super::vm_undefined_operands::is_undefined_operand;
+        let left = self.auto_fetch_proxy(&a.deref_container())?;
+        let right = self.auto_fetch_proxy(&b.deref_container())?;
+        if is_undefined_operand(&left) || is_undefined_operand(&right) {
+            self.cmp_undefined(left, right, Some([a, b]))
+        } else {
+            self.cmp_value(left, right)
+        }
+    }
+
+    /// `cmp` with an undefined operand: a type object is itself, `Mu` has no
+    /// candidate, a `Range` or `Complex` reads a number through `Num`, and
+    /// anything else compares as `.Stringy`, where a type object is `""` with
+    /// a warning (#23116).
+    // Cost: as the operands' `.Stringy`.
+    pub(super) fn cmp_undefined(
+        &mut self,
+        left: Value,
+        right: Value,
+        sources: Option<[&Value; 2]>,
+    ) -> Result<Value, RuntimeError> {
+        crate::vm::vm_undefined_operands::refuse_mu_operand("cmp", &left, &right)?;
+        let same = match (left.view(), right.view()) {
+            (ValueView::Package(a), ValueView::Package(b)) => a == b,
+            (ValueView::Nil, ValueView::Nil) => true,
+            _ => false,
+        };
+        if same {
+            return Ok(runtime::make_order(std::cmp::Ordering::Equal));
+        }
+        if is_pos_inf(&left) || is_neg_inf(&left) || is_pos_inf(&right) || is_neg_inf(&right) {
+            return Ok(runtime::make_order(cmp_values(&left, &right)));
+        }
+        let wants_number =
+            |v: &Value| is_range_value(v) || matches!(v.view(), ValueView::Complex(..));
+        for (operand, other) in [(&left, &right), (&right, &left)] {
+            if wants_number(other)
+                && let ValueView::Package(name) = operand.view()
+                && let Some(err) =
+                    crate::runtime::undefined_numeric::num_coercion_refusal(name.as_str())
+            {
+                return Err(err);
+            }
+        }
+        let (left, right) = self.coerce_str_compare_sources(left, right, sources)?;
+        let ord =
+            Self::stringify_compare_operand(&left)?.cmp(&Self::stringify_compare_operand(&right)?);
+        Ok(runtime::make_order(ord))
+    }
+
+    /// Finish binding a closure's arguments. A read-only WhateverCode
+    /// parameter binds by value, but a coercion
+    /// still warns with the argument's descriptor. Keep that name on a
+    /// private readonly cell, leaving raw bindings and defined values alone.
+    // Cost: O(p), p = parameters.
+    pub(super) fn finish_closure_argument_binding(
+        &mut self,
+        code: &CompiledCode,
+        params: &[crate::symbol::Symbol],
+        args: &[Value],
+    ) {
+        self.finish_call_capture(args);
+        if !code.is_whatever_code {
+            return;
+        }
+        for (&param, arg) in params.iter().zip(args) {
+            if let ValueView::ContainerRef(source) = arg.view()
+                && let Some(name) = source.descriptor_name()
+                && let Some(value) = self.env().get_sym_in_frame(param)
+                && value.is_package_value()
+            {
+                let cell = crate::value::ContainerCell::new_readonly(value.clone());
+                cell.name_once(name);
+                self.env_mut()
+                    .insert_sym(param, Value::container_ref(crate::gc::Gc::new(cell)));
+            }
+        }
+    }
+
     /// The name of the element the encoded path `path` leads to; `None` when
     /// it has no container (a `List`'s element) or its hash has no name.
     // Cost: O(d), d = subscripts of the path; no user code runs.
@@ -62,31 +149,43 @@ impl Interpreter {
             aggregate = Self::operand_value(attribute);
         }
         for (_, key) in parents {
-            let next = match (aggregate.view(), self.operand_key_text(key)) {
+            let next = match (aggregate.view(), self.operand_key_text(&aggregate, key)) {
                 (ValueView::Hash(map), Some(key)) => map.get(key.as_str()).cloned(),
                 (ValueView::Array(items, _), Some(key)) => key
                     .parse()
                     .ok()
                     .and_then(|at: usize| items.get(at).cloned()),
-                // `[*-1]` is not walked: which element it is was computed.
                 (_, None) => return None,
                 _ => None,
             };
             aggregate = Self::operand_value(next.unwrap_or(Value::NIL));
         }
+        let text = self.operand_key_text(&aggregate, key);
         let (base, exists) = match aggregate.view() {
+            ValueView::Capture {
+                positional: args,
+                named,
+            } => {
+                let text = text?;
+                let element = if *positional {
+                    args.get(text.parse::<usize>().ok()?)?
+                } else {
+                    named.get(text.as_str())?
+                };
+                return list_element_name(&aggregate, element, 0);
+            }
             ValueView::Array(items, kind) => {
                 if !kind.is_real_array() {
                     // A `List` element is a container only when the list was
                     // built from a variable (`($u, 1)`), whose name it has.
-                    let at: usize = self.operand_key_text(key)?.parse().ok()?;
+                    let at: usize = text?.parse().ok()?;
                     let ValueView::ContainerRef(cell) = items.get(at)?.view() else {
                         return None;
                     };
                     return cell.descriptor_name().map(|name| name.resolve());
                 }
                 let base = items.descriptor_name.as_deref().unwrap_or("element");
-                let at = self.operand_key_text(key).and_then(|key| key.parse().ok());
+                let at = text.as_ref().and_then(|key| key.parse().ok());
                 let exists = at.map_or(*key == OperandKey::FromEnd, |at: usize| !items.hole_at(at));
                 (base.to_string(), exists)
             }
@@ -98,7 +197,7 @@ impl Interpreter {
                     None if parents.is_empty() && root.starts_with('%') => root,
                     _ => return None,
                 };
-                let exists = match self.operand_key_text(key) {
+                let exists = match &text {
                     // An object hash stores its keys by identity.
                     Some(text) if map.key_type.is_some() => {
                         let held = ["Int", "Str"]
@@ -121,7 +220,7 @@ impl Interpreter {
         if exists {
             return Some(base);
         }
-        let key = self.operand_key_text(key)?;
+        let key = text?;
         Some(if *positional {
             format!("{base}[{key}]")
         } else {
@@ -191,7 +290,7 @@ impl Interpreter {
 
     /// The text of a subscript's key, `None` for one that names no element.
     // Cost: O(|key|).
-    fn operand_key_text(&self, key: &OperandKey<'_>) -> Option<String> {
+    fn operand_key_text(&self, aggregate: &Value, key: &OperandKey<'_>) -> Option<String> {
         match key {
             OperandKey::Literal(text) => Some((*text).to_string()),
             OperandKey::Variable(name, offset) => {
@@ -201,6 +300,14 @@ impl Interpreter {
                     ValueView::Str(text) if *offset == 0 => Some(text.to_string()),
                     _ => None,
                 }
+            }
+            OperandKey::OffsetFromEnd(n) => {
+                let len = match aggregate.view() {
+                    ValueView::Array(items, _) => items.len(),
+                    ValueView::Capture { positional, .. } => positional.len(),
+                    _ => return None,
+                };
+                Some(len.checked_sub(*n)?.to_string())
             }
             OperandKey::FromEnd => None,
         }
