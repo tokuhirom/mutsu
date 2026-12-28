@@ -3415,14 +3415,20 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             index,
             is_positional: true,
             spelling: crate::ast::IndexSpelling::DottedBareword,
-        } => element_subscript_node(
-            names,
-            target,
-            std::slice::from_ref(&**index),
-            true,
-            None,
-            Vec::new(),
-        ),
+        } => {
+            let mut node = element_subscript_node(
+                names,
+                target,
+                std::slice::from_ref(&**index),
+                true,
+                None,
+                Vec::new(),
+            )?;
+            // Resolution may learn that the bare word names a caller's
+            // type. K.[0] still means element access in that case.
+            node.origin.3 = Some("dotted-index".into());
+            Ok(node)
+        }
         Expr::Index {
             target,
             index,

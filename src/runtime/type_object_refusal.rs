@@ -39,6 +39,15 @@ impl Interpreter {
         let ValueView::Package(class) = target.view() else {
             return None;
         };
+        // RakuAST models the Declaration role outside the runtime class
+        // registry. Both queries need the declaration's scope attribute.
+        if args.is_empty()
+            && matches!(method, "is-lexical" | "scope")
+            && type_name.starts_with("RakuAST::")
+            && crate::rakuast::type_object_does(type_name, "RakuAST::Declaration")
+        {
+            return Some(undefined_numeric::no_attributes(type_name));
+        }
         let mut owners = self.types.class_mro(class.as_str()).to_vec();
         if class == crate::sym!("Bool")
             || self.types.registry().enum_types.contains_key(class.as_str())
