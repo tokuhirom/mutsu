@@ -363,13 +363,22 @@ fn extrema_from_values_generic(
     // What a one-argument `by` answers for the best value so far: it is a key
     // function, called once for each value.
     let mut best: Option<(Value, Option<Value>)> = None;
+    let key_function = by.filter(|_| by_arity == Some(1));
+    let key_method = key_function.and_then(|by| key_method_name(interp, by, &expanded));
+    let mut light = interp.light_mapper(key_function);
     for value in expanded {
         if !crate::runtime::types::value_is_defined(&value) {
             continue;
         }
         let key = match by {
             Some(by) if by_arity == Some(1) => {
-                Some(interp.call_sub_value(by.clone(), vec![value.clone()])?)
+                let known = key_method
+                    .and_then(|method| interp.plain_accessor_value(&value, method))
+                    .or_else(|| interp.call_light_mapper(&mut light, &value));
+                Some(match known {
+                    Some(key) => key?,
+                    None => interp.call_sub_value(by.clone(), vec![value.clone()])?,
+                })
             }
             _ => None,
         };
@@ -394,6 +403,26 @@ fn extrema_from_values_generic(
     }
     // Nothing but undefined values is an empty list to the fold.
     Ok(best.map_or_else(|| no_extremum(want_max), |(value, _)| value))
+}
+
+/// The method `m` of a key function `{ .m }`, `*.m` or `-> $x { $x.m }` that
+/// takes every one of `items` and is not wrapped.
+// Cost: as `parameters_take_all`.
+fn key_method_name(
+    interp: &Interpreter,
+    by: &Value,
+    items: &[Value],
+) -> Option<crate::symbol::Symbol> {
+    use crate::runtime::methods_collection_ops::sort::{
+        detect_simple_mapper_block, parameters_take_all,
+    };
+    let ValueView::Sub(data) = by.view() else {
+        return None;
+    };
+    if interp.has_wrap_chain(&data) || !parameters_take_all(&data, items) {
+        return None;
+    }
+    detect_simple_mapper_block(&data).map(|name| crate::symbol::Symbol::intern(&name))
 }
 
 /// Whether the value of a `:by` can be called.

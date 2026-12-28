@@ -140,6 +140,92 @@ impl Interpreter {
         Some(value)
     }
 
+    /// Answer the call at `code.ops[ip]` from the lane when a container was
+    /// asked for (`accessor_ref`: a block's or routine's last value, `(.x, .y)`
+    /// in one, the right side of `:=`) and the accessor is not `is rw`: such an
+    /// accessor has only its value to give (`rw_accessor_container`), which is
+    /// what the lane reads. `None`: the call takes its usual way, and nothing
+    /// was changed.
+    // Cost: O(1), as `try_accessor_lane`.
+    pub(super) fn try_ref_accessor_site_front(&mut self, code: &CompiledCode, ip: usize) -> bool {
+        if !self.accessor_ref().get() {
+            return false;
+        }
+        let (OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        }
+        | OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        }) = code.ops[ip]
+        else {
+            return false;
+        };
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+        {
+            return false;
+        }
+        let method = code.const_sym(name_idx);
+        let Some(value) = self.ref_accessor_value(method) else {
+            return false;
+        };
+        self.sync_source_line(code, ip);
+        crate::vm::vm_stats::record_method_dispatch();
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor-ref");
+        self.accessor_ref().set(false);
+        self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.set_pending_call_arg_sources(None);
+        self.caches.ctor_lane_candidate = None;
+        self.caches.method_site_ic_site = None;
+        self.stack.pop();
+        self.stack.push(value);
+        true
+    }
+
+    /// The value of the accessor `method` of the receiver on top of the stack,
+    /// when the lane knows it and it is not `is rw`.
+    // Cost: O(1).
+    fn ref_accessor_value(&mut self, method: crate::symbol::Symbol) -> Option<Value> {
+        let class = self.stack.last()?.as_instance()?.class_name;
+        if self.types.find_method_on(class) || self.types.method_wrapped_on(class, method) {
+            return None;
+        }
+        let (layout_id, entry) = self.accessor_lane_entry(method)?;
+        if entry & LANE_RW != 0 {
+            return None;
+        }
+        // An attribute bound to a `Proxy` has the Proxy as its container.
+        self.accessor_lane_read(self.stack.last()?, layout_id, entry)
+            .filter(|value| !value.is_proxy_value())
+    }
+
+    /// [`Self::note_accessor_lane`] for an answer given while a container was
+    /// asked for: only an accessor that is not `is rw` read its plain value.
+    // Cost: O(1) amortized (`rw_accessor_type_constraint`), then as
+    // `note_accessor_lane`.
+    pub(super) fn note_ref_accessor_lane(
+        &mut self,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+    ) {
+        if let Some(instance) = target.as_instance()
+            && let class = instance.class_name
+            && self
+                .rw_accessor_type_constraint(class.as_str(), method_sym.as_str())
+                .is_none()
+        {
+            self.note_accessor_lane(target, method_sym);
+        }
+    }
+
     /// Record that the full `CallMethodMut` path just answered `method_sym` on
     /// `target` with the generated accessor's plain read, when that answer is
     /// one the lane may replay for every instance of `target`'s layout.
