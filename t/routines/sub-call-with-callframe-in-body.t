@@ -3,7 +3,7 @@ use Test;
 # A sub whose body mentions `callframe` (or `CALLER::`) is called with a full
 # frame rather than the short one most subs get. What the call does must not
 # depend on that. `$*NEVER` keeps `callframe` from running.
-plan 42;
+plan 53;
 
 my $*NEVER = False;
 
@@ -109,4 +109,37 @@ sub write-rw($p is rw)       { callframe if $*NEVER; $p = 6 }
     is "$x {r()}", '6 6', 'an assignment still reaches both';
     $x := 9;
     is r(), 9, 'the closure follows the variable';
+}
+
+# A routine of native return type answers the unboxed value of a variable.
+{
+    sub tail($p --> int)     { callframe if $*NEVER; $p }
+    sub explicit($p --> int) { callframe if $*NEVER; return $p }
+    is tail(True).raku, '1', 'a Bool in a parameter becomes its number';
+    is tail(<3>).raku, '3', 'an allomorph loses its string';
+    is explicit(True).raku, '1', 'also in an explicit return';
+    my $outer = True;
+    sub no-params(--> int) { callframe if $*NEVER; $outer }
+    is no-params().raku, '1', 'and without parameters';
+    sub container(--> int) is rw { callframe if $*NEVER; $outer }
+    container() = False;
+    is $outer.raku, 'Bool::False', 'an `is rw` routine hands back the variable';
+    my &anon = sub ($p --> int) { callframe if $*NEVER; $p };
+    is anon(True).raku, '1', 'an anonymous sub unboxes too';
+    my &short = sub ($p --> int) { $p };
+    is short(True).raku, '1', '... also in a short frame';
+}
+
+# The default of an `@` or `%` parameter is bound without its item.
+{
+    sub hash-default(%h = ${a => 1}) { callframe if $*NEVER; %h.raku }
+    is hash-default(), '{:a(1)}', 'an itemized Hash as default';
+    my $held = {a => 1};
+    sub named(:%h = $held) { callframe if $*NEVER; %h.raku }
+    is named(), '{:a(1)}', 'a Hash held by a variable, for a named parameter';
+    my &pointy = -> %h = ${a => 1} { %h.raku };
+    is pointy(), '{:a(1)}', 'in a block';
+    my $map = (a => 1).Map;
+    sub map-default(%h = $map) { callframe if $*NEVER; %h.raku }
+    is map-default(), 'Map.new((:a(1)))', 'a Map';
 }

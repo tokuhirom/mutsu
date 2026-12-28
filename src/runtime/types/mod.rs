@@ -1419,6 +1419,13 @@ impl Interpreter {
         } else {
             value
         };
+        // An `@` or `%` parameter binds the list or hash itself, not the item
+        // that holds it (`%h = ${a => 1}`).
+        let value = if pd.name.starts_with(['@', '%']) && !pd.slurpy && !pd.double_slurpy {
+            value.deitemize_for_sigil_bind()
+        } else {
+            value
+        };
         // The role an `@`, `%` or `&` sigil stands for holds for a default as
         // for a supplied argument.
         let sigil_role = match pd.name.as_bytes().first() {
