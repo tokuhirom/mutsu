@@ -48,6 +48,9 @@ impl Interpreter {
         let storage = self
             .lexical_package_storage(head)
             .or_else(|| self.nested_package(head))?;
+        if crate::qualified::is_full_name_near(var.pkg, storage) {
+            return None;
+        }
         let package = rest.iter().fold(storage, |pkg, &segment| {
             crate::qualified::qualified(pkg, segment)
         });
@@ -166,6 +169,9 @@ impl Interpreter {
                     .flatten()
                     .or_else(|| self.resolve_type_in_current_package(pkg.as_str()))
                     .filter(|storage| storage != pkg.as_str())?;
+                if crate::qualified::is_full_name_near(pkg.as_str(), Symbol::intern(&storage)) {
+                    return None;
+                }
                 Some(crate::qualified::qualified_text(&storage, short.as_str()))
             })
             .filter(|key| key.as_str() != name)

@@ -890,7 +890,7 @@ impl Interpreter {
             // calls `self.new(now, :$timezone, :&formatter)`), like the Date branch below.
             if is_datetime_subclass
                 && !is_normalized_datetime_subclass_ctor_args(&args)
-                && !self.has_user_method(class_key, "new")
+                && (skip_user_new || !self.has_user_method(class_key, "new"))
             {
                 let positional_args: Vec<Value> = args
                     .iter()
@@ -931,6 +931,14 @@ impl Interpreter {
                     Value::package(crate::sym!("DateTime")),
                     datetime_ctor_args,
                 )?;
+                if !matches!(datetime.view(), ValueView::Instance { class_name, .. }
+                    if class_name == crate::sym!("DateTime"))
+                {
+                    return Ok(super::methods_object_native_ctors_temporal::no_candidate_for_named(
+                        &cn_resolved,
+                        &args,
+                    ));
+                }
                 let mut normalized_args = vec![datetime];
                 for arg in &args {
                     if let ValueView::Pair(key, _) = arg.view()
@@ -939,7 +947,7 @@ impl Interpreter {
                         normalized_args.push(arg.clone());
                     }
                 }
-                return self.dispatch_new(target.clone(), normalized_args);
+                return self.dispatch_new_ex(target.clone(), normalized_args, skip_user_new);
             }
             // Date subclass handling: delegate Date-specific constructor logic
             // then merge custom attributes via the generic constructor.
@@ -951,11 +959,20 @@ impl Interpreter {
                 matches!(a.view(), ValueView::Pair(k, _)
                     if k == crate::value::temporal_core::DATE_MARK)
             });
-            if is_date_subclass && !has_date_parts && !self.has_user_method(class_key, "new") {
+            if is_date_subclass
+                && !has_date_parts
+                && (skip_user_new || !self.has_user_method(class_key, "new"))
+            {
                 // Build Date first to extract year/month/day/formatter
                 let date =
                     self.dispatch_new(Value::package(crate::sym!("Date")), args.clone())?;
-                if let ValueView::Instance { attributes, .. } = date.view() {
+                if let ValueView::Instance { class_name: built, attributes, .. } = date.view() {
+                    if built != crate::sym!("Date") {
+                        return Ok(super::methods_object_native_ctors_temporal::no_candidate_for_named(
+                            &cn_resolved,
+                            &args,
+                        ));
+                    }
                     // Now build the subclass instance with all Date attrs plus any custom named attrs
                     let mut new_args = Vec::new();
                     for (k, v) in attributes.as_map().iter() {
@@ -969,7 +986,7 @@ impl Interpreter {
                             new_args.push(arg.clone());
                         }
                     }
-                    return self.dispatch_new(target.clone(), new_args);
+                    return self.dispatch_new_ex(target.clone(), new_args, skip_user_new);
                 }
             }
             let is_io_path_like = base_class_name == "IO::Path"

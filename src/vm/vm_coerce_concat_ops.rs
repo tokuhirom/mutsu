@@ -877,7 +877,7 @@ impl Interpreter {
     /// [`Self::coerce_stringy_operand`] for the operand the source calls
     /// `name`, which the warning about a type object repeats.
     // Cost: as `coerce_stringy_operand`.
-    pub(super) fn coerce_stringy_operand_named(
+    pub(crate) fn coerce_stringy_operand_named(
         &mut self,
         v: Value,
         name: Option<&str>,
