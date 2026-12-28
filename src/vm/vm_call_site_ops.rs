@@ -186,6 +186,11 @@ impl Interpreter {
         if let Some(result) = self.try_scalar_row_front(code, ip) {
             return result;
         }
+        // A generated accessor asked for a container it does not have
+        // (`vm_accessor_lane`).
+        if self.try_ref_accessor_site_front(code, ip) {
+            return Ok(());
+        }
         // A slot frame's `self.bless` on a class the bless lane holds
         // (`vm_bless_lane`).
         if let Some(result) = self.try_slot_frame_bless_lane(code, ip) {
@@ -355,6 +360,11 @@ impl Interpreter {
         // (`vm_pair_accessor_lane`).
         if let Some(result) = self.try_pair_accessor_site_front(code, ip) {
             return result;
+        }
+        // A generated accessor asked for a container it does not have
+        // (`vm_accessor_lane`).
+        if self.try_ref_accessor_site_front(code, ip) {
+            return Ok(());
         }
         // A pure built-in method on an inert scalar with no arguments,
         // answered from the site's memo before anything else

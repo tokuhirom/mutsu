@@ -136,7 +136,7 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
 /// Returns Some((reverse, is_string_cmp)) if the block is a simple two-var comparison.
 /// Detect simple mapper blocks like `{ .method }` (method call on $_ with no args).
 /// Returns Some(method_name) if detected.
-fn detect_simple_mapper_block(data: &crate::value::SubData) -> Option<String> {
+pub(crate) fn detect_simple_mapper_block(data: &crate::value::SubData) -> Option<String> {
     let body = &data.body;
     let expr = sole_body_expr(body)?;
     match expr {
@@ -448,8 +448,15 @@ impl SortCaller for InterpCaller<'_> {
         // (`.elems == 1` for every element regardless of its real size), so
         // the Schwartzian sort compared all keys equal and left the input
         // order untouched (#9009).
+        let recv = recv.deref_container();
+        if let Some(value) = self
+            .0
+            .plain_accessor_value(&recv, crate::symbol::Symbol::intern(name))
+        {
+            return value;
+        }
         self.0
-            .try_compiled_method_or_interpret(recv.deref_container(), name, vec![])
+            .try_compiled_method_or_interpret(recv, name, vec![])
     }
 
     fn callable_arity(&self, callable: Option<&Value>) -> Result<usize, RuntimeError> {

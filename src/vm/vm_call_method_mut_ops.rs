@@ -1247,8 +1247,10 @@ impl Interpreter {
             // above), so it does not dirty the caller's locals (Slice 6.3).
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor");
             let val = val?;
-            if !want_ref && modifier.is_none() && args.is_empty() {
-                self.note_accessor_lane(&target, method_sym);
+            match modifier.is_none() && args.is_empty() {
+                true if want_ref => self.note_ref_accessor_lane(&target, method_sym),
+                true => self.note_accessor_lane(&target, method_sym),
+                false => {}
             }
             self.stack.push(val);
             return Ok(());

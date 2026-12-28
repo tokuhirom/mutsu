@@ -129,6 +129,19 @@ impl Interpreter {
         self.try_fast_accessor_read(target, method_sym, &[], false, false)
     }
 
+    /// The value of the generated accessor `method`, or of `.key` / `.value` on
+    /// a plain Pair, for a built-in that calls it on each element
+    /// (`@a.sort(*.name)`); `None` when the general method call must run.
+    // Cost: O(1).
+    pub(crate) fn plain_accessor_value(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        self.try_plain_accessor_value(target, method)
+            .or_else(|| self.pair_accessor_by_value(target, method))
+    }
+
     /// A 0-arg plain call (`self.name`, `$obj.x`) whose receiver is an
     /// instance and whose name is a plain public accessor of its class, read
     /// before the general `CallMethod` preamble.

@@ -180,7 +180,6 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || !crate::sym_in!(name, "key" | "value")
-            || (self.accessor_ref().get() && name != crate::sym!("value"))
             || self.types.registry().method_sym_ever_wrapped(name)
             || self
                 .stack
@@ -191,9 +190,7 @@ impl Interpreter {
         }
         let target = self.stack.last()?;
         // The weight as a container, for `f(.value)` and `my $r := .value`.
-        let weight = self
-            .accessor_ref()
-            .get()
+        let weight = (name == crate::sym!("value") && self.accessor_ref().get())
             .then(|| quanthash_weight_cell(target))
             .flatten();
         if weight.is_none() && !is_plain_pair_receiver(target) {
@@ -214,12 +211,17 @@ impl Interpreter {
         // cost ~3,000 instructions a call. The row reads the receiver where it
         // sits; it is popped once the row has answered.
         let target = self.stack.last()?;
-        let value = if let Some(weight) = weight {
+        let value = if name == crate::sym!("key") {
+            // A key is a value, also where a container is asked for.
+            let key = crate::builtins::method_table::pair_key_row(target, &[])?;
+            if self.accessor_ref().get() && key.as_ref().is_ok_and(Value::is_container_ref) {
+                return None;
+            }
+            Some(key)
+        } else if let Some(weight) = weight {
             Some(Ok(weight))
         } else if self.accessor_ref().get() {
             pair_value_ref(target).map(Ok)
-        } else if name == crate::sym!("key") {
-            crate::builtins::method_table::pair_key_row(target, &[])
         } else {
             crate::builtins::method_table::pair_value_row(target, &[])
         }?;
