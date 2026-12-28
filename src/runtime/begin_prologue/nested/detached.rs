@@ -11,10 +11,20 @@ impl Walker<'_> {
     pub(super) fn walk_type_in_code(&mut self, stmt: &mut Stmt) {
         let first = self.lifted.effects.len();
         let types = self.lifted.traited_types.len();
-        self.walk_detached(stmt);
+        let mut positions = Vec::new();
+        self.walk_detached(stmt, &mut positions);
         let end = self.lifted.effects.len();
         let nested = self.lifted.traited_types.len();
-        self.declare_type_or_import(stmt);
+        if nested != types {
+            // Nested shells have their own indices in the effect sequence.
+            positions.clear();
+        }
+        let mut moved = 0;
+        self.declare_with_positions(stmt, |early, effects| {
+            interleave(early, effects, first, &positions);
+            moved = end - effects.len();
+        });
+        let end = end - moved;
         let lifted = &mut self.lifted;
         let header = lifted.effects.len() - end;
         if header != 0 {
@@ -28,4 +38,33 @@ impl Walker<'_> {
             lifted.traited_types[types..].rotate_right(1);
         }
     }
+}
+
+/// Interleave the lifted effects with the body traits in the compile-time
+/// copy. The last group can stay after the declaration in the prologue.
+// Cost: O(m + e), m = members, e = effects moved.
+fn interleave(
+    early: &mut Stmt,
+    effects: &mut Vec<Stmt>,
+    first: usize,
+    positions: &[usize],
+) {
+    let Some(&end) = positions.last() else { return };
+    let Stmt::ClassDecl { body, .. } = early else { return };
+    if first == end {
+        return;
+    }
+    let mut lifted = effects.drain(first..end);
+    let mut marks = positions.iter();
+    let mut start = first;
+    let mut out = Vec::with_capacity(body.len() + end - first);
+    for member in std::mem::take(body) {
+        if crate::ast::routine_trait::type_also_at(&member).is_some() {
+            let &at = marks.next().expect("one position per also");
+            out.extend(lifted.by_ref().take(at - start));
+            start = at;
+        }
+        out.push(member);
+    }
+    *body = out;
 }
