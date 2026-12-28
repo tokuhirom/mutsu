@@ -306,7 +306,7 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
             return Some(i);
         }
         if quoted_by.is_none() && rest.starts_with("#`") {
-            let after = skip_quotish_embedded_comment(&rest[2..])?;
+            let after = crate::parser::helpers::skip_embedded_comment(rest)?;
             i = input.len() - after.len();
             continue;
         }
@@ -529,8 +529,8 @@ fn trim_quotish_ws_and_comments(mut input: &str) -> Result<&str, PError> {
             input = trimmed;
             continue;
         }
-        if let Some(after) = input.strip_prefix("#`") {
-            input = skip_quotish_embedded_comment(after)
+        if input.starts_with("#`") {
+            input = crate::parser::helpers::skip_embedded_comment(input)
                 .ok_or_else(|| PError::expected("Opening bracket required for #` comment"))?;
             continue;
         }
@@ -540,69 +540,6 @@ fn trim_quotish_ws_and_comments(mut input: &str) -> Result<&str, PError> {
             continue;
         }
         return Ok(input);
-    }
-}
-
-fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
-    let mut chars = input.chars();
-    let open = chars.next()?;
-    let close = match open {
-        '(' => ')',
-        '[' => ']',
-        '{' => '}',
-        '<' => '>',
-        '\u{00AB}' => '\u{00BB}',
-        '\u{201C}' => '\u{201D}',
-        '\u{201D}' => '\u{201D}',
-        '\u{201E}' => '\u{201D}',
-        '\u{2018}' => '\u{2019}',
-        '\u{2019}' => '\u{2019}',
-        '\u{201A}' => '\u{2019}',
-        _ => return None,
-    };
-    let mut count = 1usize;
-    let mut rest = chars.as_str();
-    while rest.starts_with(open) {
-        count += 1;
-        rest = &rest[open.len_utf8()..];
-    }
-    let close_seq: String = std::iter::repeat_n(close, count).collect();
-    let open_seq: String = std::iter::repeat_n(open, count).collect();
-    if count == 1 {
-        let mut depth = 1i32;
-        let mut scan = rest;
-        while !scan.is_empty() {
-            let ch = scan.chars().next().unwrap();
-            if ch == open {
-                depth += 1;
-            } else if ch == close {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&scan[ch.len_utf8()..]);
-                }
-            }
-            scan = &scan[ch.len_utf8()..];
-        }
-        None
-    } else {
-        let mut depth = 1i32;
-        let mut scan = rest;
-        while !scan.is_empty() {
-            if scan.starts_with(&close_seq) {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&scan[close_seq.len()..]);
-                }
-                scan = &scan[close_seq.len()..];
-            } else if scan.starts_with(&open_seq) {
-                depth += 1;
-                scan = &scan[open_seq.len()..];
-            } else {
-                let ch = scan.chars().next().unwrap();
-                scan = &scan[ch.len_utf8()..];
-            }
-        }
-        None
     }
 }
 

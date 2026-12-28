@@ -88,39 +88,14 @@ pub(in crate::runtime) fn native_method_shim(
     let mut env = Env::new();
     env.insert(SHIM_INSTANCE.to_string(), instance);
     Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
-        fixtures: None,
-        package: crate::sym!("GLOBAL"),
-        name: crate::sym!(""),
         params: std::sync::Arc::new(params),
         param_defs: std::sync::Arc::new(param_defs),
         body: std::sync::Arc::new(body),
-        is_rw: false,
-        is_raw: false,
         env,
-        assumed_positional: Vec::new(),
-        assumed_named: ValueMap::default(),
-        id: crate::value::next_instance_id(),
-        is_direct_code: false,
-        is_rebuilt: false,
-        loop_label: None,
-        empty_sig: false,
         is_bare_block: true,
         compiled_code: Some(code),
         compiled_fns: Some(fns),
-        compiled_routine: None,
-        is_decl_expr_thunk: false,
-        source_line: None,
-        source_file: None,
-        owned_captures: Vec::new(),
-        authoritative_captures: Vec::new(),
-        own_cell_captures: Vec::new(),
-        upvalues: Vec::new(),
-        captured_fatal_mode: false,
-        param_name_syms_cache: std::sync::OnceLock::new(),
-        _state_scope_guard: None,
-        captured_readonly: None,
-        routine_cell: Default::default(),
-        routine_ctx: Default::default(),
+        ..crate::value::SubData::empty(crate::sym!("GLOBAL"), crate::sym!(""))
     }))
 }
 

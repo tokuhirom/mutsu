@@ -2354,6 +2354,47 @@ fn collect_sub_signature_syms(
 }
 
 impl SubData {
+    /// A routine with an empty signature and body, no captures and a fresh id:
+    /// the base that a literal fills in with `..SubData::empty(package, name)`.
+    // Cost: O(1).
+    pub fn empty(package: Symbol, name: Symbol) -> Self {
+        SubData {
+            fixtures: None,
+            package,
+            name,
+            params: empty_params(),
+            param_defs: empty_param_defs(),
+            body: std::sync::Arc::new(Vec::new()),
+            is_rw: false,
+            is_raw: false,
+            env: Env::new(),
+            assumed_positional: Vec::new(),
+            assumed_named: ValueMap::default(),
+            id: next_instance_id(),
+            is_direct_code: false,
+            is_rebuilt: false,
+            loop_label: None,
+            empty_sig: false,
+            is_bare_block: false,
+            compiled_code: None,
+            compiled_fns: None,
+            compiled_routine: None,
+            is_decl_expr_thunk: false,
+            source_line: None,
+            source_file: None,
+            owned_captures: Vec::new(),
+            authoritative_captures: Vec::new(),
+            own_cell_captures: Vec::new(),
+            upvalues: Vec::new(),
+            captured_fatal_mode: false,
+            param_name_syms_cache: std::sync::OnceLock::new(),
+            _state_scope_guard: None,
+            captured_readonly: None,
+            routine_cell: Default::default(),
+            routine_ctx: Default::default(),
+        }
+    }
+
     /// Whether `Code.ACCEPTS` calls this code with the topic: rakudo's
     /// `self.count ?? self($topic) !! self()`. A signature without a
     /// positional (`-> { }`, `-> :$a { }`) has a count of 0.

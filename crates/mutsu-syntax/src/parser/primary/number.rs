@@ -565,6 +565,30 @@ fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
     }
 }
 
+/// Scan a decimal exponent (`e5`, `E+5`, `e\u{2212}5`), normalized to `e5` / `e-5`.
+/// Without digits after the `e` nothing is consumed.
+// Cost: O(d), d = exponent digits.
+fn scan_exponent(input: &str) -> (&str, Option<String>) {
+    let Some(mut r) = input.strip_prefix(['e', 'E']) else {
+        return (input, None);
+    };
+    let mut exp = String::from("e");
+    if r.starts_with('+') || r.starts_with('-') {
+        exp.push_str(&r[..1]);
+        r = &r[1..];
+    } else if let Some(after) = r.strip_prefix('\u{2212}') {
+        exp.push('-');
+        r = after;
+    }
+    match scan_decimal_digits(r) {
+        Some((rest, digits)) => {
+            exp.push_str(&digits);
+            (rest, Some(exp))
+        }
+        None => (input, None),
+    }
+}
+
 /// Parse a decimal number literal.
 /// In Raku, decimal literals without exponent are Rat, with exponent are Num.
 pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
@@ -580,26 +604,7 @@ pub(super) fn decimal(input: &str) -> PResult<'_, Expr> {
         scan_decimal_digits(rest).ok_or_else(|| PError::expected("fraction digits"))?;
     let num_str = format!("{}.{}", int_clean, frac_clean);
 
-    // Check for scientific notation
-    let (rest, exp_part) = if rest.starts_with('e') || rest.starts_with('E') {
-        let mut r = &rest[1..];
-        let mut exp = String::from("e");
-        if r.starts_with('+') || r.starts_with('-') {
-            exp.push_str(&r[..1]);
-            r = &r[1..];
-        } else if r.starts_with('\u{2212}') {
-            exp.push('-');
-            r = &r['\u{2212}'.len_utf8()..];
-        }
-        if let Some((r2, exp_digits)) = scan_decimal_digits(r) {
-            exp.push_str(&exp_digits);
-            (r2, Some(exp))
-        } else {
-            (rest, None)
-        }
-    } else {
-        (rest, None)
-    };
+    let (rest, exp_part) = scan_exponent(rest);
 
     // With scientific notation → Num; without → Rat
     if let Some(exp) = exp_part {
@@ -672,26 +677,7 @@ pub(super) fn dot_decimal(input: &str) -> PResult<'_, Expr> {
         scan_decimal_digits(rest).ok_or_else(|| PError::expected("fraction digits"))?;
     let num_str = format!("0.{}", frac_clean);
 
-    // Check for scientific notation
-    let (rest, exp_part) = if rest.starts_with('e') || rest.starts_with('E') {
-        let mut r = &rest[1..];
-        let mut exp = String::from("e");
-        if r.starts_with('+') || r.starts_with('-') {
-            exp.push_str(&r[..1]);
-            r = &r[1..];
-        } else if r.starts_with('\u{2212}') {
-            exp.push('-');
-            r = &r['\u{2212}'.len_utf8()..];
-        }
-        if let Some((r2, exp_digits)) = scan_decimal_digits(r) {
-            exp.push_str(&exp_digits);
-            (r2, Some(exp))
-        } else {
-            (rest, None)
-        }
-    } else {
-        (rest, None)
-    };
+    let (rest, exp_part) = scan_exponent(rest);
 
     if let Some(exp) = exp_part {
         let full = format!("{}{}", num_str, exp);
