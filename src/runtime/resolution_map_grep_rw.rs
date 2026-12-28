@@ -104,6 +104,7 @@ impl Interpreter {
                     || super::callback_containers::hands_out_capture(&data)
                     || super::resolution_map_grep::sub_reads_block_var(&data)
                     || super::resolution_map_grep::sub_declares_named_routines(&data)
+                    || super::resolution_map_grep::sub_declares_return(&data)
             };
             if needs_call_path {
                 // Fall through to call_sub_value path for complex cases

@@ -531,12 +531,10 @@ impl Interpreter {
             ValueView::Package(_) => display_type_name(got),
             _ => crate::runtime::utils::got_type_name(got).to_string(),
         };
-        // Rakudo names a container (List, Hash, object) by its `.raku`; a
-        // scalar keeps the plain rendering below.
+        // Rakudo names the value by its `.raku`, cut when it is long.
         let got_gist = match got.view() {
-            ValueView::Array(..)
-            | ValueView::Hash(..)
-            | ValueView::Instance { .. } => {
+            ValueView::Package(_) | ValueView::Nil => display_gist(got),
+            _ => {
                 let repr = self.type_check_got_repr(got);
                 if repr.is_empty() {
                     display_gist(got)
@@ -547,7 +545,6 @@ impl Interpreter {
                         .to_string()
                 }
             }
-            _ => display_gist(got),
         };
         let msg = format!(
             "Type check failed for return value; expected {} but got {} ({})",
