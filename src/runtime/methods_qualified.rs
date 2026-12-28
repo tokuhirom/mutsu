@@ -919,6 +919,10 @@ impl Interpreter {
         if actual_method == "new" && qualifier != inst_cn_str {
             // `Range`'s constructor is not a native `new` row: build it the
             // way a Range subclass's own `.new` does.
+            if matches!(qualifier, "Date" | "DateTime") {
+                let class = Value::package(Symbol::intern(&inst_cn_str));
+                return Some(self.dispatch_native_new(class, args));
+            }
             let built = if qualifier == "Range" {
                 self.range_new_late(&args)
             } else {
@@ -1383,11 +1387,11 @@ impl Interpreter {
             && let ValueView::Package(pkg) = target.view()
             && qualifier != pkg.as_str()
             && !self.types.has_class(qualifier)
-            // `Date`/`DateTime` and the other owners keep their own path.
+            // The other owners keep their own path.
             && matches!(
                 qualifier,
                 "Map" | "Hash" | "Pair" | "Array" | "List" | "Set" | "SetHash" | "Bag"
-                    | "BagHash" | "Mix" | "MixHash"
+                    | "BagHash" | "Mix" | "MixHash" | "Date" | "DateTime"
             )
             && self.types.class_mro(pkg.as_str()).iter().any(|c| c.as_str() == qualifier)
         {

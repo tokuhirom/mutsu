@@ -15,11 +15,9 @@ impl Interpreter {
         let head = package_ancestors(package_parent(name_sym)?).last()?;
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
         let real_head = self.resolve_type_in_current_package(head.as_str())?;
-        (real_head != head.as_str()).then(|| {
-            qualified(Symbol::intern(&real_head), rest)
-                .as_str()
-                .to_string()
-        })
+        let real_head = Symbol::intern(&real_head);
+        (real_head != head && !crate::qualified::is_full_name_near(name, real_head))
+            .then(|| qualified(real_head, rest).as_str().to_string())
     }
 
     /// The value of the bareword `real` (the qualified name a short package
@@ -61,10 +59,8 @@ impl Interpreter {
         let head = package_ancestors(package_parent(name_sym)?).last()?;
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
         let real_head = self.resolve_bareword_type_name(head.as_str())?;
-        (real_head != head.as_str()).then(|| {
-            qualified(Symbol::intern(&real_head), rest)
-                .as_str()
-                .to_string()
-        })
+        let real_head = Symbol::intern(&real_head);
+        (real_head != head && !crate::qualified::is_full_name_near(name, real_head))
+            .then(|| qualified(real_head, rest).as_str().to_string())
     }
 }

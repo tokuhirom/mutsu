@@ -403,10 +403,14 @@ impl Interpreter {
                 {
                     return None;
                 }
-                // `Backtrace.Str` is `.nice`, not the frames joined: it keeps
-                // its own method-table row.
+                // `Mu.Str` names the object: only a `Range` or a `Seq` joins
+                // what its `list` answers.
+                if method == "Str" && !crate::builtins::native_base::has_iterable_payload(target) {
+                    return None;
+                }
+                // `Backtrace.Str` is `.nice`, a row of its own (refused above).
                 if class == "Backtrace" {
-                    return (method != "Str").then_some(Source::List);
+                    return Some(Source::List);
                 }
                 // A `Range`/`Seq` subclass keeps the base type's own `iterator`
                 // (the carried range or sequence), so declaring only `list`

@@ -62,6 +62,21 @@ impl Interpreter {
             self.stack.push(reblessed);
             return Ok(());
         }
+        // An iterator over elements that are all there carries its own place
+        // in them, which the copy goes on from by itself.
+        let left = match left.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name == crate::sym!("Iterator")
+                && attributes.contains_key("items")
+                && !attributes.contains_key("lazy_source") =>
+            {
+                Value::make_instance(class_name, attributes.as_map().clone())
+            }
+            _ => left,
+        };
         self.check_role_alone(&left, &right)?;
         if matches!(left.view(), ValueView::Package(_))
             && self.is_role_application(&right)

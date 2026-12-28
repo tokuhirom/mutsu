@@ -194,7 +194,10 @@ fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
             decls.push(decl);
             runtime.extend(decl_runtime);
         }
-        _ if is_runtime_stmt(&stmt) => runtime.push(stmt),
+        mut stmt if is_runtime_stmt(&stmt) => {
+            decls.extend(take_enum_operand(&mut stmt));
+            runtime.push(stmt);
+        }
         _ => decls.push(stmt),
     }
 }
@@ -282,6 +285,33 @@ fn is_runtime_stmt(stmt: &Stmt) -> bool {
         | Stmt::Die(_)
         | Stmt::Fail(_) => true,
         _ => false,
+    }
+}
+
+/// Takes the enum out of `enum E <a b> does R`. A `does` behind the values is
+/// the operator, applied to the Map a declaration of an enum gives: the enum is
+/// declared with the package, the role is mixed into a Map at run time.
+// Cost: O(k), k = roles applied.
+fn take_enum_operand(stmt: &mut Stmt) -> Option<Stmt> {
+    let Stmt::Expr(expr) = stmt else {
+        return None;
+    };
+    let mut operand = expr;
+    while let Expr::Binary { left, op, .. } = operand {
+        if !matches!(op, crate::token_kind::TokenKind::Ident(word) if word == "does") {
+            return None;
+        }
+        operand = left;
+    }
+    match operand {
+        Expr::DoStmt(inner) if matches!(**inner, Stmt::EnumDecl { .. }) => {
+            let taken = std::mem::replace(operand, Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer));
+            match taken {
+                Expr::DoStmt(declaration) => Some(*declaration),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
