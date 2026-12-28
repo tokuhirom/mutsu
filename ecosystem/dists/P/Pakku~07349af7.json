@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.65,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -30,7 +30,21 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.73,
+        "secs": 0.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/add-rollback.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/pakku-add-rollback-test-2/.pakku' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -44,7 +58,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.62,
+        "secs": 0.69,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -58,7 +72,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.92,
+        "secs": 1.08,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -72,7 +86,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.64,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -84,7 +98,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.11,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -94,7 +108,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.4,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -104,9 +118,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 144,
-        "plan": 144,
-        "secs": 0.23,
+        "ok": 147,
+        "plan": 147,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -114,9 +128,9 @@
       "path": "t/cmd.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 144,
-        "plan": 144,
-        "secs": 3.99,
+        "ok": 147,
+        "plan": 147,
+        "secs": 4.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -126,11 +140,11 @@
       "cmp": "no_baseline",
       "path": "t/config.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/pakku-config.json.1798328124.627165: No such file or directory",
+        "first_failure": "Failed to open file /tmp/pakku-config.json.1798415266.9242823: No such file or directory",
         "nok": 2,
         "ok": 0,
         "plan": null,
-        "secs": 1.08,
+        "secs": 1.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -142,7 +156,7 @@
         "nok": 0,
         "ok": 26,
         "plan": 26,
-        "secs": 0.52,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -152,7 +166,7 @@
         "nok": 0,
         "ok": 26,
         "plan": 26,
-        "secs": 1.14,
+        "secs": 1.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -166,7 +180,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.6,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -178,7 +192,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.05,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -202,7 +216,7 @@
         "nok": 0,
         "ok": 25,
         "plan": null,
-        "secs": 1.22,
+        "secs": 1.08,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -215,7 +229,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.8,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -229,7 +243,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.22,
+        "secs": 1.2,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -243,7 +257,7 @@
         "nok": 0,
         "ok": 20,
         "plan": null,
-        "secs": 1.16,
+        "secs": 1.26,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -257,7 +271,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.66,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -300,10 +314,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fed2fbf3",
+    "mutsu_commit": "f178d70a",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -312,15 +326,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/P/AK/PAKKU/2d2f60313bda02445d1d1d3e5911ac5a0c01dcda.tar.gz"
+    "url": "https://360.zef.pm/P/AK/PAKKU/724844dc8c4157c64222ef97956e965eeb57592d.tar.gz"
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 174,
+    "baseline_assertions": 177,
     "baseline_files": 4,
-    "mutsu_assertions": 174,
+    "mutsu_assertions": 177,
     "parity_files": 4,
     "regressed_files": 0
   },
-  "version": "chou.5"
+  "version": "chou.6"
 }

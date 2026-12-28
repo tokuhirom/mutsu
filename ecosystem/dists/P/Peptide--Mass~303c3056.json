@@ -1,0 +1,62 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Peptide::Mass",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 62,
+        "plan": 62,
+        "secs": 0.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-mass.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 62,
+        "plan": 62,
+        "secs": 0.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Peptide::Mass": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-27",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "f178d70a",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/P/EP/PEPTIDE_MASS/2909a870ebd66f4407d15648394e76483a8eee2a.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 62,
+    "baseline_files": 1,
+    "mutsu_assertions": 62,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "1.0.1"
+}

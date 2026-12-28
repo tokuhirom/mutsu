@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -24,53 +24,51 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.41,
+        "secs": 0.37,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (DateTime)",
         "nok": 0,
-        "ok": 0,
+        "ok": 5,
         "plan": 5,
-        "secs": 0.03,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/020-strftime.rakutest",
       "raku": {
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.51,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (DateTime)",
         "nok": 0,
-        "ok": 0,
+        "ok": 2,
         "plan": 2,
         "secs": 0.06,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/030-rfc2822.rakutest",
       "raku": {
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.56,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -89,10 +87,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fed2fbf3",
+    "mutsu_commit": "f178d70a",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -103,13 +101,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/D/AT/DATETIME_FORMAT/c3725fbc2d0ccc1910efc66be0063c34e6bd95eb.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 8,
     "baseline_files": 3,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
-    "regressed_files": 2
+    "mutsu_assertions": 8,
+    "parity_files": 3,
+    "regressed_files": 0
   },
   "version": "0.1.5"
 }

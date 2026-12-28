@@ -9,39 +9,16 @@
     "unresolved": []
   },
   "dist": "Net::IP::Parse",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 102,
-        "plan": 102,
-        "secs": 0.31,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/basic.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 102,
-        "plan": 102,
-        "secs": 1.72,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "Net::IP::Parse": "ok"
+    "Net::IP::Parse": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fed2fbf3",
+    "mutsu_commit": "f178d70a",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -52,12 +29,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/N/ET/NET_IP_PARSE/fbcb47a22f7b18264c6d8fa6963b7cba595a2fdd.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 102,
-    "baseline_files": 1,
-    "mutsu_assertions": 102,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.0.7"

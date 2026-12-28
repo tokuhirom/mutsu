@@ -9,39 +9,37 @@
   "dist": "Date::NameDays::LV",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (Date)",
         "nok": 0,
-        "ok": 0,
+        "ok": 39,
         "plan": 39,
-        "secs": 0.09,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/01-dates.t",
       "raku": {
         "nok": 0,
         "ok": 39,
         "plan": 39,
-        "secs": 0.93,
+        "secs": 1.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (Date)",
         "nok": 0,
-        "ok": 13,
+        "ok": 41,
         "plan": 41,
-        "secs": 0.37,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/02-standard.t",
       "raku": {
@@ -55,16 +53,15 @@
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (Date)",
         "nok": 0,
-        "ok": 12,
+        "ok": 16,
         "plan": 16,
-        "secs": 0.57,
+        "secs": 3.59,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/03-extended.t",
       "raku": {
@@ -78,23 +75,22 @@
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (Date)",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 38,
+        "plan": 38,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/04-names.t",
       "raku": {
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 1.27,
+        "secs": 1.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -108,30 +104,29 @@
         "nok": 0,
         "ok": 27,
         "plan": 39,
-        "secs": 1.05,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "You cannot create an instance of this type (Date)",
         "nok": 0,
-        "ok": 3,
+        "ok": 33,
         "plan": 33,
-        "secs": 0.15,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/06-subs.t",
       "raku": {
         "nok": 0,
         "ok": 33,
         "plan": 33,
-        "secs": 1.29,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -145,7 +140,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 34,
-        "secs": 18.04,
+        "secs": 17.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -158,10 +153,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fed2fbf3",
+    "mutsu_commit": "f178d70a",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -172,13 +167,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/D/AT/DATE_NAMEDAYS_LV/84db38a1e5b99b3213b1924f398ca13d2e00584a.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 167,
     "baseline_files": 5,
-    "mutsu_assertions": 28,
-    "parity_files": 0,
-    "regressed_files": 5
+    "mutsu_assertions": 167,
+    "parity_files": 5,
+    "regressed_files": 0
   },
   "version": "0.0.1"
 }
