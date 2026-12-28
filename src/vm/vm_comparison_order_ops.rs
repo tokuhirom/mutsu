@@ -1330,11 +1330,14 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 || is_range_value(left)
                 || is_range_value(right) =>
         {
+            // One value past the other list settles which one is longer, so an
+            // endless range is read no further.
+            let past = |v: &Value| get_list_elements(v).map_or(usize::MAX, |list| list.len() + 1);
             let l_vec;
             let l_elems: &[Value] = if let Some(elems) = get_list_elements(left) {
                 elems
             } else if is_range_value(left) {
-                l_vec = expand_range_to_list(left);
+                l_vec = expand_range_to_list(left, past(right));
                 &l_vec
             } else if left.is_quanthash() || left.is_hash_view_value() {
                 l_vec = runtime::value_to_list(left);
@@ -1347,7 +1350,7 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             let r_elems: &[Value] = if let Some(elems) = get_list_elements(right) {
                 elems
             } else if is_range_value(right) {
-                r_vec = expand_range_to_list(right);
+                r_vec = expand_range_to_list(right, past(left));
                 &r_vec
             } else if right.is_quanthash() || right.is_hash_view_value() {
                 r_vec = runtime::value_to_list(right);

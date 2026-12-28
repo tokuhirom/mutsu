@@ -3,8 +3,67 @@
 
 use crate::value::{ArrayKind, Value, ValueView};
 
+/// The two ends of a range as numbers, an open one (`*`) as an infinity;
+/// `None` for a range of anything but numbers.
+// Cost: O(1).
+pub fn range_number_ends(value: &Value) -> Option<(f64, f64)> {
+    match value.view() {
+        ValueView::Range(a, b)
+        | ValueView::RangeExcl(a, b)
+        | ValueView::RangeExclStart(a, b)
+        | ValueView::RangeExclBoth(a, b) => Some((
+            if a == i64::MIN {
+                f64::NEG_INFINITY
+            } else {
+                a as f64
+            },
+            if b == i64::MAX {
+                f64::INFINITY
+            } else {
+                b as f64
+            },
+        )),
+        ValueView::GenericRange { start, end, .. } => {
+            let number = |v: &Value, open: f64| match v.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => Some(open),
+                // `10**1000` is past every double, and finite.
+                ValueView::BigInt(_) => Some(v.to_f64().clamp(f64::MIN, f64::MAX)),
+                _ => v.is_numeric().then(|| v.to_f64()),
+            };
+            Some((
+                number(start, f64::NEG_INFINITY)?,
+                number(end, f64::INFINITY)?,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `value` is a range from `NaN` to something else. It has no
+/// elements: `NaN` is not below its end. (`NaN..NaN` gives `NaN` without end.)
+// Cost: O(1).
+pub fn is_range_from_nan(value: &Value) -> bool {
+    matches!(value.view(), ValueView::GenericRange { .. })
+        && range_number_ends(value).is_some_and(|(from, to)| from.is_nan() && !to.is_nan())
+}
+
+/// The number a range without an end is as an operand: `Inf`, or `NaN` when
+/// an end is `NaN`. `None` for a range that can be counted.
+// Cost: O(1).
+pub fn endless_range_number(value: &Value) -> Option<f64> {
+    let Some((from, to)) = range_number_ends(value) else {
+        return is_infinite_range(value).then_some(f64::INFINITY);
+    };
+    if to == f64::INFINITY || (from == f64::NEG_INFINITY && !to.is_nan()) {
+        Some(f64::INFINITY)
+    } else {
+        (from.is_nan() || to.is_nan()).then_some(f64::NAN)
+    }
+}
+
 pub fn is_infinite_range(value: &Value) -> bool {
     match value.view() {
+        ValueView::GenericRange { .. } if is_range_from_nan(value) => false,
         ValueView::Range(_, end)
         | ValueView::RangeExcl(_, end)
         | ValueView::RangeExclStart(_, end)

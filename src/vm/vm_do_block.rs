@@ -128,7 +128,9 @@ impl Interpreter {
             self.reenter_do_block();
         }
         let start = resume_ip.unwrap_or(body_start);
+        self.module.module_toplevel.value_blocks += usize::from(isolates);
         let run = self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
+        self.module.module_toplevel.value_blocks -= usize::from(isolates);
         let result = match run {
             Ok(()) => Ok(()),
             Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {

@@ -402,6 +402,9 @@ impl Interpreter {
             && let Some(i) = seeds.iter().position(|s| Self::seq_values_equal(s, ep))
         {
             let mut result = seeds;
+            if let (Some(first), Some(written)) = (result.first_mut(), written_first) {
+                *first = written;
+            }
             result.truncate(if exclusive { i } else { i + 1 });
             result.extend(extra_rhs);
             return Ok(Value::array(result));
@@ -414,6 +417,7 @@ impl Interpreter {
             [seed] if matches!(seed.view(), ValueView::Str(_))
         ) && endpoint.as_ref().is_some_and(|ep| {
             !matches!(ep.view(), ValueView::Bool(_)) && complex_parts(ep).is_some()
+                || matches!(ep.view(), ValueView::Instance { .. } | ValueView::Package(_))
         });
 
         let exact = match generator {
@@ -587,8 +591,8 @@ impl Interpreter {
             && let Some(ref ep) = endpoint
             && let Some(ep_f) = Self::seq_value_to_f64(ep)
             && seeds.len() >= 2
+            && let Some(last_f) = seeds.last().and_then(Self::seq_value_to_f64)
         {
-            let last_f = Self::seq_value_to_f64(seeds.last().unwrap()).unwrap_or(0.0);
             // A step of zero counts as downwards: `1, 1 ... 5` is empty.
             let down = *step <= 0.0 && seeds.iter().all(|s| Self::seq_value_to_f64(s).is_some());
             if (*step > 0.0 && ep_f < last_f) || (down && ep_f > last_f) {

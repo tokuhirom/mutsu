@@ -499,6 +499,11 @@ impl Interpreter {
                 if val.is_proxy_value() {
                     return None;
                 }
+                // The doors look at the arguments as passed: a junction in a
+                // variable shows only here, and the call autothreads over it.
+                if val.is_junction_value() {
+                    return None;
+                }
                 if p.implicit_any && !self.light_arg_is_any(val) {
                     return None;
                 }
@@ -632,6 +637,7 @@ impl Interpreter {
         &mut self,
         site: &crate::trir::TrCallSite,
         caller_code: &CompiledCode,
+        compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
         let args = self.trir_site_fallback_args(site, caller_code);
         let name = site.name.resolve();
@@ -653,6 +659,20 @@ impl Interpreter {
             ),
         );
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
+        // A variable that holds a junction threads the call, as `CallFunc` does.
+        if args.iter().any(Value::passes_junction)
+            && let Some(threaded) = self.maybe_autothread_func_call(
+                caller_code,
+                &name,
+                &args,
+                &None,
+                compiled_fns,
+                &call_site,
+            )?
+        {
+            self.apply_pending_rw_writeback(caller_code);
+            return Ok(threaded);
+        }
         self.test_pending_callsite_line = callsite_line;
         self.vm_call_function_fallback(&name, &args, &call_site)
     }

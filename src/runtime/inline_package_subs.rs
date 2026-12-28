@@ -8,7 +8,7 @@
 //! [`Interpreter::preregister_inline_package_subs`] registers them.
 
 use super::*;
-use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::meta_ns::MetaNs;
 
 /// Whether any `InlinePackageSub` pre-registration marker was ever written in
@@ -137,6 +137,7 @@ impl Interpreter {
             InlinePackageDecl {
                 stmt,
                 nested,
+                in_class,
                 outer_packages,
                 ..
             },
@@ -333,6 +334,9 @@ impl Interpreter {
                 Ok(crate::runtime::registration_sub::SubRegisterOutcome::Installed { .. })
             );
             self.set_current_package(saved_package);
+            if installed && !multi {
+                self.types.note_routine_ahead(Symbol::intern(&package), name, in_class);
+            }
             // A routine nested below the package body's own statement list
             // closes over a block (or routine) that has not run yet, so the
             // in-sequence `RegisterDecl` must still install it, with the
@@ -439,6 +443,8 @@ struct InlinePackageDecl {
     /// block, a branch, a loop or a routine body -- rather than directly in it
     /// (through `SyntheticBlock`s and nested packages only).
     nested: bool,
+    /// An `our` routine of a class body that nothing exports.
+    in_class: bool,
     /// The packages lexically enclosing `package`, outermost first. An
     /// exported routine is exported from each of them too.
     outer_packages: Vec<String>,
@@ -455,9 +461,9 @@ struct InlinePackageDecl {
 /// runs it in sequence, but `is export` puts the routine into the package's
 /// EXPORT stash at compile time, wherever it sits (#10543).
 ///
-/// An `enum` body is never entered. A `class` body inside a package is
-/// entered for its exported routines only: Rakudo exports them from the class
-/// and from every package enclosing it.
+/// An `enum` body is never entered. A `class` body is entered for its `our`
+/// routines and its exported ones only: Rakudo exports them from the class and
+/// from every package enclosing it.
 #[derive(Default)]
 struct InlinePackageSubCollector {
     /// The enclosing brace-scoped packages, outermost first; empty outside
@@ -469,7 +475,7 @@ struct InlinePackageSubCollector {
     unit_package: Option<String>,
     /// Below the statement list of the unit or of the enclosing package.
     nested: bool,
-    /// Inside a class body: only exported routines are collected.
+    /// Inside a class body: only `our` and exported routines are collected.
     exports_only: bool,
     /// Inside the body of a `sub` or `proto`.
     in_routine: bool,
@@ -602,13 +608,22 @@ impl InlinePackageSubCollector {
                     package: None,
                     stmt: stmt.clone(),
                     nested: true,
+                    in_class: false,
                     outer_packages: Vec::new(),
                 });
             }
             return;
         };
+        // An `our multi` needs its `our proto`, which is left to the class.
+        let multi = matches!(stmt, Stmt::SubDecl { multi: true, .. });
         if self.exports_only && !is_export {
-            return;
+            // The routine is compiled apart from its class here, so one that
+            // reads `$?CLASS` is left to the class too.
+            let mut reads = ReadsClass(false);
+            walk_stmt(&mut reads, stmt);
+            if !is_our || multi || reads.0 {
+                return;
+            }
         }
         if self.nested && !is_our && !is_export {
             return;
@@ -653,6 +668,7 @@ impl InlinePackageSubCollector {
             stmt: stmt.clone(),
             // A class body's routine is registered by the class itself.
             nested: self.nested || self.exports_only,
+            in_class: self.exports_only && !is_export,
             outer_packages: outer.to_vec(),
         });
     }
@@ -662,6 +678,19 @@ impl InlinePackageSubCollector {
         let saved = std::mem::replace(&mut self.nested, true);
         walk_stmt(self, stmt);
         self.nested = saved;
+    }
+}
+
+/// Whether the code seen so far reads `$?CLASS`.
+struct ReadsClass(bool);
+
+impl<'ast> Visit<'ast> for ReadsClass {
+    // Cost: O(n), n = size of `expr`; O(1) once found.
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.0 |= matches!(expr, Expr::Var(name) if name == "?CLASS");
+        if !self.0 {
+            walk_expr(self, expr);
+        }
     }
 }
 
@@ -687,8 +716,8 @@ impl<'ast> Visit<'ast> for InlinePackageSubCollector {
                 ..
             } => self.in_package(*name, body, false),
             // A named, package-scoped class (at the top of the unit or inside
-            // a package): only its exported routines, which the enclosing
-            // packages export too.
+            // a package): its `our` routines, and its exported ones, which the
+            // enclosing packages export too.
             Stmt::ClassDecl {
                 name,
                 body,

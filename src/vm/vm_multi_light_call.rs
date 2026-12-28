@@ -82,7 +82,7 @@ impl Interpreter {
         let mut cl: Option<i64> = None;
         for (i, v) in self.stack[start..].iter().enumerate() {
             let view = v.view();
-            if matches!(view, ValueView::Junction { .. } | ValueView::Proxy { .. }) {
+            if v.passes_junction() || matches!(view, ValueView::Proxy { .. }) {
                 return Ok(false);
             }
             if let Some(line) = Self::callsite_line_of_view(&view) {

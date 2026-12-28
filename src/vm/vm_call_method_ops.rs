@@ -201,7 +201,7 @@ impl Interpreter {
                 } else {
                     Self::accessor_read_value('$', out)
                 };
-                if let Some(msg) = self.types.class_attribute_deprecated(cn, method) {
+                if let Some(msg) = self.types.deprecated_accessor_message(cn, method) {
                     loan_env!(self, check_deprecation_for_method(method, &cn, &msg));
                 }
                 // Aggregate accessors are normally kept on the interpreter

@@ -630,6 +630,21 @@ impl Interpreter {
         match (left.view(), right.view()) {
             // Whatever on RHS always matches (ACCEPTS returns True for any value)
             (_, ValueView::Whatever) => true,
+            (_, ValueView::Capture { .. })
+                if crate::vm::vm_smart_match::is_capture_matcher_refusal(left, right) =>
+            {
+                false
+            }
+            // Two Captures match when they are `eqv`: `\(1)` is no `\(1.0)`.
+            (ValueView::Capture { .. }, ValueView::Capture { .. }) => {
+                match self.core_eqv_values(left.clone(), right.clone()) {
+                    Ok(answer) => answer.truthy(),
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
+            }
             // `Nil` on the RHS accepts only Nil itself and a Failure (a Nil
             // subclass). It must not fall through to the string comparison
             // below, where `Nil` stringifies to "" and so matched `''`, `[]`
@@ -1054,6 +1069,12 @@ impl Interpreter {
                 ValueView::Regex(_) | ValueView::RegexWithAdverbs(_),
             ) => crate::builtins::pair_key_value(left)
                 .is_some_and(|(key, _)| self.smart_match_into(&key, right, err)),
+            // `Mu` has no text to search; `$/` stays as it is.
+            (ValueView::Package(name), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_))
+                if name == crate::sym!("Mu") =>
+            {
+                false
+            }
             // Single match: plain Regex or RegexWithAdverbs without multi-match flags
             // Cost: `Str ~~ /rx/`: O(1) setup for a `Str` topic already matched
             // recently (its MatchTarget is cached per payload), O(n) the first time,
@@ -1233,6 +1254,8 @@ impl Interpreter {
                 match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new())
                 {
                     Ok(result) => result.truthy() == val.truthy(),
+                    // `Nil` answers a method it does not have with `Nil`.
+                    Err(_) if left.is_nil() => !val.truthy(),
                     Err(e) => {
                         err.get_or_insert(crate::builtins::method_table::pair_matcher_hint(
                             e,
@@ -2374,8 +2397,22 @@ impl Interpreter {
         if lhs_elem.holds_seq_body() || rhs_elem.holds_seq_body() {
             return self.vm_smart_match_into(lhs_elem, rhs_elem, err);
         }
-        crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem)
-            .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
+        if let Some(matched) = crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem) {
+            return matched;
+        }
+        // An element without the method a Pair names does not match; only a
+        // Pair that is the whole matcher reports it.
+        if matches!(rhs_elem.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            let mut refusal = None;
+            let matched = self.smart_match_into(lhs_elem, rhs_elem, &mut refusal);
+            if let Some(refusal) = refusal
+                && !refusal.message.starts_with("No such method")
+            {
+                err.get_or_insert(refusal);
+            }
+            return matched;
+        }
+        self.smart_match_into(lhs_elem, rhs_elem, err)
     }
 
 }

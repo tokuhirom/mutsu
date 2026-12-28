@@ -13,7 +13,7 @@
 
 use crate::opcode::{CompiledCode, CompiledFns, CompiledFunction};
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, Value};
 
 impl Interpreter {
     /// Run `cf`'s chunk with an already-collected argument list, when every
@@ -33,8 +33,7 @@ impl Interpreter {
         // an aggregate handed to a `$` parameter shares its container.
         let declines = args.iter().any(|v| {
             let view = v.view();
-            matches!(view, ValueView::Junction { .. })
-                || Self::callsite_line_of_view(&view).is_some()
+            v.passes_junction() || Self::callsite_line_of_view(&view).is_some()
         });
         if declines {
             return None;

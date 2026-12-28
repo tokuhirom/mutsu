@@ -6458,7 +6458,9 @@ pub enum OpCode {
     },
 
     /// Indirect type lookup: pop string from stack, resolve to Package value.
-    IndirectTypeLookup,
+    /// `types_idx`: a list of name and registered name, by turns, of the types
+    /// that hide a term of an outer scope here.
+    IndirectTypeLookup { types_idx: Option<u32> },
 
     /// Indirect code lookup: pop package string from stack, resolve &name in that package context.
     IndirectCodeLookup(u32),
@@ -7099,9 +7101,32 @@ pub struct EvalScope {
     /// the routine `name` of the import set `set`, sorted
     /// (`Compiler::hidden_imports_here`).
     pub hidden_imports: Vec<(Symbol, Symbol)>,
+    /// The types and packages those scopes declare, sorted by name. The
+    /// running environment is no guide to them: it may hold the `P` of a scope
+    /// that calls the code around the unit.
+    pub packages: Vec<NamedPackage>,
+}
+
+/// A type or a package that a scope declares.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct NamedPackage {
+    pub name: String,
+    /// `P\0<id>` for a `my package P`, `P` for one of `GLOBAL`.
+    pub full: String,
+    /// A class, a role, ...: no plain package or module.
+    pub is_type: bool,
 }
 
 impl EvalScope {
+    /// Whether one of those scopes declares a type or package `word`.
+    // Cost: O(log p), p = `packages`.
+    pub fn declares_package(&self, word: &str) -> bool {
+        self.packages
+            .binary_search_by(|known| known.name.as_str().cmp(word))
+            .is_ok()
+    }
+
     /// The imports hidden from a unit compiled in the sets `chain`
     /// ([`Self::hidden_imports`]). A set of `chain` that the call was not
     /// compiled in is one the unit's `use` filled as the unit was parsed, so
@@ -13987,7 +14012,7 @@ impl CompiledCode {
                 // `BEGIN ::($_).setup(...)` in SBOM::enums latched it and put
                 // every `my` declaration of every program loading the module
                 // on the env-mirroring path (#18020).
-                OpCode::IndirectTypeLookup => {
+                OpCode::IndirectTypeLookup { .. } => {
                     let names_lexical = !self.indirect_lookup_names_type(i);
                     is_eval = names_lexical;
                     names_lexical
@@ -14142,7 +14167,7 @@ impl CompiledCode {
             || self
                 .ops
                 .iter()
-                .any(|op| matches!(op, OpCode::IndirectTypeLookup))
+                .any(|op| matches!(op, OpCode::IndirectTypeLookup { .. }))
             || self.constants.iter().any(|c| {
                 matches!(c.view(), ValueView::Str(s) if NAME_LOOKUP_CONSTANTS.contains(&s.as_str()))
             })

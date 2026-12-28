@@ -164,6 +164,18 @@ impl Compiler {
         self.record_block_decl(&crate::term_names::lexical_type_key_sym(name).resolve());
     }
 
+    /// Record the bare name of an enum's key as a declaration of the
+    /// scope-isolating block being compiled, whose exit takes it away again
+    /// (`do { my enum E (CC => 5) }` hid a class `CC` after it).
+    ///
+    /// Cost: O(|key|).
+    pub(super) fn record_block_enum_key_decl(&mut self, key: &str) {
+        if !self.block_decl_tracker.is_empty() {
+            let bare = format!("{}{key}", crate::meta_ns::ENUM_BARE_PREFIX);
+            self.record_block_decl(&bare);
+        }
+    }
+
     /// Record a `class`/`role` declaration in the scope being compiled, by
     /// the name the registry will hold it under, so an `OUTER::` lookup of
     /// its spelling from a nested scope resolves to this very type (#18213).

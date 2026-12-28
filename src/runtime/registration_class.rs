@@ -1138,6 +1138,11 @@ impl Interpreter {
                     return format!("{}{}", real, suffix);
                 }
             }
+            // A core type that no registry holds (`RakuAST::Name`) is not the
+            // `Name` its last part happens to mean here.
+            if lookup.starts_with("RakuAST::") && crate::rakuast::is_registered_type_object(lookup) {
+                return format!("{lookup}{suffix}");
+            }
         }
         // A compiler-qualified spelling (`M::Backend` for `does Backend` in
         // `unit module M`) can name the bare namespace a nested declaration

@@ -2711,7 +2711,7 @@ pub(crate) fn normalize_multidim_dim(dim: &Value) -> Value {
         | ValueView::RangeExcl(..)
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
-        | ValueView::GenericRange { .. } => Value::array(expand_range_to_list(dim)),
+        | ValueView::GenericRange { .. } => Value::array(expand_range_to_list(dim, usize::MAX)),
         ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
             Value::array(items.to_vec())
         }
