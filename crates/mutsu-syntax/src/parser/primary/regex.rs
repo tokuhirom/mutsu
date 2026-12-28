@@ -18,6 +18,7 @@ mod call_args;
 mod error_place;
 mod lit;
 mod open_walk;
+mod perl5_vars;
 mod quoted_terms;
 mod rakuast_adverbs;
 mod scan;
@@ -38,6 +39,7 @@ pub(in crate::parser) use call_args::{
     parse_capture_arg_list, reject_loose_infix_after_arg, sigilless_item_assign_arg,
 };
 pub(in crate::parser) use lit::regex_lit;
+pub(in crate::parser) use perl5_vars::refuse_in_declaration as refuse_perl5_vars_in_declaration;
 pub(in crate::parser) use scan::scan_to_delim;
 pub use subst::{subst_compound_rhs, subst_compound_thunk};
 pub use subst_source::{

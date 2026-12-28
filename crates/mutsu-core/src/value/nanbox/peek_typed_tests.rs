@@ -113,6 +113,8 @@ fn typed_peeks_agree_with_view() {
             ValueView::Bool(_) => Some("Bool"),
             ValueView::Rat(..) => Some("Rat"),
             ValueView::FatRat(..) => Some("FatRat"),
+            ValueView::BigRat(..) if v.is_bigfatrat() => Some("FatRat"),
+            ValueView::BigRat(..) => Some("Rat"),
             ValueView::Complex(..) => Some("Complex"),
             _ => None,
         };

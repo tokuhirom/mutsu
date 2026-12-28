@@ -156,6 +156,7 @@ pub fn parse_raw_braced_regex_body<'a>(
     let after_open = input
         .strip_prefix('{')
         .ok_or_else(|| PError::expected("regex body"))?;
+    crate::parser::primary::regex::refuse_perl5_vars_in_declaration(input, word, name)?;
     if let Some((body, rest)) = scan_to_delim(after_open, '{', '}', true) {
         // Trailing whitespace is preserved (only leading is dropped): a `rule`
         // inserts an implicit `<.ws>` right up to the closing `}`

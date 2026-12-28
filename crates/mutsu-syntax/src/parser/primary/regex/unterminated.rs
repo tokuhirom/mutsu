@@ -14,6 +14,9 @@ use crate::parser::primary::current_line_number;
 /// terminated.` as its sorrow and the missing delimiter as its panic.
 // Cost: O(n), n = length of `text`.
 pub(super) fn error(text: &str, home: RegexHome) -> PError {
+    if let Some(error) = super::perl5_vars::error_in(text, home) {
+        return error;
+    }
     let report = walked(text, home).unwrap_or_else(|| Report {
         sorrows: vec![(Sorrow::Unterminated, text.len())],
         panic: Some((Missing::Delimiter, text.len())),
@@ -63,7 +66,7 @@ fn walked(text: &str, home: RegexHome) -> Option<Report> {
 
 /// The character that ends a regex of `home`.
 // Cost: O(1).
-fn delimiter(home: RegexHome) -> char {
+pub(super) fn delimiter(home: RegexHome) -> char {
     match home {
         RegexHome::Quote(_, close) | RegexHome::Substitution(close) => close,
         RegexHome::Slashes => '/',

@@ -281,6 +281,12 @@ impl Literal {
             n = -n;
             d = -d;
         }
+        Self::reduced_rat(n, d)
+    }
+
+    /// `n / d`, already in lowest terms with `d` above zero.
+    // Cost: O(1).
+    pub(crate) fn reduced_rat(n: BigInt, d: BigInt) -> Self {
         match (n.to_i64(), d.to_i64()) {
             (Some(n), Some(d)) => Literal(Repr::Rat(n, d)),
             _ => Literal(Repr::BigRat(Arc::new(n), Arc::new(d))),
