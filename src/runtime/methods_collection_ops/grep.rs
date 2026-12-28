@@ -51,6 +51,11 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if args.len() > 1
+            && let Some(stream) = self.numbered_grep_stream(&target, args)
+        {
+            return Ok(stream);
+        }
+        if args.len() > 1
             && let Some(source) = Self::indexed_grep_source(&target, args)
         {
             return Ok(Value::seq_deferred(crate::value::SeqSource::HyperMapGrep(
@@ -63,6 +68,87 @@ impl Interpreter {
             )));
         }
         self.grep_now(target, args)
+    }
+
+    /// `target.grep(|args)` with `:k`, `:kv` or `:p` as a Seq that matches an
+    /// element as it is asked for the next answer, when a program can see
+    /// when that is: the matcher, or a callback `target` is made with, has an
+    /// effect. `None` for any other call, which matches in one loop.
+    // Cost: O(a + b), a = arguments, b = bytecode of the callbacks.
+    fn numbered_grep_stream(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let read = crate::runtime::element_adverbs::read_element_args("grep", "", args);
+        let form = read.form.ok()?;
+        let [matcher] = &read.positional[..] else {
+            return None;
+        };
+        if matches!(form, GrepAdverb::V)
+            || matcher.is_proxy_value()
+            || matches!(matcher.view(), ValueView::Bool(_))
+            || Self::is_lazy_pipe_source(target)
+        {
+            return None;
+        }
+        let group = self.routine_group(matcher);
+        let stage = |over: Value| {
+            crate::runtime::methods_collection::make_lazy_pipe(over, matcher.clone(), true, group)
+                .filter(|pipe| number_grep_stage(pipe, &form))
+        };
+        let silent = self.matcher_is_silent(matcher);
+        let mut whole_loop = !silent;
+        // Asked first: taking the stream of a Seq spends it.
+        let whole = stage(target.clone())?;
+        let pipe = match target.view() {
+            ValueView::Seq(body) => {
+                if !body.has_map_grep_stream_source() || body.is_hyper_stage() || body.is_lazy() {
+                    return None;
+                }
+                let stream = match self.unread_stream(target, &body) {
+                    Some(stream) => {
+                        whole_loop = silent;
+                        stream
+                    }
+                    None if silent => return None,
+                    None => Self::map_grep_pipe(&body)?,
+                };
+                stage(stream)?
+            }
+            _ if silent => return None,
+            ValueView::Array(_, crate::value::ArrayKind::List) => whole,
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
+            ) => return None,
+            ValueView::Array(..) => stage(Self::array_cells_stream(target)?)?,
+            _ if target.is_range() => whole,
+            _ => return None,
+        };
+        if let ValueView::LazyList(list) = pipe.view() {
+            let adverbs: Vec<Value> = args
+                .iter()
+                .filter(|arg| arg.is_any_pair_value())
+                .cloned()
+                .collect();
+            crate::vm::vm_map_grep_silent::note_numbered_grep(&list, &adverbs, whole_loop);
+        }
+        Some(Value::seq_deferred(crate::value::SeqSource::Gather(pipe)))
+    }
+
+    /// The containers of `array`'s elements as a pipe that reads the array
+    /// as it is pulled: a `.grep` that lets every element through.
+    // Cost: O(1).
+    fn array_cells_stream(array: &Value) -> Option<Value> {
+        let every = Value::seq_deferred(crate::value::SeqSource::MapGrep {
+            items: crate::value::MapGrepItems::Live(array.clone()),
+            pos: 0,
+            func: Some(Value::package(crate::sym!("Mu"))),
+            fatal: false,
+            mode: crate::value::MapGrepMode::GrepArray(array.clone()),
+            plan: Default::default(),
+        });
+        match every.view() {
+            ValueView::Seq(body) => Self::map_grep_pipe(&body),
+            _ => None,
+        }
     }
 
     /// What a `.grep` with `:k`, `:kv` or `:p` reads later: a list, a finite
@@ -104,7 +190,7 @@ impl Interpreter {
     /// Cost: O(e) matcher calls, e = elements of the invocant, eager on a finite
     /// source (a later `.head` does not stop it); `:k`/`:kv`/`:p` only change the
     /// shape of each O(1) result entry.
-    pub(in crate::runtime) fn grep_now(
+    pub(crate) fn grep_now(
         &mut self,
         target: Value,
         args: &[Value],
