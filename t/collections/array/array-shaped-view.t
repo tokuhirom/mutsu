@@ -3,7 +3,7 @@ use Test;
 # A row of a multi-dimensional shaped array is an `Array::ShapedView`: a
 # fixed-shape view whose reads and writes go through to the parent (#19282).
 
-plan 19;
+plan 32;
 
 my @a[2;3] = (1,2,3),(4,5,6);
 my $r = @a[1];
@@ -41,3 +41,21 @@ my @b[2;2;2];
 is @b[1].WHAT.^name, 'Array::ShapedView', 'a 3-dim row is a ShapedView';
 is-deeply @b[1].shape, (2, 2), 'a 3-dim row has the remaining dimensions';
 is @b[1][0][1], 'q', 'nested row views read the parent';
+
+# Element metadata belongs to the storage, including on a native row (#24916).
+is @a[0].^name, 'Array::ShapedView', 'an untyped row names the view directly';
+my Int @typed[2;2] = (1,2),(3,4);
+is @typed[0].^name, 'Array::ShapedView', 'a typed row names the view';
+is @typed[0].WHAT.^name, 'Array::ShapedView', 'the typed row WHAT agrees';
+ok @typed[0].isa(Array::ShapedView), 'a row is a view';
+nok @typed[0].isa(Array[Int]), 'a row is not the parent array';
+is @typed[0].Array.^name, 'Array[Int]', 'the copy has the element type';
+my int @native[2;2] = (1,2),(3,4);
+is @native[1].^name, 'Array::ShapedView', 'a native row names the view';
+is @native[1].WHAT.^name, 'Array::ShapedView', 'the native row WHAT agrees';
+is @native[1].of.^name, 'int', 'the row still knows the native element type';
+is @native[1].Array.^name, 'array[int]', 'the copy is a native array';
+is @native.clone[0].^name, 'Array::ShapedView', 'a cloned parent has row views too';
+is @typed[0].clone.^name, 'Array::ShapedView', 'cloning a row keeps the view type';
+my $cloned = @typed.clone;
+is $cloned[0].raku, 'Array[Int].new(:shape(2,), [1, 2])', 'a cloned row has no .item suffix';

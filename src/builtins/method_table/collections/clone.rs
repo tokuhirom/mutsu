@@ -108,17 +108,14 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
                 });
             }
             if kind.is_shaped() || data.shape.is_some() {
-                fn clone_rows(v: &Value) -> Value {
-                    match v.view() {
-                        ValueView::Array(rows, k) => {
-                            let mut d = (**rows).clone();
-                            d.rewrite_items_raw(|_, item| *item = clone_rows(item));
-                            Value::array_with_kind(crate::gc::Gc::new(d), k)
-                        }
-                        _ => v.clone(),
+                // A cloned view keeps its class. Copy only the dimensions
+                // owned by this array, leaving array-valued leaves shared.
+                data.row_view = items.row_view;
+                data.rewrite_items_raw(|_, item| {
+                    if crate::value::shaped_array::is_row_view(item) {
+                        *item = crate::value::shaped_array::copy_shaped_rows(item, true);
                     }
-                }
-                data.rewrite_items_raw(|_, item| *item = clone_rows(item));
+                });
             }
             // Itemization is a property of the CONTAINER, not of the
             // object, and `.clone` copies the object. So the clone comes

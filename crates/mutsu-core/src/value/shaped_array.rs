@@ -168,6 +168,9 @@ pub fn is_row_view(value: &Value) -> bool {
     matches!(value.view(), ValueView::Array(items, _) if items.row_view)
 }
 
+/// A row's element type describes its storage, not its nominal class.
+pub const ROW_VIEW_TYPE: &str = "Array::ShapedView";
+
 /// A copy of the shaped array (or row view) `value`, every level a new array
 /// with its shape kept; the copied rows below the top are row views of the
 /// copy, the top one is a view only when `top_is_view`.
@@ -190,6 +193,15 @@ pub fn copy_shaped_rows(value: &Value, top_is_view: bool) -> Value {
         }
     }
     data.row_view = top_is_view;
+    // The top of a .Array copy owns the storage. A native row carries
+    // the element type, but only the owner declares array[T].
+    if !top_is_view
+        && data.declared_type.is_none()
+        && let Some(ty) = data.value_type.as_deref()
+        && crate::native_types::is_native_array_element_type(ty)
+    {
+        data.declared_type = Some(format!("array[{ty}]"));
+    }
     Value::array_with_kind(crate::gc::Gc::new(data), kind)
 }
 

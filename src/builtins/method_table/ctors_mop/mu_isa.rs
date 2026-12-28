@@ -59,6 +59,13 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         return None;
     }
     let type_name = isa_arg_name(arg);
+    // The parent array supplies a view's element type, not its ancestry.
+    if crate::value::shaped_array::is_row_view(target) {
+        return Some(Ok(Value::truth(matches!(
+            type_name.as_str(),
+            crate::value::shaped_array::ROW_VIEW_TYPE | "Any" | "Mu"
+        ))));
+    }
     // A block is no routine, though both are the same kind of value here.
     if matches!(target.view(), ValueView::Sub(_))
         && crate::value::type_name::value_type_name(target) == "Block"
