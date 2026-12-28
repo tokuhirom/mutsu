@@ -76,6 +76,8 @@ shape and was not traced. No run on
 | Keep rustc's incremental state between runs | On one CI runner, seven merges after the state was saved: 676 s against 855 s, both including the dependencies that CI already caches (about a minute). That leaves about 1.5 minutes after the download. The state is 1.3 GB compressed, and one saved every hour would push the other caches out of the 10 GB GitHub keeps | 2026-12-28 |
 | `opt-level = 1` for our crates, no LTO | On a local container: build 641 s against at most 919 s (that run shared the machine with other work, so the gain is smaller), but `t/` takes 38% longer, roast 20%, the `EVAL` ratchet 6%. Build plus longest suite job gains 1.5 minutes at best, and the tests and `footprint` would no longer see the code that ships | 2026-12-28 |
 | Split the `mutsu` crate to build faster ([ADR-22566](adr/22566-evaluator-split-prims-and-vm-crates.md)) | Estimated from `cargo build --timings`: only the crate's front end (174 of about 900 s) leaves cores idle, so a separate VM crate gains about 5%, and no split more than 15%. Still wanted for layering | 2026-12-28 |
+| AST walkers that take `&mut dyn Visit`, so that each is compiled once and not once per visitor | 7.5% less LLVM IR in the `mutsu` crate, but the build time moves within the noise of the runners: 598 to 586 s and 813 to 793 s with the dependencies built, 602 to 612 s and 757 to 794 s from scratch. Compiling a script costs about 2% more instructions | 2026-12-28 |
+| `cargo build -j6` or `-j8`, so that `mutsu` need not wait for the codegen of the smaller crates (it could start at 69 s and starts at 151 s) | Opposite results on two runners: 585, 636 and 621 s for 4, 6 and 8 jobs on one, 773, 737 and 732 s on the other | 2026-12-28 |
 | GitHub's merge queue | Needs the repository to belong to an organization. It would stop the breakages above | open |
 | Batched merges by our own script: every 30 minutes, merge the waiting pull requests into one branch, test it once, merge them together | See "Batched merges" below. Not worth it at 50 merges a day | 2026-12-28 |
 | Self-hosted or paid runners | Cost and security ([ADR-11581](adr/11581-ci-runner-budget.md)) | 2026-10-03 |
@@ -147,6 +149,15 @@ why. An entry without an "After" is open; whoever makes the next CI change fills
   report into `ci-main-hourly.yml`. Open: the number of runs a day, the longest gap between two runs
   with a merge in it, and a red run that reaches the `ci:main` issue.
 - **Verdict.** Open.
+
+### 2026-12-28: `sym!` keeps its slow path in one function (#25296)
+
+- **Aim.** A shorter build of the `mutsu` crate: each of the thousands of uses had its own copy of the
+  initialization.
+- **Before and after.** LLVM IR of the crate 12.45 to 12.15 million lines (-2.4%), the binary 133.8 to
+  130.4 MB, run cost unchanged. Build on two CI runners: 704 to 676 s and 475 to 476 s, so within the
+  noise.
+- **Verdict.** Kept for the size. It does not shorten CI.
 
 ### 2026-12-28: the suites run in three jobs (#25044)
 
