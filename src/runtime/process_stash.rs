@@ -255,7 +255,11 @@ impl Interpreter {
             return found;
         };
         match found {
-            None => self.lexicals.process_dynamics.get(key),
+            None => self
+                .lexicals
+                .process_dynamics
+                .get(key)
+                .filter(|_| !crate::runtime::awaiter::pool_task_shadows(key)),
             // The process binding reads the current published value; a
             // lexical one (`my %*ENV = ...` in scope) is the env's own answer.
             // Collapsing that `Some(None)` to `None` lost a `my %*ENV` once
@@ -288,7 +292,11 @@ impl Interpreter {
         }
         let key = stash_key(name)?;
         let process = match self.env_dynamic_binding(name) {
-            None => self.lexicals.process_dynamics.get(key),
+            None => self
+                .lexicals
+                .process_dynamics
+                .get(key)
+                .filter(|_| !crate::runtime::awaiter::pool_task_shadows(key)),
             Some(found) => self.process_value_for_binding(key, &found).flatten(),
         }?;
         // No frame binds the name, so the lookup reaches the stashes, and
