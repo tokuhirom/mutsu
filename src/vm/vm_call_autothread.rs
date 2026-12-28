@@ -62,6 +62,18 @@ impl Interpreter {
                     // and the answer is a `Bool` (`junction_topic_match`).
                     | "infix:<~~>"
                     | "infix:<!~~>"
+                    // These take their operands whole and ask a junction for
+                    // its own truth or definedness (#25255).
+                    | "infix:<&&>"
+                    | "infix:<||>"
+                    | "infix:<^^>"
+                    | "infix:<//>"
+                    | "infix:<and>"
+                    | "infix:<or>"
+                    | "infix:<xor>"
+                    | "infix:<?&>"
+                    | "infix:<?|>"
+                    | "infix:<?^>"
                     | "say"
                     | "note"
                     | "dd"

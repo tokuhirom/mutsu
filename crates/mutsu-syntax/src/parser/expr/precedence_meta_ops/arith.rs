@@ -203,6 +203,11 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                 break;
             }
         }
+        if let Some(new_rest) = negated_bool_infix(r, &mut left, &["?|", "?^"], &additive_operand)?
+        {
+            rest = new_rest;
+            continue;
+        }
         if let Some((op, len)) = parse_additive_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
@@ -353,6 +358,52 @@ fn multiplicative_operand(input: &str) -> PResult<'_, Expr> {
     )
 }
 
+/// The negation of one of the Bool infixes `ops` (`1 !?| 0`) at `r`, applied to
+/// `left`; `None` when `r` starts with none.
+// Cost: O(n), n = size of the right operand.
+fn negated_bool_infix<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    ops: &[&'static str],
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    let Some(inner) = r.strip_prefix('!') else {
+        return Ok(None);
+    };
+    let Some(op) = ops.iter().find(|op| inner.starts_with(**op)) else {
+        return Ok(None);
+    };
+    let after = &inner[op.len()..];
+    if after.starts_with('=') && !after.starts_with("==") {
+        return Ok(None);
+    }
+    let (after, _) = ws(after)?;
+    let (rest, right) = operand(after).map_err(|err| {
+        enrich_expected_error(
+            err,
+            "expected expression after negated operator",
+            after.len(),
+        )
+    })?;
+    let negated = Expr::Unary {
+        op: TokenKind::Bang,
+        expr: Box::new(Expr::Binary {
+            left: Box::new(std::mem::replace(
+                left,
+                Expr::Literal(crate::ast::Literal::NIL),
+            )),
+            op: TokenKind::Ident(op.to_string()),
+            right: Box::new(right),
+            form: Default::default(),
+        }),
+        word: false,
+    };
+    *left = Expr::spelled(negated, || {
+        crate::ast::spelled::Spelling::NegatedSetInfix((*op).into())
+    });
+    Ok(Some(rest))
+}
+
 /// Multiplication/division: * / % div mod gcd lcm
 pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = multiplicative_operand(input)?;
@@ -406,6 +457,11 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             if user_symbol_wins(r, ulen, builtin_len) {
                 break;
             }
+        }
+        if let Some(new_rest) = negated_bool_infix(r, &mut left, &["?&"], &multiplicative_operand)?
+        {
+            rest = new_rest;
+            continue;
         }
         if let Some((op, len)) = parse_multiplicative_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);

@@ -232,4 +232,43 @@ impl Interpreter {
             }
         }
     }
+
+    /// What a short-circuit operator answers for operands of which one is a
+    /// junction: it reads the junction's own truth (or definedness) and hands
+    /// one operand back, so `(0|2) X&& 5` is `(5)`. `None` for an operator
+    /// that threads.
+    // Cost: O(j), j = the junctions' eigenstates.
+    pub(crate) fn short_circuit_choice(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let takes_left = match op {
+            "&&" | "and" => !self.eval_truthy_result(left)?,
+            "||" | "or" => self.eval_truthy_result(left)?,
+            "//" => runtime::types::value_is_defined(left),
+            "^^" | "xor" => {
+                let left_holds = self.eval_truthy_result(left)?;
+                if left_holds && self.eval_truthy_result(right)? {
+                    return Ok(Some(Value::NIL));
+                }
+                left_holds
+            }
+            // These answer a `Bool` of the two operands' truths.
+            "?&" | "?|" | "?^" => {
+                let (l, r) = (
+                    self.eval_truthy_result(left)?,
+                    self.eval_truthy_result(right)?,
+                );
+                return Ok(Some(Value::truth(match op {
+                    "?&" => l && r,
+                    "?|" => l || r,
+                    _ => l != r,
+                })));
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(if takes_left { left } else { right }.clone()))
+    }
 }
