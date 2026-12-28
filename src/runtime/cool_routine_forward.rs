@@ -140,6 +140,14 @@ fn is_the_method(
             name,
             "chars" | "chr" | "uniname" | "uninames" | "unival" | "univals" | "uniprop"
         );
+    // `elems($h)` and `sum($h)` of an `is Hash` object count and add its pairs.
+    if matches!(name, "elems" | "end" | "sum")
+        && args.len() == 1
+        && matches!(invocant.view(), ValueView::Instance { attributes, .. }
+            if attributes.contains_key(crate::symbol::wk::hash_storage()))
+    {
+        return true;
+    }
     let is_other = match name {
         "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
         "split" => true,

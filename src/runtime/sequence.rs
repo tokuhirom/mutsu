@@ -116,6 +116,8 @@ impl Interpreter {
         // distinction `value_to_list_for_receiver` draws.
         let left = left.deitemize_element();
         let right = right.deitemize_element();
+        // An object of a list class ends the sequence as the list it holds.
+        let right = right.list_subclass_storage().unwrap_or(right);
         Self::unhandled_failure_error(&right)?;
         self.read_unread_seq(&left)?;
         // A Seq at the end is a list like any other, once it has been read.

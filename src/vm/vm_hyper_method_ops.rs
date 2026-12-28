@@ -844,6 +844,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&inner)?
                 };
+                Self::store_weight_of_cell(&cell, &new_val)?;
                 cell.lock().unwrap().clone_from(&new_val);
                 results.push(inner);
                 continue;
@@ -1206,6 +1207,7 @@ impl Interpreter {
             // cell keeps whatever the method itself stored there.
             if let Some(cell) = hyper_cell {
                 if !element_untouched {
+                    Self::store_weight_of_cell(&cell, item)?;
                     cell.lock().unwrap().clone_from(item);
                 }
                 *item = Value::container_ref(cell);
@@ -1400,6 +1402,7 @@ impl Interpreter {
             let (result, updated) =
                 self.hyper_method_apply_recursive(&inner, method, method_sym, args, skip_native)?;
             if !crate::value::identity::values_identical(&updated, &inner) {
+                Self::store_weight_of_cell(&cell, &updated)?;
                 crate::value::Value::store_through_cell(&cell, &updated);
             }
             return Ok((result, item.clone()));
@@ -1572,6 +1575,21 @@ impl Interpreter {
                 Ok((v, updated))
             }
         }
+    }
+
+    /// Store `val` as the weight `cell` stands for, when it is a cell of a
+    /// mutable QuantHash's `.values` (#20890).
+    // Cost: O(1) expected.
+    fn store_weight_of_cell(
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        if cell.may_have_side_edges()
+            && let Some(weight) = crate::value::quanthash_weight_ref(cell)
+        {
+            Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, val)?;
+        }
+        Ok(())
     }
 
     /// `>>++` / `>>--` below the top level: step the containers `item`'s

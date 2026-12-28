@@ -918,6 +918,9 @@ impl Interpreter {
             && !self.rebind_context().get()
             && let Some(()) = self.maybe_tied_store_reassign(code, idx as usize)?
         {
+            // The store is made: its marks must not reach the next one
+            // (`b = 5,6; my $r = b` kept `$r` bare, #25249).
+            let _ = self.mark_ctx.consume_for_store();
             return Ok(());
         }
         // Declaration-site boxing: a scalar local that some nested code needs

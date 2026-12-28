@@ -256,7 +256,10 @@ impl Interpreter {
         // ---- commit ----
         let val = self.lean_store_take_value(&ops);
         if let Some(cell) = element_cell {
-            Value::store_through_cell(&cell, &val);
+            // The element is a `Scalar` whether or not it was handed out as a
+            // cell, so what it holds is itemized here too (#25249).
+            let stored = Self::itemize_value_for_element_store(val.clone());
+            Value::store_through_cell(&cell, &stored);
             drop(guard);
             self.stack.push(Self::itemize_value(val));
             return true;

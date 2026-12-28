@@ -561,6 +561,11 @@ impl Interpreter {
         if let Some(answer) = self.scalar_subclass_answer(&target, method, &args) {
             return answer;
         }
+        if let Some(answer) =
+            self.try_hash_storage_delegate(&target, crate::symbol::Symbol::intern(method), &args)
+        {
+            return answer;
+        }
         if self.delegates_to_array_storage(&target, method)
             && let ValueView::Instance {
                 class_name,
