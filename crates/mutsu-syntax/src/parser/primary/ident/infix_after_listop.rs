@@ -99,7 +99,11 @@ pub(in crate::parser) fn refuse_spaced_comma(rest: &str) -> Result<(), PError> {
 /// argument can start there.
 // Cost: O(s), s = length of `source`, for an error.
 pub fn error_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure> {
-    let text = source.get(at..)?;
+    let mut text = source.get(at..)?;
+    while let Some(rest) = crate::parser::helpers::skip_embedded_comment(text) {
+        text = rest.trim_start();
+    }
+    let at = source.len() - text.len();
     if let Some(error) = gobbled_block(source.get(..at)?, text) {
         return Some(crate::parser::render_parse_error(source, error));
     }
@@ -163,12 +167,37 @@ fn second_term_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailu
     if word_ahead || !TERMS.iter().any(|start| text.starts_with(start)) {
         return None;
     }
-    let rest = match parse_listop_arg(text) {
-        Ok((rest, _)) => rest,
-        Err(error) if error.is_fatal() => {
-            return Some(crate::parser::render_parse_error(source, error));
+    // The argument parser can backtrack to an infix or leave a note for
+    // the end of the parse. Here name resolution has already ruled out
+    // the infix reading, and the parse has finished.
+    if let Some(after) = text.strip_prefix("//") {
+        let error = crate::parser::stmt::class::null_regex_error().or_at(after);
+        return Some(crate::parser::render_parse_error(source, error));
+    }
+    if let Some(words) = text.strip_prefix('<')
+        && crate::parser::primary::container::find_nested_angle_close_pub(words).is_none()
+    {
+        let (line, _) = crate::parser::line_col_at_offset(source, at);
+        let error =
+            crate::parser::primary::fail_goal_error("quote words", "'>'", line as i64, None)
+                .or_at("");
+        return Some(crate::parser::render_parse_error(source, error));
+    }
+    // A bare callable variable ends at its sigil. A following term
+    // cannot be part of its name.
+    let rest = if let Some(after) = text
+        .strip_prefix('&')
+        .filter(|s| s.starts_with(char::is_whitespace))
+    {
+        after
+    } else {
+        match parse_listop_arg(text) {
+            Ok((rest, _)) => rest,
+            Err(error) if error.is_fatal() => {
+                return Some(crate::parser::render_parse_error(source, error));
+            }
+            Err(_) => return None,
         }
-        Err(_) => return None,
     };
     let next = rest.trim_start_matches([' ', '\t']);
     let word = next
