@@ -319,10 +319,7 @@ pub(super) fn lower_custom(
             Ok(argument) => {
                 let expr = lower_argument(names, owner, argument)?;
                 match fold_constant_message(&expr) {
-                    Some(message) if !message.is_empty() => {
-                        Ok(Some((format!("DEPRECATED:{message}"), None)))
-                    }
-                    Some(_) => Ok(None),
+                    Some(message) => Ok(Some((format!("DEPRECATED:{message}"), None))),
                     // Any other message is evaluated when the routine is
                     // declared: the expression travels with the trait.
                     None => Ok(Some(("DEPRECATED".to_string(), Some(expr)))),

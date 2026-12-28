@@ -540,6 +540,7 @@ fn written_group<'a>(
         }
 
         elements::leave_type_capture(r)?;
+        crate::parser::stmt::sub_param::refuse_type(r)?;
 
         // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
         // RHS element by recursively destructuring it; we flatten the inner

@@ -129,6 +129,9 @@ impl Interpreter {
     // Cost: O(n), n = bytes of the spelling, plus the lookup of each name in
     // it that is no core type.
     fn spelled_role_argument(&self, name: &str) -> Option<Value> {
+        if let Some(value) = self.literal_type_argument(name) {
+            return Some(value);
+        }
         if let Some(inner) = name.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
             let elements = split_generic_args(inner);
             return (elements.len() > 1).then(|| {
@@ -155,6 +158,63 @@ impl Interpreter {
             return None;
         }
         self.constraint_value(name)
+    }
+
+    /// The value of a type argument spelled as a number, a word quote or a list
+    /// in parentheses (`R[1e3]`, `R[<a b>]`, `R[(a => 1, 2)]`); `None` for any
+    /// other spelling.
+    // Cost: O(1) for a spelling that starts as none of them, else the parse of
+    // the n bytes of `name`.
+    fn literal_type_argument(&self, name: &str) -> Option<Value> {
+        let starts_number = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+        let literal = name.starts_with(['<', '\u{ab}', '('])
+            || starts_number(name)
+            || name.strip_prefix(':').is_some_and(starts_number);
+        if !literal {
+            return None;
+        }
+        let (stmts, _) = crate::parse_dispatch::parse_fragment(name).ok()?;
+        let argument = stmts.iter().find_map(|stmt| match stmt {
+            crate::ast::Stmt::Expr(argument) => Some(argument),
+            _ => None,
+        })?;
+        match argument {
+            // `(Int)` is the gist of the type.
+            Expr::Grouped(inner) if !matches!(inner.as_ref(), Expr::ArrayLiteral(_)) => None,
+            _ => self.value_of_type_argument(argument),
+        }
+    }
+
+    /// The value of the type argument `argument`, if it is a literal, a type or
+    /// a list of such.
+    // Cost: O(n), n = size of `argument`, plus the lookup of each name in it.
+    // ast-walkers: allow -- evaluates literals; any other term has no value here.
+    fn value_of_type_argument(&self, argument: &Expr) -> Option<Value> {
+        match argument {
+            Expr::Literal(literal) => Some(Value::from(literal.clone())),
+            Expr::Grouped(inner) => self.value_of_type_argument(inner),
+            Expr::Spelled(spelled) => self.value_of_type_argument(&spelled.expr),
+            Expr::ArrayLiteral(elements) if !elements.is_empty() => elements
+                .iter()
+                .map(|element| self.value_of_type_argument(element))
+                .collect::<Option<Vec<Value>>>()
+                .map(Value::array),
+            Expr::Binary {
+                left,
+                op: crate::token_kind::TokenKind::FatArrow,
+                right,
+                ..
+            } => match left.as_ref() {
+                Expr::Literal(key) => Some(Value::pair(
+                    key.as_str()?.to_string(),
+                    self.value_of_type_argument(right)?,
+                )),
+                _ => None,
+            },
+            Expr::BareWord(name) => Some(self.type_arg_value_from_name(name)),
+            Expr::CodeVar(name) => Some(self.type_arg_value_from_name(&format!("&{name}"))),
+            _ => None,
+        }
     }
 
     /// Whether the element type `actual` of a container is the type argument
