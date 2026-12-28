@@ -134,6 +134,9 @@ pub enum ReturnOrigin {
 
 #[derive(Debug, Default)]
 pub struct RuntimeErrorCold {
+    /// A declaration handler failed in the synthetic BEGIN region used
+    /// for its initializer. Preserve the handler's own exception type.
+    pub declaration_error: bool,
     /// The other compile-time errors reported together with this one, in
     /// source order: rakudo's `X::Comp::Group` of several sorrows, each
     /// rendered with its own position (`error_render::format_parse_error`).

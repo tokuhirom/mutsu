@@ -7513,6 +7513,14 @@ impl Interpreter {
                 )?;
                 *ip += 1;
             }
+            // Cost: O(n + c), n = trait name bytes, c = candidates, plus the handler.
+            OpCode::ApplyConstantTrait {
+                symbol_idx,
+                trait_idx,
+            } => {
+                self.exec_apply_constant_trait_op(code, *symbol_idx, *trait_idx)?;
+                *ip += 1;
+            }
             // Cost: O(1), plus one name lookup of the handler in a shell.
             OpCode::ClaimTypeTraits { site_idx, shell } => {
                 self.exec_claim_type_traits_op(code, *site_idx, *shell);

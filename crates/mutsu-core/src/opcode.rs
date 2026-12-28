@@ -5479,6 +5479,9 @@ pub enum OpCode {
     /// the code around it runs, they are left to the declaration itself while
     /// no handler is known. Stack: `[] → [Bool]`.
     ClaimTypeTraits { site_idx: u32, shell: bool },
+    /// Dispatch a constant's trait with its written name as :SYMBOL.
+    /// Stack: `[value, argument] -> [value]`.
+    ApplyConstantTrait { symbol_idx: u32, trait_idx: u32 },
     /// Record the declarator keyword (`package`/`module`/`grammar`) of a bare
     /// `Stmt::Package` so `.HOW` reports the matching metaclass.
     SetPackageKind {

@@ -634,6 +634,7 @@ impl VisitMut for Finalize<'_> {
             crate::ast_visit::walk_stmt_mut(self, inner);
         }
         crate::ast_visit::walk_stmt_mut(self, stmt);
+        crate::ast::routine_trait::lower_constant_traits(stmt);
         if let Stmt::SubDecl {
             param_defs, body, ..
         }

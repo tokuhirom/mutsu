@@ -495,6 +495,21 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
+        if *name == crate::sym!(crate::ast::routine_trait::CONSTANT_TRAITS)
+            && let [value, Expr::Literal(symbol), traits @ ..] = args
+            && let Some(symbol) = symbol.as_str()
+            && let (pairs, []) = traits.as_chunks::<2>()
+            && let Some(entries) = pairs
+                .iter()
+                .map(|pair| match pair {
+                    [Expr::Literal(key), argument] => Some((key.as_str()?, argument)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            self.compile_constant_traits(value, symbol, entries);
+            return;
+        }
         if self.calls_package_constant(*name) {
             let written = match args {
                 [args @ .., last] if Self::is_callsite_line_marker(last) => args,

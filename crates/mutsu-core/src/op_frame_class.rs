@@ -519,6 +519,7 @@ impl OpCode {
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }
+            | OpCode::ApplyConstantTrait { .. }
             | OpCode::ClaimTypeTraits { .. }
             | OpCode::SetPackageKind { .. }
             | OpCode::RegisterPackageMy { .. }

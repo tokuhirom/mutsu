@@ -115,14 +115,19 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     let (mut rest, _) = ws(rest)?;
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();
+    let mut custom_traits = Vec::new();
     while let Some(after_is) = keyword("is", rest) {
         crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
         let (r2, _) = ws1(after_is)?;
         let (r2, trait_name) = ident(r2)?;
         if trait_name != "export" {
-            return Err(PError::from_typed(
-                crate::ast::compile_error::CompileError::unknown_variable_trait(&trait_name),
+            let (after, argument) = user_trait_argument(r2);
+            custom_traits.push((
+                crate::ast::escape_user_trait(&trait_name).into_owned(),
+                argument,
             ));
+            rest = ws(after)?.0;
+            continue;
         }
         is_export = true;
         let (r3, tags) = parse_export_trait_tags(r2)?;
@@ -198,7 +203,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
                 is_dynamic: false,
                 is_export,
                 export_tags: export_tags.clone(),
-                custom_traits: Vec::new(),
+                custom_traits,
                 constant: Some(constant),
                 bind: None,
                 has_initializer: true,
@@ -306,7 +311,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
                 is_dynamic: false,
                 is_export,
                 export_tags: export_tags.clone(),
-                custom_traits: Vec::new(),
+                custom_traits,
                 constant: Some(constant),
                 bind: None,
                 has_initializer: true,
