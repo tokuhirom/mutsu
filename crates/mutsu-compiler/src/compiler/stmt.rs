@@ -3339,7 +3339,10 @@ impl Compiler {
                 // expression-call path instead, which already resolves the
                 // CodeVar. See
                 // todo/tickets/code-lexical-does-not-shadow-a-builtin.md.
-                if self.amp_binding_in_active_scope(&name_str) {
+                // Qualified constants likewise need the expression path to
+                // apply the term even when the result is sunk (#24254).
+                if self.amp_binding_in_active_scope(&name_str) || self.calls_package_constant(*name)
+                {
                     let call_expr = Expr::Call {
                         name: *name,
                         args: Self::call_args_to_expr_args(args),

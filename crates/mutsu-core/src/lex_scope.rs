@@ -73,6 +73,9 @@ pub struct ScopeFrame {
     /// The other packages this scope's statement list declares, by spelling,
     /// with their full names. Compile-time only, like `scalar_types`.
     open_packages: HashMap<String, String>,
+    /// Qualified terms installed by packages declared in this scope.
+    /// Compile-time only, like `open_packages`.
+    package_constants: std::collections::HashSet<crate::symbol::Symbol>,
     /// The plain scalars this scope binds with no container of their own: a
     /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
@@ -134,6 +137,16 @@ impl ScopeFrame {
     // Cost: O(|key|).
     pub fn enum_key(&self, key: &str) -> Option<&str> {
         self.enum_keys.get(key).map(String::as_str)
+    }
+
+    // Cost: O(1) expected.
+    pub fn note_package_constant(&mut self, name: crate::symbol::Symbol) {
+        self.package_constants.insert(name);
+    }
+
+    // Cost: O(1) expected.
+    pub fn names_package_constant(&self, name: crate::symbol::Symbol) -> bool {
+        self.package_constants.contains(&name)
     }
 
     /// Note at scope entry that this scope declares the lexical package `name`,
@@ -353,6 +366,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             enum_keys: HashMap::new(),
             lexical_packages: HashMap::new(),
             open_packages: HashMap::new(),
+            package_constants: Default::default(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
             writable_scalars: std::collections::HashSet::new(),

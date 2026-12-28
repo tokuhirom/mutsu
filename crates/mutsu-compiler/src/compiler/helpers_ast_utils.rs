@@ -815,6 +815,15 @@ impl Compiler {
                         .note_type_ahead(&name, registered),
                 }
             }
+            if let Some(decl) = crate::ast::package_header::declaration(stmt) {
+                for term in super::written_packages::package_constants(decl) {
+                    let frame = match self.pending_scope_frame.as_mut() {
+                        Some(frame) => frame,
+                        None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                    };
+                    frame.note_package_constant(term);
+                }
+            }
             // A package is no type, but hides one of a scope around it.
             if let Some(Stmt::Package {
                 name,
