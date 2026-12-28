@@ -63,7 +63,6 @@ both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 both	S02-types/subset	a Capture is both Positional and Associative
 both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
-#23516	S02-types/which	a package's Stash holds what is our, by name with sigil
 both	S03-binding/binding	a list of names is bound to a list of containers: a swap, one container twice, and they stay writable
 both	S03-binding/binding	a signature before := takes a named and a slurpy
 both	S03-binding/class-attributes	what is bound to our $.x is read by Class.x, also after a change, and assigned to through it
