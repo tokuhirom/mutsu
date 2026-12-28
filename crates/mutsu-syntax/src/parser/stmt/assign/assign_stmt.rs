@@ -395,11 +395,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         if let Some((r_after_quote, qname)) = parse_called_quoted_method_name(stripped)? {
             let (r_after_quote, _) = ws(r_after_quote)?;
             let (r_final, args) = if r_after_quote.starts_with('(') {
-                let (r2, _) = parse_char(r_after_quote, '(')?;
-                let (r2, _) = ws(r2)?;
-                let (r2, a) = parse_call_arg_list(r2)?;
-                let (r2, _) = ws(r2)?;
-                let (r2, _) = parse_char(r2, ')')?;
+                let (r2, a) = crate::parser::primary::paren_call_args(r_after_quote)?;
                 (r2, a)
             } else {
                 (r_after_quote, vec![])

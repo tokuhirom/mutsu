@@ -11,6 +11,23 @@ mod default;
 mod sink_bind;
 
 impl Compiler {
+    /// The statements of a `when` or `default` body, leaving the last one's
+    /// value. `rw_branch`: the clause is the tail of an `is rw` routine.
+    // Cost: O(n), n = AST nodes of the body.
+    fn compile_clause_stmts(&mut self, body: &[Stmt], rw_branch: bool) {
+        let Some((last, init)) = body.split_last() else {
+            return;
+        };
+        for stmt in init {
+            self.compile_stmt_discarding_value(stmt);
+        }
+        self.rw_tail_branch = rw_branch;
+        if !self.compile_when_tail_stmt(last) {
+            self.compile_stmt(last);
+        }
+        self.rw_tail_branch = false;
+    }
+
     /// Pre-qualify a class/role declaration's name with the compiler's
     /// `current_package` when compiling inside a `unit module`/`unit class`/
     /// `unit role` body. Bare names (no `::`) are rewritten to
@@ -4096,18 +4113,7 @@ impl Compiler {
                 else if Self::has_inline_scope_phasers(body) {
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
                 } else {
-                    for (i, s) in body.iter().enumerate() {
-                        let is_last = i == body.len() - 1;
-                        if is_last {
-                            self.rw_tail_branch = rw_branch;
-                            if !self.compile_when_tail_stmt(s) {
-                                self.compile_stmt(s);
-                            }
-                            self.rw_tail_branch = false;
-                        } else {
-                            self.compile_stmt_discarding_value(s);
-                        }
-                    }
+                    self.compile_clause_stmts(body, rw_branch);
                 }
                 self.patch_nested_block_state_reset(state_reset);
                 self.pop_dynamic_scope_lexical(saved_scope);
@@ -4147,18 +4153,7 @@ impl Compiler {
                     // As for a `when` body: a phaser block scope.
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
                 } else {
-                    for (i, s) in body.iter().enumerate() {
-                        let is_last = i == body.len() - 1;
-                        if is_last {
-                            self.rw_tail_branch = rw_branch;
-                            if !self.compile_when_tail_stmt(s) {
-                                self.compile_stmt(s);
-                            }
-                            self.rw_tail_branch = false;
-                        } else {
-                            self.compile_stmt_discarding_value(s);
-                        }
-                    }
+                    self.compile_clause_stmts(body, rw_branch);
                 }
                 self.patch_nested_block_state_reset(state_reset);
                 self.pop_dynamic_scope_lexical(saved_scope);
@@ -4602,13 +4597,13 @@ impl Compiler {
                 self.code.emit(OpCode::PhaserEnd { idx, site_id });
             }
             Stmt::Phaser {
-                kind: PhaserKind::Pre,
+                kind: kind @ (PhaserKind::Pre | PhaserKind::Post),
                 body,
                 condition,
                 bare,
                 ..
             } => {
-                // PRE phaser inline: compile body, check truthiness
+                // Inline: compile the body, check its truthiness.
                 let state_reset = self.emit_phaser_state_reset(body, *bare);
                 for (i, inner) in body.iter().enumerate() {
                     if i == body.len() - 1 {
@@ -4626,36 +4621,7 @@ impl Compiler {
                 self.patch_nested_block_state_reset(state_reset);
                 let condition_idx = self.phaser_condition_idx(condition.as_ref());
                 self.code.emit(OpCode::CheckPhaser {
-                    is_pre: true,
-                    condition_idx,
-                });
-            }
-            Stmt::Phaser {
-                kind: PhaserKind::Post,
-                body,
-                condition,
-                bare,
-                ..
-            } => {
-                // POST phaser inline: compile body, check truthiness
-                let state_reset = self.emit_phaser_state_reset(body, *bare);
-                for (i, inner) in body.iter().enumerate() {
-                    if i == body.len() - 1 {
-                        match inner {
-                            Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
-                            _ => {
-                                self.compile_stmt(inner);
-                                self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
-                            }
-                        }
-                    } else {
-                        self.compile_stmt(inner);
-                    }
-                }
-                self.patch_nested_block_state_reset(state_reset);
-                let condition_idx = self.phaser_condition_idx(condition.as_ref());
-                self.code.emit(OpCode::CheckPhaser {
-                    is_pre: false,
+                    is_pre: matches!(kind, PhaserKind::Pre),
                     condition_idx,
                 });
             }

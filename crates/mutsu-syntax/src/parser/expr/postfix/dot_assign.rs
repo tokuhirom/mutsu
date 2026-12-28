@@ -76,11 +76,7 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
     if let Some((r_after, qname)) = parse_called_quoted_method_name(r)? {
         let (r_after, _) = ws(r_after)?;
         let (r_final, args) = if r_after.starts_with('(') {
-            let (r2, _) = parse_char(r_after, '(')?;
-            let (r2, _) = ws(r2)?;
-            let (r2, a) = parse_call_arg_list(r2)?;
-            let (r2, _) = ws(r2)?;
-            let (r2, _) = parse_char(r2, ')')?;
+            let (r2, a) = crate::parser::primary::paren_call_args(r_after)?;
             (r2, a)
         } else {
             (r_after, vec![])
@@ -115,11 +111,7 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
         let (r_name, name_expr) = primary(r)?;
         let (r_after, _) = ws(r_name)?;
         let (r_final, args) = if r_after.starts_with('(') {
-            let (r2, _) = parse_char(r_after, '(')?;
-            let (r2, _) = ws(r2)?;
-            let (r2, a) = parse_call_arg_list(r2)?;
-            let (r2, _) = ws(r2)?;
-            let (r2, _) = parse_char(r2, ')')?;
+            let (r2, a) = crate::parser::primary::paren_call_args(r_after)?;
             (r2, a)
         } else if r_name.starts_with(':') && !r_name.starts_with("::") {
             // `$x .= &f: 3` -- colon arguments, as after a method name.

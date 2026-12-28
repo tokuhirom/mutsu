@@ -1082,7 +1082,7 @@ pub(in crate::parser) use misc::{
 };
 pub(in crate::parser) use number::wrap_divergent_literal;
 pub(in crate::parser) use regex::{
-    parse_bounded_call_arg_list, parse_call_arg_list, parse_capture_arg_list,
+    paren_call_args, parse_bounded_call_arg_list, parse_call_arg_list, parse_capture_arg_list,
 };
 
 /// Note where `expr`, parsed from `input` up to `rest`, was written, for a

@@ -34,8 +34,8 @@ mod unterminated;
 // reduction.rs, ident.rs, primary/mod.rs).  Visibility matches the original regex.rs.
 pub(in crate::parser) use adverbs::validate_rule_body;
 pub(in crate::parser) use call_args::{
-    paren_arg_expr, parse_bounded_call_arg_list, parse_call_arg_list, parse_capture_arg_list,
-    reject_loose_infix_after_arg, sigilless_item_assign_arg,
+    paren_arg_expr, paren_call_args, parse_bounded_call_arg_list, parse_call_arg_list,
+    parse_capture_arg_list, reject_loose_infix_after_arg, sigilless_item_assign_arg,
 };
 pub(in crate::parser) use lit::regex_lit;
 pub(in crate::parser) use scan::scan_to_delim;
