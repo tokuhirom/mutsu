@@ -3,7 +3,7 @@ use Test;
 # The items of a list that a loop writes: `.squish` and `.unique(:with)` compare
 # an element as the loop reads it, after the writes to those before it.
 
-plan 24;
+plan 39;
 
 {
     my @a = 2, 2, 3;
@@ -54,6 +54,26 @@ plan 24;
     is-deeply $s.List, (2, 3), 'and can be read again';
 }
 
+# Postfix hypers also write one element before pulling the next.
+{
+    my @a = 2, 2, 3;
+    is-deeply (@a.squish>>++), (2, 2), 'hyper increment answers the old values';
+    is-deeply @a, [3, 3, 3], 'squish sees each increment before comparing again';
+    my @b = 3, 3, 2;
+    is-deeply (@b.squish>>--), (3, 3), 'hyper decrement answers the old values';
+    is-deeply @b, [2, 2, 2], 'squish sees each decrement';
+    my @c = 1, 2;
+    my @seen;
+    my $s = gather { take-rw @c[0]; @seen.push(@c[0]); take-rw @c[1] };
+    is-deeply ($s>>++), (1, 2), 'hyper steps a gather of writable items';
+    is-deeply @seen, [2], 'the gather resumes after the write';
+    throws-like { $s.list }, X::Seq::Consumed, 'the hyper consumed the Seq';
+    my $cached = gather { take-rw @c[0]; take-rw @c[1] };
+    is $cached[0], 2, 'read one element before stepping the cached Seq';
+    $cached>>++;
+    is-deeply $cached.list, (3, 4), 'a cached Seq stays readable and its prefix is stepped once';
+}
+
 # Assignment to one element of such a list.
 {
     my @a = 2, 2, 3;
@@ -81,6 +101,25 @@ plan 24;
     my %h = a => 1;
     .++ for %h.values.nodemap({ $_ });
     is %h<a>, 2, 'and .values.nodemap of a hash';
+}
+
+# A deepmap of a Seq or List answers a List. Its leaves can still be containers.
+{
+    my @a = 1, 2;
+    .++ for @a.map({ $_ }).deepmap({ $_ });
+    is-deeply @a, [2, 3], '.map.deepmap passes on the elements';
+    @a.reverse.deepmap({ $_ })[0] = 7;
+    is-deeply @a, [2, 7], 'a write through a reversed list reaches the right element';
+    throws-like { @a.map({ $_ + 1 }).deepmap({ $_ })[0] = 9 }, X::Assignment::RO,
+        'a computed leaf is still read-only';
+    my @copy = @a.map({ $_ }).deepmap({ $_ });
+    @copy[0] = 8;
+    is-deeply @a, [2, 7], 'array assignment copies the leaves';
+    @a.deepmap({ $_ })[0] = 5;
+    is-deeply @a, [2, 7], 'deepmap on an Array creates fresh slots';
+    my $u = 1;
+    ($u, 2).deepmap({ $_ })[0] = 7;
+    is $u, 7, 'deepmap on a List keeps the scalar';
 }
 
 # A gather's values are no containers: the store is refused, not dropped.

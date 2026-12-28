@@ -1349,6 +1349,7 @@ fn keeps_containers(method: &str) -> bool {
             | "cache"
             | "pairs"
             | "kv"
+            | "deepmap"
             | "nodemap"
     )
 }
