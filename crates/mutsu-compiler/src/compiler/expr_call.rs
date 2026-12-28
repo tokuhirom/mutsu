@@ -498,9 +498,9 @@ impl Compiler {
         if *name == crate::sym!(crate::ast::routine_trait::CONSTANT_TRAITS)
             && let [value, Expr::Literal(symbol), traits @ ..] = args
             && let Some(symbol) = symbol.as_str()
-            && traits.len().is_multiple_of(2)
-            && let Some(entries) = traits
-                .chunks_exact(2)
+            && let (pairs, []) = traits.as_chunks::<2>()
+            && let Some(entries) = pairs
+                .iter()
                 .map(|pair| match pair {
                     [Expr::Literal(key), argument] => Some((key.as_str()?, argument)),
                     _ => None,
