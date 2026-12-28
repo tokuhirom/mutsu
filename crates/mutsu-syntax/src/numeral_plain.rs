@@ -88,7 +88,7 @@ fn lowest_decimal_terms(mut value: BigUint, fraction: usize) -> (BigUint, BigUin
             .next()
             .unwrap_or(0);
         let mut found = 0;
-        while found < step && rest % 5u64.pow(found + 1) == 0 {
+        while found < step && rest.is_multiple_of(5u64.pow(found + 1)) {
             found += 1;
         }
         if found > 0 {
