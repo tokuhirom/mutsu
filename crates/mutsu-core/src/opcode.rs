@@ -4194,6 +4194,8 @@ pub enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
+    /// Replace the holder with whether it is a shaped array (#23890).
+    IsShapedArray,
     /// Emitted between a bareword target and its positional subscript op.
     /// Stack: `[target, index]`. When the target is a type object the
     /// subscript parameterizes it (`Array[Int]`), which a subscript of any

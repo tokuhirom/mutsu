@@ -482,7 +482,7 @@ impl Compiler {
                     Some(element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. })) => {
                         self.compile_element_reference(&element);
                     }
-                    Some(result) => self.compile_expr(&result),
+                    Some(result) => self.compile_choice_operand(&result, false),
                     None if std::mem::take(&mut self.with_temp_holds_element)
                         && self.is_element_loop_source(expr.peel_parens()) =>
                     {
