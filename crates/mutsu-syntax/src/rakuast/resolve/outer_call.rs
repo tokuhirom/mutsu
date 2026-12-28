@@ -46,7 +46,7 @@ fn is_outer(name: &str, scopes: &Scopes) -> bool {
 /// scope.
 // Cost: as [`reshape`].
 fn parameterized(node: &RakuAstNode, scopes: &Scopes) -> Option<RakuAstNode> {
-    if node.origin.3.as_deref() == Some("dotted-index") {
+    if node.origin.3.as_deref() == Some(super::super::subscript_node::DOTTED_INDEX) {
         return None;
     }
     let operand = held_node(node, "operand")?;

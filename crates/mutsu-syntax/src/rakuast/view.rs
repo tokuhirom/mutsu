@@ -18,7 +18,7 @@ pub use super::regex_view::regex_node;
 pub(super) use super::routine_source::routine_node;
 use super::source_identifier::{named_routine_call, written_identifier, written_variable};
 pub(super) use super::subscript_node::{
-    element_subscript_node, splat_dimensions, subscript_dims_node, subscript_node,
+    dotted_index, splat_dimensions, subscript_dims_node, subscript_node,
 };
 use super::{
     Item, ItemView, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword,
@@ -3415,20 +3415,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             index,
             is_positional: true,
             spelling: crate::ast::IndexSpelling::DottedBareword,
-        } => {
-            let mut node = element_subscript_node(
-                names,
-                target,
-                std::slice::from_ref(&**index),
-                true,
-                None,
-                Vec::new(),
-            )?;
-            // Resolution may learn that the bare word names a caller's
-            // type. K.[0] still means element access in that case.
-            node.origin.3 = Some("dotted-index".into());
-            Ok(node)
-        }
+        } => dotted_index(names, target, index),
         Expr::Index {
             target,
             index,
