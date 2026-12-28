@@ -218,7 +218,7 @@ fn my_decl_hoisting<'a>(
         ws1(rest)?
     };
 
-    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
+    super::super::sub_param::refuse_type(rest)?;
 
     // my enum Foo <...>
     // my Array enum Foo <...>  (typed enum — base type is accepted but currently ignored)

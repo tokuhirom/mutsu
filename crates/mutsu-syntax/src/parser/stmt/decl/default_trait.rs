@@ -25,12 +25,24 @@ pub(in crate::parser::stmt) fn value_at_parse(
     target: TraitTarget,
 ) -> Result<Expr, PError> {
     crate::parser::heredoc_timing::check_declared(input, rest, &expr)?;
+    match begin_argument(&expr) {
+        Some(argument) => run_at_parse(input, expr, argument, target),
+        None => Ok(expr),
+    }
+}
+
+/// The value `argument` has now, or `expr`, the expression as written, when
+/// the loader does not run it.
+// Cost: O(n) besides the parse-time run, n = size of `argument`.
+pub(in crate::parser::stmt) fn run_at_parse(
+    input: &str,
+    expr: Expr,
+    argument: Expr,
+    target: TraitTarget,
+) -> Result<Expr, PError> {
     if !crate::compile_time_loader::runs_value_begins_at_parse() {
         return Ok(expr);
     }
-    let Some(argument) = begin_argument(&expr) else {
-        return Ok(expr);
-    };
     // An argument the loader declines is no prologue effect of the unit.
     let seen = take_unit_effects_seen();
     restore_unit_effects_seen(seen);
@@ -113,4 +125,58 @@ pub(in crate::parser::stmt) fn deprecation_message(
         .strip_prefix(')')
         .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
     Ok((after, message))
+}
+
+/// The value a parse-time run left in the place of `value`.
+// Cost: O(d), d = depth of the replays.
+pub(in crate::parser::stmt) fn value_left(mut value: &Expr) -> Option<crate::ast::Literal> {
+    loop {
+        let Expr::PhaserExpr { body, .. } = value else {
+            return value.constant_literal();
+        };
+        let last = match body.last()? {
+            Stmt::BeginRanAtParse {
+                replay: Some(replay),
+                ..
+            } => replay.last()?,
+            last => last,
+        };
+        let Stmt::Expr(inner) = last else {
+            return None;
+        };
+        value = inner;
+    }
+}
+
+/// Evaluates the argument of an `is DEPRECATED(...)` among `traits`, those of
+/// the routine `name` written from `input` on, where it is no string yet:
+/// rakudo applies the trait while it compiles the declaration.
+// Cost: O(t) besides the run, t = number of `traits`.
+pub(in crate::parser::stmt) fn evaluate_deprecation(
+    traits: &mut [(String, Option<Expr>)],
+    name: &str,
+    input: &str,
+) -> Result<(), PError> {
+    for (written, argument) in traits {
+        if written != "DEPRECATED" {
+            continue;
+        }
+        // `heredoc_timing::check_routine` judges a heredoc in the argument.
+        let Some(kept) = argument.clone() else {
+            continue;
+        };
+        let Some(computed) = begin_argument(&kept) else {
+            continue;
+        };
+        let target = TraitTarget::Attribute(name.to_string());
+        let value = run_at_parse(input, kept, computed, target)?;
+        match value_left(&value).filter(|value| value.as_str().is_some()) {
+            Some(message) => {
+                *written = format!("DEPRECATED:{}", message.to_string_value());
+                *argument = None;
+            }
+            None => *argument = Some(value),
+        }
+    }
+    Ok(())
 }

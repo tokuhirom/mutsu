@@ -813,6 +813,16 @@ impl Interpreter {
             let (left, right) = (left.deref_container(), right.deref_container());
             return self.min_max_values(name == "min", false, left, right);
         }
+        // A hyper hands its elements to a routine, whose parameters thread a
+        // junction even for the operators that take one whole when written out.
+        if matches!(
+            op.as_plain(),
+            Some("&&" | "||" | "^^" | "//" | "and" | "or" | "xor" | "?&" | "?|" | "?^")
+        ) && (matches!(left.view(), ValueView::Junction { .. })
+            || matches!(right.view(), ValueView::Junction { .. }))
+        {
+            return self.eval_infix_with_junctions(op, left.clone(), right.clone());
+        }
         self.eval_infix_shape(op, left, right)
     }
 

@@ -11,10 +11,10 @@
 
 use super::class_decl::{
     circumfix_argument, note_is, note_parent, parent_smiley, parse_bracket_arg_exprs,
-    parse_custom_is_trait, push_export_tags, refuse_repr, repr_name, skip_deprecation,
-    skip_trait_value,
+    parse_custom_is_trait, push_export_tags, refuse_repr, skip_deprecation, skip_trait_value,
 };
 use super::parse_optional_bracket_suffix;
+use super::repr_argument::repr_name;
 use crate::ast::Expr;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait};
 use crate::parser::helpers::{skip_balanced_parens, ws, ws1};

@@ -9,7 +9,7 @@ pub(super) fn parse_trait_type_name(input: &str) -> PResult<'_, String> {
     // return type (`method m() of ::?CLASS`). The generic identifier scan below
     // stops at `?`, leaving a stray `?CLASS`, so handle them up front. An optional
     // definedness smiley (`::?CLASS:D`) is folded in.
-    super::super::sub_param::refuse_unknown_pseudo_type(input)?;
+    super::super::sub_param::refuse_type(input)?;
     for pseudo in ["::?CLASS", "::?ROLE"] {
         if let Some(after) = input.strip_prefix(pseudo) {
             let (rest, name) =

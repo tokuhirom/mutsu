@@ -86,6 +86,12 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     {
         return Some((rest, "%%".to_string()));
     }
+    // `$a =>= 2`: over the pair infix.
+    if let Some(rest) = input.strip_prefix("=>=")
+        && !rest.starts_with('=')
+    {
+        return Some((rest, "=>".to_string()));
+    }
     // `$a Smax= 3`: `S` over an infix that exists.
     if let Some(inner) = input.strip_prefix('S')
         && !crate::parser::expr::precedence_meta_ops::declared_infix_word_at(input)
@@ -210,6 +216,12 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
             .is_none_or(|op| op.len() <= 1)
     {
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
+    }
+    // `@a X=>= 3`: the pair constructor under the meta.
+    if let Some(rest) = after_meta.strip_prefix("=>=")
+        && !rest.starts_with(['=', '>'])
+    {
+        return Some((rest, meta.to_string(), "=>".to_string()));
     }
     // `@a X[+]= 5`: the bracketed spelling of `X+=`.
     if let Some(len) = super::reversed_meta::bracketed_assign_base(after_meta, meta != "R") {
