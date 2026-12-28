@@ -1,11 +1,18 @@
 //! The per-element call of a block that a built-in asks for each element's key
 //! (`.classify`, `.categorize` and their `:as`) as a light closure call
 //! (ADR-23196 C2), the way `vm_light_first_front` calls the block of `.first`.
+//! A block that is one method call has the method asked directly
+//! (`vm_key_method`).
 
 use super::*;
 
-/// The block of a `.classify` or a `.categorize`, when it may run light.
-pub(crate) struct LightMapper(Option<super::vm_closure_light_item::LightItemBlock>);
+/// The block of a `.classify`, a `.categorize`, a `.min` or a `.max`, when it
+/// may run light.
+#[derive(Default)]
+pub(crate) struct LightMapper {
+    method: Option<super::KeyMethod>,
+    block: Option<super::vm_closure_light_item::LightItemBlock>,
+}
 
 impl Interpreter {
     /// `func` for [`Self::call_light_mapper`], which an element that the light
@@ -13,11 +20,14 @@ impl Interpreter {
     // Cost: O(s + n), s = the block's top-level statements, n = its ops.
     pub(crate) fn light_mapper(&self, func: Option<&Value>) -> LightMapper {
         let Some(ValueView::Sub(data)) = func.map(Value::view) else {
-            return LightMapper(None);
+            return LightMapper::default();
         };
         let block = self.light_front_block(&data, 1).map(|(block, _)| block);
         // A block that lists its topic wants the element's container.
-        LightMapper(block.filter(|block| !block.lists_topic()))
+        LightMapper {
+            method: self.key_method_of(&data),
+            block: block.filter(|block| !block.lists_topic()),
+        }
     }
 
     /// What the block of `mapper` answers for `item`, or `None` with nothing
@@ -28,12 +38,18 @@ impl Interpreter {
         mapper: &mut LightMapper,
         item: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        let block = mapper.0.as_mut()?;
+        if let Some(method) = &mapper.method
+            && !item.is_container_ref()
+            && let Some(answer) = self.key_method_value(method, item)
+        {
+            return Some(answer);
+        }
+        let block = mapper.block.as_mut()?;
         let when_matched = self.topic_state.when_matched();
         let answer = match self.call_light_item(block, std::slice::from_ref(item)) {
             Some(answer) => answer,
             None => {
-                mapper.0 = None;
+                mapper.block = None;
                 return None;
             }
         };

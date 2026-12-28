@@ -1,7 +1,7 @@
 use crate::value::numeric_coerce::to_float_value;
 use crate::value::rat_parts::{compare_rat_parts, to_rat_parts};
 use crate::value::to_list::value_to_list;
-use crate::value::{Value, ValueView};
+use crate::value::{ArrayKind, Value, ValueView};
 use num_traits::{Signed, ToPrimitive};
 
 pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
@@ -311,6 +311,33 @@ fn is_pairs_beside(v: &Value, other: &Value) -> bool {
     (v.is_quanthash() || matches!(v.view(), ValueView::Hash(_))) && other.as_list_items().is_some()
 }
 
+/// The order of two plain lists that differ, if at all, first in two Ints or
+/// two Strs: the keys `{ .name, .age }` gives a sort. `None` leaves the pair
+/// to [`compare_values`].
+// Cost: O(e), e = the elements before the first difference.
+fn compare_flat_lists(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
+    let (ValueView::Array(xs, xk), ValueView::Array(ys, yk)) = (a.view(), b.view()) else {
+        return None;
+    };
+    let plain = |kind: ArrayKind| matches!(kind, ArrayKind::List | ArrayKind::Array);
+    if !plain(xk) || !plain(yk) {
+        return None;
+    }
+    for (x, y) in xs.iter().zip(ys.iter()) {
+        let order = if let (Some(x), Some(y)) = (x.as_int(), y.as_int()) {
+            x.cmp(&y)
+        } else if x.is_str_value() && y.is_str_value() {
+            x.string_value_cow().cmp(&y.string_value_cow())
+        } else {
+            return None;
+        };
+        if order.is_ne() {
+            return Some(order);
+        }
+    }
+    Some(xs.len().cmp(&ys.len()))
+}
+
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Two Ints or two Strs, which most sorts and extrema compare, reach their
     // arms below past tests that are all about other kinds.
@@ -319,6 +346,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     }
     if a.is_str_value() && b.is_str_value() {
         return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
+    }
+    if let Some(order) = compare_flat_lists(a, b) {
+        return order as i32;
     }
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
