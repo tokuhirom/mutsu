@@ -107,7 +107,7 @@ impl Interpreter {
             let source = crate::runtime::resolution_map_grep::FirstSource {
                 one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
                 bare_values: matches!(target.view(), ValueView::Seq(body) if body.has_bare_values()),
-                owner: None,
+                elements: None,
             };
             self.find_first_match_over_items_in(func, &items, has_end, &source)?
         };

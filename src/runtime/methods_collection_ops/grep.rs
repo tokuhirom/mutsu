@@ -566,7 +566,7 @@ impl Interpreter {
             Some(max_matches) => {
                 let fetch = |i: usize| element(start + i);
                 let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, max_matches);
-                self.eval_grep_over_feed_into(func, feed, plan, &mut matches)
+                self.eval_grep_loop(func, Vec::new(), Some(feed), plan, &mut matches, Some((&source, start)))
             }
             None => {
                 let slice = if cells {
@@ -576,7 +576,7 @@ impl Interpreter {
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()
                 };
-                self.eval_grep_over_items_into(func, slice, plan, &mut matches)
+                self.eval_grep_loop(func, slice, None, plan, &mut matches, Some((&source, start)))
             }
         };
         let (mutated_items, matched_indices) = match grepped {

@@ -29,6 +29,7 @@ pub(super) enum MapItemFlow {
 
 /// The fixed inputs of one lean run.
 pub(super) struct LeanMapRun<'a> {
+    pub elements: Option<&'a (Value, usize)>,
     pub code: &'a CompiledCode,
     pub compiled_fns: &'a CompiledFns,
     pub declares_routines: bool,
@@ -115,6 +116,7 @@ impl Interpreter {
         self.frame_owned = run.owned.to_vec();
         let mut params = Vec::new();
         let mut i = run.start;
+        let mut array_topic = crate::vm::vm_element_operand_name::ArrayTopic::default();
         while !src.satisfied(result, run.produced_base) && src.has(i + 1) {
             *consumed = run.consumed_base + i + 1;
             let topic = super::resolution_map_grep::unobservable_topic(&src.buf[i]);
@@ -125,6 +127,7 @@ impl Interpreter {
                 i += 1;
                 continue;
             }
+            array_topic.bind(self, run.elements.map(|(a, start)| (a, start + i)), &topic);
             let saved_when_matched = self.topic_state.when_matched();
             let outcome = self.run_loop_body_seeded(
                 run.code,
