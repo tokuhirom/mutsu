@@ -60,7 +60,11 @@ impl Interpreter {
         let named_before = cx.parent_ops[..op_idx].iter().any(|earlier| {
             earlier.from_is && !earlier.hides && !earlier.hidden && earlier.name == op.name
         });
-        if op.from_is && named_before {
+        // A previous unknown name was a named trait. It can be applied
+        // again, unlike an actual parent.
+        if op.from_is && named_before
+            && !cx.role_def.deferred_custom_traits.iter().any(|t| t == op.name.as_str())
+        {
             return Err(super::registration_class_parents::repeated_parent_error(
                 name,
                 &op.name.resolve(),

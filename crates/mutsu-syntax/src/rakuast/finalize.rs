@@ -644,9 +644,9 @@ impl VisitMut for Finalize<'_> {
             mark_written_elements(param_defs, body);
         }
         // The traits a package was written with (`is T`, `does R`) are the
-        // package's own fields; only a routine keeps them in its body. A class
+        // package's own fields; only a routine keeps them in its body. A type
         // keeps the place of each `also is`, where its registration runs it.
-        let is_class = if let Stmt::ClassDecl {
+        let keep_also = if let Stmt::ClassDecl {
             body,
             marks,
             parents,
@@ -656,8 +656,28 @@ impl VisitMut for Finalize<'_> {
         {
             if marks.custom_after.is_empty() {
                 marks.custom_after =
-                    crate::ast::routine_trait::class_trait_positions(body, parents, custom_traits);
+                    crate::ast::routine_trait::type_trait_positions(body, parents, custom_traits);
             }
+            true
+        } else if let Stmt::RoleDecl {
+            body,
+            marks,
+            custom_traits,
+            ..
+        } = stmt
+        {
+            if marks.custom_after.is_empty() && !custom_traits.is_empty() {
+                let parents: Vec<_> = body
+                    .iter()
+                    .filter_map(|s| match s {
+                        Stmt::DoesDecl { name, .. } => Some(name.resolve()),
+                        _ => None,
+                    })
+                    .collect();
+                marks.custom_after =
+                    crate::ast::routine_trait::type_trait_positions(body, &parents, custom_traits);
+            }
+            crate::ast::routine_trait::place_role_parents(body);
             true
         } else {
             false
@@ -668,7 +688,7 @@ impl VisitMut for Finalize<'_> {
         {
             body.retain(|s| {
                 !s.is_routine_traits()
-                    || is_class && crate::ast::routine_trait::type_also_at(s).is_some()
+                    || keep_also && crate::ast::routine_trait::type_also_at(s).is_some()
             });
         }
         crate::ast::bare_attributes::resolve(stmt);
