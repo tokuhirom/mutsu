@@ -586,7 +586,9 @@ impl Compiler {
             let below = ((operands.len() - i - 1) * width + 1) as u32;
             if let Some(read) = self.late_read(operands[i], &operands[i + 1..=last_writer]) {
                 let skip = self.emit_element_container_test(operands[i]);
+                let start = self.code.ops.len();
                 compile(self, &read, i);
+                self.code.mark_element_read(start);
                 self.code.emit(OpCode::ReplaceBelow(below));
                 if let Some(skip) = skip {
                     self.code.patch_jump(skip);

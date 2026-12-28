@@ -210,6 +210,7 @@ pub fn lower_expression(node: Assign) -> Expr {
     while let Expr::Spelled(spelled) = target {
         target = spelled.expr;
     }
+    let grouped = matches!(target, Expr::Grouped(_));
     match listed_elements(super::assign_target::unwrap_grouped_lvalue(target)) {
         // `120 = 3`: an immutable literal, which dies once the source has run.
         Expr::Literal(value) => super::literal_assign_ro_expr(Expr::Literal(value), source),
@@ -241,7 +242,13 @@ pub fn lower_expression(node: Assign) -> Expr {
         // `$(EXPR) = v` through its `.item` call), a symbolic or type
         // lookup. An immutable one (`pi = 4`, a literal) dies with
         // `X::Assignment::RO` when the assignment runs.
-        other => super::assign_target::assign_to_target_expr(other, source),
+        other => {
+            let mut store = super::assign_target::assign_to_target_expr(other, source);
+            if grouped && let Expr::IndexAssign { spelling, .. } = &mut store {
+                *spelling = crate::ast::IndexSpelling::Grouped;
+            }
+            store
+        }
     }
 }
 

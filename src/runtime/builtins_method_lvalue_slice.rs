@@ -68,7 +68,7 @@ impl Interpreter {
         args: &[Value],
         index_pos: usize,
         keys: Vec<Value>,
-        positional: bool,
+        (positional, container): (bool, bool),
     ) -> Result<Value, RuntimeError> {
         // The RHS of a slice store is a list assignment, so even an itemized
         // Array flattens (`$c.h<p q> = $x` with `my $x = [1, 2]` stores 1 and
@@ -83,6 +83,8 @@ impl Interpreter {
         for (i, key) in keys.into_iter().enumerate() {
             element_args[index_pos] = key;
             element_args[index_pos + 1] = values.get(i).cloned().unwrap_or(Value::NIL);
+            // A positional slice asks `AT-POS` for each element.
+            self.dispatch.writes_element_container = container || positional;
             stored.push(self.builtin_index_assign_method_lvalue(&element_args, positional)?);
         }
         Ok(Value::array_with_kind(
