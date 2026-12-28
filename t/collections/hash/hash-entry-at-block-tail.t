@@ -9,7 +9,8 @@ is-deeply <a z>.map({ %h{$_} }).List, (1, Any), 'a missing key';
 is %h.elems, 3, 'which makes no entry';
 $_++ for <a b>.map({ %h{$_} });
 is-deeply %h, (my % = a => 2, b => 3, c => 3), 'the entries are containers';
-$_ = 7 for <y>.map({ %h{$_} });
+my $made := { %h{$_} }('y');
+$made = 7;
 is %h<y>, 7, 'a missing one is made by a store';
 
 my %n = 1 => 'x', 2 => 'y';
