@@ -495,6 +495,14 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
+        if self.calls_package_constant(*name) {
+            let written = match args {
+                [args @ .., last] if Self::is_callsite_line_marker(last) => args,
+                _ => args,
+            };
+            self.compile_expr_call_on(&Expr::BareWord(name.resolve()), written);
+            return;
+        }
         self.fold_lexical_sub_free_vars(name);
         // `Str(1)` beside a `my enum Str`: the call converts to the type the
         // scope declares, not to the core one the name is built in for.

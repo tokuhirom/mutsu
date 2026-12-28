@@ -2,10 +2,95 @@
 //! scope that wrote it (`CompiledCode::written_packages`, #24689).
 
 use super::*;
+use crate::ast_visit::Visit;
 use crate::opcode::NamedPackage;
 use crate::opcode::{CompiledCode, OpCode};
 
+/// Collect the terms a package installs, including those in nested
+/// packages. A lexical nested package is only visible inside its owner.
+// Cost: O(n + k), n = declarations in package bodies, k = qualified name lengths.
+pub(super) fn package_constants(decl: &Stmt) -> Vec<Symbol> {
+    #[derive(Default)]
+    struct Members {
+        owner: Option<Symbol>,
+        terms: Vec<Symbol>,
+    }
+    impl<'ast> Visit<'ast> for Members {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::VarDecl {
+                name,
+                is_our: true,
+                constant: Some(_),
+                ..
+            } = stmt
+                && let Some(owner) = self.owner
+                && !name.starts_with(['$', '@', '%', '&'])
+            {
+                self.terms
+                    .push(crate::qualified::qualified(owner, Symbol::intern(name)));
+                return;
+            }
+            let Some(decl) = crate::ast::package_header::declaration(stmt) else {
+                return;
+            };
+            let (name, body, lexical) = match decl {
+                Stmt::Package {
+                    name, body, is_my, ..
+                } => (*name, body, *is_my),
+                Stmt::ClassDecl {
+                    name,
+                    body,
+                    is_lexical,
+                    ..
+                }
+                | Stmt::RoleDecl {
+                    name,
+                    body,
+                    is_lexical,
+                    ..
+                } => (*name, body, *is_lexical),
+                _ => return,
+            };
+            let owner = match self.owner {
+                Some(_) if lexical => return,
+                Some(outer) => crate::qualified::qualified(outer, name),
+                None => name,
+            };
+            let saved = self.owner.replace(owner);
+            self.visit_stmts(body);
+            self.owner = saved;
+        }
+    }
+    let mut members = Members::default();
+    members.visit_stmt(decl);
+    members.terms
+}
+
 impl Compiler {
+    /// A parenthesized call of a package term applies the value, even
+    /// beside an our sub of that name. An inner package hides the outer one.
+    // Cost: O(d * k), d = scope depth, k = length of the name.
+    pub(super) fn calls_package_constant(&self, name: Symbol) -> bool {
+        let Some((head, _)) = name.as_str().split_once("::") else {
+            return false;
+        };
+        for frame in self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .chain(self.declaring_scopes.iter().rev())
+        {
+            if frame.names_package_constant(name) {
+                return true;
+            }
+            if frame.names_type(head) {
+                return false;
+            }
+        }
+        false
+    }
+
     /// The packages that scopes around this frame declare and qualified names
     /// of `code`, this frame's finished chunk, start with. A `P` that the frame
     /// declares itself is left to the env, which has it when the name is read.
