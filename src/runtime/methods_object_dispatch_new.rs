@@ -661,95 +661,11 @@ impl Interpreter {
                 .get(&base_name_str)
                 .cloned()
                 .unwrap_or_default();
-            // Hoist clone to a `let` so the guard drops before the filter_map
-            // closure re-enters (&mut self).
-            let candidates = self.types.registry().role_candidates.get(&base_name_str).cloned();
-            if let Some(candidates) = candidates {
-                let mut matching: Vec<(super::RoleCandidateDef, i32, usize)> = candidates
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(idx, candidate)| {
-                        let candidate_param_names = candidate
-                            .type_param_defs
-                            .iter()
-                            .map(|pd| pd.name.clone())
-                            .collect::<Vec<_>>();
-                        let positional_params = candidate
-                            .type_param_defs
-                            .iter()
-                            .filter(|pd| !pd.named)
-                            .collect::<Vec<_>>();
-                        let has_positional_slurpy = positional_params
-                            .iter()
-                            .any(|pd| pd.slurpy && !pd.name.starts_with('%'));
-                        let required = positional_params
-                            .iter()
-                            .filter(|pd| !pd.slurpy && pd.default.is_none() && !pd.optional_marker)
-                            .count();
-                        let arity_ok = if candidate.type_param_defs.is_empty() {
-                            type_args.is_empty()
-                        } else {
-                            type_args.len() >= required
-                                && (has_positional_slurpy
-                                    || type_args.len() <= positional_params.len())
-                        };
-                        let ok = if arity_ok {
-                            let saved_env = self.env.clone();
-                            let ok = self
-                                .bind_function_args_values(
-                                    &candidate.type_param_defs,
-                                    &candidate_param_names,
-                                    type_args,
-                                )
-                                .is_ok();
-                            self.env = saved_env;
-                            ok
-                        } else {
-                            false
-                        };
-                        if ok {
-                            let score = candidate
-                                .type_param_defs
-                                .iter()
-                                .filter(|pd| !pd.named)
-                                .map(|pd| {
-                                    let mut s = if let Some(tc) = pd.type_constraint.as_deref() {
-                                        if crate::qualified::is_type_capture(tc)
-                                            || tc == "Any"
-                                            || tc == "Mu"
-                                        {
-                                            1
-                                        } else {
-                                            5
-                                        }
-                                    } else if pd.captured_type_name().is_some() {
-                                        // A bare `::T` type parameter is generic (#7984).
-                                        1
-                                    } else {
-                                        0
-                                    };
-                                    if pd.where_constraint.is_some() {
-                                        s += 20;
-                                    }
-                                    if pd.literal_value.is_some() {
-                                        s += 30;
-                                    }
-                                    s
-                                })
-                                .sum();
-                            Some((candidate, score, idx))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                matching.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
-                if let Some((candidate, _, _)) = matching.into_iter().next() {
-                    selected_param_names = candidate.type_params.clone();
-                    selected_param_defs = candidate.type_param_defs.clone();
-                    matched_lang_version = Some(candidate.language_version.clone());
-                    selected_role = Some(candidate.role_def);
-                }
+            if let Some(candidate) = self.best_role_candidate(&base_name_str, type_args) {
+                selected_param_names = candidate.type_params;
+                selected_param_defs = candidate.type_param_defs;
+                matched_lang_version = Some(candidate.language_version);
+                selected_role = Some(candidate.role_def);
             }
             if let Some(role) = selected_role {
                 let role_id = role.role_id;
