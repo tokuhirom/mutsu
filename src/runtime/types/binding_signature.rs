@@ -1864,32 +1864,9 @@ impl Interpreter {
                 } else {
                     None
                 };
-                // The same rule for a lone *lazy* argument (`f(1...*)`), which
-                // must never be reified to build the slurpy: `+a` keeps the
-                // generator as a `Seq`, `+@a` re-tags it as a `List` (rakudo:
-                // `sub z(+@s){ @s.^name }; z(1...*)` is "List"). Both stay lazy.
-                let single_lazy = if remaining_positional.len() == 1 && single_seq.is_none() {
+                let single_lazy = if remaining_positional.len() == 1 {
                     let single = unwrap_varref_value(remaining_positional[0].clone());
-                    match single.view() {
-                        ValueView::LazyList(ll)
-                            if ll.is_genuinely_lazy() || ll.is_from_gather() =>
-                        {
-                            if pd.sigilless {
-                                Some(single.clone())
-                            } else {
-                                Some(Value::lazy_list(crate::gc::Gc::new(ll.with_list_context())))
-                            }
-                        }
-                        // An `Array` with a lazy tail or an unbounded Range is
-                        // an Array to `+@a` and a List to `+a` (#23268).
-                        _ => super::slurpy_lazy::lazy_slurpy_part(&single).map(|part| {
-                            if pd.sigilless {
-                                Self::lazy_list_context(part)
-                            } else {
-                                Value::lazy_tailed_array(part)
-                            }
-                        }),
-                    }
+                    super::slurpy_lazy::deferred_onearg(pd, &single)
                 } else {
                     None
                 };
