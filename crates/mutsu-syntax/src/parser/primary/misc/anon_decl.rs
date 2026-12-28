@@ -105,6 +105,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         return Err(PError::expected("'{' for anonymous class body"));
     }
 
+    crate::parser::stmt::simple::note_type_traits(&clauses.custom_traits, clauses.parents.iter());
     let brace = rest;
     let (rest, mut body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
@@ -335,6 +336,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('{') {
         return Err(PError::expected("'{' for anonymous grammar"));
     }
+    crate::parser::stmt::simple::note_type_traits(&clauses.custom_traits, clauses.parents.iter());
     let brace = rest;
     let (rest, mut body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(SrcSpan::NONE, brace, rest, &body);
