@@ -16,7 +16,6 @@ mod mixin_type_object_str;
 mod methods_sub_return_type_what;
 mod code_type_membership;
 mod methods_mut;
-mod methods_mut_accessor_assign;
 mod methods_mut_dispatch;
 mod map_rw_seq;
 mod scalar_container_name;

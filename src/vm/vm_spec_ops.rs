@@ -252,6 +252,9 @@ pub(super) enum SOp {
     Bool(bool),
     /// Push the positional argument at this index (the invocant not counted).
     Param(u16),
+    /// `Param`, in the read-only Scalar a routine returns its parameter in
+    /// (`ReadonlyParamLocal`).
+    ParamCell(u16),
     /// Push the plain scalar named parameter at this index of the
     /// signature: the last argument Pair with its key, else its constant
     /// default (`vm_spec_exec_named.rs`).

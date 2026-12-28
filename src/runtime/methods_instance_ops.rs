@@ -1176,7 +1176,7 @@ impl Interpreter {
             }
             // A generated accessor takes no positional argument: `$o.attr(2)` is
             // rakudo's arity error, never an assignment (that is `$o.attr = 2`,
-            // handled by `try_accessor_setter_assign`).
+            // handled by `assign_method_lvalue_with_values`).
             if args.iter().any(|a| !matches!(a.view(), ValueView::Pair(..)))
                 && self
                     .types.collect_class_attributes(&cn_resolved)

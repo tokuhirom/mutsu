@@ -633,6 +633,17 @@ impl Interpreter {
 }
 
 impl MethodCallPlan {
+    /// The plan's kernel and its body, unless the kernel gave up on the
+    /// arguments the calls bring: the specializing tier has the method then.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn live_kernel(
+        &self,
+    ) -> Option<(&super::vm_method_kernel::MethodKernel, &CompiledCode)> {
+        let (kernel, body) = (self.kernel.as_ref()?, self.kernel_body.as_deref()?);
+        (!kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)).then_some((kernel, body))
+    }
+
     /// `args` with the omitted optional parameters' values after them.
     // Cost: O(1) for a plan with no fills; O(a) otherwise, a = arguments.
     #[inline]

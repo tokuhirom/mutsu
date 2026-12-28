@@ -27,6 +27,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Param(_)
+        | SOp::ParamCell(_)
         | SOp::Named(_)
         | SOp::SelfValue
         | SOp::Attr(_)

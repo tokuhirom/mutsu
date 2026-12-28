@@ -630,51 +630,6 @@ impl Interpreter {
         if is_aggregate(&receiver) && !matches!(method, "AT-KEY" | "AT-POS") {
             return self.assign_to_aggregate_answer(target_var, receiver, method, method_args, value);
         }
-        let mixed_aggregate =
-            matches!(receiver.view(), ValueView::Mixin(inner, _) if is_aggregate(inner));
-        // Preserve existing accessor/setter assignment behavior for concrete
-        // variables. `AT-KEY`/`AT-POS` are element accessors, never setters:
-        // `$obj.AT-KEY($k) = $v` means "set element $k", so skip this setter
-        // convention and let the raw-accessor recursion / element handling below
-        // take it (otherwise it would mis-call `AT-KEY($v)` with the value).
-        // ADR-0059: an `is rw` method that computes its location is an lvalue
-        // accessor, never a `$obj.name($value)` setter. Calling it with the
-        // assigned value as its only argument binds that value into the
-        // method's first parameter and produces nonsense
-        // (`I.in(%h, "a") = 1` called `in(1)`), so it must not be hijacked here.
-        if let Some(var_name) = target_var
-            && !method_args.is_empty()
-            && !mixed_aggregate
-            && !matches!(method, "AT-KEY" | "AT-POS")
-            && !self.setter_convention_would_preempt_lvalue_return(&target, method, &method_args)?
-        {
-            if let Some(result) =
-                self.try_accessor_setter_assign(var_name, &target, method, std::slice::from_ref(&value))
-            {
-                match result {
-                    Ok(result) => return Ok(result),
-                    Err(err) => {
-                        if !err.is_multi_no_match() && !err.is_method_not_found() {
-                            return Err(err);
-                        }
-                    }
-                }
-            }
-            match self.call_method_mut_with_values(
-                var_name,
-                target.clone(),
-                method,
-                vec![value.clone()],
-            ) {
-                Ok(result) => return Ok(result),
-                Err(err) => {
-                    if !err.is_multi_no_match() && !err.is_method_not_found() {
-                        return Err(err);
-                    }
-                }
-            }
-        }
-
         // Assignment through a first-class container (`$obj.attr.VAR.name = v`
         // after `$obj.attr.VAR does Role`): the target is the attribute slot's
         // `ContainerRef` cell. A role-mixin attribute write updates the mixin

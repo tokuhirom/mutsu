@@ -263,9 +263,9 @@ impl Interpreter {
         lean_args: &mut Option<bool>,
         resume: &mut Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
-        let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
+        let Some((kernel, body)) = plan.live_kernel() else {
             // The specializing tier's compiled body (ADR-22739) for a plan
-            // with no kernel: its result, or where it stopped for the frame.
+            // with no kernel left: its result, or where it stopped for the frame.
             if plan.lean_but_slurpy {
                 return self.try_slurpy_method_spec((plan, method_sym), target, args, resume);
             }
@@ -277,6 +277,21 @@ impl Interpreter {
                 resume,
             );
         };
+        self.run_planned_kernel(plan, (kernel, body), target, args, lean_args)
+            .map(Ok)
+    }
+
+    /// [`Self::try_planned_method_kernel`] for `plan`'s live kernel
+    /// (`MethodCallPlan::live_kernel`), and nothing but it.
+    // Cost: O(1) beyond the kernel.
+    pub(super) fn run_planned_kernel(
+        &mut self,
+        plan: &MethodCallPlan,
+        (kernel, body): (&super::vm_method_kernel::MethodKernel, &CompiledCode),
+        target: &Value,
+        args: &[Value],
+        lean_args: &mut Option<bool>,
+    ) -> Option<Value> {
         if !(plan.lean && self.slot_frame_entry_ok(&plan.slot_atomic_names)) {
             return None;
         }
@@ -290,7 +305,7 @@ impl Interpreter {
         let value = self.try_method_kernel(kernel, body, target, &plan.filled_args(args))?;
         self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
-        Some(Ok(value))
+        Some(value)
     }
 
     /// Enter the frame `plan` decided (slot, lean or fast binder) for one
