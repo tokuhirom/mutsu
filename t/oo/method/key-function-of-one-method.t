@@ -76,4 +76,45 @@ for @keys.kv -> $i, &key {
     is-deeply @w.sort({ -.chars, $_ }).List, <apple kiwi pear fig>, 'one of them negated';
     is-deeply (3, 1, 2).sort({ $_ % 2, $_ }).List, (2, 1, 3), 'two integers';
 }
+# What the call does beyond the body.
+{
+    my &typed = -> $x --> Str { $x.chars };
+    sub named($x --> Str) { $x.chars }
+    for &typed, &named -> &f {
+        throws-like { @w.sort(&f).elems }, X::TypeCheck::Return, 'the return type (sort)';
+        throws-like { @w.max(&f) }, X::TypeCheck::Return, 'the return type (max)';
+        throws-like { @w.classify(&f) }, X::TypeCheck::Return, 'the return type (classify)';
+    }
+    throws-like { @w.classify(-> $x --> Int { $x }) }, X::TypeCheck::Return, 'of a block that answers its argument';
+    throws-like { @w.classify(-> Int $x { $x }) }, X::TypeCheck::Binding::Parameter, 'and its parameter';
+
+    sub second($y, $x) { $x.chars }
+    is-deeply @w.sort(&second.assuming(1)).List, <fig pear kiwi apple>, 'an assumed argument (sort)';
+    is @w.min(&second.assuming(1)), 'fig', 'an assumed argument (min)';
+    is buckets(@w.classify(&second.assuming(1))), '3:fig 4:pear,kiwi 5:apple', 'an assumed argument (classify)';
+    sub first-of($x, $y) { $x.chars }
+    is-deeply @w.sort(&first-of.assuming(*, 1)).List, <fig pear kiwi apple>, 'the second argument assumed';
+    sub by-length($add, $a, $b) { $a.chars + $add <=> $b.chars + $add }
+    is-deeply @w.sort(&by-length.assuming(1)).List, <fig pear kiwi apple>, 'a comparator with an assumed argument';
+}
+
+# The element as its own key.
+{
+    my @n = 3, 1, 3, 2, 1;
+    is @n.classify({ $_ }).sort(+*.key).map({ .key ~ ':' ~ .value.elems }).join(' '), '1:2 2:1 3:2', 'classify';
+    is @n.classify(-> $x { $x }, :as({ $_ })).sort(+*.key).map({ .key ~ ':' ~ .value.sum }).join(' '), '1:2 2:2 3:6', 'and :as';
+    is @n.max({ $_ }), 3, 'max';
+    is @n.min(-> $x { $x }), 1, 'min';
+    my %c = @n.classify({ $_ });
+    %c<3>[0] = 9;
+    is @n.join(' '), '3 1 3 2 1', 'the buckets have their own elements';
+    is-deeply (<a b>, <a c>, <a b>).categorize({ $_ })<a>.elems, 3, 'categorize by each of the values';
+    is <a b>.classify({ $_ }, :into(my %into)).keys.sort.join, 'ab', ':into';
+}
+
+# Pairs in their order.
+is-deeply (b => 1, a => 2, a => 1, ab => 0).sort.List, (a => 1, a => 2, ab => 0, b => 1), 'pairs by name, then by value';
+is (a => 1) cmp (a => 1), Same, 'equal pairs';
+is (10 => 1) cmp (9 => 1), More, 'an integer key';
+
 done-testing;

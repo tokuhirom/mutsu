@@ -2,7 +2,7 @@
 //! (`.classify`, `.categorize` and their `:as`) as a light closure call
 //! (ADR-23196 C2), the way `vm_light_first_front` calls the block of `.first`.
 //! A block that is one method call has the method asked directly
-//! (`vm_key_method`).
+//! (`vm_key_method`), and one that answers its argument is not called.
 
 use super::*;
 
@@ -11,6 +11,8 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct LightMapper {
     method: Option<super::KeyMethod>,
+    /// The block answers the element.
+    identity: bool,
     block: Option<super::vm_closure_light_item::LightItemBlock>,
 }
 
@@ -26,6 +28,7 @@ impl Interpreter {
         // A block that lists its topic wants the element's container.
         LightMapper {
             method: self.key_method_of(&data),
+            identity: self.is_identity_key(&data),
             block: block.filter(|block| !block.lists_topic()),
         }
     }
@@ -38,6 +41,9 @@ impl Interpreter {
         mapper: &mut LightMapper,
         item: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
+        if mapper.identity {
+            return Some(Ok(item.deref_container()));
+        }
         if let Some(method) = &mapper.method
             && !item.is_container_ref()
             && let Some(answer) = self.key_method_value(method, item)

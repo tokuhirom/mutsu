@@ -17,6 +17,18 @@ pub(crate) fn key_or_comparator(params: &[String], defs: &[ParamDef]) -> usize {
     defs.iter().filter(needed).count().max(1)
 }
 
+/// [`key_or_comparator`] of `data`, less the positionals `.assuming` has given.
+// Cost: O(p + a), p = parameters, a = assumed positionals.
+pub(crate) fn key_or_comparator_sub(data: &crate::value::SubData) -> usize {
+    let needed = key_or_comparator(&data.params, &data.param_defs);
+    if data.assumed_positional.is_empty() {
+        return needed;
+    }
+    let left_open = super::assuming_surplus::left_open(data);
+    let given = left_open.iter().filter(|open| !**open).count();
+    needed.saturating_sub(given).max(1)
+}
+
 impl Interpreter {
 
 
@@ -25,11 +37,11 @@ impl Interpreter {
     pub(crate) fn extrema_callable_arity(&self, callable: &Value) -> usize {
         match callable.view() {
             ValueView::Sub(data) => {
-                key_or_comparator(&data.params, &data.param_defs)
+                key_or_comparator_sub(&data)
             }
             ValueView::WeakSub(weak) => {
                 if let Some(data) = weak.upgrade() {
-                    key_or_comparator(&data.params, &data.param_defs)
+                    key_or_comparator_sub(&data)
                 } else {
                     2
                 }

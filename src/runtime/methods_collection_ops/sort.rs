@@ -130,10 +130,38 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
         })
 }
 
+/// Whether `data` declares the type of its answer (`--> Str`).
+// Cost: O(1) expected.
+fn declares_return_type(data: &crate::value::SubData) -> bool {
+    data.env
+        .get_sym(crate::symbol::well_known::return_type())
+        .is_some()
+}
+
+/// Whether a call of `data` does no more than its body says: no declared
+/// return type checks the answer, and `.assuming` has given no argument.
+// Cost: O(1) expected.
+fn source_tells_the_call(data: &crate::value::SubData) -> bool {
+    data.assumed_positional.is_empty()
+        && data.assumed_named.is_empty()
+        && !declares_return_type(data)
+}
+
+/// Whether the block `data` answers its one argument: `{ $_ }`, `-> $x { $x }`.
+// Cost: O(s), s = the block's top-level statements.
+pub(crate) fn is_identity_block(data: &crate::value::SubData) -> bool {
+    let argument = match data.params.as_slice() {
+        [] => "_",
+        [only] => only.as_str(),
+        _ => return false,
+    };
+    matches!(sole_body_expr(&data.body), Some(Expr::Var(name)) if name == argument)
+}
+
 /// Whether no parameter of `data` states what it accepts.
 // Cost: O(p), p = parameters.
 pub(crate) fn parameters_take_anything(data: &crate::value::SubData) -> bool {
-    data.param_defs.iter().all(|pd| {
+    source_tells_the_call(data) && data.param_defs.iter().all(|pd| {
         pd.type_constraint.is_none()
             && pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
@@ -147,7 +175,7 @@ pub(crate) fn parameters_take_anything(data: &crate::value::SubData) -> bool {
 /// are asked of the values; any other constraint is left to the call.
 // Cost: O(p) for untyped parameters, else O(p * e), p = parameters, e = items.
 fn parameters_take_all(data: &crate::value::SubData, items: &[Value]) -> bool {
-    data.param_defs.iter().all(|pd| {
+    source_tells_the_call(data) && data.param_defs.iter().all(|pd| {
         pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
             && pd.literal_value.is_none()
@@ -392,6 +420,7 @@ fn extract_keys(
 ///
 /// - a non-`Sub` callable, which `eval_map_over_items` treats as a smartmatch
 ///   pattern rather than a mapper;
+/// - a declared return type, which the map loop does not check;
 /// - a result that is not a concrete list of exactly `items.len()` values (a
 ///   key extractor returning a `Slip` is flattened by the map loop, and a
 ///   deferred/lazy map result is not a key vector at all);
@@ -409,7 +438,10 @@ pub(crate) fn sort_keys_batched(
     if items.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    if !matches!(callable.view(), ValueView::Sub(_)) {
+    let ValueView::Sub(data) = callable.view() else {
+        return Ok(None);
+    };
+    if declares_return_type(&data) {
         return Ok(None);
     }
     let items_for_map = items
@@ -822,7 +854,7 @@ impl Interpreter {
                     ));
                 }
                 // For blocks/closures, 0 params means implicit $_ (1-arity mapper).
-                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator(&data.params, &data.param_defs))
+                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator_sub(&data))
             }
             ValueView::Routine { .. } => {
                 let (params, param_defs) = self.callable_signature(c);

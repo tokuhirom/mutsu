@@ -347,6 +347,12 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if a.is_str_value() && b.is_str_value() {
         return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
     }
+    // Two Pairs of different names (`%h.sort`).
+    if let (ValueView::Pair(a, _), ValueView::Pair(b, _)) = (a.view(), b.view())
+        && a != b
+    {
+        return a.cmp(b) as i32;
+    }
     if let Some(order) = compare_flat_lists(a, b) {
         return order as i32;
     }

@@ -5,6 +5,7 @@
 //! answers it, with no block call around it.
 
 use super::*;
+use crate::runtime::methods_collection_ops::sort;
 use crate::symbol::Symbol;
 use crate::value::{MethodSiteCaches, SubData};
 
@@ -29,11 +30,22 @@ impl Interpreter {
     /// any argument and is not wrapped.
     // Cost: O(p), p = the function's parameters.
     pub(super) fn key_method_of(&self, data: &SubData) -> Option<KeyMethod> {
-        use crate::runtime::methods_collection_ops::sort;
-        if self.has_wrap_chain(data) || !sort::parameters_take_anything(data) {
-            return None;
-        }
-        sort::detect_simple_mapper_block(data).map(|name| KeyMethod::new(&name))
+        self.source_answers_key(data)
+            .then(|| sort::detect_simple_mapper_block(data))
+            .flatten()
+            .map(|name| KeyMethod::new(&name))
+    }
+
+    /// Whether the key function `data` answers the element itself (`{ $_ }`).
+    // Cost: O(p + s), p = the function's parameters, s = its statements.
+    pub(super) fn is_identity_key(&self, data: &SubData) -> bool {
+        sort::is_identity_block(data) && self.source_answers_key(data)
+    }
+
+    /// Whether what the source of `data` says is all a call of it does.
+    // Cost: O(p), p = the function's parameters.
+    fn source_answers_key(&self, data: &SubData) -> bool {
+        !self.has_wrap_chain(data) && sort::parameters_take_anything(data)
     }
 
     /// What `method` answers for `value` (no container), or `None` with nothing
