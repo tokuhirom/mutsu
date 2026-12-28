@@ -55,7 +55,20 @@ pub(super) fn inside<'a, T>(
     input: &'a str,
     parse: impl FnOnce() -> PResult<'a, T>,
 ) -> PResult<'a, T> {
-    let result = parse();
+    let mut result = parse();
+    if what == ARGUMENT_LIST
+        && let Err(error) = &result
+        && error.is_fatal()
+        && error
+            .messages
+            .first()
+            .is_some_and(|message| message.ends_with("Confused"))
+    {
+        // `say(5 :1)`: rakudo gives up on the list, not on the program.
+        let mut soft = PError::expected("argument list");
+        soft.remaining_len = error.remaining_len;
+        result = Err(soft);
+    }
     let stop = match &result {
         // The usual case, which needs no note.
         Ok((rest, _)) if rest.starts_with(if what == SUBSCRIPT { ']' } else { ')' }) => None,

@@ -53,14 +53,18 @@ pub(in crate::parser) fn infix_only(text: &str) -> Option<&'static str> {
     INFIX_ONLY.iter().copied().find(|op| text.starts_with(op))
 }
 
-/// [`infix_only`], a comma, or the `.` of `f . x`. The one of `f .x` starts an
-/// argument.
+/// [`infix_only`], a comma, the arrow of a pair, or the `.` of `f . x`. The one
+/// of `f .x` starts an argument.
 // Cost: O(1).
-fn infix_ahead(text: &str) -> Option<&'static str> {
+fn infix_ahead(text: &str) -> Option<&str> {
     let spaced_dot = text
         .strip_prefix('.')
         .is_some_and(|after| after.starts_with(char::is_whitespace));
+    let arrow = text
+        .after_fat_arrow()
+        .and_then(|after| text.strip_suffix(after));
     infix_only(text)
+        .or(arrow)
         .or(text.starts_with(',').then_some(","))
         .or(spaced_dot.then_some("."))
 }
@@ -96,6 +100,14 @@ pub(in crate::parser) fn refuse_spaced_comma(rest: &str) -> Result<(), PError> {
 // Cost: O(s), s = length of `source`, for an error.
 pub fn error_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure> {
     let text = source.get(at..)?;
+    if let Some(error) = gobbled_block(source.get(..at)?, text) {
+        return Some(crate::parser::render_parse_error(source, error));
+    }
+    // `KK => 0` elsewhere in the line quotes the word.
+    let gap = &source[source[..at].trim_end().len()..at];
+    if text.starts_with_fat_arrow() && !gap.contains(crate::parser::stmt::LINE_ENDS) {
+        return None;
+    }
     let error = match infix_ahead(text) {
         Some(op) => PError::fatal_infix_in_term_position(op, &text[op.len()..]),
         None => match refused_prefix(text) {
@@ -104,6 +116,40 @@ pub fn error_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure
         },
     };
     Some(crate::parser::render_parse_error(source, error))
+}
+
+/// The error for the block at the start of `text` when `before` ends in the
+/// header of a control statement whose last word is an undeclared name:
+/// `while foo { }`. rakudo reads the block as the argument of `foo`, so the
+/// statement has none, unless a second one follows.
+// Cost: O(l) plus a parse of the block, l = length of the statement's text in
+// `before`.
+fn gobbled_block(before: &str, text: &str) -> Option<PError> {
+    use crate::parser::stmt::control::{Gobbler, missing_block_error};
+    const HEADS: [&str; 12] = [
+        "if", "unless", "while", "until", "for", "given", "with", "without", "when", "whenever",
+        "elsif", "orwith",
+    ];
+    let name_at = before
+        .trim_end()
+        .rfind(|c: char| !(c.is_alphanumeric() || "_-':".contains(c)))
+        .map_or(0, |at| at + 1);
+    let name = before.get(name_at..)?.trim();
+    let head = before[..name_at].rsplit([';', '{', '}', '\n']).next()?;
+    if !HEADS.contains(&head.split_whitespace().next()?) {
+        return None;
+    }
+    let block = if text.starts_with('{') {
+        text
+    } else if text.starts_with("->") || text.starts_with("<->") {
+        &text[text.find('{')?..]
+    } else {
+        return None;
+    };
+    let (rest, _) = crate::parser::stmt::block(block).ok()?;
+    let next = rest.trim_start();
+    let has_own_block = next.starts_with(['{', ',']) || next.starts_with("->");
+    (!has_own_block).then(|| missing_block_error(Some(Gobbler::Undeclared(name.to_string())), rest))
 }
 
 /// Where the argument that starts at byte `at` of `source`, behind an undeclared
@@ -172,7 +218,7 @@ pub fn unknown_infix_word(text: &str) -> Option<&str> {
         .unwrap_or(text.len());
     let (word, after) = text.split_at(end);
     let taken = after.starts_with(['(', ':', '<', '>', '.']) || after.starts_with_fat_arrow();
-    let paired = after.trim_start().starts_with_fat_arrow();
+    let paired = after.quotes_word_before();
     (!taken
         && !paired
         && super::predicates::is_infix_word_op(word)

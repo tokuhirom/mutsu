@@ -118,8 +118,7 @@ fn reject_statement_as_argument(input: &str) -> Result<(), PError> {
                 .get(word.len()..)
                 .filter(|_| input.starts_with(word))
                 .is_some_and(|rest| {
-                    rest.starts_with(char::is_whitespace)
-                        && !rest.trim_start().starts_with_fat_arrow()
+                    rest.starts_with(char::is_whitespace) && !rest.quotes_word_before()
                 })
         });
     if leads {

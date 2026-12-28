@@ -279,6 +279,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                 else {
                     return Err(PError::expected("closing ')' of a trait argument"));
                 };
+                if !matches!(trait_name, "tighter" | "looser" | "equiv" | "assoc") {
+                    super::param_validate::refuse_broken_argument(&r[1..])?;
+                }
                 r = after;
                 // `is rw()`: an empty argument list is no argument (#22962).
                 source_argument_required = !paren_content.trim().is_empty();

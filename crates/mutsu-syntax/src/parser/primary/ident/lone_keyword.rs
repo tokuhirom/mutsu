@@ -1,6 +1,7 @@
 //! A keyword that takes a block or a statement, with nothing after it
 //! (`do ;`, `my $x = try`, `loop`) or no white space (`do{ 1 }`, `if.foo { }`).
 
+use crate::ast::Expr;
 use crate::parser::fat_arrow::FatArrow;
 use crate::parser::parse_result::PError;
 
@@ -204,6 +205,38 @@ pub(super) fn names_declared_routine(name: &str, input: &str) -> bool {
         && crate::parser::stmt::simple::is_user_declared_sub(name)
         && !statement_may_start(input)
         && !follows_word(input)
+}
+
+/// The call that the keyword `name` at `input` makes behind an operator that
+/// lacks its right side (`$x ++ if 1`, `$x * if 1`): rakudo reads the word as a
+/// routine there, which it does not find. `None` in front of a block, and
+/// where a statement modifier may stand. `rest` is the text behind the word.
+// Cost: as `statement_may_start`, plus a parse of the argument.
+pub(super) fn as_operand<'a>(name: &str, input: &str, rest: &'a str) -> Option<(&'a str, Expr)> {
+    let argument = rest.trim_start_matches([' ', '\t']);
+    let modifier = crate::parser::stmt::is_stmt_modifier_keyword(input);
+    if argument.len() == rest.len() || argument.is_empty() || !modifier {
+        return None;
+    }
+    let behind_infix = crate::parser::primary::with_text_before(input, |before| {
+        let term = before
+            .trim_end()
+            .trim_end_matches(|c: char| "+-*/%~ \t".contains(c));
+        term.len() < before.trim_end().len() && crate::parser::source_ends_with_term(term)
+    })?;
+    if !behind_infix {
+        return None;
+    }
+    let (after, argument) = super::listop::parse_listop_arg(argument).ok()?;
+    let block = after.trim_start().starts_with(['{', '-']);
+    (!block).then(|| {
+        let call = Expr::Call {
+            name: crate::symbol::Symbol::intern(name),
+            args: vec![argument],
+            listop: true,
+        };
+        (after, call)
+    })
 }
 
 /// Refuses a control statement that is written where only a term may stand

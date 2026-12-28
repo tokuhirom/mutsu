@@ -640,6 +640,14 @@ pub(in crate::parser) fn with_text_before<T>(input: &str, read: impl Fn(&str) ->
     })
 }
 
+/// The length of the white space and the comments in front of `input`.
+// Cost: as `with_text_before`.
+pub(in crate::parser) fn gap_before(input: &str) -> usize {
+    let end = with_text_before(input, str::len);
+    let at = source_offset(input);
+    at.zip(end).map_or(0, |(at, end)| at.saturating_sub(end))
+}
+
 /// The source being parsed, as a number of its own.
 // Cost: O(1).
 pub(in crate::parser) fn source_unit() -> usize {

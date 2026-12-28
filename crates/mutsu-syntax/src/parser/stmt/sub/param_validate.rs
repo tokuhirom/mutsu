@@ -186,7 +186,22 @@ pub fn is_builtin_param_trait(trait_name: &str) -> bool {
 /// that for `query`/`header`/`cookie`/`auth`). The declaration-time check that
 /// some `trait_mod:<is>` actually accepts it runs in the VM.
 pub fn param_trait_argument(input: &str) -> PResult<'_, Option<Expr>> {
-    Ok(skip_optional_trait_arg(input))
+    let (rest, argument) = skip_optional_trait_arg(input);
+    if argument.is_none()
+        && let Some(inner) = input.strip_prefix('(')
+    {
+        refuse_broken_argument(inner)?;
+    }
+    Ok((rest, argument))
+}
+
+/// Refuses a trait's argument that breaks off: `is default(1 +)`, whose `inner`
+/// is the text behind the parenthesis.
+// Cost: O(n), n = length of the argument.
+pub(in crate::parser) fn refuse_broken_argument(inner: &str) -> Result<(), PError> {
+    let refused = crate::parser::dangling_prefix::error_at(inner, 0)
+        .or_else(|| crate::parser::broken_list::error_in(inner));
+    refused.map_or(Ok(()), Err)
 }
 
 pub fn static_default_type(expr: &Expr) -> Option<String> {

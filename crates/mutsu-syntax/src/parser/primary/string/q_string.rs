@@ -42,7 +42,7 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     }
 
     // `Q => ...` is the pair key `Q`, not a `Q`-quote with `=` as its delimiter.
-    if rest.trim_start().starts_with_fat_arrow() {
+    if rest.quotes_word_before() {
         return Err(PError::expected("Q string"));
     }
 
@@ -243,7 +243,7 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
 
     // `q => ...` is the pair key `q`, not a `q`-quote with `=` as its delimiter.
     // (rakudo accepts `=` as a delimiter for `q=foo=`, but `=>` is a fat arrow.)
-    if trimmed_after_q.starts_with_fat_arrow() {
+    if after_q.quotes_word_before() {
         return Err(PError::expected("q string"));
     }
 
