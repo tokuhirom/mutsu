@@ -249,37 +249,10 @@ fn record_pod_declarant(
             if !method_params.iter().any(|p| p == "%_") {
                 method_params.push("%_".to_string());
             }
-            let mut method_param_defs = vec![crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
+            let mut method_param_defs = vec![crate::ast::ParamDef {
                 implicit_invocant: true,
-                does_target: Default::default(),
-                elems_exposed: Default::default(),
-                elems_slipped: Default::default(),
-                target: Default::default(),
-                type_capture: None,
-                type_capture_smiley: None,
-                name: "self".to_string(),
-                default: None,
-                multi_invocant: true,
-                required: false,
-                named: false,
-                named_alias: false,
-                slurpy: false,
-                double_slurpy: false,
-                onearg: false,
-                sigilless: false,
-                type_constraint: None,
-                literal_value: None,
-                sub_signature: None,
-                where_constraint: None,
-                traits: Vec::new(),
-                optional_marker: false,
-                outer_sub_signature: None,
-                code_signature: None,
                 is_invocant: true,
-                shape_constraints: None,
-                block_param: false,
-                code: Default::default(),
-                trait_args: Vec::new(),
+                ..crate::ast::ParamDef::blank("self".to_string())
             }];
             method_param_defs.extend(
                 param_defs
@@ -288,37 +261,10 @@ fn record_pod_declarant(
                     .cloned(),
             );
             if !method_param_defs.iter().any(|p| p.name == "%_") {
-                method_param_defs.push(crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name: "%_".to_string(),
-                    default: None,
-                    multi_invocant: true,
-                    required: false,
+                method_param_defs.push(crate::ast::ParamDef {
                     named: true,
-                    named_alias: false,
                     slurpy: true,
-                    double_slurpy: false,
-                    onearg: false,
-                    sigilless: false,
-                    type_constraint: None,
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
+                    ..crate::ast::ParamDef::blank("%_".to_string())
                 });
             }
             let declarant = Value::make_sub(

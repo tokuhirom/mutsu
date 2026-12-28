@@ -67,7 +67,7 @@ impl Interpreter {
                 // spelling the binder recognises as the `$self` lexical.
                 let bare = name.trim_start_matches('$');
                 let spelled = if bare == "self" { bare.to_string() } else { format!("${bare}") };
-                defs.push(super::methods_format::positional_param(&spelled));
+                defs.push(ParamDef::plain_positional(&spelled));
             }
             if let Some(first) = defs.first_mut()
                 && !first.named

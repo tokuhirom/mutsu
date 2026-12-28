@@ -264,7 +264,7 @@ fn synthesized_block(
 ) -> Value {
     let param_defs: Vec<crate::ast::ParamDef> = params
         .iter()
-        .map(|name| crate::runtime::methods_format::positional_param(name))
+        .map(|name| ParamDef::plain_positional(name))
         .collect();
     let params: Vec<String> = params.iter().map(|name| name.to_string()).collect();
     let chunk = crate::runtime::synthesized_closure_code(key, &params, &param_defs, &body);

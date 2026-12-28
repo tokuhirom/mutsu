@@ -103,13 +103,13 @@ impl Interpreter {
             Some(def) if def.param_defs.is_empty() => (
                 def.params
                     .iter()
-                    .map(|p| super::methods_format::positional_param(p))
+                    .map(|p| ParamDef::plain_positional(p))
                     .collect::<Vec<_>>(),
                 def.return_type.clone(),
             ),
             Some(def) => (def.param_defs.as_ref().clone(), def.return_type.clone()),
             None => {
-                let mut capture = super::methods_format::positional_param("_capture");
+                let mut capture = ParamDef::plain_positional("_capture");
                 capture.slurpy = true;
                 capture.required = false;
                 (vec![capture], None)

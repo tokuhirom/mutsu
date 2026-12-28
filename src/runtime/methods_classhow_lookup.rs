@@ -914,37 +914,10 @@ pub(crate) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
 }
 
 pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
-    crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        target: Default::default(),
-        type_capture: None,
-        type_capture_smiley: None,
-        name: String::new(),
-        default: None,
-        multi_invocant: true,
-        required: false,
-        named: false,
-        named_alias: false,
-        slurpy: false,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
+    crate::ast::ParamDef {
         type_constraint: Some(class_name.to_string()),
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
         is_invocant: true,
-        traits: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        shape_constraints: None,
-        block_param: false,
-        code: Default::default(),
-        trait_args: Vec::new(),
+        ..crate::ast::ParamDef::blank(String::new())
     }
 }
 

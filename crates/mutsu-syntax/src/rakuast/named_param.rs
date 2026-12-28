@@ -287,37 +287,10 @@ pub(super) fn is_anonymous_named(node: &RakuAstNode) -> bool {
 /// outermost level says whether the parameter as a whole is required).
 fn bare_level(name: &str, named: bool, like: &ParamDef) -> ParamDef {
     ParamDef {
-        implicit_invocant: Default::default(),
-        does_target: Default::default(),
-        elems_exposed: Default::default(),
-        elems_slipped: Default::default(),
-        spans: Default::default(),
-        trait_host: Default::default(),
         target: ParamTarget::of_name(name),
-        name: name.to_string(),
-        default: None,
         multi_invocant: like.multi_invocant,
-        required: false,
         named,
-        named_alias: false,
-        slurpy: false,
-        double_slurpy: false,
-        onearg: false,
-        sigilless: false,
-        type_constraint: None,
-        type_capture: None,
-        type_capture_smiley: None,
-        literal_value: None,
-        sub_signature: None,
-        where_constraint: None,
-        traits: Vec::new(),
-        trait_args: Vec::new(),
-        optional_marker: false,
-        outer_sub_signature: None,
-        code_signature: None,
-        is_invocant: false,
-        shape_constraints: None,
         block_param: like.block_param,
-        code: Default::default(),
+        ..ParamDef::blank(name.to_string())
     }
 }
