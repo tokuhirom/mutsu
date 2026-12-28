@@ -150,6 +150,10 @@ impl Interpreter {
                     ),
                 )?;
             }
+            // The count of an endless range has none either.
+            if op != "mod" && op != "%%" && crate::builtins::is_infinite_range(operand) {
+                return Err(RuntimeError::cannot_convert_number(f64::INFINITY, "Int"));
+            }
             // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
             if let ValueView::Complex(re, im) = operand.view()
                 && im != 0.0

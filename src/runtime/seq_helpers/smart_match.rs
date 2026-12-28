@@ -2024,6 +2024,17 @@ impl Interpreter {
             (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => crate::vm::vm_smart_match::rats_equal((an, ad), (bn, bd)),
             (ValueView::Int(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((a, 1), (n, d)),
             (ValueView::Rat(n, d), ValueView::Int(b)) => crate::vm::vm_smart_match::rats_equal((n, d), (b, 1)),
+            // A string asks a regex for its `Str`: its name, with a warning.
+            (_, ValueView::Str(text)) if left.is_regex_shape() => {
+                match self.regex_str_coercion(left) {
+                    Some(Ok(name)) => name.to_string_value() == text.as_str(),
+                    Some(Err(e)) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                    None => false,
+                }
+            }
             // Cost: `Str ~~ Str`: O(n), n = bytes of the shorter operand.
             (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
             // Str ~~ Numeric: the number the string stands for.
