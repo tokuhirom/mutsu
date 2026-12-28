@@ -2,7 +2,6 @@ use super::super::super::expr::expression;
 use super::super::super::parse_result::{PError, PResult, parse_char};
 use super::ws;
 use crate::ast::Expr;
-use crate::parser::fat_arrow::FatArrow;
 
 pub fn is_supported_variable_trait(trait_name: &str) -> bool {
     if matches!(trait_name, "default" | "export" | "dynamic") {
@@ -106,34 +105,6 @@ pub(super) fn strip_variable_trait_smiley(input: &str) -> &str {
 }
 
 pub(super) use crate::parser::stmt::sub::parse_export_trait_tags;
-
-/// Return whether the optional parenthesized argument after `is export` is a
-/// tag list rather than a declaration body. Enum pair-list bodies use the same
-/// parentheses, so `is export (A => 1)` and `is export (:A(1))` must be left
-/// for the enum parser.
-pub(super) fn has_export_tag_argument(input: &str) -> bool {
-    // Whitespace is significant here. `is export(:tag)` is a trait argument,
-    // while `is export (:value, ...)` starts the enum's value list. Consuming
-    // the whitespace would make those two spellings indistinguishable.
-    let Some(mut inner) = input.strip_prefix('(') else {
-        return false;
-    };
-    inner = inner.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
-    let Some(after_colon) = inner.strip_prefix(':') else {
-        return false;
-    };
-    let after_colon = after_colon.strip_prefix('!').unwrap_or(after_colon);
-    let name_len = after_colon
-        .char_indices()
-        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_' || *c == '-')
-        .last()
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    if name_len == 0 {
-        return false;
-    }
-    let after_name = after_colon[name_len..].trim_start();
-    !after_name.starts_with('(') && !after_name.starts_with_fat_arrow()
-}
 
 pub(super) fn parse_sigilless_decl_name(input: &str) -> PResult<'_, String> {
     // A name a slang's `sigilless-variable` token accepts (`my 👍 = 42`).
