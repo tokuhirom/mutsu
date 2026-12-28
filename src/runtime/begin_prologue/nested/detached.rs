@@ -59,8 +59,9 @@ fn interleave(
     let mut start = first;
     let mut out = Vec::with_capacity(body.len() + end - first);
     for member in std::mem::take(body) {
-        if crate::ast::routine_trait::type_also_at(&member).is_some() {
-            let &at = marks.next().expect("one position per also");
+        if crate::ast::routine_trait::type_also_at(&member).is_some()
+            && let Some(&at) = marks.next()
+        {
             out.extend(lifted.by_ref().take(at - start));
             start = at;
         }

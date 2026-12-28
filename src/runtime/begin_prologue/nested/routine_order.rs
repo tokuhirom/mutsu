@@ -57,12 +57,12 @@ impl RoutineOrder {
         let mut header = Vec::new();
         let mut ordered = Vec::new();
         for (i, entry) in std::mem::take(traits).into_iter().enumerate() {
-            if indices.last().is_none_or(|&(idx, _)| idx != i) {
+            let Some(&(_, at)) = indices.last().filter(|&&(idx, _)| idx == i) else {
                 header.push(entry);
                 continue;
-            }
+            };
             ordered.push(entry);
-            let (_, at) = indices.pop().unwrap();
+            indices.pop();
             let next = indices.last().map_or(end, |&(_, next)| next);
             if next > at {
                 let body = pending.by_ref().take(next - at).collect();
