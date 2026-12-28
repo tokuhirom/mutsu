@@ -25,6 +25,8 @@ pub(crate) struct RoutineScope {
 }
 
 pub(crate) struct TypeState {
+    /// Reflection while a class's header and body run, outermost first.
+    pub(super) class_headers: Vec<super::registration_class_header::Header>,
     pub(crate) method_class_stack: Vec<MethodClassFrame>,
     /// The class whose instance is currently being constructed, set only while
     /// evaluating typed-attribute default type objects so a suppressed nested
@@ -451,6 +453,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            class_headers: Vec::new(),
             attribute_containers: Default::default(),
             method_fallbacks: Default::default(),
             suppressed_names: Default::default(),
@@ -565,6 +568,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            class_headers: Vec::new(),
             attribute_containers: Default::default(),
             method_fallbacks: self.method_fallbacks.clone(),
             suppressed_names: self.suppressed_names.clone(),
