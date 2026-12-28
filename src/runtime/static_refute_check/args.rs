@@ -150,13 +150,23 @@ pub(super) struct UnitTypes<'a> {
     /// The judged ones ([`Survey::kinds_of`]), with what each is a kind of,
     /// itself first.
     kinds: HashMap<&'a str, Vec<Value>>,
+    /// The roles with type parameters, declared once.
+    generic_roles: HashSet<&'a str>,
+    /// The types judged that a package of the unit holds, by their qualified
+    /// name (`M::C`), with their own.
+    qualified: HashMap<&'a str, &'a str>,
 }
 
 impl<'a> UnitTypes<'a> {
     /// The names `declared`, none of them judged.
     // Cost: O(1).
     pub(super) fn none_judged(declared: &'a HashSet<String>) -> Self {
-        UnitTypes { declared, kinds: HashMap::new() }
+        UnitTypes {
+            declared,
+            kinds: HashMap::new(),
+            generic_roles: HashSet::new(),
+            qualified: HashMap::new(),
+        }
     }
 
     /// What the unit's type `name` is a kind of besides itself, when it is
@@ -164,6 +174,18 @@ impl<'a> UnitTypes<'a> {
     // Cost: O(1).
     pub(super) fn parents_of(&self, name: &str) -> Option<&[Value]> {
         self.kinds.get(name).map(|kinds| &kinds[1..])
+    }
+
+    /// The own name of the type written `ty`, and what it is a kind of besides
+    /// itself, when it is judged: a type by its own or its qualified name
+    /// (`C`, `M::C`), or a role with type parameters (`R`, `R[Int]`).
+    // Cost: O(t), t = length of `ty`.
+    pub(super) fn written_type<'t>(&'t self, ty: &'t str) -> Option<(&'t str, &'t [Value])> {
+        if self.generic_roles.contains(ty.split('[').next()?) {
+            return Some((ty, &[]));
+        }
+        let own = self.qualified.get(ty).copied().unwrap_or(ty);
+        Some((own, self.parents_of(own)?))
     }
 }
 
@@ -176,15 +198,25 @@ impl Survey<'_> {
     /// its own.
     // Cost: O(t * a), t = types of the unit, a = ancestors of one.
     pub(super) fn judged_types(&self) -> UnitTypes<'_> {
-        let kinds = if self.augments {
-            HashMap::new()
-        } else {
-            self.unit_types
-                .keys()
-                .filter_map(|name| Some((*name, self.kinds_of(name, KIND_DEPTH)?)))
-                .collect()
-        };
-        UnitTypes { declared: &self.type_decls, kinds }
+        if self.augments {
+            return UnitTypes::none_judged(&self.type_decls);
+        }
+        let kinds = self
+            .unit_types
+            .keys()
+            .filter_map(|name| Some((*name, self.kinds_of(name, KIND_DEPTH)?)))
+            .collect();
+        let once = |name: &&str| self.decls.get(*name) == Some(&1);
+        UnitTypes {
+            declared: &self.type_decls,
+            kinds,
+            generic_roles: self.generic_roles.iter().copied().filter(once).collect(),
+            qualified: self
+                .qualified_types
+                .iter()
+                .map(|(path, name)| (path.as_str(), *name))
+                .collect(),
+        }
     }
 
     /// Whether the unit's type `name` is judged ([`Self::kinds_of`]).

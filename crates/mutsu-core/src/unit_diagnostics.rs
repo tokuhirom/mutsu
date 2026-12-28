@@ -53,6 +53,18 @@ pub fn add(exception: &Value, worry: bool) {
 /// when no unit is in its compile phase to report it.
 // Cost: O(l + p), l = length of the line, p = POST_CHARS.
 pub fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> bool {
+    add_placed(exception, source, at, false)
+}
+
+/// [`add_parse_sorry`] for a worry, which lets the unit run on.
+// Cost: as `add_parse_sorry`.
+pub fn add_parse_worry(exception: &Value, source: &str, at: usize) -> bool {
+    add_placed(exception, source, at, true)
+}
+
+// Cost: O(d + l + p), d = queued diagnostics, l = length of the line,
+// p = POST_CHARS.
+fn add_placed(exception: &Value, source: &str, at: usize, worry: bool) -> bool {
     let file = crate::unit_source_file::current()
         .map(|file| file.resolve().to_string())
         .unwrap_or_default();
@@ -98,7 +110,12 @@ pub fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> bool {
             }
             _ => false,
         };
-        if unit.sorries.iter().any(|host| same(host.value())) {
+        let queue = if worry {
+            &mut unit.worries
+        } else {
+            &mut unit.sorries
+        };
+        if queue.iter().any(|host| same(host.value())) {
             return true;
         }
         if let ValueView::Instance { attributes, .. } = exception.view() {
@@ -109,8 +126,7 @@ pub fn add_parse_sorry(exception: &Value, source: &str, at: usize) -> bool {
             attributes.store_through_container("is-compile-time", Value::TRUE);
             attributes.store_through_container(PARSE_SORRY, Value::TRUE);
         }
-        unit.sorries
-            .push(crate::ast::HostValue::new(exception.clone()));
+        queue.push(crate::ast::HostValue::new(exception.clone()));
         true
     })
 }
