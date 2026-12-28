@@ -461,8 +461,8 @@ impl Interpreter {
             }
             return Ok(deferred_custom_traits);
         }
-        // As in rakudo, the header's traits meet a class with its parents and
-        // roles and an empty body; the body then finds what they did.
+        // Keep the visible header prefix through the body. The registration
+        // tables already hold the entire declaration for method dispatch.
         let mut also = AlsoTraits::none();
         if let Some(traits) = type_traits {
             let mut names = deferred_body_parents.clone();
@@ -472,9 +472,10 @@ impl Interpreter {
                 traits.split(body_plan, body_parents, names);
             header.parents = &header_parents;
             also = body;
-            let run = self.run_class_traits(name, &header, &deferred_custom_traits);
+            let run = self.run_class_header(name, &header, &deferred_custom_traits, does_parents);
             let undo = self.types.deferred_trait_class_rollback.take();
             if let Err(err) = run {
+                self.types.class_headers.pop();
                 self.rollback_deferred_trait_class_decl(undo);
                 return Err(err);
             }
@@ -504,6 +505,9 @@ impl Interpreter {
             traits_ran_in_shell,
             &mut also,
         );
+        if type_traits.is_some() {
+            self.types.class_headers.pop();
+        }
         let mut class_def = match walked {
             Ok(class_def) => class_def,
             Err(err) => {

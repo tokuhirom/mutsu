@@ -25,6 +25,7 @@ mod registration_class_compose_body;
 mod registration_class_compose_role_bodies;
 pub(crate) mod registration_class_compose_record;
 mod registration_class_decl;
+mod registration_class_header;
 mod registration_class_deferred_parents;
 pub(crate) mod registration_class_parents;
 mod type_does_handlers;

@@ -7652,6 +7652,7 @@ pub struct CompiledClassDeclPlan {
     /// `ast::PackageMarks::source_compound_name`.
     /// `ast::PackageMarks::parent_spellings`.
     pub parent_spellings: Vec<(String, String)>,
+    pub custom_after: Vec<usize>,
     pub source_compound_name: Option<String>,
     pub language_version: String,
     pub custom_traits: Vec<(String, Option<DeclTraitArg>)>,
@@ -17951,6 +17952,7 @@ impl CompiledCode {
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),
+            custom_after: marks.custom_after.clone(),
             source_compound_name: marks.source_compound_name.clone(),
             language_version: language_version.clone(),
             custom_traits: plan_traits,

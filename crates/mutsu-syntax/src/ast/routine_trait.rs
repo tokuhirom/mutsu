@@ -135,6 +135,40 @@ pub fn note(written: &mut Vec<RoutineTrait>, make: impl FnOnce() -> RoutineTrait
     written.push(make());
 }
 
+/// The header's two execution lists (parents and custom traits) lose
+/// their relative order. Keep the merge positions before dropping the
+/// source record. A bare lower-case `is` is also a potential parent.
+// Cost: O(t), t = written traits.
+pub(crate) fn class_trait_positions(
+    body: &[Stmt],
+    parents: &[String],
+    custom: &[(String, Option<Expr>)],
+) -> Vec<usize> {
+    if parents.is_empty() || custom.is_empty() {
+        return Vec::new();
+    }
+    let mut count = 0;
+    let mut positions = Vec::new();
+    let mut entries = custom
+        .iter()
+        .filter(|(name, _)| !name.starts_with("__"))
+        .peekable();
+    for item in get(body).unwrap_or_default() {
+        match item {
+            RoutineTrait::Parent { .. } => count += 1,
+            RoutineTrait::Is { name, argument } => {
+                if argument.is_none() && parents.get(count) == Some(name) {
+                    count += 1;
+                } else if entries.next_if(|(key, _)| key == name).is_some() {
+                    positions.push(count);
+                }
+            }
+            _ => {}
+        }
+    }
+    positions
+}
+
 /// The record is compiler-inert: only the RakuAST conversion reads it.
 // Cost: O(n), n = statements in the body (moving the existing statements).
 pub fn attach(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
