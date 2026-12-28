@@ -707,6 +707,8 @@ pub(crate) mod vm_meta_ops;
 pub(crate) mod vm_method_array_slurpy;
 mod vm_method_attr_defaults;
 pub(crate) mod vm_method_body_package;
+pub(crate) mod vm_caller_scopes;
+pub(crate) mod vm_light_body;
 pub(crate) mod vm_method_body_run;
 pub(crate) mod vm_method_call_attrs;
 pub(crate) mod vm_method_call_plan;
