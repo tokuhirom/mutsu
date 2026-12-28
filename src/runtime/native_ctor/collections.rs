@@ -174,55 +174,48 @@ impl Interpreter {
     }
 
     /// `Junction`.
+    // Cost: O(a + v), a = arguments, v = values listed.
     pub(super) fn ctor_junction(
         &mut self,
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        Self::construct_junction(&Value::package(crate::sym!("Junction")), &args)
+    }
+
+    /// Both candidates bind the junction itself. Only a failed dispatch
+    /// autothreads the invocant, retaining Junction's candidate list.
+    // Cost: O(a + v), a = arguments, v = values listed.
+    pub(crate) fn construct_junction(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
             // Junction.new has exactly two candidates:
             //   new(Str:D $type, \values)       — type string + one positional
             //   new(\values, Str:D :$type!)      — one positional + named :type
             // Anything else (no type, extra positionals, no args) resolves
             // to no candidate and must throw X::Multi::NoMatch rather than
             // defaulting to `any()` (roast .../multi-no-match.t).
-            let mut type_str: Option<String> = None;
+            let mut type_str = None;
             let mut positional: Vec<&Value> = Vec::new();
-            for arg in &args {
+            for arg in args {
                 if let ValueView::Pair(key, value) = arg.view() {
                     if key == "type" {
-                        type_str = Some(value.to_string_value());
+                        type_str = Some(value);
                     }
                 } else {
                     positional.push(arg);
                 }
             }
-            let type_name = if let Some(t) = type_str {
-                // Named :type — need exactly one positional (the values).
-                if positional.len() != 1 {
-                    return Err(
-                        super::methods_signature_errors::builtin_method_no_match(
-                            &Value::package(crate::sym!("Junction")),
-                            "new",
-                            &args,
-                        ),
-                    );
-                }
-                t
-            } else if positional.len() == 2
-                && matches!(positional[0].view(), ValueView::Str(_))
-            {
-                // Positional type string + values.
-                let name = positional[0].to_string_value();
-                positional.remove(0);
-                name
-            } else {
-                return Err(super::methods_signature_errors::builtin_method_no_match(
-                    &Value::package(crate::sym!("Junction")),
-                    "new",
-                    &args,
-                ));
+            let bound = match positional.as_slice() {
+                [kind, values] => kind.as_str().map(|name| (name, *values)),
+                [values] => type_str.and_then(Value::as_str).map(|name| (name, *values)),
+                _ => None,
             };
-            let kind = match type_name.as_str() {
+            let Some((type_name, values_arg)) = bound else {
+                if let ValueView::Junction { values, .. } = target.view() && values.is_empty() {
+                    return Ok(target.clone());
+                }
+                return Err(super::methods_signature_errors::builtin_method_no_match(target, "new", args));
+            };
+            let kind = match type_name {
                 "all" => JunctionKind::All,
                 "one" => JunctionKind::One,
                 "none" => JunctionKind::None,
@@ -233,7 +226,6 @@ impl Interpreter {
                     ));
                 }
             };
-            let values_arg = positional.first().copied();
             // Rakudo binds `\values` and stores `values.list` as the
             // eigenstates, so EVERY iterable flattens -- a `Range`
             // (`Junction.new("one", 1..6)` is a six-eigenstate junction),
@@ -245,10 +237,7 @@ impl Interpreter {
             // of False. `value_to_list_for_receiver` is precisely
             // `.list` on the argument itself (it ignores the argument's
             // own itemization, which `\values` does too).
-            let elems: Vec<Value> = match values_arg {
-                Some(v) => crate::runtime::utils::value_to_list_for_receiver(v),
-                None => vec![],
-            };
+            let elems = crate::runtime::utils::value_to_list_for_receiver(values_arg);
             Ok(Value::junction(kind, elems))
     }
 }

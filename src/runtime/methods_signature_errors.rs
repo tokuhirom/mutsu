@@ -479,6 +479,14 @@ pub(crate) fn make_builtin_method_no_match_error(
     method_name: &str,
     profile: &str,
 ) -> RuntimeError {
+    // A failed Junction.new dispatch threads the original candidates over
+    // the values. Its first failure names the eigenstate as the invocant.
+    let view = target.view();
+    let (target, owner) = match &view {
+        ValueView::Junction { values, .. } if method_name == "new" =>
+            (values.first().unwrap_or(target), Some("Junction".to_string())),
+        _ => (target, enum_base_type(target)),
+    };
     // `Nil` is undefined: rakudo reports `Str(Nil:U: Int:D)`.
     let concrete = !matches!(
         target.view(),
@@ -487,7 +495,7 @@ pub(crate) fn make_builtin_method_no_match_error(
             | crate::value::ValueView::Nil
     );
     // The table knows no enumeration of the program.
-    let signatures: Vec<String> = enum_base_type(target)
+    let signatures: Vec<String> = owner
         .and_then(|base| super::builtin_method_sigs::candidate_signatures(&base, method_name))
         .map(|sigs| sigs.iter().map(|sig| (*sig).to_string()).collect())
         .unwrap_or_default();
