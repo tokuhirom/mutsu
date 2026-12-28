@@ -53,7 +53,10 @@ fn start_helper(program_start: Instant) {
             // could interrupt `mremap` between the unmap and the move.
             block_signals();
             std::thread::sleep(START_DELAY.saturating_sub(program_start.elapsed()));
-            if system_allows()
+            // Asked first: the other questions allocate, and a refused
+            // allocation ends the program.
+            if !address_space_is_limited()
+                && system_allows()
                 && let Some((start, len)) = text_range()
             {
                 move_to_huge_pages(start, len);
@@ -71,6 +74,19 @@ fn system_allows() -> bool {
         && overcommit.is_some_and(|v| v.trim() != "2")
         && !merges_memory()
         && enough_memory()
+}
+
+/// Whether the process may map only so much memory (`ulimit -v`). The copy
+/// needs more than `TEXT_BYTES` of it, which is the program's to use.
+// Cost: O(1); allocates nothing.
+fn address_space_is_limited() -> bool {
+    let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+    // SAFETY: `getrlimit` fills `limit` when it answers 0, and it is read only
+    // then.
+    unsafe {
+        libc::getrlimit(libc::RLIMIT_AS, limit.as_mut_ptr()) != 0
+            || limit.assume_init().rlim_cur != libc::RLIM_INFINITY
+    }
 }
 
 fn read(path: &Path) -> Option<String> {

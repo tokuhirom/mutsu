@@ -53,6 +53,25 @@ impl Interpreter {
         self.auto_fetch_proxy(&value)
     }
 
+    /// `value`, returned by a routine of return type `spec`, out of the
+    /// container of the variable it was read from when the type is a native
+    /// one: the check then unboxes what it holds (`sub f($p --> int) { $p }`).
+    /// An `is rw` / `is raw` routine keeps the container.
+    // Cost: O(1).
+    pub(crate) fn native_return_operand(
+        value: Value,
+        spec: Option<&str>,
+        returns_container: bool,
+    ) -> Value {
+        if returns_container
+            || !value.is_container_ref()
+            || !spec.is_some_and(crate::runtime::box_native::is_native_return_type)
+        {
+            return value;
+        }
+        value.deref_container()
+    }
+
     pub(crate) fn maybe_fetch_rw_proxy(
         &mut self,
         result: Value,
