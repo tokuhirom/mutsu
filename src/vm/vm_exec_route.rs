@@ -293,8 +293,8 @@ impl Interpreter {
             | OpCode::IndexInvocantRef { .. }
             | OpCode::IndexTailElem { .. }
             | OpCode::IndexUpvalue { .. }
-            | OpCode::IsShapedArray
             | OpCode::IndexVarRef { .. }
+            | OpCode::IsShapedArray
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
             | OpCode::Last(..)
