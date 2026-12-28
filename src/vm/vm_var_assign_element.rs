@@ -486,7 +486,9 @@ impl Interpreter {
                         Err(e) => return Some(Err(e)),
                     }
                 }
-                return Some(Err(RuntimeError::assignment_ro_value(held)));
+                return Some(Err(
+                    RuntimeError::assignment_ro_value(held.clone()).refusing(held)
+                ));
             };
             let assigned = match self.coerce_container_cell_store(&cell, assigned) {
                 Ok(assigned) => assigned,
@@ -583,9 +585,12 @@ impl Interpreter {
             ValueView::Hash(_) if slot.hash_is_itemized() => {
                 Ok(Some(Err(RuntimeError::readonly_variable())))
             }
-            _ => Ok(Some(Err(RuntimeError::assignment_ro_value(
-                slot.deref_container(),
-            )))),
+            _ => {
+                let held = slot.deref_container();
+                Ok(Some(Err(
+                    RuntimeError::assignment_ro_value(held.clone()).refusing(held)
+                )))
+            }
         }
     }
 

@@ -23,7 +23,9 @@ impl Interpreter {
             // yields that parent's subtree directly (`[X, [Any, [Mu]]]`); multiple
             // direct parents yield a List of subtrees
             // (`([P1, ...], [P2, ...])`). `:all` does not change the tree.
-            let parents = if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
+            let parents = if let Some(header) = self.types.open_header(&class_name) {
+                header.parents.clone()
+            } else if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
                 vec![class_name.clone()]
             } else {
                 self.types.tree_effective_parents(&class_name)
@@ -34,7 +36,15 @@ impl Interpreter {
                 _ => Value::array(subtrees),
             });
         }
-        let mro = self.classhow_mro_names_without_does_roles(&args[0]);
+        let header = self.types.open_header(&class_name);
+        if local && let Some(header) = header {
+            return Ok(Value::array(header.parents.iter()
+                .map(|p| Value::package(Symbol::intern(p))).collect()));
+        }
+        let mro = match header {
+            Some(header) => self.types.header_mro(header)?,
+            None => self.classhow_mro_names_without_does_roles(&args[0]),
+        };
         let parents: Vec<Value> = if local {
             // `:local` returns the immediately-declared parent class(es), with
             // composed roles excluded. A user class carries its explicit parents
@@ -205,6 +215,20 @@ impl Interpreter {
         let non_transitive = args[1..]
             .iter()
             .any(|a| matches!(a.view(), ValueView::Pair(k, v) if k == "transitive" && !v.truthy()));
+        if !is_instance && let Some(header) = self.types.open_header(&class_name) {
+            let mut seen = HashSet::new();
+            let mut inherited = Vec::new();
+            if !local {
+                for parent in self.types.header_mro(header)?.into_iter().skip(1) {
+                    for role in self.collect_roles_for_class(&parent, true, non_transitive, false) {
+                        if seen.insert(role.clone()) {
+                            inherited.push(Value::package(Symbol::intern(&role)));
+                        }
+                    }
+                }
+            }
+            return Ok(Value::array(inherited));
+        }
         let typed = super::methods_introspect::embedded_container_type_name(&args[0]);
         let typed = typed.as_deref().unwrap_or(&class_name);
         let mut roles = match typed_container_roles(typed, local, non_transitive, is_instance) {

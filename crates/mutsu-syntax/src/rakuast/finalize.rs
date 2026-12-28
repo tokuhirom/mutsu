@@ -646,7 +646,22 @@ impl VisitMut for Finalize<'_> {
         // The traits a package was written with (`is T`, `does R`) are the
         // package's own fields; only a routine keeps them in its body. A class
         // keeps the place of each `also is`, where its registration runs it.
-        let is_class = matches!(stmt, Stmt::ClassDecl { .. });
+        let is_class = if let Stmt::ClassDecl {
+            body,
+            marks,
+            parents,
+            custom_traits,
+            ..
+        } = stmt
+        {
+            if marks.custom_after.is_empty() {
+                marks.custom_after =
+                    crate::ast::routine_trait::class_trait_positions(body, parents, custom_traits);
+            }
+            true
+        } else {
+            false
+        };
         if let Stmt::ClassDecl { body, .. }
         | Stmt::RoleDecl { body, .. }
         | Stmt::Package { body, .. } = stmt
