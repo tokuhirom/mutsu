@@ -234,28 +234,7 @@ impl Interpreter {
             return body(self);
         }
         self.sync_source_line(code, ip);
-        self.reuse_asked_key(code, ip);
         self.at_operand_site(code, ip, body)
-    }
-
-    /// The value of a closure's last statement `%h{$key} = v` is the element,
-    /// read again with the key the store has asked for its `.Str`
-    /// (`hold_stash_key`): that read warns no more.
-    // Cost: O(1), plus the MRO walk for a class's own `Str`.
-    #[cold]
-    fn reuse_asked_key(&mut self, code: &CompiledCode, ip: usize) {
-        let reads_again = matches!(
-            code.ops[ip],
-            OpCode::IndexTailElem { .. } | OpCode::IndexInvocantRef { vivify: false, .. }
-        ) && matches!(
-            ip.checked_sub(1).map(|before| &code.ops[before]),
-            Some(OpCode::GetLocal(slot)) if code.locals.get(*slot as usize).is_some_and(|name| {
-                name.starts_with(crate::opcode::STASH_KEY_SLOT)
-            })
-        );
-        if reads_again {
-            self.undefined_key_on_top_as_text();
-        }
     }
 
     /// Run `body` with the op at `ip` noted as the site a warning names.

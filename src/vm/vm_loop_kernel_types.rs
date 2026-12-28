@@ -691,6 +691,7 @@ fn scan_region(
                     index_first: true,
                     concat_append: false,
                     element_share: false,
+                    held_key: None,
                 } if (*is_positional && array_slot(*slot))
                     || (!*is_positional && hash_slot(*slot)) =>
                 {

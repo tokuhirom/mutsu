@@ -63,26 +63,6 @@ impl Interpreter {
         Ok(Value::str(word))
     }
 
-    /// The undefined key on top of the stack as the empty string it names in the
-    /// plain hash below it, with no warning; a class with its own `Str` is left.
-    // Cost: O(d), d = the MRO of the key's class.
-    pub(crate) fn undefined_key_on_top_as_text(&mut self) {
-        let [.., target, key] = self.stack.as_slice() else {
-            return;
-        };
-        let key = key.deref_container();
-        let ValueView::Package(name) = key.view() else {
-            return;
-        };
-        if holds_str_keys(target)
-            && !self.has_user_method(name.as_str(), "Str")
-            && !self.has_user_method(name.as_str(), "Stringy")
-            && let Some(top) = self.stack.last_mut()
-        {
-            *top = Value::str_from("");
-        }
-    }
-
     /// [`Self::hash_key_through_str`] for the key on top of the stack, with
     /// the hash below it.
     // Cost: as `hash_key_through_str`.

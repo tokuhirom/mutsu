@@ -634,6 +634,26 @@ impl Interpreter {
         target_slot: Option<u32>,
         element_share: bool,
     ) -> Result<(), RuntimeError> {
+        self.store_with_held_key(
+            code,
+            name_idx,
+            is_positional,
+            target_slot,
+            element_share,
+            None,
+        )
+    }
+
+    // Cost: as exec_index_assign_expr_named_op, plus O(1) to retain the converted key.
+    pub(super) fn store_with_held_key(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        is_positional: bool,
+        target_slot: Option<u32>,
+        element_share: bool,
+        held_key: Option<u32>,
+    ) -> Result<(), RuntimeError> {
         // A store past the reified prefix of a lazy-tailed array reifies up to
         // it first, so it lands on the element the tail would have produced
         // (ADR-19760).
@@ -677,6 +697,7 @@ impl Interpreter {
                 is_positional,
                 target_slot,
                 element_share,
+                held_key,
             )
         });
         if process_env && result.is_ok() {
@@ -717,6 +738,7 @@ impl Interpreter {
         is_positional: bool,
         target_slot: Option<u32>,
         element_share: bool,
+        held_key: Option<u32>,
     ) -> Result<(), RuntimeError> {
         // The subscript is a value: a `Proxy` key (`%h{$p} = v`) addresses
         // the element its FETCH answers, as the read side already does.
@@ -762,6 +784,11 @@ impl Interpreter {
         {
             let key = self.stack.pop().unwrap_or(Value::NIL);
             let key = self.key_to_store(&hash, key)?;
+            if let Some(slot) = held_key
+                && matches!(key.view(), ValueView::Str(_))
+            {
+                self.locals[slot as usize] = key.clone();
+            }
             self.stack.push(key);
         }
         // `self[...] = ...` in a role method names the implicit invocant, not
@@ -1038,6 +1065,7 @@ impl Interpreter {
             is_positional,
             target_slot,
             element_share,
+            held_key,
         );
         if let Some(cell) = unit_cell {
             // The owning frame's slot may have been resynced with the seeded
@@ -1200,6 +1228,7 @@ impl Interpreter {
             is_positional,
             slot,
             false,
+            None,
         )
     }
 
@@ -1210,6 +1239,7 @@ impl Interpreter {
         is_positional: bool,
         target_slot: Option<u32>,
         element_share: bool,
+        held_key: Option<u32>,
     ) -> Result<(), RuntimeError> {
         // ADR-0040 slice 1: itemize the rvalue BEFORE any of the fast/slow
         // dispatch paths below run, so every element-assign destination (the
@@ -1545,6 +1575,7 @@ impl Interpreter {
             is_positional,
             target_slot,
             element_share,
+            held_key,
         );
         if result.is_ok()
             && let Some(instance) = saved_hash_subclass_instance
