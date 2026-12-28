@@ -1313,8 +1313,9 @@ impl Interpreter {
                         // it does NOT auto-flatten to fill several scalar params
                         // (`sub f($x,$y,$z){}; f(@a)` is a too-few-arguments error —
                         // only `f(|@a)` flattens). So an Array is left intact here;
-                        // explicit slips arrive as `Slip` and still flatten.
-                        ValueView::Slip(items) => {
+                        // an itemized Slip also supplies just one argument
+                        // (the receiver of Slip.tree, for example).
+                        ValueView::Slip(items) if !unwrapped.slip_is_itemized() => {
                             let mut expanded = items.to_vec();
                             expanded.extend(named_args);
                             expanded

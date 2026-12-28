@@ -103,6 +103,7 @@ pub(super) fn reads_type_objects(method: Symbol) -> bool {
             | "roll"
             | "rotate"
             | "combinations"
+            | "from-posix"
             | "batch"
             | "flat"
             | "join"
@@ -288,6 +289,12 @@ impl Interpreter {
         }
         let target = target.deref_container();
         let mut target = target.descalarize();
+        if form == Form::Method && method.as_str() == "from-posix"
+            && let ValueView::Package(class) = target.view()
+            && self.class_method_owner(class, "from-posix") == crate::sym!("Instant")
+        {
+            return self.undefined_posix_seconds(args);
+        }
         // The methods of `Any:U` and `Cool:U` that go to a list or a text made
         // of the type.
         let made;
@@ -295,12 +302,20 @@ impl Interpreter {
             && target.is_package_value()
             && builtin_type_declares(target, method.as_str())
         {
-            if crate::sym_in!(method, "head" | "tail" | "skip" | "pick" | "roll" | "sort") {
+            if crate::sym_in!(method, "head" | "tail" | "skip" | "pick" | "roll" | "sort" | "combinations") {
                 made = Value::array(vec![target.clone()]);
                 target = &made;
                 if crate::sym_in!(method, "sort") {
                     return Err(builtin_method_no_match(target, method.as_str(), args));
                 }
+            } else if crate::sym_in!(method, "fmt")
+                && let Some(arg) = args.iter().find(|arg| !arg.is_string_pair_value())
+                && let Some(name) = type_object_name(arg)
+                && name != crate::sym!("Nil")
+                && !self.type_matches_value("Cool", &arg.deref_container())
+                && !is_punned_role(name)
+            {
+                return Err(builtin_method_no_match(target, "fmt", args));
             } else if crate::sym_in!(method, "split")
                 && self.type_matches_value("Cool", target)
                 && !self.type_matches_value("Str", target)
