@@ -127,7 +127,8 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         // The traits of a type run between the BEGINs around it.
         for traited in std::mem::take(&mut lifted.traited_types).into_iter().rev() {
             if let Some(shell) = shells.iter().position(|shell| {
-                shell.packages.is_empty() && type_decl_id(&shell.decl) == Some(traited.decl_id)
+                (shell.packages.is_empty() || traited.decl_id != 0)
+                    && type_decl_id(&shell.decl) == Some(traited.decl_id)
             }) {
                 let shell = shells.remove(shell);
                 if !traited.declared_early {

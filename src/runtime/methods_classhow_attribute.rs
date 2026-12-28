@@ -378,41 +378,15 @@ impl Interpreter {
                     Value::str_from("Method"),
                 );
                 let sub_data = crate::value::SubData {
-                    fixtures: None,
-                    package: crate::sym!("GLOBAL"),
-                    name: crate::sym!("<attribute-build>"),
-                    params: crate::value::empty_params(),
-                    param_defs: crate::value::empty_param_defs(),
                     body: std::sync::Arc::new(body),
-                    is_rw: false,
-                    is_raw: false,
                     env: build_env,
-                    assumed_positional: Vec::new(),
-                    assumed_named: ValueMap::default(),
-                    id: crate::value::next_instance_id(),
-                    is_direct_code: false,
-                    is_rebuilt: false,
-                    loop_label: None,
-                    empty_sig: false,
-                    is_bare_block: false,
                     compiled_code,
                     compiled_fns,
                     is_decl_expr_thunk,
-                    compiled_routine: None,
-                    source_line: None,
                     // The thunk is lexical to the unit that declared the attribute, wherever
                     // `.build` is later called from (a Red `Dirtable` method calls it).
                     source_file: self.current_source_file_sym(),
-                    owned_captures: Vec::new(),
-                    authoritative_captures: Vec::new(),
-                    own_cell_captures: Vec::new(),
-                    upvalues: Vec::new(),
-                    captured_fatal_mode: false,
-                    param_name_syms_cache: std::sync::OnceLock::new(),
-                    _state_scope_guard: None,
-                    captured_readonly: None,
-                    routine_cell: Default::default(),
-                    routine_ctx: Default::default(),
+                    ..crate::value::SubData::empty(crate::sym!("GLOBAL"), crate::sym!("<attribute-build>"))
                 };
                 meta.insert(
                     "build".to_string(),

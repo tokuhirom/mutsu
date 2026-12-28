@@ -1,0 +1,63 @@
+//! The lanes both method-call opcodes try for `Mu` methods and metamethods.
+
+use super::vm_call_method_ops::MethodName;
+use super::*;
+
+impl Interpreter {
+    /// The call's result when one of the `Mu` or `.^` lanes takes it; the
+    /// receiver and the arguments are then off the stack.
+    // Cost: O(1) to refuse, else that of the lane.
+    pub(super) fn try_mu_method_lanes(
+        &mut self,
+        code: &CompiledCode,
+        name: MethodName<'_>,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        quoted: bool,
+        arg_sources_idx: Option<u32>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        // A reading metamethod of a plain `Attribute` (`vm_attribute_meta_lane`).
+        if let Some(result) = self.try_attribute_meta_lane(
+            code,
+            name.raw,
+            name.sym,
+            arity,
+            modifier_idx.is_none() && !quoted,
+            arg_sources_idx,
+        ) {
+            return Some(result);
+        }
+        // `Mu.clone` on a user-class instance (`vm_clone_lane`).
+        if let Some(result) = self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted) {
+            return Some(result);
+        }
+        // `Mu.take` on a user-class instance (`vm_take_method_lane`).
+        if let Some(result) =
+            self.try_take_method_lane(name.raw, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            return Some(result);
+        }
+        // `.^name` on an ordinary user class (#17552).
+        if let Some(result) =
+            self.try_caret_name_lane(code, name.raw, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            return Some(result);
+        }
+        // `.^can(NAME)` on an ordinary user class (#17552).
+        if let Some(result) = self.try_caret_can_lane(code, name.raw, arity, modifier_idx, quoted) {
+            return Some(result);
+        }
+        // `.^m` on a class with a user metaclass that declares `m`.
+        if let Some(result) = self.try_custom_how_caret_lane(
+            code,
+            name.raw,
+            arity,
+            modifier_idx,
+            quoted,
+            arg_sources_idx,
+        ) {
+            return Some(result);
+        }
+        None
+    }
+}
