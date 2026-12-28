@@ -63,6 +63,21 @@ pub(super) fn try_keyword_dispatch(
     is_our: bool,
     apply_modifier: bool,
 ) -> Result<Option<(&str, Stmt)>, PError> {
+    let parsed = keyword_declaration(rest, is_state, is_our, apply_modifier)?;
+    // An `our` routine is reachable as `Package::name` from here on.
+    if is_our && let Some((_, stmt)) = &parsed {
+        crate::parser::stmt::simple::note_our_routine(stmt);
+    }
+    Ok(parsed)
+}
+
+/// The declaration [`try_keyword_dispatch`] reads.
+fn keyword_declaration(
+    rest: &str,
+    is_state: bool,
+    is_our: bool,
+    apply_modifier: bool,
+) -> Result<Option<(&str, Stmt)>, PError> {
     // Typed routine declarations, e.g. `my Bool sub f(...) { ... }`.
     if let Some((after_type, routine_type)) = parse_type_constraint_expr(rest)
         && routine_type
