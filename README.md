@@ -410,6 +410,13 @@ The WebAssembly build, the C ABI and the language server are in `crates/mutsu-wa
 
 See [AGENTS.md](AGENTS.md) for development conventions, architecture details, and working agreements. See [PLAN.md](PLAN.md) for the project roadmap.
 
+## Acknowledgments
+
+Thank you to everyone who has sent a pull request or reported an issue:
+
+- Pull requests: [ab5tract](https://github.com/ab5tract), [grondilu](https://github.com/grondilu), [kfly8](https://github.com/kfly8), [moznion](https://github.com/moznion)
+- Issue reports: [antononcube](https://github.com/antononcube), [finanalyst](https://github.com/finanalyst), [grondilu](https://github.com/grondilu), [kfly8](https://github.com/kfly8), [moznion](https://github.com/moznion), [Offizin](https://github.com/Offizin), [ugexe](https://github.com/ugexe)
+
 ## License
 
 mutsu is licensed under the **Artistic License 2.0** — see [LICENSE](LICENSE).
