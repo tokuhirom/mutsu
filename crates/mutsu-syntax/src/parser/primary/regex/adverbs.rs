@@ -20,6 +20,9 @@ pub(super) fn validate_regex_pattern_or_perror(
     text: &str,
     home: RegexHome<'_>,
 ) -> Result<(), PError> {
+    if let Some(error) = super::perl5_vars::error_in(text, home) {
+        return Err(error);
+    }
     refuse_quoted_terms(written, text)?;
     crate::parse_hooks::validate_regex(pattern)
         .map_err(|error| regex_error(error, written, text, home))?;

@@ -2373,7 +2373,8 @@ impl Interpreter {
                                 &elem_type,
                                 val,
                             )?;
-                        attrs.insert(storage_key, tagged);
+                        // Tagging a seeded container is not a user store.
+                        attrs.rewrite(storage_key, tagged);
                     }
                 }
                 // Apply `has $.x does Role` attribute traits (shared with the

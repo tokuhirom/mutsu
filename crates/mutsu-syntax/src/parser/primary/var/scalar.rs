@@ -15,7 +15,7 @@ use super::ident::{
     parse_ident_with_hyphens, parse_interpolation_qualified_ident_with_hyphens_or_empty,
     parse_qualified_ident_prefix_with_hyphens, parse_qualified_ident_with_hyphens,
 };
-use super::perl5::{detect_perl5_scalar_var, perl5_scalar_var_error};
+use super::perl5::perl5_var_error;
 
 static ANON_STATE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -203,8 +203,8 @@ pub fn parse_var_name_from_str(input: &str) -> (&str, String) {
 pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
-    if let Some(err) = detect_perl5_scalar_var(input) {
-        return Err(perl5_scalar_var_error(err, input));
+    if let Some(err) = perl5_var_error('$', input) {
+        return Err(err);
     }
     // Handle $(stmt; expr) — statement block in scalar context
     // Try to parse as a statement list first (for cases like `$(let $a = 23; $a)`)
@@ -411,7 +411,9 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
         ));
     }
     // Named parameter variable inside blocks: $:name
-    if let Some(after_colon) = input.strip_prefix(':') {
+    if let Some(after_colon) = input.strip_prefix(':')
+        && after_colon.starts_with(is_raku_identifier_start)
+    {
         let (rest, name) = parse_ident_with_hyphens(after_colon)?;
         return Ok((rest, Expr::Var(format!(":{}", name))));
     }
@@ -424,13 +426,11 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
             // `$*` is a dynamic variable only with a name after it; otherwise it
             // is the anonymous `$` followed by an infix `*` (`$*.c` is
             // `$ * .c`, as rakudo parses it, #20464).
-            || (first_char == '*'
+            || (matches!(first_char, '*' | '^' | '~')
                 && input[1..].starts_with(|c: char| is_raku_identifier_start(c)))
             || first_char == '?'
             || first_char == '!'
-            || first_char == '^'
             || first_char == '.'
-            || first_char == '~'
     };
     if !next_is_ident_or_twigil {
         return Ok((input, Expr::Var(mint_anon_state_name())));

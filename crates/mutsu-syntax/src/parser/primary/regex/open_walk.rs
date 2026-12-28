@@ -3,6 +3,8 @@
 //! walk knows the shapes a regex is written in; one it does not know (a
 //! variable in parentheses, `**` before a block) it leaves to the caller.
 
+use crate::parser::helpers::is_raku_identifier_start;
+
 /// A complaint after which the parse goes on.
 #[derive(Clone, Copy)]
 pub(super) enum Sorrow {
@@ -294,6 +296,12 @@ impl Walk<'_> {
                     } else {
                         end
                     }
+                }
+                // `@{[1]}`: no variable, and no contextualizer either.
+                Some('{')
+                    if c == '@' && !self.at(next + 1).is_some_and(is_raku_identifier_start) =>
+                {
+                    return Ok(None);
                 }
                 Some('(' | '{' | '[') => return Err(Stop::Unknown),
                 Some(_) => {

@@ -4,7 +4,7 @@ use Test;
 # when that use only reads it, and `clone` shares a container that exists
 # (#24051).
 
-plan 13;
+plan 21;
 
 sub shared($x) {
     my $y = $x.clone;
@@ -53,3 +53,29 @@ class H { has %.a }
 
 class BuiltHash { has %.a; submethod BUILD(:%!a) { } }
 ok shared-hash(BuiltHash.new), 'a hash parameter that was given nothing';
+
+class PrivateArray {
+    has @.a;
+    method count { @!a.elems }
+    method maybe($read) { @!a.elems if $read }
+}
+class PrivateHash {
+    has %.a;
+    method count { %!a.elems }
+}
+{ my $x = PrivateArray.new; $x.count; ok shared($x), 'a private array read' }
+{ my $x = PrivateHash.new; $x.count; ok shared-hash($x), 'a private hash read' }
+{ my $x = PrivateArray.new; $x.maybe(False); nok shared($x), 'an untaken branch' }
+{ my $x = PrivateArray.new; $x.maybe(True); ok shared($x), 'a taken branch' }
+ok shared(PrivateArray.new.clone), 'the clone itself has initialized slots';
+class NativeArray {
+    has int @.a;
+    method count { @!a.elems }
+}
+nok shared(NativeArray.new), 'native element metadata leaves the slot untouched';
+{ my $x = NativeArray.new; $x.count; ok shared($x), 'a private native array read' }
+ok (1..100).map({
+    my $x = PrivateArray.new;
+    $x.count;
+    shared($x)
+}).all, 'repeated calls still record a private read';
