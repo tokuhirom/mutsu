@@ -31,8 +31,7 @@ fn places_to_leave_open(data: &SubData) -> usize {
 /// with a sub-signature is as many places as that has.
 // Cost: O(p), p = parameters, those of the sub-signature included.
 fn single_value_places(params: &[ParamDef]) -> usize {
-    let mut places: usize = 0;
-    for param in params.iter().filter(|param| !param.named) {
+    for (places, param) in params.iter().filter(|param| !param.named).enumerate() {
         if param.is_capture_subsignature() {
             let inner = param.sub_signature.as_deref().map_or(0, single_value_places);
             return places.saturating_add(inner);
@@ -40,7 +39,6 @@ fn single_value_places(params: &[ParamDef]) -> usize {
         if param.is_variadic() {
             return places;
         }
-        places += 1;
     }
     usize::MAX
 }
