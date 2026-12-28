@@ -219,6 +219,20 @@ pub(crate) fn note_stage(list: &crate::value::LazyList, method: &str, args: &[Va
     }
 }
 
+/// Record on the new stage `list`, a `.grep` with the adverbs `form`, what
+/// [`note_stage`] records of the others. `whole` says that either only the
+/// matcher or only the callback of its source has an effect: a reader of every
+/// element cannot tell one loop from taking turns.
+// Cost: O(a + p), a = adverbs, p = the stages below.
+pub(crate) fn note_numbered_grep(list: &crate::value::LazyList, form: &[Value], whole: bool) {
+    note_source(list);
+    if whole && let Some(spec) = &list.lazy_pipe {
+        spec.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .whole_call = Some((crate::sym!("grep"), form.to_vec()));
+    }
+}
+
 /// Record on the new stage `list` that it reads a `.map` / `.grep`, if it does.
 // Cost: O(p), p = the stages below.
 pub(super) fn note_source(list: &crate::value::LazyList) {
@@ -267,10 +281,9 @@ pub(super) fn flattens_plainly(value: &Value) -> bool {
     }
 }
 
-/// The `.map` / `.grep` Seq nothing has read that `list`, a stage nothing has
-/// read either, pulls: directly or through the pipe `map_grep_stream` builds.
+/// What `list`, a stage nothing has read yet, pulls.
 // Cost: O(1).
-fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
+fn untouched_source(list: &crate::value::LazyList) -> Option<Value> {
     let pulled = list
         .cache
         .lock()
@@ -280,16 +293,18 @@ fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
     if pulled {
         return None;
     }
-    let source = {
-        let spec = list.lazy_pipe.as_ref()?;
-        let spec = spec
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if spec.source_idx != 0 || spec.done {
-            return None;
-        }
-        spec.source.clone()
-    };
+    let spec = list.lazy_pipe.as_ref()?;
+    let spec = spec
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (spec.source_idx == 0 && !spec.done).then(|| spec.source.clone())
+}
+
+/// The `.map` / `.grep` Seq nothing has read that `list`, a stage nothing has
+/// read either, pulls: directly or through the pipe `map_grep_stream` builds.
+// Cost: O(1).
+fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
+    let source = untouched_source(list)?;
     if source.is_seq_value() {
         let ValueView::Seq(body) = source.view() else {
             return None;
@@ -311,6 +326,9 @@ fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
     if streams { unread_source(&pipe) } else { None }
 }
 
+/// A question about one callback of a `.map` / `.grep`.
+type CallbackTest<'a> = dyn Fn(&Value) -> bool + 'a;
+
 impl Interpreter {
     /// Every element of the unread stage `list`, by the built-in call it
     /// stands for ([`note_stage`]): the callback runs in one bulk loop,
@@ -328,6 +346,9 @@ impl Interpreter {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             spec.whole_call.clone()?
         };
+        if method == crate::sym!("grep") {
+            return self.whole_numbered_grep(list, args);
+        }
         let source = unread_source(list)?;
         if method == crate::sym!("flat") {
             // The stage flattens what may run code; the source has run in
@@ -352,10 +373,60 @@ impl Interpreter {
         )
     }
 
+    /// Every element of the unread stage `list`, a `.grep` with the adverbs
+    /// `form` ([`note_numbered_grep`]), matched in one loop.
+    // Cost: O(n) matcher calls, n = elements of the source.
+    fn whole_numbered_grep(
+        &mut self,
+        list: &crate::value::LazyList,
+        form: Vec<Value>,
+    ) -> Option<Result<Vec<Value>, RuntimeError>> {
+        let source = match untouched_source(list)? {
+            listed if matches!(listed.view(), ValueView::Array(..)) || listed.is_range() => listed,
+            _ => {
+                let unread = unread_source(list)?;
+                match unread.view() {
+                    ValueView::Seq(body) => body.listed_array(),
+                    _ => None,
+                }
+                .unwrap_or(unread)
+            }
+        };
+        let mut args = vec![
+            list.lazy_pipe
+                .as_ref()?
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .func
+                .clone(),
+        ];
+        args.extend(form);
+        Some(
+            self.grep_now(source, &args)
+                .and_then(|result| match result.view() {
+                    ValueView::Seq(body) => self.reify_seq_body(&body),
+                    _ => Ok(result.as_list_items().unwrap_or_default().to_vec()),
+                }),
+        )
+    }
+
     /// Whether nothing can tell when the callbacks of this unread `.map` /
     /// `.grep` run (see the module comment).
     // Cost: O(b + n), b = bytecode of the callbacks, n = the implied names.
     pub(super) fn map_grep_is_silent(&self, body: &SeqBody) -> bool {
+        self.callbacks_are_silent(&|silent| body.map_grep_callbacks_all(silent))
+    }
+
+    /// [`Self::map_grep_is_silent`] for the matcher of a `.grep`.
+    // Cost: O(b + n), b = bytecode of `matcher`, n = the implied names.
+    pub(crate) fn matcher_is_silent(&self, matcher: &Value) -> bool {
+        self.callbacks_are_silent(&|silent| silent(matcher))
+    }
+
+    /// Whether `all` finds nothing to see in any of the callbacks it asks
+    /// about.
+    // Cost: O(b + n), b = bytecode of the callbacks, n = the implied names.
+    fn callbacks_are_silent(&self, all: &dyn Fn(&CallbackTest) -> bool) -> bool {
         if !self.dispatch.user_declared_infix_ops.is_empty() {
             return false;
         }
@@ -368,7 +439,7 @@ impl Interpreter {
         {
             return false;
         }
-        body.map_grep_callbacks_all(&|callback| match callback.view() {
+        all(&|callback| match callback.view() {
             ValueView::Sub(data) => data.compiled_code.as_ref().is_some_and(|code| {
                 code.closure_compiled_codes.is_empty()
                     && data.param_defs.iter().all(|param| {

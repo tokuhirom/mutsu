@@ -19,7 +19,7 @@
 //! back what it pulled when it is done.
 
 use super::{SeqBody, SeqSource};
-use crate::value::{RuntimeError, Value};
+use crate::value::{MapGrepMode, RuntimeError, Value, ValueView};
 
 /// [`SeqBody::map_grep_callbacks_all`] from `source` up its chain.
 // Cost: O(c), c = chained stages, plus `test` for each.
@@ -93,6 +93,23 @@ impl SeqBody {
         );
         fresh.mark_cache_requested();
         Some(fresh)
+    }
+
+    /// The array whose element containers this unread `.grep` of the type `Mu`,
+    /// which lets every one of them through, hands out.
+    // Cost: O(1).
+    pub fn listed_array(&self) -> Option<Value> {
+        match &self.lock_state().source {
+            SeqSource::MapGrep {
+                mode: MapGrepMode::GrepArray(array),
+                func: Some(func),
+                pos: 0,
+                ..
+            } if matches!(func.view(), ValueView::Package(name) if name == crate::sym!("Mu")) => {
+                Some(array.clone())
+            }
+            _ => None,
+        }
     }
 
     /// Whether `test` holds for the callback of this unread `.map`/`.grep` and

@@ -13,6 +13,7 @@ pub(crate) struct ClassTraits<'a> {
     pub(crate) custom: &'a DeclTraits,
     /// A parent as written, by its qualified name.
     pub(crate) spellings: &'a [(String, String)],
+    pub(crate) custom_after: &'a [usize],
     pub(crate) parent_args: &'a [(String, Vec<DeclTraitArg>)],
     /// The parents, each offered to a candidate typed for it.
     pub(crate) parents: &'a [String],
@@ -147,12 +148,14 @@ impl Interpreter {
         let place = also.names.iter().position(|parent| {
             parent == name || parent_spelling(traits.spellings, parent) == Some(name)
         });
+        let written = place.map_or(name, |i| also.names[i].as_str());
+        if let Some(parent) = self.resolve_deferred_body_parent(class, written) {
+            self.types.note_body_parent(class, parent);
+            return Ok(());
+        }
         let Some(place) = place else { return Ok(()) };
-        if self
-            .resolve_deferred_body_parent(class, &also.names[place])
-            .is_some()
-            // A package may yet be a class, and is refused as a parent if not.
-            || self.names_uninheritable(&also.names[place])
+        // A package may yet be a class, and is refused as a parent if not.
+        if self.names_uninheritable(&also.names[place])
             || !(self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
                 || self.has_any_trait_mod_is())
         {

@@ -4989,6 +4989,9 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
+    /// Number of parent clauses before each custom trait in a class header.
+    #[serde(default)]
+    pub custom_after: Vec<usize>,
     /// The representation a role's `is repr<...>` names, which its puns have.
     #[serde(default)]
     pub role_repr: Option<String>,

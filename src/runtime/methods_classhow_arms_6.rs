@@ -233,6 +233,10 @@ impl Interpreter {
             return Ok(Value::array(Vec::new()));
         };
         let type_name = self.mop_receiver_owner(target);
+        if let Some(header) = self.types.open_header(&type_name) {
+            return Ok(Value::array(header.queued.iter()
+                .map(|name| Value::package(Symbol::intern(name))).collect()));
+        }
         if !self.types.classes_composing_accessors.contains(&type_name) {
             return Ok(Value::array(Vec::new()));
         }
