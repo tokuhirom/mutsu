@@ -21,29 +21,39 @@ fn variable(key: &str) -> Option<&str> {
     is_name.then_some(name)
 }
 
-/// Put the constants of the keys of the named enum `stmt` behind it.
-// Cost: O(k), k = the enum's keys.
-pub(super) fn declare(stmt: &mut Stmt) {
-    let Stmt::EnumDecl { name, variants, .. } = &*stmt else {
-        return;
+/// Put the constants of each named enum's keys behind it in `body`. Nothing
+/// reads those of a last statement, whose value is the list's.
+// Cost: O(n + k), n = statements of the list, k = keys of its enums.
+pub(super) fn declare(body: &mut Vec<Stmt>) {
+    let mut at = 0;
+    while at + 1 < body.len() {
+        let constants = constants_of(&body[at]);
+        at += 1;
+        let added = constants.len();
+        if added > 0 {
+            body.splice(at..at, constants);
+            at += added;
+        }
+    }
+}
+
+/// The constants of the keys of the named enum `stmt`.
+// Cost: O(k * v), k = the enum's keys, v = those spelled like a variable.
+fn constants_of(stmt: &Stmt) -> Vec<Stmt> {
+    let Stmt::EnumDecl { name, variants, .. } = stmt else {
+        return Vec::new();
     };
-    let stash = name.resolve();
+    let stash = name.as_str();
     if stash.is_empty() {
-        return;
+        return Vec::new();
     }
-    let constants: Vec<Stmt> = variants
+    let is_only = |key: &str| variants.iter().filter(|(other, _)| other == key).count() == 1;
+    variants
         .iter()
-        .filter(|(key, _)| variants.iter().filter(|(other, _)| other == key).count() == 1)
-        .filter_map(|(key, _)| Some(constant(variable(key)?, &stash, key)))
-        .collect();
-    if constants.is_empty() {
-        return;
-    }
-    let declaration = std::mem::replace(stmt, Stmt::SyntheticBlock(Vec::new()));
-    if let Stmt::SyntheticBlock(list) = stmt {
-        list.push(declaration);
-        list.extend(constants);
-    }
+        .filter_map(|(key, _)| Some((variable(key)?, key)))
+        .filter(|(_, key)| is_only(key))
+        .map(|(name, key)| constant(name, stash, key))
+        .collect()
 }
 
 /// `my constant $<name> = <stash>::{<key>}`.

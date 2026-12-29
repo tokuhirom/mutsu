@@ -36,16 +36,11 @@ use crate::symbol::Symbol;
 /// unit's top level).
 // Cost: O(n * d), n = AST nodes, d = variables that a list declares after a
 // nested block.
-pub fn declare_early(stmts: &mut [Stmt]) {
+pub fn declare_early(stmts: &mut Vec<Stmt>) {
     let mut early = Early::default();
-    let last = stmts.len().saturating_sub(1);
-    for (at, stmt) in stmts.iter_mut().enumerate() {
+    super::enum_variables::declare(stmts);
+    for stmt in stmts {
         early.visit_stmt_mut(stmt);
-        // Nothing reads the variables of a last statement, whose value is the
-        // list's.
-        if at != last {
-            super::enum_variables::declare(stmt);
-        }
         add_declared(stmt, &mut early.visible);
     }
 }
@@ -79,12 +74,9 @@ impl VisitMut for Early {
         if let Owner::Routine(params) = &owner {
             self.visible.extend(params.iter().cloned());
         }
-        let last = body.len().saturating_sub(1);
-        for (at, stmt) in body.iter_mut().enumerate() {
+        super::enum_variables::declare(body);
+        for stmt in body.iter_mut() {
             self.visit_stmt_mut(stmt);
-            if at != last {
-                super::enum_variables::declare(stmt);
-            }
             add_declared(stmt, &mut self.visible);
         }
         self.visible.truncate(outside);
