@@ -139,25 +139,30 @@ fn may_answer_container(operand: &Expr) -> bool {
 /// twice reaches the same element.
 // Cost: O(d), d = calls in the chain.
 pub fn answers_element(operand: &Expr) -> bool {
-    let Expr::MethodCall {
+    let mut operand = operand.peel_parens();
+    let mut picked = false;
+    while let Expr::MethodCall {
         target,
         name,
         args,
         modifier: None,
         quoted: false,
         ..
-    } = operand.peel_parens()
-    else {
-        return false;
-    };
-    let picks = name.with_str(|name| {
-        matches!(
-            name,
-            "head" | "tail" | "first" | "item" | "AT-POS" | "AT-KEY"
-        ) || (args.is_empty() && matches!(name, "sort" | "reverse" | "values" | "list"))
-            || matches!(name, "grep" | "skip")
-    });
-    picks && (target.peel_parens().container_var_key().is_some() || answers_element(target))
+    } = operand
+    {
+        let picks = name.with_str(|name| {
+            matches!(
+                name,
+                "head" | "tail" | "first" | "item" | "AT-POS" | "AT-KEY" | "grep" | "skip"
+            ) || args.is_empty() && matches!(name, "sort" | "reverse" | "values" | "list")
+        });
+        if !picks {
+            return false;
+        }
+        picked = true;
+        operand = target.peel_parens();
+    }
+    picked && operand.container_var_key().is_some()
 }
 
 /// The variable `name` when it is spelled through a pseudo-package
