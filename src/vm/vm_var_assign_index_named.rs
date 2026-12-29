@@ -2258,7 +2258,7 @@ impl Interpreter {
                 // `slice_pad_value`. Computed once here, before the `&mut
                 // self.env` borrows below.
                 // `:=` leaves `Nil` in an array, and the default in a hash.
-                let pad = if bind_mode && is_positional {
+                let pad = if bind_mode && !element_share && is_positional {
                     Value::NIL
                 } else {
                     self.slice_pad_value(decl, place, &var_name, var_sym)
@@ -2824,8 +2824,10 @@ impl Interpreter {
                                 if let Some(source_name) = source_install {
                                     pending_source_cells.push((source_name.clone(), cell.clone()));
                                 }
-                            } else {
+                            } else if bind_mode {
                                 h.insert(k, v);
+                            } else {
+                                h.insert(k, v.itemize_for_hash_element());
                             }
                         }
                         // Store original keys for object hashes (embedded in
