@@ -187,6 +187,37 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// Whether the loop's one item is what the read-only `$p` of `for $p { }`
+    /// holds without a Scalar (the parameter `Int $p`): a value with no
+    /// container around it. An Iterable there gives its elements instead.
+    // Cost: O(l) for the by-name slot lookup, l = frame locals.
+    pub(super) fn is_bare_variable_item(
+        &self,
+        code: &CompiledCode,
+        spec: &crate::opcode::ForLoopSpec,
+        source: Option<&str>,
+        items: &[Value],
+    ) -> bool {
+        let ([item], Some(name)) = (items, source.and_then(|s| s.strip_prefix('$'))) else {
+            return false;
+        };
+        if !spec.scalar_list_source
+            || item.is_container_ref()
+            || !self.name_is_readonly_binding(name)
+        {
+            return false;
+        }
+        let held = match self.find_local_slot(code, name) {
+            Some(slot) => self.locals.get(slot).cloned(),
+            None => self.get_env_with_main_alias(name),
+        };
+        held.is_some_and(|held| {
+            !held.is_container_ref()
+                && (held.same_binding(item)
+                    || crate::value::identity::values_identical(&held, item))
+        })
+    }
+
     /// Whether the loop's one item is the enclosing `$_`, and that refuses an
     /// assignment.
     // Cost: O(1).
