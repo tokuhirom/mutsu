@@ -120,10 +120,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
             // elements are left alone here — this coercion is type-blind, and
             // the assignment sites convert them to the element default (Any,
             // or the typed default via coerce_typed_array_elements).
-            let items = if items
-                .iter()
-                .any(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-            {
+            let items = if items.iter().any(Value::is_container_ref) {
                 let mut copy: crate::value::ArrayData =
                     items.iter().map(|v| v.deref_container()).collect();
                 // The unreified tail comes along (ADR-19760).

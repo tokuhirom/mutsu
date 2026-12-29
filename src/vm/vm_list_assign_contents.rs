@@ -135,17 +135,20 @@ pub(super) fn list_assign_plain(
         && new.shape.is_none()
         && !new.iter().any(|v| {
             v.is_nil()
-                || match v.view() {
-                    ValueView::Proxy { .. }
-                    | ValueView::VarRef { .. }
-                    | ValueView::Scalar(..)
-                    | ValueView::ContainerRef(..)
-                    | ValueView::ContainerView(..)
-                    | ValueView::HashEntryRef { .. }
-                    | ValueView::LazyThunk(..)
-                    | ValueView::Slip(..) => true,
-                    ValueView::Array(g, _) => old.is_some_and(|old| crate::gc::Gc::ptr_eq(&g, old)),
-                    _ => false,
-                }
+                || !v.is_scalar_leaf()
+                    && match v.view() {
+                        ValueView::Proxy { .. }
+                        | ValueView::VarRef { .. }
+                        | ValueView::Scalar(..)
+                        | ValueView::ContainerRef(..)
+                        | ValueView::ContainerView(..)
+                        | ValueView::HashEntryRef { .. }
+                        | ValueView::LazyThunk(..)
+                        | ValueView::Slip(..) => true,
+                        ValueView::Array(g, _) => {
+                            old.is_some_and(|old| crate::gc::Gc::ptr_eq(&g, old))
+                        }
+                        _ => false,
+                    }
         })
 }
