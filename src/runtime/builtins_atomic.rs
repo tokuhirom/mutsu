@@ -164,6 +164,9 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         self.check_readonly_for_modify_sym(name, name_sym)?;
         self.refuse_narrow_attribute(name)?;
+        if let Some(stored) = self.atomic_attr_store_value(name, &value) {
+            return stored;
+        }
         if let Some(constraint_value) = self
             .running_baked_scalar_type(name)
             .map(Value::str)
@@ -180,14 +183,20 @@ impl Interpreter {
                 && matches!(constraint, "atomicint" | "int" | "Int");
             if !plain_int_store {
                 if value.is_nil() {
-                    value = Value::package(Symbol::intern(constraint));
+                    value = self.atomic_nil_store_value(name, constraint)?;
                 } else if !self.declared_type_accepts(constraint, &value)? {
                     return Err(self.type_check_assignment_failure(name, constraint, &value));
                 }
-                if !matches!(value.view(), ValueView::Nil | ValueView::Package(_)) {
+                // A coercion type checks the value; the store keeps it as it is.
+                if !matches!(value.view(), ValueView::Nil | ValueView::Package(_))
+                    && self.types.coercion_of(constraint).is_none()
+                {
                     value = self.try_coerce_value_for_constraint(constraint, value)?;
                 }
             }
+        }
+        if value.is_nil() && !name.starts_with(['@', '%', '&']) {
+            value = self.atomic_nil_store_value(name, "Any")?;
         }
         // The target is a `$` scalar container, so an aggregate is itemized
         // on the way in, as a plain `=` store does (`atomic-assign($x, %h);

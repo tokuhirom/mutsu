@@ -324,7 +324,11 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
-        self.written_enum_key_value(code.written_type_word(name_idx)?)
+        let own = code.written_type_word(name_idx)?;
+        if self.is_invocant_word(code.const_sym(name_idx)) {
+            return None;
+        }
+        self.written_enum_key_value(own)
     }
 
     /// The enum key the full name `own` (`E::a`) is that of.

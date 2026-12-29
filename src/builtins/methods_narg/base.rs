@@ -160,8 +160,15 @@ where
         BaseDigits::Fixed(d) => d,
         BaseDigits::Auto => {
             // For Rat without explicit digits, scale to denominator size with minimum of 6
-            let log_den = log_ceiling(&den, radix);
-            std::cmp::max(6, log_den)
+            // and one more digit than its logarithm past that.
+            if den
+                .to_f64()
+                .is_some_and(|den| den < f64::from(radix).powi(6))
+            {
+                6
+            } else {
+                log_ceiling(&den, radix) + 1
+            }
         }
         BaseDigits::Whatever => unreachable!(),
     };
