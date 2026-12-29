@@ -154,8 +154,9 @@ impl Interpreter {
                 if has_regex {
                     self.split_by_regex_list(text, &items, limit, want_matches)?
                 } else {
-                    let strings: Vec<String> = items.iter().map(|v| v.to_string_value()).collect();
-                    crate::builtins::split::split_by_strings(text, &strings, limit)
+                    let strings: Vec<Value> = items.iter().map(crate::builtins::split::splitter_text).collect();
+                    crate::builtins::split::split_by_strings(text, &strings, limit, sink);
+                    return Ok(());
                 }
             }
             _ => {
