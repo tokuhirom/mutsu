@@ -231,7 +231,11 @@ pub(crate) fn bind_real_radix(radix: &Value) -> Result<Value, RuntimeError> {
 fn radix_is_unbound(radix: &Value) -> bool {
     !matches!(
         radix.view(),
-        ValueView::Str(_) | ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::Num(_)
+        ValueView::Str(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::Num(_)
+            | ValueView::Complex(..)
     ) && !crate::runtime::refused_argument::is_list(radix)
 }
 

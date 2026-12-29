@@ -35,9 +35,27 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+            let args = self.duration_seconds(args)?;
             // Shared with the VM's native fast path (pure Rational build;
             // a bad string arg is the one fallible built-in builder).
             crate::runtime::methods_object_native_ctors_temporal::build_native_duration_value(&args)
+    }
+
+    /// The seconds `Duration.new` is given as a number: an undefined real
+    /// number is refused, and any other undefined value warns and counts as 0.
+    // Cost: O(1), plus the warning.
+    pub(crate) fn duration_seconds(&mut self, args: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
+        let Some(seconds) = args.first() else {
+            return Ok(args);
+        };
+        if !seconds.is_nil() && !seconds.is_package_value() {
+            return Ok(args);
+        }
+        if !seconds.is_nil() && self.type_matches_value("Real", seconds) {
+            let shown = crate::value::what_type_name(seconds);
+            return Err(RuntimeError::numeric_uninitialized(&shown));
+        }
+        Ok(vec![self.type_object_reads_as(seconds, "Numeric")?])
     }
 
     /// `StrDistance`.

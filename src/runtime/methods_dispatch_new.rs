@@ -1550,6 +1550,22 @@ impl Interpreter {
     }
 }
 
+/// `Enumeration.new` takes no positional argument.
+// Cost: O(a), a = arguments.
+pub(super) fn refuse_enum_positionals(args: &[Value]) -> Result<(), RuntimeError> {
+    let given = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+        .count();
+    if given == 0 {
+        return Ok(());
+    }
+    // The invocant counts.
+    Err(RuntimeError::new(
+        crate::runtime::types::arity_message::too_many_positionals(1, 1, given + 1),
+    ))
+}
+
 /// Whether the freshly constructed `instance` already carries `role` (a
 /// role pun's instance is built doing it): constructing the type is not a
 /// second application, which would layer the role again (#20004).
@@ -1567,7 +1583,6 @@ impl crate::runtime::type_state::TypeState {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let _ = args;
         let enum_name = match target.view() {
             ValueView::Package(name) if name == crate::sym!("Bool") => Some("Bool".to_string()),
             ValueView::Bool(_) => Some("Bool".to_string()),
@@ -1580,6 +1595,12 @@ impl crate::runtime::type_state::TypeState {
             _ => None,
         };
         if let Some(ename) = enum_name {
+            // `Bool.new` takes any arguments to refuse.
+            if ename != "Bool"
+                && let Err(err) = refuse_enum_positionals(args)
+            {
+                return Some(Err(err));
+            }
             return Some(Err(crate::runtime::enum_not_instantiable_error(&ename)));
         }
         None

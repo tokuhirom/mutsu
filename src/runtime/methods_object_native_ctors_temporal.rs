@@ -464,6 +464,18 @@ pub(crate) fn build_native_duration_value(args: &[Value]) -> Result<Value, Runti
                 }
             }
         } else {
+            // Counted in nanoseconds, a whole number.
+            if let ValueView::Complex(re, im) = arg.view()
+                && im != 0.0
+            {
+                let nanos = Value::complex(re * 1e9, im * 1e9);
+                return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                    re * 1e9,
+                    im * 1e9,
+                    "Int",
+                    &nanos,
+                ));
+            }
             to_float_value(arg).unwrap_or(0.0)
         }
     } else {

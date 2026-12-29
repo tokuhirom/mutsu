@@ -72,6 +72,24 @@ pub(crate) fn lazy_list(range: &Value) -> Option<LazyList> {
     ))
 }
 
+/// The elements of a range that starts at `-Inf` (`*..5`): `-Inf` without end,
+/// as its `.succ` is itself. `None` for any other range, and for one that ends
+/// at `-Inf` too.
+// Cost: O(1) to build; each element is produced once, on demand.
+pub(crate) fn without_first(range: &Value) -> Option<LazyList> {
+    let ValueView::GenericRange { start, end, .. } = range.view() else {
+        return None;
+    };
+    let from_nowhere = match start.view() {
+        ValueView::Whatever => true,
+        _ => start.to_f64() == f64::NEG_INFINITY,
+    };
+    let ends_above = matches!(end.view(), ValueView::Whatever) || end.to_f64() > f64::NEG_INFINITY;
+    (from_nowhere && ends_above).then(|| {
+        LazyList::new_sequence(vec![Value::num(f64::NEG_INFINITY)], SequenceSpec::Succ)
+    })
+}
+
 /// The source a lazy pipe stage should pull `source` through: an unbounded
 /// range with a non-numeric start becomes its [`lazy_list`] (it has no
 /// [`nth`]); anything else is returned unchanged.

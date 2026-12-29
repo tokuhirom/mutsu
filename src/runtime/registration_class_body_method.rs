@@ -109,7 +109,10 @@ impl Interpreter {
         for pd in effective_param_defs.iter_mut() {
             if let Some(tc) = &pd.type_constraint {
                 let resolved = self.resolve_method_type_name(cx.name, tc);
-                if resolved != *tc {
+                // A `my` type around the class hides an import of its name.
+                let is_import = !resolved.contains('\u{0}')
+                    && crate::param_code::ParamCode::names_lexical_type(&pd.code);
+                if resolved != *tc && !is_import {
                     pd.type_constraint = Some(resolved);
                 }
             }
@@ -231,9 +234,18 @@ impl Interpreter {
                 // scope as parameter constraints.  Resolve a nested short
                 // name here so a class such as `class Attribute` shadows a
                 // core type with the same leaf name in `--> Attribute`.
-                let resolved = self.resolve_method_type_name(cx.name, &resolved);
-                self.declared_type_alias_target(&resolved)
-                    .unwrap_or(resolved)
+                let named = self.resolve_method_type_name(cx.name, &resolved);
+                let named = self.declared_type_alias_target(&named).unwrap_or(named);
+                // As for a parameter: no import of a `my` type's name.
+                let of_scope = installed_compiled_code
+                    .as_ref()
+                    .and_then(|code| code.return_written_type.as_deref())
+                    .is_some_and(crate::param_code::is_lexical_type_key);
+                if of_scope && !named.contains('\u{0}') {
+                    resolved
+                } else {
+                    named
+                }
             }),
             compiled_code: installed_compiled_code,
             compiled_fns: installed_compiled_fns,
