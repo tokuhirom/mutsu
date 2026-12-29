@@ -29,6 +29,25 @@ pub(super) fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
         })
 }
 
+/// Whether `body` writes the topic it is given, by name or through a writable
+/// parameter, for a `topic` whose container takes work to reach: `$y.item`,
+/// `do { $y }`, `try $y`.
+// Cost: O(n), n = AST nodes of the body, for such a topic, else O(w), w =
+// wrappers around the topic.
+pub(super) fn writes_given_topic(topic: &Expr, body: &[Stmt]) -> bool {
+    (is_block_topic(topic) || Compiler::container_behind_item(topic).is_some())
+        && (writable_scalar_param(body).is_some() || body_scans::writes_topic(body))
+}
+
+/// Whether `topic` is a `do` or `try` block, whose last value it answers.
+// Cost: O(d), d = the parentheses around `topic`.
+pub(super) fn is_block_topic(topic: &Expr) -> bool {
+    matches!(
+        topic.peel_parens(),
+        Expr::Try { .. } | Expr::DoBlock { label: None, .. }
+    )
+}
+
 /// The scalar pointy parameter declared writable at the head of `body`. `is
 /// copy`, a native type and a destructuring parameter hold no container of the
 /// topic. Second, whether it needs a container: `-> \x` takes a bare value too.
@@ -61,6 +80,17 @@ fn plain_matcher(cond: &Expr) -> bool {
 }
 
 impl Compiler {
+    /// Compile a topic of [`is_block_topic`] as the container its block ends
+    /// in, an element that does not exist yet included.
+    // Cost: O(n), n = AST nodes of the topic.
+    pub(super) fn compile_block_topic(&mut self, topic: &Expr) {
+        let vivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
+        let terminal = std::mem::replace(&mut self.bind_terminal, true);
+        self.compile_return_rw_arg(topic.peel_parens());
+        self.scalar_bind_autovivify = vivify;
+        self.bind_terminal = terminal;
+    }
+
     /// Whether `body` starts by declaring a writable scalar parameter.
     // Cost: O(1).
     pub(super) fn has_writable_pointy_param(body: &[Stmt]) -> bool {
@@ -89,7 +119,13 @@ impl Compiler {
                 // An attribute that holds an aggregate, and a dynamic variable, are
                 // written back by name.
                 Expr::Var(name) => {
-                    crate::value::attr_twigil_base(name).is_none() && !name.starts_with('*')
+                    crate::value::attr_twigil_base(name).is_none()
+                        && !name.starts_with('*')
+                        && !name.contains("::")
+                }
+                Expr::Index { target, .. } => {
+                    !matches!(&**target, Expr::HashVar(name) | Expr::ArrayVar(name)
+                        if name.starts_with('*'))
                 }
                 Expr::Itemize(inner) => {
                     matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
@@ -100,9 +136,19 @@ impl Compiler {
                 | Expr::Hash(..)
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
-                | Expr::Index { .. }
                 | Expr::PostfixOp { .. }
-                | Expr::Unary { .. } => true,
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::BareWord(_)
+                | Expr::CallOn { .. }
+                | Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. } => true,
+                // These calls answer a container in rakudo and a value here.
+                Expr::Call { name, .. } => !matches!(name.as_str(), "EVAL" | "item"),
+                Expr::MethodCall { target, name, .. } => {
+                    !matches!(name.as_str(), "item" | "AT-POS" | "AT-KEY")
+                        && !matches!(&**target, Expr::BareWord(name) if name == "self")
+                }
                 other => Self::is_choice_topic(other),
             };
         let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
