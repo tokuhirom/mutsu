@@ -98,9 +98,27 @@ pub struct ScopeFrame {
     /// variables of one outlive it, so the keys `OUTER::` finds their cells by
     /// name the body too. Compile-time only, like `scalar_types`.
     pub type_body: Option<String>,
+    /// What the class or role body of `type_body` declares besides its
+    /// variables. Compile-time only, like `scalar_types`.
+    pub body_terms: Vec<BodyTerm>,
+}
+
+/// A constant, an enum, an enum's key, a subset or a `my` rule (`&r`) of a
+/// class or role body.
+#[derive(Debug, Clone, Default)]
+pub struct BodyTerm {
+    pub name: String,
+    /// The full spelling (`E::a`) of an enum's key.
+    pub enum_key: Option<String>,
 }
 
 impl ScopeFrame {
+    /// Whether the class or role body declares `name` as one of its terms.
+    // Cost: O(t), t = the body's terms.
+    pub fn declares_body_term(&self, name: &str) -> bool {
+        self.body_terms.iter().any(|term| term.name == name)
+    }
+
     /// Record that this scope declares the type spelled `name`, registered
     /// as `registered`. A spelling's first declaration in the scope wins: a
     /// stub (`my class C { ... }`) and its completion share the stub's
@@ -379,6 +397,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             first_op: None,
             no_block: false,
             type_body: None,
+            body_terms: Vec::new(),
         }
     }
 }

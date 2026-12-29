@@ -295,7 +295,7 @@ impl Interpreter {
         err: RuntimeError,
         emitter: &Value,
     ) -> Result<Value, RuntimeError> {
-        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
+        let reason = self.supply_stage_quit_reason(err)?;
         let quit = self.call_method_with_values(emitter.clone(), "quit", vec![reason]);
         self.release_derive_source(emitter)?;
         quit.map(|_| Value::NIL)

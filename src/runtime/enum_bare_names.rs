@@ -217,6 +217,45 @@ impl Interpreter {
         });
     }
 
+    /// Bind the enum keys that the body of the class `package` declares, for
+    /// the rest of that body: its declaration took them away when it ended.
+    /// [`Self::unbind_type_body_enum_keys`] is the other half.
+    // Cost: O(k), k = the keys; O(1) in a program without enums.
+    pub(crate) fn bind_type_body_enum_keys(&mut self, package: &str) {
+        for (name, value) in self.type_body_enum_keys(package) {
+            self.env.insert(enum_bare_key(&name), value);
+        }
+    }
+
+    /// Put back what `saved` holds under each key that
+    /// [`Self::bind_type_body_enum_keys`] bound.
+    // Cost: O(k), k = the keys; O(1) in a program without enums.
+    pub(crate) fn unbind_type_body_enum_keys(&mut self, package: &str, saved: &crate::env::Env) {
+        for (name, _) in self.type_body_enum_keys(package) {
+            let key = enum_bare_key(&name);
+            match saved.get(&key).cloned() {
+                Some(previous) => {
+                    self.env.insert(key, previous);
+                }
+                None => {
+                    self.env.remove(&key);
+                }
+            }
+        }
+    }
+
+    /// The keys of the enums, `our` and `my`, in the body of the class
+    /// `package`.
+    // Cost: O(k), k = the keys; O(1) in a program without enums.
+    fn type_body_enum_keys(&self, package: &str) -> Vec<(String, Value)> {
+        if !enum_bare_keys_in_use() {
+            return Vec::new();
+        }
+        let mut keys = self.package_enum_keys(package);
+        keys.extend(self.package_enum_keys(&type_body_owner(package)));
+        keys
+    }
+
     /// The enum key `key` of `package`'s stash.
     // Cost: O(1).
     pub(crate) fn package_enum_key(&self, package: &str, key: &str) -> Option<Value> {

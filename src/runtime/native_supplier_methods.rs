@@ -159,7 +159,9 @@ impl Interpreter {
                                     // callback's lexically enclosing routine: propagate
                                     // the signal unchanged so that routine's call frame
                                     // consumes it — it is not a supply failure.
-                                    if err.is_return() || err.return_value.is_some() {
+                                    if self.leaves_running_routine(&err)
+                                        || err.return_value.is_some()
+                                    {
                                         return Err(err);
                                     }
                                     // `done`/`last` inside a whenever body ends

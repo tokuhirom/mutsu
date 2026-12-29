@@ -131,6 +131,7 @@ fn silent_op(op: &OpCode) -> bool {
             | OpCode::IntMod
             | OpCode::Negate
             | OpCode::Not
+            | OpCode::IsSlip
             | OpCode::BoolCoerce
             | OpCode::NumCoerce
             | OpCode::StrCoerce

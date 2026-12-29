@@ -1,6 +1,7 @@
 //! What the loops of a compiled body run over (`vm_spec_body_loop`): the
 //! items of a source, and what a loop's parameter gets of each.
 
+use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
 use super::*;
 
 impl Interpreter {
@@ -78,6 +79,36 @@ impl Interpreter {
             return None;
         }
         Some(items.to_vec())
+    }
+
+    /// The elements `for @l.sort` runs over: those of [`Self::spec_loop_values`]
+    /// ordered by the numbers or strings they hold, which runs no code.
+    // Cost: O(k log k), k = items.
+    pub(super) fn spec_loop_sorted(&mut self, list: &Value) -> Option<Vec<Value>> {
+        let items = self.spec_loop_values(list, crate::sym!("sort"))?;
+        let keys: Vec<Value> = items.iter().map(Value::deref_container).collect();
+        keys.iter().all(plain_key).then_some(())?;
+        by_key(MapVerb::Sort, keys, items)
+    }
+
+    /// The values `for %h.values` runs over, or the keys and values of
+    /// `for %h.kv` in turn: the Hash's element containers, as for
+    /// [`Self::spec_loop_values`]. `None` for a Hash without any (a Map), one
+    /// with typed keys, and a `method` a user changed.
+    // Cost: O(k), k = entries.
+    pub(super) fn spec_loop_entries(&mut self, hash: &Value, method: Symbol) -> Option<Vec<Value>> {
+        let ValueView::Hash(map) = hash.view() else {
+            return None;
+        };
+        if map.composition.is_composed()
+            || map.has_typed_keys()
+            || self.types.wrap_chains_may_reach(hash)
+            || self.native_lever_a_user_override_sym(hash, method)
+        {
+            return None;
+        }
+        let entries = self.hash_element_producer(hash, method.as_str())?;
+        Some(entries.as_list_items()?.to_vec())
     }
 }
 

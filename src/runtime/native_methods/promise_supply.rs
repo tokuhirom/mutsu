@@ -164,7 +164,7 @@ impl Interpreter {
                 Ok(result) => worker
                     .call_method_with_values(emitter.clone(), "emit", vec![result])
                     .and_then(|_| worker.call_method_with_values(emitter, "done", vec![])),
-                Err(err) => crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)
+                Err(err) => worker.supply_stage_quit_reason(err)
                     .and_then(|reason| worker.call_method_with_values(emitter, "quit", vec![reason])),
             };
             // A tap's own callback died: the worker has nobody to tell.

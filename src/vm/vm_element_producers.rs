@@ -334,7 +334,7 @@ impl Interpreter {
 
     // Cost: O(n), n = number of hash elements (one pass; at most one cell
     // allocation per element, plus one key copy each for `.kv`/`.pairs`).
-    fn hash_element_producer(&mut self, target: &Value, method: &str) -> Option<Value> {
+    pub(super) fn hash_element_producer(&mut self, target: &Value, method: &str) -> Option<Value> {
         // `.values`, `.kv` and `.pairs` reach here; `.reverse`/`.sort` are
         // array-only.
         if !views_elements(method) {

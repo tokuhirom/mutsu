@@ -200,8 +200,8 @@ impl Interpreter {
             // replay path's `run_on_demand_body(cb, None)` shape) there is
             // nothing to quit — fall through and return the error as-is.
             (Err(err), true, Some(e))
-                if !(err.is_return()
-                    || err.return_value.is_some()
+                if !(self.leaves_running_routine(&err)
+                    || (err.return_value.is_some() && !err.is_return())
                     || err.is_react_done()
                     || err.is_last()
                     || err.is_supply_body_done()
@@ -790,14 +790,10 @@ impl Interpreter {
         if let Err(err) = cb_result
             && !err.is_react_done()
         {
-            promise.break_with(
-                err.exception
-                    .as_deref()
-                    .cloned()
-                    .unwrap_or_else(|| Value::str(err.message.to_string())),
-                String::new(),
-                String::new(),
-            );
+            if self.leaves_running_routine(&err) {
+                return Err(err);
+            }
+            promise.break_with(quit_reason_of(&err), String::new(), String::new());
             return Ok(());
         }
 
@@ -1338,6 +1334,7 @@ impl Interpreter {
             let items: Vec<Value> = match lazy {
                 Some(ll) => match self.force_lazy_list(&ll) {
                     Ok(items) => items,
+                    Err(err) if self.leaves_running_routine(&err) => return Err(err),
                     Err(err) => {
                         quit_reason = Some(quit_reason_of(&err));
                         break 'replay;
@@ -1365,7 +1362,7 @@ impl Interpreter {
                         }
                         // A `return` leaves the routine enclosing the `whenever`
                         // (which tapped this supply), not the supply: unwind.
-                        if err.is_return() {
+                        if self.leaves_running_routine(&err) {
                             return Err(err);
                         }
                         if err.is_next() || err.is_redo() {
@@ -1401,6 +1398,7 @@ impl Interpreter {
                         died = Some(quit_reason_of(&err));
                         break;
                     }
+                    Err(err) if self.leaves_running_routine(&err) => return Err(err),
                     Err(_) => {}
                 }
             }
@@ -1495,6 +1493,7 @@ impl Interpreter {
             let items: Vec<Value> = match lazy {
                 Some(ll) => match self.force_lazy_list(&ll) {
                     Ok(items) => items,
+                    Err(err) if self.leaves_running_routine(&err) => return Err(err),
                     Err(err) => {
                         quit_reason = Some(quit_reason_of(&err));
                         break 'replay;
@@ -1525,6 +1524,9 @@ impl Interpreter {
                     if err.is_next() || err.is_redo() {
                         continue;
                     }
+                    if self.leaves_running_routine(&err) {
+                        return Err(err);
+                    }
                     // A `die` of the body quits the block: the phasers of
                     // this `whenever` are for its source.
                     return Ok(Some(quit_reason_of(&err)));
@@ -1546,10 +1548,13 @@ impl Interpreter {
                 },
                 last_value,
             );
-            if let Err(err) = ran
-                && err.control.is_none()
-            {
-                return Ok(Some(quit_reason_of(&err)));
+            if let Err(err) = ran {
+                if self.leaves_running_routine(&err) {
+                    return Err(err);
+                }
+                if err.control.is_none() {
+                    return Ok(Some(quit_reason_of(&err)));
+                }
             }
         }
         Ok(None)
@@ -1557,8 +1562,13 @@ impl Interpreter {
 }
 
 /// The exception a supply quits with when its code failed with `err`.
+///
+/// A `return` gets here when the routine it leaves has ended.
 // Cost: O(1).
 pub(crate) fn quit_reason_of(err: &RuntimeError) -> Value {
+    if err.is_return() {
+        return RuntimeError::controlflow_return(true).exception_value();
+    }
     err.exception
         .as_deref()
         .cloned()

@@ -72,7 +72,7 @@ impl Interpreter {
         let mapped = match mapped {
             Ok(mapped) => mapped,
             Err(err) => {
-                let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
+                let reason = self.supply_stage_quit_reason(err)?;
                 for supplier in classify_take_groups(id) {
                     self.call_method_with_values(supplier, "quit", vec![reason.clone()])?;
                 }
