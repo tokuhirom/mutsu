@@ -266,6 +266,16 @@ impl Compiler {
         self.code.mark_last_op_bare_args_site(bare);
     }
 
+    /// [`Self::mark_bare_args_site`] for a call that does not ask an argument
+    /// for its container, as the callee is not known (`$c."$name"($c.rw)`):
+    /// a value the bind gets from an accessor may have been in one.
+    // Cost: O(n), n = size of the arguments.
+    pub(super) fn mark_bare_args_site_of_unknown_callee(&mut self, args: &[Expr]) {
+        let mut bare = self.bare_args(args);
+        bare.positional &= !args.iter().any(Self::may_hand_out_container);
+        self.code.mark_last_op_bare_args_site(bare);
+    }
+
     /// Whether `arg` certainly evaluates to a value that is in no container
     /// and is not `Iterable`: a literal, a type object of a core type, a
     /// string interpolation, the result of an arithmetic, string or

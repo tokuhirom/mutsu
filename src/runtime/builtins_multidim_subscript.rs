@@ -368,6 +368,11 @@ impl Interpreter {
             _ => None,
         });
         if let Some(positional) = subscript_is_positional
+            && let Some(answer) = self.junction_subscript_adverb(args, positional)?
+        {
+            return Ok(answer);
+        }
+        if let Some(positional) = subscript_is_positional
             && let Some(part) =
                 crate::vm::vm_capture_element_store::capture_part(&args[0], positional)
         {

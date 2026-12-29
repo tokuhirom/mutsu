@@ -67,6 +67,8 @@ struct HyperCallee<'a> {
     writes: bool,
     /// An element without a container refuses the write.
     refuses_bare: bool,
+    /// The written named arguments are in no container.
+    bare_named: bool,
 }
 
 /// Whether a hyper subscript index is a *slice* (a Range or multi-element list),
@@ -492,6 +494,8 @@ impl Interpreter {
         target_name_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // Read before anything below can make another call.
+        let bare_args = self.dispatch.call_site_bare_args;
         // The compiler asks for the elements' containers where the results are
         // written (`@a»[0]»++`, `list_item_cells.rs`).
         let (method_raw, wants_cells) = match name.raw.strip_prefix("__mutsu_cells:") {
@@ -727,6 +731,8 @@ impl Interpreter {
             && quant_kind.is_none();
         let nodal_name = plain_call && is_nodal_list_method(method.as_str());
         for idx in 0.. {
+            // The call of the element before may have left its own.
+            self.dispatch.call_site_bare_args = bare_args;
             let mut pulled;
             let item = if let Some(source) = &stream {
                 let Some(value) = source.pull(self, idx)? else {
@@ -1723,7 +1729,7 @@ impl Interpreter {
             bare,
             bare_slurpy: crate::opcode::BareArgs {
                 positional: bare,
-                named: false,
+                named: callee.bare_named,
             },
             ..Default::default()
         };
@@ -1883,6 +1889,8 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        // Read before anything below can make another call.
+        let bare_named = self.dispatch.call_site_bare_args.named;
         let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         let arity = arity as usize;
         if self.stack.len() < arity + 2 {
@@ -1988,6 +1996,7 @@ impl Interpreter {
                 && quant_kind.is_none()
                 && !matches!(target.view(), ValueView::Array(data, _)
                     if data.native_storage_node().is_some()),
+            bare_named,
         };
         let mut results = Vec::with_capacity(items.len());
         for item in &items {

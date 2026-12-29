@@ -110,32 +110,15 @@ impl Interpreter {
         // `LexImportCall` runs a routine (a bare word with no arguments) or
         // pushes a hook-bound term when one of the chain's import sets binds
         // the name; either may observe the topic. Only a chain that binds
-        // neither falls through to the `GetBareWord`. A miss that reads
-        // nothing but the import tables is remembered at the site for the
-        // tables' generation (#17876).
-        if let Some(chain_idx) = chain_idx {
-            let generation = self.module.lexical_imports.generation();
-            if !code
-                .bareword_sites
-                .lexical_import_miss(name_idx as usize, chain_idx, generation)
-            {
-                let chain = code.lexical_import_chains.get(chain_idx as usize)?;
-                let (bound, tables_only) = self.lexical_import_binds_bare_word(chain, name);
-                if bound {
-                    // A term a `sub EXPORT` hook bound to a type object
-                    // (NativeCall's `CArray`) is pushed as it is: no code runs.
-                    let term = self.lexical_import_hook_term(chain, name)?;
-                    return matches!(term.view(), ValueView::Package(_)).then_some(term);
-                }
-                if tables_only {
-                    code.bareword_sites.remember_lexical_import_miss(
-                        code.constants.len(),
-                        name_idx as usize,
-                        chain_idx,
-                        generation,
-                    );
-                }
-            }
+        // neither falls through to the `GetBareWord`.
+        if let Some(chain_idx) = chain_idx
+            && !self.imports_leave_bare_word(code, name_idx, chain_idx)
+        {
+            // A term a `sub EXPORT` hook bound to a type object
+            // (NativeCall's `CArray`) is pushed as it is: no code runs.
+            let chain = code.lexical_import_chains.get(chain_idx as usize)?;
+            let term = self.lexical_import_hook_term(chain, name)?;
+            return matches!(term.view(), ValueView::Package(_)).then_some(term);
         }
         // What `exec_get_bare_word_op` serves from its memo, under its own
         // conditions (a block's lexical type is no answer once the block has
