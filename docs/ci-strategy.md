@@ -120,12 +120,12 @@ roast takes, which hardly changes. To compare two builds, run both in one job on
 Review once a week, and add the week's numbers here when they differ from the ordinary column. The
 numbers to watch, with the level that asks for a change:
 
-| Number | Ordinary (12-16 to 12-20) | 2026-12-27 | Act when |
-| --- | --- | --- | --- |
-| Creation of a run to its last job, green runs that build | median 19 to 22, p90 27 to 29 min | median 25.1, p90 31.8 min | the median passes 25 |
-| Longest job, p90 | 23.2 min of a limit of 30 | 28.0 min | it passes two thirds of its limit |
-| Wait for a runner, p90 by hour | not read | 0 min | it passes 5 for several hours |
-| Test files that fail on three or more branches in one window | 0 in five days | 0 (4 in 12-25 to 12-27) | more than two a week, two weeks running: batched merges |
+| Number | Ordinary (12-16 to 12-20) | 2026-12-27 | 2026-12-28, after the split | Act when |
+| --- | --- | --- | --- | --- |
+| Creation of a run to its last job, green runs that build | median 19 to 22, p90 27 to 29 min | median 25.1, p90 31.8 min | median 18.1, p90 21.6 min | the median passes 25 |
+| Longest job, p90 | 23.2 min of a limit of 30 | 28.0 min | 15.6 min (`miri`, 17 runs: 20.1) | it passes two thirds of its limit |
+| Wait for a runner, p90 by hour | not read | 0 min | 0.1 min | it passes 5 for several hours |
+| Test files that fail on three or more branches in one window | 0 in five days | 0 (4 in 12-25 to 12-27) | 0 | more than two a week, two weeks running: batched merges |
 
 ## Log
 
@@ -146,9 +146,10 @@ why. An entry without an "After" is open; whoever makes the next CI change fills
 - **After.** First run: the merge of the change itself started CI on `main` 6 seconds later
   (22:33:57 UTC, 12-27; the last run was 3.6 hours old) and was green. `ci-main-report.yml` did not
   see it: a run started with the workflow's own token triggers no `workflow_run`. #25258 moves the
-  report into `ci-main-hourly.yml`. Open: the number of runs a day, the longest gap between two runs
-  with a merge in it, and a red run that reaches the `ci:main` issue.
-- **Verdict.** Open.
+  report into `ci-main-hourly.yml`. On 12-28 UTC there were 22 runs, 19 started by a merge and 3 by
+  the cron, all green. The longest gap between two starts was 97 minutes (12-25 to 12-27: 11 scheduled
+  runs in 72 hours). Open: a red run that reaches the `ci:main` issue, because none was red.
+- **Verdict.** Keep. The report on a red run is still unproven.
 
 ### 2026-12-28: `sym!` keeps its slow path in one function (#25296)
 
@@ -169,5 +170,10 @@ why. An entry without an "After" is open; whoever makes the next CI change fills
   amendment).
 - **Before** (12-27 UTC, 204 green runs): creation to last job median 25.1, p90 31.8 minutes;
   `test-suites` median 20.9, p90 28.0.
-- **After.** Open.
-- **Verdict.** Open.
+- **After** (12-28 UTC, 59 green runs): creation to last job median 18.1, p90 21.6 minutes, so 7 and
+  10 minutes shorter. The longest jobs are now `test-check` (median 12.6, p90 15.6) and, for GC and
+  value code, `miri` (15.6, 20.1). No run was cut off: the three cancelled ones ended within 6 minutes.
+  The day was quieter, but runners were not the difference: the wait was 0 minutes in the median on
+  both days, and `lint-configs`, which the split did not touch, stayed at about 6 minutes. The second
+  wait has not been tested on a day when runners are short.
+- **Verdict.** Keep. Read the second wait again on the next busy day.
