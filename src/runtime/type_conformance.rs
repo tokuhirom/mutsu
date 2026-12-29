@@ -697,4 +697,18 @@ mod tests {
         // And the relation is not trivially all-false or all-true.
         assert!(memoised.iter().any(|b| *b) && memoised.iter().any(|b| !*b));
     }
+
+    /// What is remembered under the registry stamp outlives an `EVAL` that
+    /// declares no type, also where the program has roles of its own
+    /// (#25382); one that declares a type ends it.
+    #[test]
+    fn an_eval_that_declares_no_type_keeps_the_type_stamp() {
+        let mut interp = Interpreter::new();
+        interp.run("role Of-The-Caller { }").unwrap();
+        let before = interp.types.registry().type_stamp();
+        interp.eval_eval_string("1 + 1").unwrap();
+        assert_eq!(interp.types.registry().type_stamp(), before);
+        interp.eval_eval_string("role Of-The-Unit { }").unwrap();
+        assert_ne!(interp.types.registry().type_stamp(), before);
+    }
 }
