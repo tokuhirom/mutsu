@@ -530,6 +530,15 @@ impl Em<'_, '_> {
                     let none = self.b.ins().iconst(types::I64, 0);
                     stack.push((none, K::Sunk));
                 }
+                OpCode::PreIncrementIndex(_, Some(slot), true)
+                | OpCode::PreDecrementIndex(_, Some(slot), true)
+                | OpCode::PostIncrementIndex(_, Some(slot), true)
+                | OpCode::PostDecrementIndex(_, Some(slot), true) => {
+                    let (index, _) = stack.pop()?;
+                    self.elem_incdec(op, *slot, index);
+                    let none = self.b.ins().iconst(types::I64, 0);
+                    stack.push((none, K::Sunk));
+                }
                 OpCode::PreIncrement(_, Some(s))
                 | OpCode::PreDecrement(_, Some(s))
                 | OpCode::PostIncrement(_, Some(s))

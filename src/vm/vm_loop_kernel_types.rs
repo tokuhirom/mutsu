@@ -705,6 +705,15 @@ fn scan_region(
                 {
                     elem(*slot, *name_idx, true, true)?
                 }
+                // `@a[$i]++` and kin on a plain declared array: a store.
+                OpCode::PreIncrementIndex(name_idx, Some(slot), true)
+                | OpCode::PreDecrementIndex(name_idx, Some(slot), true)
+                | OpCode::PostIncrementIndex(name_idx, Some(slot), true)
+                | OpCode::PostDecrementIndex(name_idx, Some(slot), true)
+                    if array_slot(*slot) =>
+                {
+                    elem(*slot, *name_idx, true, false)?
+                }
                 // `%h{$k}:delete` on a plain declared hash: a store.
                 OpCode::DeleteIndexNamed(
                     name_idx,

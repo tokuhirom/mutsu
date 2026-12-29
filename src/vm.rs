@@ -130,6 +130,7 @@ mod vm_amp_var_scope;
 mod vm_arith_int_ops;
 mod vm_arith_ops;
 mod vm_array_grow_lane;
+mod vm_array_incdec_lean;
 mod vm_array_lazy_tail;
 mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
@@ -576,6 +577,8 @@ mod vm_kernel_elem;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem_node;
 #[cfg(feature = "jit")]
+mod vm_kernel_elem_step;
+#[cfg(feature = "jit")]
 mod vm_kernel_elem_store;
 #[cfg(feature = "jit")]
 mod vm_kernel_hash;
@@ -1021,6 +1024,7 @@ mod vm_uni_subscript;
 pub(crate) use vm_spec_sub::SubSpec;
 mod vm_captured_variables;
 mod vm_element_cell;
+mod vm_element_type;
 mod vm_outer_types;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;

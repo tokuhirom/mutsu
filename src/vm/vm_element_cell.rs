@@ -58,12 +58,13 @@ fn unshared_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::
 }
 
 /// Whether the lane serves an array node: an ordinary `Array` with no native
-/// backing, element type, composed role, `is default` or shape.
+/// backing, key type, composed role, `is default` or shape. The element type
+/// matters to a store only, which asks [`super::vm_element_type::ElementType`].
 // Cost: O(1).
 #[inline(always)]
 pub(super) fn array_node_served(items: &crate::value::ArrayData) -> bool {
     !(items.has_native_backing()
-        || items.has_type_meta()
+        || items.key_type.is_some()
         || items.composition.is_composed()
         || items.default.is_some()
         || items.shape.is_some())

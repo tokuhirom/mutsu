@@ -6325,9 +6325,13 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
-                let lean = !*is_positional
-                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, false);
+                // The plain step on a declared or captured `@` or `%`
+                // (`vm_array_incdec_lean`, `vm_var_incdec_lean`).
+                let lean = if *is_positional {
+                    self.try_lean_array_incdec(code, *slot, *name_idx, true, false)
+                } else {
+                    self.try_lean_hash_incdec(code, *slot, *name_idx, true, false)
+                };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6347,9 +6351,13 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
-                let lean = !*is_positional
-                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, false);
+                // The plain step on a declared or captured `@` or `%`
+                // (`vm_array_incdec_lean`, `vm_var_incdec_lean`).
+                let lean = if *is_positional {
+                    self.try_lean_array_incdec(code, *slot, *name_idx, false, false)
+                } else {
+                    self.try_lean_hash_incdec(code, *slot, *name_idx, false, false)
+                };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6658,9 +6666,13 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
-                let lean = !*is_positional
-                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, true);
+                // The plain step on a declared or captured `@` or `%`
+                // (`vm_array_incdec_lean`, `vm_var_incdec_lean`).
+                let lean = if *is_positional {
+                    self.try_lean_array_incdec(code, *slot, *name_idx, true, true)
+                } else {
+                    self.try_lean_hash_incdec(code, *slot, *name_idx, true, true)
+                };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6680,9 +6692,13 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
-                let lean = !*is_positional
-                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, true);
+                // The plain step on a declared or captured `@` or `%`
+                // (`vm_array_incdec_lean`, `vm_var_incdec_lean`).
+                let lean = if *is_positional {
+                    self.try_lean_array_incdec(code, *slot, *name_idx, false, true)
+                } else {
+                    self.try_lean_hash_incdec(code, *slot, *name_idx, false, true)
+                };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
