@@ -85,6 +85,8 @@ pub fn bind_source_metadata_expr(rhs: &Expr) -> Expr {
                         Expr::Literal(crate::ast::Literal::NIL)
                     }
                 })
+                // A list of one item is told from a lone source by its length.
+                .chain((items.len() == 1).then_some(Expr::Literal(crate::ast::Literal::NIL)))
                 .collect(),
         ),
         other => {

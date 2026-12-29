@@ -184,7 +184,11 @@ pub(crate) fn minmax(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         ValueView::Array(items, ..) => items.to_vec(),
         _ => crate::runtime::utils::value_to_list_for_receiver(&list_target),
     };
-    if items.iter().any(may_hold_object) {
+    let is_junction = crate::runtime::default_order::is_junction;
+    if items
+        .iter()
+        .any(|item| may_hold_object(item) || is_junction(item))
+    {
         return None;
     }
     Some(crate::runtime::minmax_bounds::minmax_of(items.iter()))

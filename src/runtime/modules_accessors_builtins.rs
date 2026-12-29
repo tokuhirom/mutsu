@@ -90,7 +90,7 @@ mod catch_inline_readonly;
 mod control_inline;
 mod handler_frame;
 mod cool_routine_forward;
-mod default_order;
+pub(crate) mod default_order;
 mod cool_type_object_gate;
 mod undefined_argument;
 mod undefined_receiver_argument;

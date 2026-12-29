@@ -266,6 +266,9 @@ impl Interpreter {
                     Ok(value.clone())
                 }
             }
+            ValueView::HashEntryRef { .. } => {
+                self.resolve_proxies_in_value(&value.hash_entry_read())
+            }
             ValueView::Array(items, kind) => {
                 let resolved: Result<Vec<Value>, RuntimeError> = items
                     .iter()
@@ -1401,6 +1404,8 @@ fn value_has_proxy_seen(
         ValueView::ContainerRef(_) | ValueView::ContainerView(_) => {
             value.deref_container().is_proxy_value()
         }
+        // The value of a loop's Pair over `%h`, where `%h<a> := $proxy`.
+        ValueView::HashEntryRef { .. } => value.hash_entry_read().is_proxy_value(),
         // A pure walk of a container another thread may restructure:
         // hold its stripe (ADR-0068, #13079).
         ValueView::Array(items, _) => {
