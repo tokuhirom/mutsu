@@ -500,7 +500,7 @@ fn respelled_number(value: &Value, wanted: &str) -> Option<String> {
         return Some(crate::value::raku_repr::raku_value(value));
     }
     let number = match value.view() {
-        ValueView::Complex(re, im) if im == 0.0 => re,
+        ValueView::Complex(re, 0.0) => re,
         ValueView::Complex(..) => return None,
         ValueView::Str(text) => text.trim().parse().ok()?,
         _ => value.to_f64(),
