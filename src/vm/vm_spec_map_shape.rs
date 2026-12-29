@@ -9,6 +9,8 @@ use super::*;
 pub(super) enum MapEnd {
     /// The body's `my @`, by its index.
     Decl(u8),
+    /// The body's `my %`, which takes Pairs.
+    HashDecl(u8),
     Sum,
     Elems,
     Max,
@@ -30,14 +32,14 @@ impl MapEnd {
     /// It stores a variable, and leaves no value.
     // Cost: O(1).
     pub(super) fn stores(self) -> bool {
-        matches!(self, MapEnd::Decl(_))
+        matches!(self, MapEnd::Decl(_) | MapEnd::HashDecl(_))
     }
 
     /// The method of the Seq it calls.
     // Cost: O(1).
     pub(super) fn method(self) -> Option<Symbol> {
         match self {
-            MapEnd::Decl(_) | MapEnd::Reduction | MapEnd::Item { .. } => None,
+            MapEnd::Decl(_) | MapEnd::HashDecl(_) | MapEnd::Reduction | MapEnd::Item { .. } => None,
             MapEnd::Bool => Some(crate::sym!("Bool")),
             MapEnd::Max => Some(crate::sym!("max")),
             MapEnd::Min => Some(crate::sym!("min")),
@@ -101,7 +103,7 @@ pub(super) fn item_end(body: &CompiledCode, at: usize) -> Option<MapEnd> {
 pub(super) fn map_end(
     body: &CompiledCode,
     at: usize,
-    (declared, arrays): (&[u32], &[u32]),
+    (declared, arrays, hashes): (&[u32], &[u32], &[u32]),
 ) -> Option<(MapEnd, usize)> {
     match body.ops.get(at)? {
         OpCode::SetLocalDecl {
@@ -109,6 +111,11 @@ pub(super) fn map_end(
             typechecked: false,
             ..
         } if arrays.contains(slot) => Some((MapEnd::Decl(local_index(declared, *slot)?), at)),
+        OpCode::SetLocalDecl {
+            slot,
+            typechecked: false,
+            ..
+        } if hashes.contains(slot) => Some((MapEnd::HashDecl(local_index(declared, *slot)?), at)),
         OpCode::LoadConst(c) if body.constants.get(*c as usize)?.is_str_value() => {
             let call = after_containerize(body, at + 1);
             (plain_call(body, call, 1)? == crate::sym!("join")).then_some((MapEnd::Join(*c), call))
@@ -246,7 +253,7 @@ pub(super) fn map_value(body: &CompiledCode, end: MapEnd, out: Vec<Value>) -> Op
         crate::builtins::native_method_0arg(&Value::real_array(out), method)?.ok()
     };
     match end {
-        MapEnd::Decl(_) => None,
+        MapEnd::Decl(_) | MapEnd::HashDecl(_) => None,
         MapEnd::Item { nil } => match out.into_iter().next() {
             None => nil.then_some(Value::NIL),
             item => item,

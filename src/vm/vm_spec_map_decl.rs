@@ -63,7 +63,7 @@ enum MapCapture {
 pub(super) fn map_decl_shape(
     body: &CompiledCode,
     at: usize,
-    (declared, arrays): (&[u32], &[u32]),
+    (declared, arrays, hashes): (&[u32], &[u32], &[u32]),
     (plan, inv_offset): (&MethodFramePlan, usize),
 ) -> Option<(SpecMap, usize)> {
     let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"));
@@ -73,8 +73,12 @@ pub(super) fn map_decl_shape(
     let verb = MapVerb::of(plain_call(body, next, 1)?).filter(|v| !kv || *v == MapVerb::Map)?;
     let (end, last) = match verb.picks_one() {
         true => (item_end(body, next + 1)?, next),
-        false => map_end(body, next + 1, (declared, arrays))?,
+        false => map_end(body, next + 1, (declared, arrays, hashes))?,
     };
+    // The elements themselves are no Pairs.
+    if matches!(end, MapEnd::HashDecl(_)) && verb != MapVerb::Map {
+        return None;
+    }
     let cc = &block;
     let captures = (0..cc.upvalue_syms.len())
         .map(|i| {
@@ -299,7 +303,11 @@ impl Interpreter {
                             }
                         }
                     } else {
-                        if !v.is_inert_scalar_store_payload() || v.is_nil() {
+                        let fits = match map.end {
+                            MapEnd::HashDecl(_) => matches!(v.view(), ValueView::ValuePair(..)),
+                            _ => v.is_inert_scalar_store_payload() && !v.is_nil(),
+                        };
+                        if !fits {
                             return None;
                         }
                         out.push(v);
@@ -326,6 +334,12 @@ impl Interpreter {
             array.stamp_descriptor_name(name);
             stack.pop()?;
             *locals.get_mut(usize::from(k))? = array;
+            return Some(());
+        }
+        if let MapEnd::HashDecl(k) = map.end {
+            let hash = self.spec_hash_of_pairs(run, k, out)?;
+            stack.pop()?;
+            *locals.get_mut(usize::from(k))? = hash;
             return Some(());
         }
         let value = map_value(run.body, map.end, out)?;
