@@ -385,7 +385,11 @@ impl Value {
     /// assign to an immutable value" (`ContainerCell::new_readonly`).
     // Cost: O(1).
     pub fn bound_element(value: Value) -> Self {
-        if matches!(value.view(), ValueView::ContainerRef(_)) {
+        // A `Proxy` is a container of its own: a store runs its STORE.
+        if matches!(
+            value.view(),
+            ValueView::ContainerRef(_) | ValueView::Proxy { .. }
+        ) {
             return value;
         }
         // A plain (not itemized) holder: the element has no Scalar, so an
