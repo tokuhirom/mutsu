@@ -34,11 +34,8 @@ pub(super) fn pick_one(target: &Value) -> Option<Result<Value, RuntimeError>> {
                 if idx >= items.len() {
                     idx = items.len() - 1;
                 }
-                let (key, value) = items.iter().nth(idx).expect("index in range");
-                // typed_pair reconstructs an object hash's real key object
-                // from its `.WHICH` store key (plain hashes get the plain
-                // `Pair(str_key, v)` as before).
-                Some(Ok(items.typed_pair(key, value.clone())))
+                let key = items.keys().nth(idx)?.clone();
+                target.hash_pair_at(&key).map(Ok)
             }
         }
         _ => {

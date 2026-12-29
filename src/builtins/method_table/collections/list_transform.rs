@@ -360,11 +360,8 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             crate::value::compare::sort_by_default_order(&mut sorted);
             Some(Ok(Value::seq(sorted)))
         }
-        ValueView::Hash(map) => {
-            let mut items: Vec<Value> = map
-                .iter()
-                .map(|(key, value)| map.typed_pair(key, value.clone()))
-                .collect();
+        ValueView::Hash(_) => {
+            let mut items = target.hash_pairs()?;
             if items
                 .iter()
                 .any(|item| identity_needs_user_dispatch(item, 0))

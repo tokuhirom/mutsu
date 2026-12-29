@@ -25,7 +25,7 @@ pub(super) static ROWS: &[MethodRow] = &[MethodRow {
 // Cost: O(e), e = entries of a hash or quant hash; O(1) otherwise.
 pub(crate) fn list_of(target: &Value) -> Vec<Value> {
     match target.view() {
-        ValueView::Hash(map) => super::map::list_pairs(&map),
+        ValueView::Hash(_) => target.hash_pairs().unwrap_or_default(),
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             crate::runtime::utils::value_to_list(target)
         }

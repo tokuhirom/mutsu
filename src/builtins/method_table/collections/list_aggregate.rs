@@ -117,8 +117,8 @@ fn extrema(target: &Value, args: &[Value], want_max: bool) -> Option<Result<Valu
         })));
     }
     if let ValueView::Hash(map) = target.view() {
-        let mut best: Option<(Value, Value)> = None;
-        for (key, value) in map.iter() {
+        let mut best: Option<(Value, &str)> = None;
+        for key in map.keys() {
             let typed_key = map.typed_key(key);
             // Its class may say how it is ordered.
             if may_hold_object(&typed_key) {
@@ -128,9 +128,10 @@ fn extrema(target: &Value, args: &[Value], want_max: bool) -> Option<Result<Valu
                 let ordering = crate::runtime::compare_values(&typed_key, current);
                 (want_max && ordering > 0) || (!want_max && ordering < 0)
             }) {
-                best = Some((typed_key, map.typed_pair(key, value.clone())));
+                best = Some((typed_key, key.as_str()));
             }
         }
+        let best = best.and_then(|(_, key)| target.hash_pair_at(key));
         return Some(Ok(best.map_or_else(
             || {
                 if want_max {
@@ -139,7 +140,7 @@ fn extrema(target: &Value, args: &[Value], want_max: bool) -> Option<Result<Valu
                     Value::num(f64::INFINITY)
                 }
             },
-            |(_, pair)| pair,
+            |pair| pair,
         )));
     }
     let items = plain_extrema_items(target)?;

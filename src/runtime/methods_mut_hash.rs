@@ -35,9 +35,9 @@ impl Interpreter {
                 element.deref_container().into_descalarized(),
             );
             if let ValueView::ValuePair(key, value) = bare.view() {
-                pairs.push((key.clone(), value.clone()));
+                pairs.push((key.clone(), value.deref_container()));
             } else if let ValueView::Pair(key, value) = bare.view() {
-                pairs.push((Value::str(key.to_string()), value.clone()));
+                pairs.push((Value::str(key.to_string()), value.deref_container()));
             } else if let Some(value) = elements.next() {
                 pairs.push((bare, value));
             } else {
