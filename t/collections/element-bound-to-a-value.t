@@ -71,5 +71,15 @@ sub refused(&code, $what) {
     my $i = 3; my @y = [],; @y[0][$i] := ($v, $w);
     is @y[0][3].elems, 2, '... in a row too';
 }
+{
+    my @v = 1, 2;
+    sub f(\v) { my $y; $y := v; $y = 9 }
+    refused { f(@v) }, 'a variable rebound to a \v that names an array';
+    class D { has $.y; method s(\v) { $!y := v; $!y = 9 } }
+    refused { D.new.s(@v) }, '... an attribute too';
+    is @v, (1, 2), '... and the array keeps its elements';
+    sub g(\v) { my $y; $y := v; $y = 9 }
+    my $w = 1; g($w); is $w, 9, '... but a \v that names a scalar is written';
+}
 
 done-testing;

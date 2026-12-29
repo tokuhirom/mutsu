@@ -8,3 +8,4 @@
 - `say (@a[0] = 5)` of an element bound to a Proxy answers what `FETCH` returns; `@a>>++`,
   `.value++ for %a` and `.value = 3 for %a` run `STORE`; `for %a -> $p { say $p }` prints the
   value.
+- `$y := v; $y = 9` and `$!y := v; $!y = 9` are refused when `\v` names an array or a hash.

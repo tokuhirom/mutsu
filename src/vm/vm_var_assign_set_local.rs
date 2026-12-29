@@ -1577,9 +1577,12 @@ impl Interpreter {
             && ((unnamed_bind_source
                 && !bind_marks_itemized_scalar
                 && crate::vm::vm_value_binding::bind_source_is_non_scalar_container(&raw_popped))
-                || bind_source
-                    .as_deref()
-                    .is_some_and(|n| n.starts_with(['@', '%'])));
+                || bind_source.as_deref().is_some_and(|n| {
+                    n.starts_with(['@', '%'])
+                        // `$y := v` of a `\v` that names a whole Array or Hash.
+                        || (n.starts_with('\\')
+                            && Self::is_sigilless_assignable_aggregate(&raw_popped))
+                }));
         // The kind a binding cell carries for this bind, if it gets one (see
         // the store below).
         let code_var_bind = code.locals[idx].starts_with('&') && bind_marks_immutable;
