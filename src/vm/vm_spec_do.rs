@@ -99,6 +99,8 @@ impl Interpreter {
         }
         let value = match ended {
             Ok(TryEnd::Done) => return Some(Step::Jump(region.end_pc)),
+            // (`do_shape` admits no `return`.)
+            Ok(TryEnd::Ret(v)) => return Some(Step::Ret(v)),
             Ok(TryEnd::Stop { pc, drain }) => {
                 super::vm_spec_try::report_stop(run, pc);
                 return (*effected).then_some(Step::StopIn { pc, drain });

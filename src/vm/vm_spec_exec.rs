@@ -610,11 +610,20 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
-                target.as_instance()?;
+                if target.as_instance().is_none() {
+                    // (`my $.x` of a type object: never a container.)
+                    let v = self.spec_class_scoped_read(target, name)?;
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 let v =
                     match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
                         AccessorRead::Value(v) => v.into_value(),
-                        AccessorRead::NotHeld => return None,
+                        AccessorRead::NotHeld => {
+                            let v = self.spec_class_scoped_read(target, name)?;
+                            stack.set_top(v)?;
+                            return Some(Step::Next);
+                        }
                         AccessorRead::Bail => {
                             self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
                         }

@@ -118,13 +118,15 @@ impl Interpreter {
             || self.module.lex_import_site_known_absent(body, chain, name)
     }
 
-    /// `$o.x` of a plain object whose class (or an ancestor) declares
+    /// `$o.x` of a plain object, or `T.x`, whose class (or an ancestor) declares
     /// `my $.x` / `our $.x` and no method or public attribute `x`: the
     /// class-scoped attribute's value, as the instance fallback reads it
     /// (`dispatch_instance_and_fallback`). `None` otherwise.
     // Cost: O(d), d = MRO depth.
     pub(super) fn spec_class_scoped_read(&mut self, target: &Value, name: Symbol) -> Option<Value> {
-        let class = target.plain_instance_class()?;
+        let class = target
+            .plain_instance_class()
+            .or_else(|| target.package_symbol())?;
         if self.types.find_method_on(class)
             || self.types.method_wrapped_on(class, name)
             || self.has_user_method_memo(class, name)
