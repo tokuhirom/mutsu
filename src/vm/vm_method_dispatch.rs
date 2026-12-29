@@ -1644,19 +1644,12 @@ impl Interpreter {
             }
             // An explicit `*%h`: the leftover named arguments, as the caller
             // promoted them (`vm_method_named_slurpy`).
-            if pd.is_some_and(crate::vm::vm_method_named_slurpy::method_named_slurpy_light) {
+            if let Some(pd) =
+                pd.filter(|pd| crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
+            {
                 named_slurpy_bind = Some(param_values.len());
-                let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, &args);
-                if pd.is_some_and(|pd| pd.elems_exposed) {
-                    crate::runtime::types::bare_named_entries(
-                        &mut entries,
-                        self.dispatch.call_site_bare_args.named,
-                    );
-                }
-                param_values.push_at(
-                    idx,
-                    (binding_name, binding_sym, Value::hash_bare_values(entries)),
-                );
+                let value = self.method_named_slurpy_value(method_def, pd, &args);
+                param_values.push_at(idx, (binding_name, binding_sym, value));
                 continue;
             }
             // A `|c`: the arguments left, as the caller promoted them

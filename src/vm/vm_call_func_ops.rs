@@ -1979,7 +1979,6 @@ impl Interpreter {
         // Whether this call may teach its site the native route (#18028):
         // nothing bound at run time stood in the way of the ladder.
         let native_site_generation = (!skip_name_caches
-            && !call_has_slip
             && call_me_override.is_none()
             && lvalue_writeback_target.is_none()
             && attr_share.is_none()

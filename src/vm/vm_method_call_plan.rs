@@ -610,6 +610,7 @@ impl Interpreter {
                 gate.can_skip_merge || gate.merge_is_name_carry_only,
                 super::vm_method_lean_frame::LeanShapes::DefaultedMethod,
             );
+        let named_slurpy = crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def);
         let spelled_types = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             pd.named
                 || !def.user_typed(idx)
@@ -637,7 +638,7 @@ impl Interpreter {
             private,
             lean_but_slurpy,
             lean_but_defaults,
-            named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
+            named_slurpy,
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs
                     .iter()
@@ -646,6 +647,7 @@ impl Interpreter {
             }),
             arg_sources_unread: (lean || lean_but_slurpy || lean_but_defaults)
                 && !def.has_container_params()
+                && !named_slurpy
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
             kernel,
             kernel_body,
