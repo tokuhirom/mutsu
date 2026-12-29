@@ -158,7 +158,7 @@ impl Interpreter {
                 .map(|file| crate::runtime::handle_seq_reader::SeqFileReader::new(file, utf8));
             Ok(())
         })?;
-        let Some(limit) = args.iter().find_map(numeric_limit_arg) else {
+        let Some(limit) = args.iter().find_map(closing_read_limit) else {
             return Ok(Value::lazy_io_lines(handle, false, words));
         };
         let mut parts = Vec::new();

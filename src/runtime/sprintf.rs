@@ -1,4 +1,5 @@
 use crate::value::{Value, ValueView};
+use crate::grapheme_break::UnicodeSegmentation;
 use num_bigint::BigInt;
 
 use super::sprintf_helpers::{
@@ -339,7 +340,7 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                 Some(v) => {
                     let s = v.to_string_value();
                     if let Some(p) = prec_num {
-                        s.chars().take(p).collect()
+                        s.graphemes(true).take(p).collect()
                     } else {
                         s
                     }
