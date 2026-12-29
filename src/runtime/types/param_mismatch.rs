@@ -164,6 +164,13 @@ impl Interpreter {
                 .typecheck_binding_parameter_failure(&param_display_name(pd), &expected, value)
                 .with_parameter_object(pd, Some(&*self)));
         }
+        // The type the declaration's scope means: a caller's type of the same
+        // name is nearer in this frame.
+        if let Some(written) = self.written_param_constraint(pd, constraint)
+            && self.type_matches_value(&written, value)
+        {
+            return Ok(());
+        }
         if self.type_matches_value(constraint, value) {
             return Ok(());
         }

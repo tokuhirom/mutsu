@@ -19182,6 +19182,23 @@ impl FastParamCheck {
     /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
+        (!pd.named && pd.default.is_none())
+            .then(|| Self::nominal_of_shape(pd))
+            .flatten()
+    }
+
+    /// [`Self::Nominal`] for a plain named `$` parameter of such a type
+    /// (`K :$x`), which may have a default or be required.
+    // Cost: O(|name|).
+    pub fn nominal_of_named_param(pd: &ParamDef) -> Option<Self> {
+        (pd.named && !pd.named_alias)
+            .then(|| Self::nominal_of_shape(pd))
+            .flatten()
+    }
+
+    /// [`Self::Nominal`] for `pd`, whose name and default the caller judges.
+    // Cost: O(|name|).
+    fn nominal_of_shape(pd: &ParamDef) -> Option<Self> {
         let spelling = pd.type_constraint.as_deref()?;
         let tc = spelling.strip_suffix(":D").unwrap_or(spelling);
         // A `$` parameter's name is stored without its sigil (`$x` is `x`);
@@ -19193,7 +19210,6 @@ impl FastParamCheck {
             .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
             && pd.name != "_"
             && pd.name != "self"
-            && !pd.named
             && !pd.slurpy
             && !pd.double_slurpy
             && !pd.onearg
@@ -19201,7 +19217,6 @@ impl FastParamCheck {
             && !pd.is_invocant
             && !pd.optional_marker
             && !pd.is_type_only()
-            && pd.default.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
             && pd.no_traits()
@@ -20126,6 +20141,7 @@ impl CompiledFunction {
             .map(|pd| {
                 FastParamCheck::of_param(pd)
                     .or_else(|| FastParamCheck::nominal_of_param(pd))
+                    .or_else(|| FastParamCheck::nominal_of_named_param(pd))
                     // A named `Real() :$v`: the light named bind takes only
                     // a value of the target type (`NamedParamBind::coerces`).
                     .or_else(|| {
