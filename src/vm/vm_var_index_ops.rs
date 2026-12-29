@@ -618,6 +618,8 @@ impl Interpreter {
             if !matches!(resolved.view(), ValueView::Array(..))
                 || (raw_list_elem && starts_below_zero(&index))
                 || (is_positional
+                    && super::vm_subscript_invocant_ref::copies_native_slice(&resolved, &index))
+                || (is_positional
                     && self.dispatch.lexical_postcircumfix_in_scope()
                     && !matches!(
                         crate::runtime::utils::value_type_name(&resolved),

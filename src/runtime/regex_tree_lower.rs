@@ -71,7 +71,7 @@ impl RegexTreeLowerExt for RegexTree {
         /// lowering it codepoint by codepoint here.
         fn spans_a_grapheme_cluster(text: &str) -> bool {
             text.chars()
-                .any(|c| c == '\r' || unicode_normalization::char::is_combining_mark(c))
+                .any(crate::regex_syntax::parse::regex_parse_grapheme::can_start_a_longer_grapheme)
         }
 
         fn lower_node(

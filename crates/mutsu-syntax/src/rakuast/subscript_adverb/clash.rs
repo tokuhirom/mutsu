@@ -59,6 +59,8 @@ pub(super) fn expand(subscript: &Expr, adverbs: &[(String, Expr)]) -> Option<Exp
         _ => return None,
     };
     let what = match index {
+        // The candidates of `{ }` all report a slice.
+        _ if !positional => "slice",
         Some(index) => subscript_what(target, index),
         None => subscript_what(target, &Expr::Literal(Literal::WHATEVER)),
     };

@@ -166,8 +166,9 @@ impl IoHandleState {
 
     /// `.out-buffer` getter/setter — output buffer capacity. When `set` is
     /// `Some(cap)` the pending buffer is flushed first and the capacity is
-    /// replaced (a `None` capacity means unbounded/disabled). Returns the
-    /// resulting capacity (0 when unset).
+    /// replaced (a `None` capacity means every write goes straight through).
+    /// Returns the resulting capacity; a file without one reports 1, as in
+    /// Rakudo, and the standard streams 0.
     pub(crate) fn out_buffer_setting(
         &mut self,
         set: Option<Option<usize>>,
@@ -176,7 +177,8 @@ impl IoHandleState {
             self.flush_buffer()?;
             self.out_buffer_capacity = cap;
         }
-        Ok(self.out_buffer_capacity.unwrap_or(0))
+        let unset = usize::from(self.target == IoHandleTarget::File);
+        Ok(self.out_buffer_capacity.unwrap_or(unset))
     }
 
     /// `.encoding` getter/setter — the handle's character encoding (`"bin"` for
@@ -277,10 +279,13 @@ impl Interpreter {
             let refusal = |reason: &str| {
                 let blocking = if non_blocking { "non-blocking" } else { "blocking" };
                 let kind = if shared { "shared" } else { "exclusive" };
-                super::native_io::io_exception_failure(
-                    "X::IO::Lock",
-                    format!("Could not obtain {blocking}, {kind} lock: {reason}"),
-                )
+                let lock_type = format!("{blocking}, {kind}");
+                let attrs = [
+                    ("message", format!("Could not obtain {lock_type} lock: {reason}")),
+                    ("lock-type", lock_type),
+                    ("os-error", reason.to_string()),
+                ];
+                super::native_io::io_exception_failure_with("X::IO::Lock", attrs)
             };
             // The mode is known here; the kernel would only say `EBADF`.
             if shared && matches!(mode, IoHandleMode::Write | IoHandleMode::Append) {
@@ -567,6 +572,9 @@ impl Interpreter {
         }
         // `:append` on a handle that only reads has nothing to append.
         let append = append && write;
+        // `:exclusive` asks that the file be created here, so it says nothing
+        // without `:create`.
+        let exclusive = exclusive && create;
         // `:create`, `:exclusive` and `:truncate` apply to a reading handle too
         // (O_CREAT|O_RDONLY), and `:truncate` to an appending one. Rust's
         // `OpenOptions` rejects these, so prepare the file first and open it

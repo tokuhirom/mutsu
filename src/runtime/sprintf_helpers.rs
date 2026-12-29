@@ -303,6 +303,16 @@ pub(super) fn sign_prefix(is_neg: bool, plus_sign: bool, space_flag: bool) -> &'
     }
 }
 
+/// The characters (graphemes) of `text`, which is what a field width counts.
+// Cost: O(1) amortized per byte; ASCII text without a `\r` is its byte length.
+pub(super) fn field_chars(text: &str) -> usize {
+    use crate::grapheme_break::UnicodeSegmentation;
+    if text.is_ascii() && !text.contains('\r') {
+        return text.len();
+    }
+    text.graphemes(true).count()
+}
+
 /// Apply width formatting with proper zero-padding.
 pub(super) fn apply_width(
     out: &mut String,
@@ -312,7 +322,7 @@ pub(super) fn apply_width(
     zero_pad: bool,
     plain_zero: bool,
 ) {
-    let rendered_width = rendered.chars().count();
+    let rendered_width = field_chars(rendered);
     if width_num > rendered_width {
         let pad_len = width_num - rendered_width;
         if left_align {
@@ -377,7 +387,7 @@ fn zero_pad_prefix_len(s: &str) -> usize {
 
 /// Handle Raku's quirky behavior when both '-' and '0' flags are present on float specifiers.
 pub(super) fn apply_float_minus_zero(out: &mut String, rendered: &str, width: usize) {
-    let len = rendered.chars().count();
+    let len = field_chars(rendered);
     if width <= len {
         out.push_str(rendered);
         return;

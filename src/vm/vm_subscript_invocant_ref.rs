@@ -76,6 +76,23 @@ pub(super) fn selects_a_slice(index: &Value) -> bool {
     )
 }
 
+/// Whether a slice of `target` by `index` is a new native array, whose elements
+/// are its own. Only a list of literal numbers (`@a[0, 1]`) selects the
+/// elements of a native array one by one, as in rakudo.
+// Cost: O(k), k = indices written in the subscript.
+pub(super) fn copies_native_slice(target: &Value, index: &Value) -> bool {
+    if !selects_a_slice(index) || !crate::builtins::method_table::is_native_array(target) {
+        return false;
+    }
+    match index.view() {
+        ValueView::Array(items, kind) => {
+            !kind.is_immutable_list()
+                || !items.iter().all(|i| matches!(i.view(), ValueView::Int(_)))
+        }
+        _ => true,
+    }
+}
+
 /// The number of elements of `items`, which `array` holds, while no other
 /// thread restructures it (ADR-0068).
 // Cost: O(1).
@@ -1013,6 +1030,9 @@ impl Interpreter {
         } else {
             self.stack[n - 2].clone()
         };
+        if is_positional && copies_native_slice(&target, &index) {
+            return None;
+        }
         // A WhateverCode range (`@a[0..*-2]`) is the range it computes from
         // the array's length: its elements' cells are the slice, as for a
         // literal range (Algorithm::GooglePolylineEncoding's
@@ -1048,13 +1068,6 @@ impl Interpreter {
         let keys: Vec<Value> = match index.view() {
             _ if let Some(positions) = in_reach => positions.map(Value::int).collect(),
             ValueView::Array(items, _) => items.to_vec(),
-            // A native array gives a new native array for a Range, whose
-            // elements are its own.
-            ValueView::Range(..) | ValueView::RangeExcl(..)
-                if !bound && crate::builtins::method_table::is_native_array(&target) =>
-            {
-                return None;
-            }
             ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)
