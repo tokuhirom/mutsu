@@ -19028,6 +19028,10 @@ impl FastParamCheck {
     /// The plan for parameter `pd`: [`Self::of`] its type constraint, except
     /// that an untyped `&` parameter still checks the implicit `Callable`.
     pub fn of_param(pd: &ParamDef) -> Option<Self> {
+        // The admission of its argument checks the element type.
+        if Self::typed_aggregate(pd).is_some() {
+            return Some(Self::Unconstrained);
+        }
         if pd.type_constraint.is_none() && pd.name.starts_with('&') && !pd.slurpy {
             return Some(Self::ImplicitCallable);
         }
@@ -19079,10 +19083,33 @@ impl FastParamCheck {
     }
 
     /// The sigil of a positional `@x`/`%x`, with a default or without, whose
-    /// given argument binds as the caller's container itself.
-    // Cost: O(1).
+    /// given argument binds as the caller's container itself; also of a
+    /// [`Self::typed_aggregate`].
+    // Cost: O(t), t = the constraint's length.
     pub fn shared_aggregate_sigil(pd: &ParamDef) -> Option<char> {
-        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+        Self::plain_aggregate_sigil(pd)
+            .filter(|_| pd.no_traits())
+            .or_else(|| Self::typed_aggregate(pd).map(|(sigil, _)| sigil))
+    }
+
+    /// The sigil and the element type of a required positional `Int @x` or
+    /// `Int %x`, plain but for its type, a built-in one that no declaration of
+    /// the program shadows where the signature is written. An argument that
+    /// declares the very same element type binds as to an untyped parameter:
+    /// the container carries the constraint. Every other argument, one of a
+    /// narrower type included, is the general binder's.
+    // Cost: O(t), t = the constraint's length.
+    pub fn typed_aggregate(pd: &ParamDef) -> Option<(char, &str)> {
+        use crate::param_code::ParamCode;
+        let element = pd.type_constraint.as_deref()?;
+        let sigil = Self::sigil_of_plain_shape(pd).filter(|sigil| *sigil != '&')?;
+        (!pd.named
+            && pd.default.is_none()
+            && pd.no_traits()
+            && (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
+                || crate::native_types::is_native_int_type(element))
+            && pd.code.written_type().is_none())
+        .then_some((sigil, element))
     }
 
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
@@ -19125,6 +19152,12 @@ impl FastParamCheck {
     /// traits, its default and whether it is named.
     // Cost: O(1).
     fn plain_sigil(pd: &ParamDef) -> Option<char> {
+        Self::sigil_of_plain_shape(pd).filter(|_| pd.type_constraint.is_none())
+    }
+
+    /// [`Self::plain_sigil`] of a parameter of any type.
+    // Cost: O(1).
+    fn sigil_of_plain_shape(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
         let sigil = chars.next().filter(|c| matches!(c, '@' | '%' | '&'))?;
         let plain = chars.next().is_some_and(|c| c.is_alphabetic())
@@ -19134,7 +19167,6 @@ impl FastParamCheck {
             && !pd.sigilless
             && !pd.is_invocant
             && !pd.optional_marker
-            && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
             && pd.literal_value.is_none()
