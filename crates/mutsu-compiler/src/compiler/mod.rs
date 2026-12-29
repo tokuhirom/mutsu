@@ -7852,6 +7852,7 @@ impl Compiler {
             is_bare_block: false,
             decont_result: false,
             routine_body,
+            asks_result: Self::has_keep_or_undo(stmts),
         });
         let entry_phaser = self.in_routine_entry_phaser;
         self.in_routine_entry_phaser |= routine_body;

@@ -3871,6 +3871,10 @@ pub enum OpCode {
         /// success, while one that leaves any other block runs that block's
         /// UNDO.
         routine_body: bool,
+        /// True when the block has a KEEP or an UNDO of its own. Choosing
+        /// between them asks the block's value whether it is defined, which
+        /// handles a `Failure`; a LEAVE runs either way and asks nothing.
+        asks_result: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -6717,6 +6721,7 @@ mod const_pool_dedup {
             is_bare_block: true,
             decont_result: false,
             routine_body: false,
+            asks_result: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {

@@ -8144,6 +8144,7 @@ impl Interpreter {
                 is_bare_block,
                 decont_result,
                 routine_body,
+                asks_result,
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_block_scope_op(
@@ -8161,6 +8162,7 @@ impl Interpreter {
                         is_bare_block: *is_bare_block,
                         decont_result: *decont_result,
                         routine_body: *routine_body,
+                        asks_result: *asks_result,
                     },
                     ip,
                     compiled_fns,

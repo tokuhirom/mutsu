@@ -24,6 +24,7 @@ pub(super) struct BlockScopeKind {
     pub is_bare_block: bool,
     pub decont_result: bool,
     pub routine_body: bool,
+    pub asks_result: bool,
 }
 
 impl Interpreter {
@@ -1222,15 +1223,24 @@ impl Interpreter {
             }
         }
 
-        // When UNDO phasers ran in response to a fail(), mark the error so the
-        // resulting Failure value will be created with handled=True (Raku semantics:
-        // UNDO acts as a handler for the failure).
-        if ran_undo
-            && undo_start < post_start
-            && let Err(ref mut e) = body_result
-            && e.is_fail()
-        {
-            e.fail_handled = true;
+        // Choosing between KEEP and UNDO asked the block's value whether it is
+        // defined, which handles a Failure. A `fail` or a `return` is the value
+        // of the routine alone: it only passes through an inner block.
+        if kind.asks_result && !suspended {
+            let asked = match &mut body_result {
+                Ok(()) => body_value.as_ref(),
+                Err(_) if !kind.routine_body => None,
+                Err(e) if e.is_fail() => {
+                    e.fail_handled = true;
+                    None
+                }
+                Err(e) => e.return_value.as_ref(),
+            };
+            if let Some(value) = asked.map(Value::deref_container)
+                && crate::value::failure_class::is_failure_value(&value)
+            {
+                value.mark_failure_handled();
+            }
         }
 
         // Run POST phasers after LEAVE (regardless of success/failure path)
