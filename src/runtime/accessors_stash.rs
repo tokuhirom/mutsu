@@ -123,22 +123,29 @@ impl Interpreter {
     /// The live frame named by a CALLER:: context stash.
     // Cost: O(1).
     pub(crate) fn eval_context_frame(&self, ctx: &Value) -> Option<&CallFrameEntry> {
+        self.callframe_stack
+            .get(self.eval_context_frame_index(ctx)?)
+    }
+
+    /// The `callframe_stack` index of [`Self::eval_context_frame`].
+    // Cost: O(1).
+    pub(crate) fn eval_context_frame_index(&self, ctx: &Value) -> Option<usize> {
         let ValueView::Instance {
             class_name,
             attributes,
             ..
-        } = ctx.view() else {
+        } = ctx.view()
+        else {
             return None;
         };
         if !is_stash_class_name(class_name.as_str()) {
             return None;
         }
-        let index = attributes
+        attributes
             .as_map()
             .get(Self::STASH_CALLER_FRAME_ATTR)
             .and_then(Value::as_int)
-            .and_then(|i| usize::try_from(i).ok())?;
-        self.callframe_stack.get(index)
+            .and_then(|i| usize::try_from(i).ok())
     }
 
     /// Store the values an `EVAL` run with `context` left in `flushed`'s env
@@ -165,9 +172,9 @@ impl Interpreter {
             let Some(current) = self.env.get_sym(*sym).cloned() else {
                 continue;
             };
-            // The snippet may have boxed the variable into a shared cell; the
-            // slot holds the plain value, as it did before the call.
-            let current = current.deref_container();
+            // The snippet's run may have boxed the variable into a cell that
+            // the saved envs share (`box_carrier_free_var_writes`): the slot
+            // takes the cell too (ADR-0097 §15 env/slot invariant).
             if &current == original {
                 continue;
             }

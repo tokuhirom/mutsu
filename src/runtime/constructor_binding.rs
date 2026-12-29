@@ -108,6 +108,7 @@ pub(crate) fn bind_constructor_attribute(
         attrs.remove(marker);
         value
     } else {
+        crate::vm::vm_rw_attr_container::note_attr_bound_to_value();
         attrs.insert(marker, Value::TRUE);
         let kind = crate::runtime::Interpreter::rebound_value_kind(&value).unwrap_or(crate::ast::ReadonlyKind::Immutable);
         Value::container_ref(crate::gc::Gc::new(
