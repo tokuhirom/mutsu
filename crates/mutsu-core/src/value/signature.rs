@@ -613,6 +613,11 @@ pub fn sig_param_from_named_args(
                 p.required = !optional;
             }
             "mandatory" => mandatory = value.truthy(),
+            "default" => {
+                p.has_default = true;
+                p.required = false;
+                p.default_expr = Some(Box::new(Expr::Literal(value.clone().into())));
+            }
             "named" => p.named = value.truthy(),
             "slurpy" => p.slurpy = value.truthy(),
             "multi_invocant" | "multi-invocant" => p.multi_invocant = value.truthy(),
@@ -1549,10 +1554,11 @@ fn build_parameter_attrs(
     attrs.insert("default".to_string(), default_val);
     // `Parameter.raku` spells a literal default back (`Str :$a = "x"`).
     if let Some(lit) = p.default_expr.as_deref().and_then(Expr::constant_value) {
-        attrs.insert(
-            "default_raku".to_string(),
-            Value::str(crate::value::raku_repr::raku_value(&(lit))),
-        );
+        let spelled = crate::value::raku_repr::raku_value(&lit);
+        // A code object given to `Parameter.new` has no spelling here.
+        if !spelled.is_empty() {
+            attrs.insert("default_raku".to_string(), Value::str(spelled));
+        }
     }
 
     // .usage-name: the variable name minus sigil and twigil (rakudo: the name

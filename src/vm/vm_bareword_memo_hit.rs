@@ -24,6 +24,59 @@ impl Interpreter {
         true
     }
 
+    /// Whether no import set of chain `chain_idx` binds the bare word constant
+    /// `name_idx`, so that the `LexImportCall` before its `GetBareWord` does
+    /// nothing. A miss that reads nothing but the import tables is remembered
+    /// at the site for the tables' generation (#17876).
+    // Cost: O(1) once remembered, else O(c) hash probes, c = enclosing
+    // `use`-blocks.
+    pub(super) fn imports_leave_bare_word(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        chain_idx: u32,
+    ) -> bool {
+        let generation = self.module.lexical_imports.generation();
+        let sites = &code.bareword_sites;
+        if sites.lexical_import_miss(name_idx as usize, chain_idx, generation) {
+            return true;
+        }
+        let Some(chain) = code.lexical_import_chains.get(chain_idx as usize) else {
+            return false;
+        };
+        let name = code.const_sym(name_idx);
+        let (bound, tables_only) = self.lexical_import_binds_bare_word(chain, name);
+        if !bound && tables_only {
+            let constants = code.constants.len();
+            sites.remember_lexical_import_miss(constants, name_idx as usize, chain_idx, generation);
+        }
+        !bound
+    }
+
+    /// The value of `chunk` when it is one bare word (`:$mode = slow`) whose
+    /// site memo answers here: a type object, an enum value or another
+    /// constant term, read without running the chunk. The first run of the
+    /// chunk fills the memo. A key of a `my enum` has none and is found by the
+    /// enum, as `exec_get_bare_word_op` does next.
+    // Cost: O(1), as the memo hit of `exec_get_bare_word_op`; for a key of a
+    // `my enum` as `enum_key_of_written_word`.
+    pub(super) fn remembered_bare_word(
+        &mut self,
+        chunk: &crate::opcode::CompiledDeclExpr,
+    ) -> Option<Value> {
+        let code = &*chunk.code;
+        let (name_idx, chain_idx) = chunk.bare_word_site()?;
+        if let Some(chain_idx) = chain_idx
+            && !self.imports_leave_bare_word(code, name_idx, chain_idx)
+        {
+            return None;
+        }
+        if self.push_bare_word_memo_hit(code, name_idx) {
+            return self.stack.pop();
+        }
+        self.enum_key_of_written_word(code, name_idx)
+    }
+
     /// The site memo's answer for the `GetBareWord` of `name_idx` when it
     /// still holds here (the generation, the running package context, the
     /// env and the visibility checks of [`Self::push_bare_word_memo_hit`]);

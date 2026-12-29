@@ -382,6 +382,17 @@ fn is_real_type_object(arg: &Value) -> bool {
 /// default `1e-6`.
 // Cost: O(1).
 pub(crate) fn epsilon_arg(arg: &Value, param: &str) -> Result<f64, RuntimeError> {
+    // The `Num` candidate takes `Real:D`, and the `FatRat` one calls it.
+    if param != "<anon>" && is_real_type_object(arg) {
+        return Err(RuntimeError::parameter_invalid_concreteness(
+            "Real",
+            &crate::value::types::what_type_name(arg),
+            "Rat",
+            "\\epsilon",
+            true,
+            false,
+        ));
+    }
     if !is_real_epsilon(arg) {
         return Err(
             crate::runtime::utils::typecheck_binding_parameter_with_hint(

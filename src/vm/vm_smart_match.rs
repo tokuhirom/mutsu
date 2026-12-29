@@ -709,7 +709,11 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             },
         ) if lc != crate::sym!("Signature")
             && rc != crate::sym!("Signature")
-            && lc != crate::sym!("X::AdHoc") =>
+            && lc != crate::sym!("X::AdHoc")
+            // `Str.ACCEPTS`, which a class derived from `Str` has, compares the
+            // topic's string (`'a'.IO ~~ $str`).
+            && (crate::runtime::str_subclass_payload(right).is_none()
+                || crate::runtime::str_subclass_payload(left).is_some()) =>
         {
             Some(id_a == id_b)
         }

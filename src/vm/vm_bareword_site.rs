@@ -319,7 +319,11 @@ impl Interpreter {
     /// for a type.
     // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
     // hashed probes.
-    fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+    pub(super) fn enum_key_of_written_word(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
         self.written_enum_key_value(code.written_type_word(name_idx)?)
     }
 

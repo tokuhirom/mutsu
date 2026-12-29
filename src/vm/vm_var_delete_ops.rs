@@ -255,6 +255,19 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        if kind == SubscriptKind::Associative
+            && let Some(keys) = self.stack.last().and_then(keys_with_junction)
+        {
+            self.stack.pop();
+            let mut removed = Vec::with_capacity(keys.len());
+            for key in keys {
+                self.stack.push(super::vm_var_index_ops::one_key(&key));
+                self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind)?;
+                removed.push(self.stack.pop().unwrap_or(Value::NIL));
+            }
+            self.stack.push(Value::array(removed));
+            return Ok(());
+        }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
             && let Some(index) = self.stack.last().cloned()
@@ -1008,6 +1021,19 @@ impl Interpreter {
             self.stack.push(Value::junction(junction, removed));
             return Ok(());
         }
+        if kind == SubscriptKind::Associative
+            && let Some(keys) = keys_with_junction(&idx)
+        {
+            let mut removed = Vec::with_capacity(keys.len());
+            for key in keys {
+                self.stack.push(target.clone());
+                self.stack.push(super::vm_var_index_ops::one_key(&key));
+                self.exec_delete_index_expr_op(kind)?;
+                removed.push(self.stack.pop().unwrap_or(Value::NIL));
+            }
+            self.stack.push(Value::array(removed));
+            return Ok(());
+        }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
             && let Some(answer) = self.user_postcircumfix_for_exists_delete(
@@ -1289,7 +1315,10 @@ fn range_of_keys(idx: &Value) -> Option<Value> {
 /// kind; `None` when it is no Junction. Between braces a list or a range in it
 /// is one key.
 // Cost: O(j), j = eigenstates.
-fn eigenstate_keys(idx: &Value, kind: SubscriptKind) -> Option<(JunctionKind, Vec<Value>)> {
+pub(crate) fn eigenstate_keys(
+    idx: &Value,
+    kind: SubscriptKind,
+) -> Option<(JunctionKind, Vec<Value>)> {
     let ValueView::Junction {
         kind: junction,
         values,
@@ -1304,9 +1333,23 @@ fn eigenstate_keys(idx: &Value, kind: SubscriptKind) -> Option<(JunctionKind, Ve
     Some((junction, values.iter().map(key).collect()))
 }
 
+/// The keys of the slice `idx` when one of them is a Junction, which a
+/// `:delete` then takes one by one.
+// Cost: O(k), k = keys.
+fn keys_with_junction(idx: &Value) -> Option<Vec<Value>> {
+    match idx.view() {
+        ValueView::Array(keys, kind)
+            if !kind.is_itemized() && keys.iter().any(Value::is_junction_value) =>
+        {
+            Some(keys.to_vec())
+        }
+        _ => None,
+    }
+}
+
 /// Whether `target` is an object hash whose key may be a Junction itself.
 // Cost: O(1).
-pub(super) fn takes_junction_keys(target: &Value) -> bool {
+pub(crate) fn takes_junction_keys(target: &Value) -> bool {
     let target = target.deref_container();
     let target = target.descalarize();
     matches!(target.view(), ValueView::Hash(hash)
