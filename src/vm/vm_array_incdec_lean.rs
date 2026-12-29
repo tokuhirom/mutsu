@@ -41,10 +41,16 @@ impl Interpreter {
         let place = match slot {
             Some(slot) => {
                 let slot = slot as usize;
-                if slot >= self.locals.len() || !code.lean_element_store_slot(slot) {
+                if slot >= self.locals.len() {
                     return false;
                 }
-                LeanStorePlace::Slot(slot)
+                if code.lean_holder_slot(slot) {
+                    LeanStorePlace::Holder(slot)
+                } else if code.lean_element_store_slot(slot) {
+                    LeanStorePlace::Slot(slot)
+                } else {
+                    return false;
+                }
             }
             None => match self.captured_store_place(code, name_idx) {
                 Some(place) => place,
@@ -52,7 +58,7 @@ impl Interpreter {
             },
         };
         if self.user_subscript_routine_may_answer(true)
-            && !matches!(&place, LeanStorePlace::Slot(slot)
+            && !matches!(&place, LeanStorePlace::Slot(slot) | LeanStorePlace::Holder(slot)
                 if self.user_subscripts_reject_slot(*slot))
         {
             return false;
@@ -65,8 +71,7 @@ impl Interpreter {
         else {
             return false;
         };
-        let Some(constraint) = self.lean_store_variable_constraint(code, place.slot(), name_idx)
-        else {
+        let Some(constraint) = self.lean_store_place_constraint(code, &place, name_idx) else {
             return false;
         };
         // The checks below and the step run under the container's guard.
@@ -79,7 +84,8 @@ impl Interpreter {
             return false;
         };
         let types_agree = match constraint {
-            None => !items.has_type_meta(),
+            // `ElementType::of` below reads a held container's own type.
+            None => matches!(place, LeanStorePlace::Holder(_)) || !items.has_type_meta(),
             Some(name) => items.value_type.as_deref() == Some(name.as_str()),
         };
         if !types_agree
