@@ -105,8 +105,8 @@ impl Interpreter {
                 nth.get_or_insert_with(Vec::new).extend(extra);
             }
             if let Some(nth_list) = nth.as_ref() {
-                validate_subst_nth_list(nth_list)?;
                 let total = keep.len();
+                let nth_list = readable_nth_list(nth_list, total)?;
                 let mut selected: Vec<usize> = Vec::new();
                 for &n in nth_list {
                     if (n as usize) <= total {
@@ -207,21 +207,27 @@ impl Interpreter {
 
 /// Validate an `:nth` index list: every index must be at least 1 and the
 /// list must be monotonically increasing. A lazy match iterator cannot
-/// rewind, so a non-increasing list or a zero/negative index throws.
-pub(super) fn validate_subst_nth_list(nth_list: &[i64]) -> Result<(), RuntimeError> {
+/// rewind, so a non-increasing list or a zero/negative index throws. The list is
+/// read up to the first index past the `total` matches.
+/// Answers the indices read that far.
+// Cost: O(k), k = indices.
+pub(super) fn readable_nth_list(nth_list: &[i64], total: usize) -> Result<&[i64], RuntimeError> {
     let mut prev = 0;
-    for &n in nth_list {
+    for (at, &n) in nth_list.iter().enumerate() {
         if n < 1 {
             return Err(RuntimeError::new(format!(
                 "Attempt to retrieve before :1st match -- :nth({n})"
             )));
         }
-        if n < prev {
+        if n <= prev {
             return Err(RuntimeError::new(format!(
                 "Attempt to fetch match #{n} after #{prev}"
             )));
         }
+        if n as usize > total {
+            return Ok(&nth_list[..at]);
+        }
         prev = n;
     }
-    Ok(())
+    Ok(nth_list)
 }

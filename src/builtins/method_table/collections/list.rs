@@ -369,6 +369,10 @@ pub(crate) fn head(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     }
     let n: i64 = match arg.view() {
         ValueView::Int(i) => i,
+        // Everything there is, as `.head(*)`: a range without an end stays lazy.
+        ValueView::Num(f) if f == f64::INFINITY && crate::builtins::is_infinite_range(target) => {
+            return None;
+        }
         ValueView::Rat(num, den) => {
             if den == 0 {
                 0

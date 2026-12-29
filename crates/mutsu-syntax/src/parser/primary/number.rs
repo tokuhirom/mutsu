@@ -102,7 +102,7 @@ fn is_radix_body(digits: &str) -> bool {
             })
     };
     match digits.split_once('.') {
-        Some((whole, fraction)) => (whole.is_empty() || run(whole)) && run(fraction),
+        Some((whole, fraction)) => run(whole) && run(fraction),
         None => run(digits),
     }
 }
@@ -734,7 +734,14 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
     // out softly instead is what left `:45<abcd>` reported as the generic
     // `X::Syntax::Confused` parse-error blob.
     if !(2..=36).contains(&base) {
-        if r.starts_with('<') {
+        if let Some(body) = r.strip_prefix('<') {
+            // What is no number in any radix is refused as such first.
+            if body
+                .split_once('>')
+                .is_some_and(|(body, _)| !body.contains('*') && !is_radix_body(body))
+            {
+                return Err(malformed_radix_number().or_at(r));
+            }
             let radix = base_clean.parse::<i64>().unwrap_or(base as i64);
             let after = r.split_once('>').map_or("", |(_, after)| after);
             return Err(PError::from_typed(

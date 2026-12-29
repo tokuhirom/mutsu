@@ -136,7 +136,7 @@ impl Interpreter {
 /// other value does by the variable it was read from, which a `VarRef` names
 /// without its `$`. A sigilless name (`\\x`) does not tell what it is bound to.
 // Cost: O(1).
-fn is_item(arg: &Value) -> bool {
+pub(super) fn is_item(arg: &Value) -> bool {
     // An `@` parameter takes the list a `Seq` is cached into, never the `Seq`.
     if arg.unwrap_varref().with_deref(Value::is_seq_value) {
         return false;

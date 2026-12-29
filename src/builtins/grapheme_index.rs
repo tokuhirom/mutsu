@@ -306,7 +306,19 @@ pub(crate) fn char_position(text: &Arc<StrBody>, g: usize) -> usize {
         return g;
     }
     let chars = text[..index.byte_at(text, g)].chars().count();
-    chars + g.saturating_sub(index.len())
+    chars.saturating_add(g.saturating_sub(index.len()))
+}
+
+/// The grapheme a match adverb `:c(value)` or `:pos(value)` starts at. Nothing
+/// matches at a negative one, which is past every end here.
+// Cost: O(1).
+pub(crate) fn search_start(value: &Value) -> usize {
+    let n = value.to_f64();
+    if n.is_nan() || n < 0.0 {
+        usize::MAX
+    } else {
+        n as usize
+    }
 }
 
 /// Run `f` over `v`'s string form and its grapheme index. A `Str` value is

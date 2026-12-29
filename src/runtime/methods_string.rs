@@ -95,6 +95,7 @@ impl Interpreter {
                             nth_deferred.push(value.clone());
                             nth.get_or_insert_with(Vec::new);
                         } else {
+                            crate::runtime::utils::check_str_numeric(value)?;
                             let idxs = subst_nth_indices(value);
                             nth.get_or_insert_with(Vec::new).extend(idxs);
                         }
@@ -104,10 +105,10 @@ impl Interpreter {
                     "3rd" | "third" if value.truthy() => nth = Some(vec![3]),
                     "4th" | "fourth" if value.truthy() => nth = Some(vec![4]),
                     "p" | "pos" => {
-                        pos_start = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, value.to_f64() as usize))
+                        pos_start = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, crate::builtins::grapheme_index::search_start(value)))
                     }
                     "c" | "continue" => {
-                        continue_from = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, value.to_f64() as usize))
+                        continue_from = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, crate::builtins::grapheme_index::search_start(value)))
                     }
                     // A substitution cannot overlap its matches: rakudo refuses
                     // the short adverbs (#18897), and only those.
@@ -286,7 +287,7 @@ impl Interpreter {
 
                     // Apply :nth - select specific 1-based match indices
                     if let Some(ref nth_list) = nth {
-                        crate::runtime::methods_string_literal_subst::validate_subst_nth_list(nth_list)?;
+                        let nth_list = crate::runtime::methods_string_literal_subst::readable_nth_list(nth_list, selected.len())?;
                         let total = selected.len();
                         let mut indices: Vec<usize> = Vec::new();
                         for &n in nth_list {
@@ -372,9 +373,12 @@ impl Interpreter {
                     Ok(Value::str(text))
                 }
             }
-            ValueView::Str(pat) => self.dispatch_subst_string_pattern(
+            // Any other pattern is its text: `.subst(5, "x")`.
+            _ => {
+                let pattern = self.stringify_value(pattern.clone())?;
+                self.dispatch_subst_string_pattern(
                 &text,
-                pat.as_str(),
+                &pattern,
                 global,
                 &mut nth,
                 &nth_deferred,
@@ -386,23 +390,7 @@ impl Interpreter {
                 &replacement_str,
                 transforms,
                 &resolve_x_count,
-            ),
-            _ => {
-                let pat_str = pattern.to_string_value();
-                let repl = transforms.apply(&replacement_str, &pat_str);
-                let limit = if global { None } else { Some(1) };
-                if pat_str.is_empty() {
-                    return Ok(Value::str(if global {
-                        text.replace(&pat_str, &repl)
-                    } else {
-                        text.replacen(&pat_str, &repl, 1)
-                    }));
-                }
-                Ok(Value::str(
-                    crate::builtins::grapheme_index::replace_graphemes(
-                        &text, &pat_str, &repl, limit,
-                    ),
-                ))
+            )
             }
         }
     }

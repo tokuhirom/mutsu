@@ -1,4 +1,5 @@
 use super::*;
+use super::dispatch_item_traits::is_item;
 use crate::value::ValueView;
 
 impl Interpreter {
@@ -62,56 +63,76 @@ impl Interpreter {
         }
     }
 
+    /// The number one item of `:N[list]` stands for.
+    // Cost: O(1); O(t) for a text of t bytes; plus an object's own `Numeric`.
+    fn radix_list_digit(&mut self, item: Value) -> Result<Value, RuntimeError> {
+        if matches!(item.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            return Ok(item);
+        }
+        if let ValueView::Package(name) = item.view() {
+            return Err(RuntimeError::typed_msg(
+                "X::Numeric::Uninitialized",
+                format!("Use of uninitialized value of type {name} in numeric context"),
+            ));
+        }
+        if let Some(count) = crate::builtins::sampling::list_count(&item) {
+            return Ok(count);
+        }
+        crate::runtime::utils::check_str_numeric(&item)?;
+        let number = self.coerce_infix_operand_numeric(item)?;
+        Ok(crate::runtime::coerce_to_numeric(number))
+    }
+
     /// Implement `:N[list]` radix list notation.
     /// First arg is the base (Int), remaining args are digit values or "." for fractional separator.
     // Cost: O(n * m), n = digits, m = limbs of the accumulated big Int.
     pub(super) fn builtin_radix_list(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.len() < 2 {
-            return Err(RuntimeError::new(
-                "RADIX_LIST expects a base and at least one element",
-            ));
-        }
-        let base = args[0].to_bigint();
-        if base < num_bigint::BigInt::from(2_i64) {
-            return Err(RuntimeError::new("RADIX_LIST base must be an integer >= 2"));
-        }
-
-        // Split items into integer part and fractional part at the "." separator
-        let items = &args[1..];
-        let mut int_digits: Vec<i64> = Vec::new();
-        let mut frac_digits: Vec<i64> = Vec::new();
+        let Some((base, items)) = args.split_first() else {
+            return Err(RuntimeError::new("RADIX_LIST expects a base"));
+        };
+        // A list that is the only item is the digits (`:256[@digits]`); beside
+        // other items it is one digit, its number of elements.
+        let only_list = match items {
+            [item] if !is_item(item) => match item.deref_container() {
+                list if list.is_range() => Some(crate::runtime::value_to_list(&list)),
+                list => list.as_list_items().map(|items| items.to_vec()),
+            },
+            _ => None,
+        };
+        let items = only_list.as_deref().unwrap_or(items);
+        let mut int_digits: Vec<Value> = Vec::new();
+        let mut frac_digits: Vec<Value> = Vec::new();
         let mut saw_dot = false;
-
-        // The bracket body is an ordinary list constructor, so an embedded
-        // iterable flattens: `:256[@digits]` / `:256[$buf.values]` use the
-        // ELEMENTS as digits (raku: `:256[1,2,3]` == `:256[@a]` for @a=1,2,3).
-        let mut flat: Vec<Value> = Vec::new();
         for item in items {
-            if let Some(sub) = item.as_list_items() {
-                flat.extend(sub.iter().cloned());
-            } else {
-                flat.push(item.clone());
-            }
-        }
-        for item in &flat {
-            let s = item.to_string_value();
-            if s == "." {
+            let item = item.deref_container();
+            if item.as_str().is_some_and(|s| s == ".") {
+                if saw_dot {
+                    return Err(RuntimeError::new("Only one decimal dot allowed"));
+                }
                 saw_dot = true;
                 continue;
             }
-            let digit = item.to_f64() as i64;
+            let digit = self.radix_list_digit(item)?;
             if saw_dot {
                 frac_digits.push(digit);
             } else {
                 int_digits.push(digit);
             }
         }
+        if int_digits
+            .iter()
+            .chain(&frac_digits)
+            .any(|digit| !matches!(digit.view(), ValueView::Int(_) | ValueView::BigInt(_)))
+        {
+            return radix_list_of_any_numbers(base, &int_digits, &frac_digits);
+        }
+        let base = base.to_bigint();
 
         if !saw_dot {
             // Pure integer: compute sum of digits[i] * base^(n-1-i)
             let mut result = num_bigint::BigInt::from(0_i64);
             for d in &int_digits {
-                result = result * &base + num_bigint::BigInt::from(*d);
+                result = result * &base + d.to_bigint();
             }
             // Try to fit in i64
             if let Ok(n) = i64::try_from(&result) {
@@ -123,11 +144,11 @@ impl Interpreter {
             // Has fractional part: compute as Rat
             let mut int_value = num_bigint::BigInt::from(0_i64);
             for d in &int_digits {
-                int_value = int_value * &base + num_bigint::BigInt::from(*d);
+                int_value = int_value * &base + d.to_bigint();
             }
             let mut frac_value = num_bigint::BigInt::from(0_i64);
             for d in &frac_digits {
-                frac_value = frac_value * &base + num_bigint::BigInt::from(*d);
+                frac_value = frac_value * &base + d.to_bigint();
             }
             let frac_scale = base.pow(frac_digits.len() as u32);
             let numerator = int_value * &frac_scale + frac_value;
@@ -142,6 +163,30 @@ impl Interpreter {
             Ok(crate::value::make_big_rat_arith(numerator, denominator))
         }
     }
+}
+
+/// `:2[1, 1.5]`: the number that digits which are not all `Int`s make, with the
+/// type the arithmetic gives it.
+// Cost: O(n) arithmetic steps, n = digits.
+fn radix_list_of_any_numbers(
+    base: &Value,
+    whole: &[Value],
+    fraction: &[Value],
+) -> Result<Value, RuntimeError> {
+    use crate::builtins::arith::{arith_add, arith_div, arith_mul, arith_pow};
+    let read = |digits: &[Value]| {
+        let mut digits = digits.iter().cloned();
+        let first = digits.next().unwrap_or(Value::int(0));
+        digits.try_fold(first, |number, digit| {
+            arith_add(arith_mul(number, base.clone()), digit)
+        })
+    };
+    let whole = read(whole)?;
+    if fraction.is_empty() {
+        return Ok(whole);
+    }
+    let scale = arith_pow(base.clone(), Value::int(fraction.len() as i64));
+    arith_add(whole, arith_div(read(fraction)?, scale)?)
 }
 
 /// `:16($text)`: the number `text` spells in `radix`.
