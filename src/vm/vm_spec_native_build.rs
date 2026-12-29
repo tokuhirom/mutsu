@@ -169,7 +169,7 @@ fn emit_op(
         SOp::Bool(t) => held.push(Word::Bool(b.ins().iconst(types::I8, i64::from(t)))),
         SOp::Const(idx) => held.push(const_word(b, body, idx)?),
         SOp::LocalGet(k) => held.push(e.local_get(b, k)),
-        SOp::LocalMeta(k, one) => held.push(e.local_meta(b, (k, one), slow)),
+        SOp::LocalMeta(k, seed) => held.push(e.local_meta(b, (k, seed), slow)),
         SOp::LocalSet(k) => {
             e.local_set(b, k, *held.last()?, slow);
             held.pop();

@@ -113,6 +113,8 @@ pub(super) fn seed_meta_assign_identity(
         MetaAssignIdentity::EmptyMinmax => {
             crate::runtime::minmax_bounds::minmax_of(std::iter::empty())
         }
+        MetaAssignIdentity::NegativeInfinity => Ok(Value::num(f64::NEG_INFINITY)),
+        MetaAssignIdentity::PositiveInfinity => Ok(Value::num(f64::INFINITY)),
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
     }
