@@ -62,8 +62,8 @@ pub(crate) fn int_operand(v: &Value) -> Value {
 /// The lazy X::Str::Numeric `Failure` an integer operator evaluates to when
 /// either operand is a Str that cannot be numified (rakudo's `"a" +| 1` and
 /// `"a" gcd 2` are Failures, not the `0`-coerced answer), or the
-/// X::Numeric::CannotConvert one when it is `NaN` or infinite, which is no
-/// `Int`. The left operand is checked first; `None` otherwise.
+/// X::Numeric::CannotConvert one when it is `NaN` or infinite, or the
+/// X::Numeric::DivideByZero one of `1/0`, which are no `Int`. The left operand is checked first; `None` otherwise.
 ///
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 fn integer_operand_failure(left: &Value, right: &Value) -> Option<Value> {
@@ -73,19 +73,32 @@ fn integer_operand_failure(left: &Value, right: &Value) -> Option<Value> {
     }
     str_numeric_operand_failure(left)
         .or_else(|| str_numeric_operand_failure(right))
-        .or_else(|| infinite_operand_failure(left))
-        .or_else(|| infinite_operand_failure(right))
+        .or_else(|| no_int_operand_failure(left))
+        .or_else(|| no_int_operand_failure(right))
 }
 
-/// The Failure of an operand that is `NaN` or infinite.
+/// The Failure of an operand that is no `Int`: `NaN`, an infinite one, or a
+/// Rational over zero.
 // Cost: O(n), n = length of a Str operand; O(1) otherwise.
-fn infinite_operand_failure(operand: &Value) -> Option<Value> {
+fn no_int_operand_failure(operand: &Value) -> Option<Value> {
     let number = match operand.view() {
         ValueView::Num(number) => number,
-        ValueView::Mixin(inner, _) => return infinite_operand_failure(inner),
-        ValueView::Scalar(inner) => return infinite_operand_failure(inner),
-        ValueView::ContainerRef(_) => return infinite_operand_failure(&operand.deref_container()),
-        ValueView::Str(_) => operand.to_f64(),
+        ValueView::Mixin(inner, _) => return no_int_operand_failure(inner),
+        ValueView::Scalar(inner) => return no_int_operand_failure(inner),
+        ValueView::ContainerRef(_) => return no_int_operand_failure(&operand.deref_container()),
+        ValueView::Str(text) => {
+            let read = crate::runtime::str_numeric::parse_raku_str_to_numeric(&text)?;
+            if !matches!(read.view(), ValueView::Num(_)) {
+                return no_int_operand_failure(&read);
+            }
+            read.to_f64()
+        }
+        ValueView::Rat(_, 0) | ValueView::FatRat(_, 0) => {
+            return Some(RuntimeError::divide_by_zero_failure_for_method("Int"));
+        }
+        ValueView::BigRat(_, d) if d.is_zero() => {
+            return Some(RuntimeError::divide_by_zero_failure_for_method("Int"));
+        }
         _ => return None,
     };
     (!number.is_finite()).then(|| {
@@ -287,7 +300,7 @@ pub(crate) fn int_abs(i: i64) -> Value {
 ///
 /// Cost: O(1) for an i64 operand; O(n) in the operand digits for a BigInt.
 pub(crate) fn int_bitneg(v: &Value) -> Value {
-    if let Some(failure) = infinite_operand_failure(v) {
+    if let Some(failure) = no_int_operand_failure(v) {
         return failure;
     }
     let v = int_operand(v);

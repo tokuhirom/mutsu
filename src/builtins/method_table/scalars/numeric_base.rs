@@ -17,13 +17,14 @@ use crate::builtins::methods_narg::allomorph::out_of_range_failure;
 use crate::builtins::methods_narg::base::{
     BaseDigits, num_to_base, rat_base_repeating, rat_to_base, rational_to_base,
 };
+use crate::runtime::Interpreter;
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
 /// The two arities of `base`, owned by `$owner`. `$flags` is
 /// `RowFlags::DEFINITE_MULTI` where every candidate is `:D` (`Int.base(2)`
 /// finds none).
 macro_rules! base_rows {
-    ($owner:literal, $flags:expr) => {
+    ($owner:literal, $flags:expr, $two:expr) => {
         &[
             MethodRow {
                 owner: $owner,
@@ -37,7 +38,7 @@ macro_rules! base_rows {
                 owner: $owner,
                 name: "base",
                 arity: 2,
-                handler: Handler::Narrow(base_2),
+                handler: $two,
                 flags: RowFlags::ANY_ARGS.or($flags),
                 named: &[],
             },
@@ -45,8 +46,13 @@ macro_rules! base_rows {
     };
 }
 
-pub(super) static INT_ROWS: &[MethodRow] = base_rows!("Int", RowFlags::DEFINITE_MULTI);
-pub(super) static NUM_ROWS: &[MethodRow] = base_rows!("Num", RowFlags::NONE);
+pub(super) static INT_ROWS: &[MethodRow] =
+    base_rows!("Int", RowFlags::DEFINITE_MULTI, Handler::Narrow(base_2));
+pub(super) static NUM_ROWS: &[MethodRow] = base_rows!(
+    "Num",
+    RowFlags::NONE,
+    Handler::InterpPureFirst(base_plain_digits, base_read_digits)
+);
 /// Rakudo declares `base` on `Rational`, which `FatRat` composes too.
 pub(super) static FAT_RAT_ROWS: &[MethodRow] = &[
     MethodRow {
@@ -61,7 +67,7 @@ pub(super) static FAT_RAT_ROWS: &[MethodRow] = &[
         owner: "FatRat",
         name: "base",
         arity: 2,
-        handler: Handler::Named(base_named),
+        handler: Handler::InterpPureFirst(base_plain_digits, base_read_digits),
         flags: RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
         named: RATIONAL_BASE_NAMED,
     },
@@ -78,7 +84,7 @@ fn base_named(
     args: &[Value],
     named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    if let Err(err) = bind_radix(target, &args[0]) {
+    if let Err(err) = bind_radix(target, args) {
         return Some(Err(err));
     }
     if !named.pairs().is_empty() {
@@ -106,7 +112,7 @@ pub(super) static RAT_ROWS: &[MethodRow] = &[
         owner: "Rat",
         name: "base",
         arity: 2,
-        handler: Handler::Named(base_named),
+        handler: Handler::InterpPureFirst(base_plain_digits, base_read_digits),
         flags: RowFlags::ANY_ARGS,
         named: RATIONAL_BASE_NAMED,
     },
@@ -157,16 +163,108 @@ fn base_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>>
             crate::builtins::parse_base::render_named_binary(&target.to_bigint(), digits),
         )));
     }
-    match bind_radix(target, &args[0]) {
+    match bind_radix(target, args) {
         Ok(radix) => base_of(target, &radix, None),
         Err(err) => Some(Err(err)),
     }
 }
 
 fn base_2(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    match bind_radix(target, &args[0]) {
+    match bind_radix(target, args) {
         Ok(radix) => base_of(target, &radix, Some(&args[1])),
         Err(err) => Some(Err(err)),
+    }
+}
+
+/// `Rational.base` / `Num.base` with a number of digits that needs no reading:
+/// an `Int` or `*`.
+// Cost: as [`base_2`].
+fn base_plain_digits(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    matches!(args[1].view(), ValueView::Int(_) | ValueView::Whatever)
+        .then(|| base_2(target, args))?
+}
+
+/// `Rational.base($radix, Int(Any) $digits)` and `Num.base($radix, $digits)`,
+/// which takes any number of digits: the count is read first, once the radix
+/// has turned out to be one.
+// Cost: as [`base_named`], plus the coercion method called on the count.
+fn base_read_digits(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let floating = matches!(target.view(), ValueView::Num(_));
+    let radix = match bind_radix(target, args) {
+        Ok(radix) => radix,
+        Err(err) => return Some(Err(err)),
+    };
+    if !floating && let Err(failure) = radix_arg(&radix) {
+        return Some(Ok(failure));
+    }
+    let count = args[1].deref_container();
+    let digits = if floating {
+        num_digits(interp, &count)
+    } else {
+        rational_digits(interp, &count)
+    };
+    match digits {
+        Ok(digits) => base_named(target, &[radix, digits], named),
+        Err(err) => Some(Err(err)),
+    }
+}
+
+/// `Int(Any) $digits`.
+// Cost: O(1) plus the `.Int` called.
+fn rational_digits(interp: &mut Interpreter, count: &Value) -> Result<Value, RuntimeError> {
+    if matches!(count.view(), ValueView::Int(_) | ValueView::Whatever) {
+        return Ok(count.clone());
+    }
+    if count.is_package_value() {
+        let shown = crate::value::types::what_type_name(count);
+        if let Some(refusal) = crate::runtime::type_invocation::no_int_of_type_object(&shown) {
+            return Err(refusal);
+        }
+        if interp.type_matches_value("Int", count) {
+            return Err(RuntimeError::numeric_uninitialized(&shown));
+        }
+    }
+    let digits = interp.type_object_reads_as(count, "Int")?;
+    word_digits(digits)
+}
+
+/// The digits of `Num.base`, which makes one for every whole number below the
+/// count: `2.9` is three. A type object is no count at all.
+// Cost: O(1) plus the methods called.
+fn num_digits(interp: &mut Interpreter, count: &Value) -> Result<Value, RuntimeError> {
+    if matches!(
+        count.view(),
+        ValueView::Int(_) | ValueView::Whatever | ValueView::Nil | ValueView::Package(_)
+    ) {
+        return Ok(count.clone());
+    }
+    let number = interp.call_reader(count, "Numeric")?;
+    Interpreter::unhandled_failure_error(&number)?;
+    let whole = match number.view() {
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+            interp.call_reader(&number, "ceiling")?
+        }
+        ValueView::Num(n) if n.is_finite() => interp.call_reader(&number, "ceiling")?,
+        ValueView::Int(_) => number,
+        _ => interp.call_reader(&number, "Int")?,
+    };
+    word_digits(whole)
+}
+
+/// `digits` as a machine integer: a `Failure` throws, and a larger number is
+/// refused.
+// Cost: O(1).
+fn word_digits(digits: Value) -> Result<Value, RuntimeError> {
+    Interpreter::unhandled_failure_error(&digits)?;
+    match digits.view() {
+        ValueView::BigInt(n) => Err(RuntimeError::cannot_unbox_bigint(n.bits())),
+        ValueView::Bool(b) => Ok(Value::int(i64::from(b))),
+        _ => Ok(digits),
     }
 }
 
@@ -191,15 +289,16 @@ fn int_radix(arg: &Value) -> Option<Value> {
 /// object and an argument of a kind the signatures do not name keep the old
 /// answer (the radix as given, which [`radix_arg`] reads).
 // Cost: O(n) to numify a Str radix, n = its chars; O(1) otherwise.
-pub(crate) fn bind_radix(target: &Value, radix: &Value) -> Result<Value, RuntimeError> {
+fn bind_radix(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
+    let radix = &args[0];
     if let Some(radix) = int_radix(radix) {
         return Ok(radix);
     }
     match target.view() {
         // `Int(Cool) $base`: a Str numifies, a fraction truncates.
         ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => int_cool_radix(radix),
-        ValueView::Rat(..) => rational_radix("Rat", radix),
-        ValueView::FatRat(..) | ValueView::BigRat(..) => rational_radix("FatRat", radix),
+        ValueView::Rat(..) => rational_radix("Rat", args),
+        ValueView::FatRat(..) | ValueView::BigRat(..) => rational_radix("FatRat", args),
         ValueView::Num(_) => bind_real_radix(radix),
         _ => Ok(radix.clone()),
     }
@@ -259,16 +358,25 @@ fn int_cool_radix(radix: &Value) -> Result<Value, RuntimeError> {
 /// `Rational.base`: every candidate takes `Int:D $base`, so any other radix has
 /// no candidate.
 // Cost: O(1).
-fn rational_radix(type_name: &str, radix: &Value) -> Result<Value, RuntimeError> {
+fn rational_radix(type_name: &str, args: &[Value]) -> Result<Value, RuntimeError> {
+    let radix = &args[0];
     if radix_is_unbound(radix) {
         return Ok(radix.clone());
     }
+    let profile: Vec<String> = args
+        .iter()
+        .map(|arg| {
+            let undefined = matches!(arg.view(), ValueView::Package(_) | ValueView::Nil);
+            let smiley = if undefined { "U" } else { "D" };
+            format!("{}:{smiley}", crate::value::types::what_type_name(arg))
+        })
+        .collect();
     Err(
         crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
             "base",
             type_name,
             true,
-            &format!("{}:D", crate::value::types::what_type_name(radix)),
+            &profile.join(", "),
             &RATIONAL_BASE_SIGNATURES.map(str::to_string),
         ),
     )
@@ -340,6 +448,13 @@ pub(crate) fn base_of(
     radix: &Value,
     digits: Option<&Value>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // Only a `Num` looks at the digits before the radix.
+    if digits.is_some_and(|digits| matches!(digits.view(), ValueView::Int(_) | ValueView::Whatever))
+        && !matches!(target.view(), ValueView::Num(_))
+        && let Err(failure) = radix_arg(radix)
+    {
+        return Some(Ok(failure));
+    }
     let mode = match digits {
         None => None,
         Some(arg)

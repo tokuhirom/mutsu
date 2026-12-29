@@ -67,7 +67,7 @@ fn wrong_answer_hint(method: &str, answer: &Value) -> String {
 /// The refusal to coerce the type object `source` into an Int, for the types
 /// whose `Int` needs a value.
 // Cost: O(1).
-pub(super) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
+pub(crate) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
     matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex").then(|| {
         RuntimeError::new(format!("Cannot create an Int from a '{source}' type object"))
     })
