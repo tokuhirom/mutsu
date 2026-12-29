@@ -7,6 +7,7 @@
 //! role, a value that has to be converted) takes the general binder.
 
 use super::{FastParamCheck, FastParamType, TypeSmiley};
+use crate::predicate_shape::TopicIntCompare;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
@@ -29,6 +30,10 @@ pub enum InlineParamAdmission {
         key: Symbol,
         type_object: bool,
     },
+    /// A subset of `Int` (or of a type every `Int` is) made of one comparison
+    /// with an integer literal: `subset P of Int where * > 0`. The caller asks
+    /// first that no user infix operator could be the comparison.
+    IntCompare(TopicIntCompare),
 }
 
 impl InlineParamAdmission {
@@ -72,6 +77,9 @@ impl InlineParamAdmission {
                 matches!(val.view(), ValueView::Hash(h) if h.declared_type.is_none())
             }
             Self::Code => matches!(val.view(), ValueView::Sub(_)),
+            Self::IntCompare(cmp) => {
+                matches!(val.view(), ValueView::Int(n) if cmp.accepts(n))
+            }
             Self::Identity(kind) => match (kind, val.view()) {
                 (FastParamType::Int, ValueView::Int(_) | ValueView::BigInt(_))
                 | (FastParamType::Num, ValueView::Num(_))

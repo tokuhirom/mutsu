@@ -1776,7 +1776,9 @@ impl Interpreter {
                 if let Some(pd) = pd
                     .filter(|pd| super::vm_method_identity_coercion::is_identity_coercion_param(pd))
                 {
-                    if !self.identity_coercion_admits(pd, &val) {
+                    if self.core_coercion_takes(pd, &val) {
+                        val = super::vm_method_identity_coercion::converted_param_value(pd, val);
+                    } else {
                         match self.check_and_coerce_param_type(
                             pd,
                             val,
