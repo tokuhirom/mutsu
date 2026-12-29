@@ -143,6 +143,7 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     if crate::runtime::Interpreter::is_builtin_type(&type_name)
         && !target.is_nil()
         && !target.is_match_instance()
+        && !matches!(target.view(), ValueView::Enum { .. })
         && !is_a("Cool")
         && !is_a("List")
     {
@@ -161,10 +162,25 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
         Ok(match v.view() {
             ValueView::Int(i) => i,
             ValueView::Bool(b) => i64::from(b),
-            ValueView::BigInt(n) => return Err(RuntimeError::cannot_unbox_bigint(n.bits() + 1)),
+            ValueView::BigInt(n) => return Err(RuntimeError::cannot_unbox_bigint(n.bits())),
             ValueView::Num(f) => f as i64,
             ValueView::Enum { .. } => crate::runtime::to_int(&v),
-            _ => v.to_string_value().parse::<i64>().unwrap_or(0),
+            ValueView::Str(s) => match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
+                Some(number) => match number.view() {
+                    ValueView::Int(i) => i,
+                    ValueView::BigInt(n) => {
+                        return Err(RuntimeError::cannot_unbox_bigint(n.bits()));
+                    }
+                    _ => {
+                        return Err(RuntimeError::new(format!(
+                            "This type cannot unbox to a native integer: P6opaque, {}",
+                            crate::value::what_type_name(&number)
+                        )));
+                    }
+                },
+                None => 0,
+            },
+            _ => 0,
         })
     };
     // A string that is no number names no codepoint (`"a".chrs`).
@@ -173,7 +189,7 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
         let ValueView::Str(s) = elem.view() else {
             return None;
         };
-        crate::runtime::str_numeric::parse_raku_str_to_numeric(s.trim())
+        crate::runtime::str_numeric::parse_raku_str_to_numeric(&s)
             .is_none()
             .then(|| crate::builtins::methods_0arg::str_numeric_failure(&s))
     };

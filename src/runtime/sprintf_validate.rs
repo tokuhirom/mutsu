@@ -41,7 +41,7 @@ pub(crate) fn directives_count_message(fmt: &str, args_used: usize, args_have: u
 fn wrap_words(text: &str, width: usize) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     let mut line_len = 0usize;
-    for (i, word) in text.split(' ').enumerate() {
+    for (i, word) in text.split_whitespace().enumerate() {
         let w = word.chars().count();
         if i > 0 {
             if line_len + 1 + w > width {
@@ -547,7 +547,8 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         // base spelling (`%X` and `%i` report `%x` and `%d`).
         if let Some(arg) = args.get(effective_index)
             && arg.is_str_value()
-            && let Some(base) = numeric_directive_base(spec)
+            && let Some(base) =
+                numeric_directive_base(spec).or(matches!(spec, 'a' | 'A').then_some('a'))
             && let Some(Ok(numeric)) = crate::builtins::methods_0arg::native_method_0arg(
                 arg,
                 crate::sym!("Numeric"),
