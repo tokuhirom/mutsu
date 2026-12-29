@@ -449,6 +449,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     } else {
         super::super::simple::superseded_declarator("role")
     };
+    super::check_role_metamethods(&body, brace, declarator.is_some())?;
     let role_stmt = Stmt::RoleDecl {
         spans,
         name: Symbol::intern(&name),

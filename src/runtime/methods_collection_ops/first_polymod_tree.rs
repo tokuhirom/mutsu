@@ -472,6 +472,12 @@ impl Interpreter {
         // `self` inside the method is the list, not its item container.
         let list = target.deitemize_element();
         if rest.is_empty() {
+            // The list is one positional even when it is itself a Slip.
+            let list = if matches!(list.view(), ValueView::Slip(_)) {
+                list.with_slip_itemized(true)
+            } else {
+                list
+            };
             // Not `call_sub_value`, which reifies a deferred `Seq` argument:
             // the closure's own read decides whether the `Seq` is consumed.
             return Ok(self

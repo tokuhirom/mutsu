@@ -29,6 +29,21 @@ pub struct NamedSlot {
 }
 
 impl NamedSlot {
+    /// A named backreference repeats the last contiguous run of captures.
+    /// Earlier entries separated by unmatched text still appear in the Match.
+    // Cost: O(k), k = entries in the final run.
+    pub fn backref_span(&self) -> Option<(usize, usize)> {
+        let (last, earlier) = self.nodes.split_last()?;
+        let mut from = last.from;
+        for node in earlier.iter().rev() {
+            if node.to != from {
+                break;
+            }
+            from = node.from;
+        }
+        Some((from, last.to))
+    }
+
     /// A slot holding one span-only leaf entry.
     pub fn leaf(from: usize, to: usize) -> Self {
         NamedSlot {

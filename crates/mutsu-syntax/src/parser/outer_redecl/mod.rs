@@ -49,6 +49,7 @@
 //! the wrong type (`attribute_default.rs`), and a placeholder whose plain name
 //! its block has used or declared before it (`placeholder.rs`).
 
+mod anonymous_declarations;
 mod attribute_default;
 mod equivalent_multis;
 mod errors;
@@ -253,6 +254,8 @@ struct Ctx {
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
     next_scope_id: u64,
+    /// Anonymous declaration names are numbered across the compilation unit.
+    anonymous_variables: u64,
     /// Heredocs whose body the walk has not reached yet.
     heredocs: Vec<heredoc::PendingHeredoc>,
     /// Names heredoc bodies used that scopes opened later on their line must
@@ -454,6 +457,7 @@ impl UnitScan {
             repeats_declaration: false,
             found: None,
             next_scope_id: 1,
+            anonymous_variables: 0,
             heredocs: Vec::new(),
             watches: Vec::new(),
             worries: Vec::new(),
@@ -548,6 +552,7 @@ fn split_sigil(name: &str) -> (char, &str) {
 
 /// Walk a declaration; `check_self` arms the self-initializer check.
 fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
+    ctx.number_anonymous_declaration(stmt);
     ctx.note_var_decl(stmt);
     let redeclares = ctx.check_redeclared_variable(stmt);
     ctx.check_declared_literal(stmt);

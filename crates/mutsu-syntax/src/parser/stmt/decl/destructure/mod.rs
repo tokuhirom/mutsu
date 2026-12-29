@@ -756,8 +756,15 @@ fn written_group<'a>(
             if r2.starts_with('(') {
                 return Err(crate::parser::stmt::sub_param::reserved_shape(r2));
             }
-            let full_name = format!("{}{}", prefix, n);
-            if sigil == b'&' {
+            // The unit scope walk numbers bare callables in source order.
+            // Keep a literal &__ANON_CODE__ distinct from a bare sigil.
+            let bare_code = sigil == b'&' && r.len() - r2.len() == 1;
+            let full_name = if bare_code {
+                "&".to_string()
+            } else {
+                format!("{}{}", prefix, n)
+            };
+            if sigil == b'&' && !bare_code {
                 // A `&name` destructure target (e.g. `my (&plan, &is) = ...`)
                 // makes a bare `name` callable as a list-op afterwards.
                 register_term_symbol_from_decl_name(&full_name);

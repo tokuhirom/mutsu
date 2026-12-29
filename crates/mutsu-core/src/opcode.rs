@@ -1518,7 +1518,8 @@ pub enum HeldCells {
 
 /// The start of the name of a slot that holds a subscript key, which is read
 /// again after the store it was evaluated for.
-pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_";
+/// The '#' keeps it distinct from a user variable.
+pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_#";
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -4707,6 +4708,8 @@ pub enum OpCode {
     /// subscript was `[...]` (positional) or `{...}`/`<...>` (associative);
     /// used to choose Array vs Hash when autovivifying a missing variable.
     IndexAssignExprNamed {
+        /// Temporary for the coerced key when the assignment returns the element.
+        held_key: Option<u32>,
         name_idx: u32,
         is_positional: bool,
         /// Whether the compiler evaluated the subscript before the RHS. Raku
@@ -4736,6 +4739,8 @@ pub enum OpCode {
     /// variable, the store operates on the slot itself (ADR-14632); an
     /// aliased or lane-shared target still stores by `name_idx`.
     IndexAssignLocal {
+        /// As [`Self::IndexAssignExprNamed`]'s.
+        held_key: Option<u32>,
         slot: u32,
         name_idx: u32,
         is_positional: bool,
@@ -5479,6 +5484,9 @@ pub enum OpCode {
     /// the code around it runs, they are left to the declaration itself while
     /// no handler is known. Stack: `[] → [Bool]`.
     ClaimTypeTraits { site_idx: u32, shell: bool },
+    /// Dispatch a constant's trait with its written name as :SYMBOL.
+    /// Stack: `[value, argument] -> [value]`.
+    ApplyConstantTrait { symbol_idx: u32, trait_idx: u32 },
     /// Record the declarator keyword (`package`/`module`/`grammar`) of a bare
     /// `Stmt::Package` so `.HOW` reports the matching metaclass.
     SetPackageKind {

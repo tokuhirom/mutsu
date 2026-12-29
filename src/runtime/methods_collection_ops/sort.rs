@@ -130,21 +130,13 @@ fn can_inline_numeric_cmp(items: &[Value]) -> bool {
         })
 }
 
-/// Whether `data` declares the type of its answer (`--> Str`).
-// Cost: O(1) expected.
-fn declares_return_type(data: &crate::value::SubData) -> bool {
-    data.env
-        .get_sym(crate::symbol::well_known::return_type())
-        .is_some()
-}
-
 /// Whether a call of `data` does no more than its body says: no declared
 /// return type checks the answer, and `.assuming` has given no argument.
 // Cost: O(1) expected.
 fn source_tells_the_call(data: &crate::value::SubData) -> bool {
     data.assumed_positional.is_empty()
         && data.assumed_named.is_empty()
-        && !declares_return_type(data)
+        && !crate::runtime::resolution_map_grep::sub_declares_return(data)
 }
 
 /// Whether the block `data` answers its one argument: `{ $_ }`, `-> $x { $x }`.
@@ -441,7 +433,7 @@ pub(crate) fn sort_keys_batched(
     let ValueView::Sub(data) = callable.view() else {
         return Ok(None);
     };
-    if declares_return_type(&data) {
+    if crate::runtime::resolution_map_grep::sub_declares_return(&data) {
         return Ok(None);
     }
     let items_for_map = items

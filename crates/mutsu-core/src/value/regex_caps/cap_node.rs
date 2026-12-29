@@ -161,10 +161,15 @@ impl OuterBackrefCaps {
     /// one (innermost wins, matching the accumulate-then-read order the flat
     /// non-grouped case has).
     pub fn lookup_named(self: &Arc<Self>, name: &Symbol) -> Option<&Arc<CapNode>> {
+        self.lookup_named_slot(name)?.nodes.last()
+    }
+
+    /// The innermost non-empty slot visible to a named backreference.
+    pub fn lookup_named_slot(self: &Arc<Self>, name: &Symbol) -> Option<&super::NamedSlot> {
         let mut cur: &Arc<Self> = self;
         loop {
-            if let Some(node) = cur.named.get(name).and_then(|slot| slot.nodes.last()) {
-                return Some(node);
+            if let Some(slot) = cur.named.get(name).filter(|slot| !slot.nodes.is_empty()) {
+                return Some(slot);
             }
             cur = cur.parent.as_ref()?;
         }

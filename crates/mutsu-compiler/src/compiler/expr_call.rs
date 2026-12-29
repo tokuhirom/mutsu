@@ -495,6 +495,29 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
+        if *name == crate::sym!(crate::ast::routine_trait::CONSTANT_TRAITS)
+            && let [value, Expr::Literal(symbol), traits @ ..] = args
+            && let Some(symbol) = symbol.as_str()
+            && let (pairs, []) = traits.as_chunks::<2>()
+            && let Some(entries) = pairs
+                .iter()
+                .map(|pair| match pair {
+                    [Expr::Literal(key), argument] => Some((key.as_str()?, argument)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            self.compile_constant_traits(value, symbol, entries);
+            return;
+        }
+        if self.calls_package_constant(*name) {
+            let written = match args {
+                [args @ .., last] if Self::is_callsite_line_marker(last) => args,
+                _ => args,
+            };
+            self.compile_expr_call_on(&Expr::BareWord(name.resolve()), written);
+            return;
+        }
         self.fold_lexical_sub_free_vars(name);
         // `Str(1)` beside a `my enum Str`: the call converts to the type the
         // scope declares, not to the core one the name is built in for.
@@ -2187,10 +2210,11 @@ impl Compiler {
                 sugar: false,
             });
         }
-        // Rewrite shift(@arr)/pop(@arr) -> @arr.shift()/@arr.pop() for mutability
+        // Only an @ argument proves the routine's Positional constraint.
+        // Scalar arguments must bind through the core routine (ADR-0044).
         else if matches!(name.as_str(), "shift" | "pop")
             && args.len() == 1
-            && matches!(args[0], Expr::ArrayVar(_) | Expr::Var(_))
+            && matches!(args[0], Expr::ArrayVar(_))
             && !suppress_listop_rewrite
         {
             let method_call = Expr::MethodCall {
@@ -2332,14 +2356,16 @@ impl Compiler {
         // A type object (`push(Any, 1)`) is refused by the method, which knows
         // that no variable holds it.
         else if !args.is_empty()
-            && (matches!(
-                args[0],
-                Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
-            ) && matches!(
-                name.as_str(),
-                "push" | "unshift" | "append" | "prepend" | "splice"
-            ) || matches!(&args[0], Expr::BareWord(ty) if crate::known_types::is_known_type_constraint(ty))
-                && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend"))
+            && match name.as_str() {
+                "splice" => matches!(args[0], Expr::ArrayVar(_)),
+                "push" | "unshift" | "append" | "prepend" => {
+                    matches!(
+                        args[0],
+                        Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
+                    ) || matches!(&args[0], Expr::BareWord(ty) if crate::known_types::is_known_type_constraint(ty))
+                }
+                _ => false,
+            }
             && !suppress_listop_rewrite
         {
             // `push %h<key>, ...` / `push @a[2], ...` is the method call on the

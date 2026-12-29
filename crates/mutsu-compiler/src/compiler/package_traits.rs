@@ -12,6 +12,27 @@ pub(super) struct TraitSite {
 }
 
 impl Compiler {
+    /// Evaluate the initializer once. Each application consumes its own
+    /// argument and keeps the value for the next application and the store.
+    // Cost: O(n), n = size of the initializer and trait expressions.
+    pub(super) fn compile_constant_traits(
+        &mut self,
+        value: &Expr,
+        symbol: &str,
+        traits: Vec<(&str, &Expr)>,
+    ) {
+        self.compile_expr(value);
+        let symbol_idx = self.code.add_constant(Value::str(symbol.to_string()));
+        for (key, argument) in traits {
+            let trait_idx = self.code.add_constant(Value::str(key.to_string()));
+            self.compile_expr(argument);
+            self.code.emit(OpCode::ApplyConstantTrait {
+                symbol_idx,
+                trait_idx,
+            });
+        }
+    }
+
     /// `also is TRAIT;` among the statements of a `unit module M;`: the trait
     /// is applied to `M` where the statement stands, after the `use`s and the
     /// `trait_mod:<is>` candidates in front of it.

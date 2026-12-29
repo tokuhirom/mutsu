@@ -46,6 +46,9 @@ fn is_outer(name: &str, scopes: &Scopes) -> bool {
 /// scope.
 // Cost: as [`reshape`].
 fn parameterized(node: &RakuAstNode, scopes: &Scopes) -> Option<RakuAstNode> {
+    if node.origin.3.as_deref() == Some(super::super::subscript_node::DOTTED_INDEX) {
+        return None;
+    }
     let operand = held_node(node, "operand")?;
     let postfix = held_node(node, "postfix")?;
     if postfix.class == C::CallTerm {
@@ -60,11 +63,11 @@ fn parameterized(node: &RakuAstNode, scopes: &Scopes) -> Option<RakuAstNode> {
     }
     let is_name = matches!(operand.class, C::TermName | C::TypeSimple)
         || operand.class == C::CallName && is_source_bareword(operand);
-    if postfix.class != C::PostcircumfixArrayIndex || postfix.fields.len() != 1 || !is_name {
+    if postfix.class != C::PostcircumfixArrayIndex || !is_name {
         return None;
     }
     let name = type_node_name(operand)?;
-    if !is_outer(&name, scopes) || !(scopes.outer_role)(&name) {
+    if !is_outer(&name, scopes) || !(scopes.parameterize_role)(&name) || postfix.fields.len() != 1 {
         return None;
     }
     let mut base = simple_type_node(&name);

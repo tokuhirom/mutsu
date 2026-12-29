@@ -88,9 +88,31 @@ pub(super) fn subscript_dims_node(
     element_subscript_node(names, target, dims, is_positional, assignee, colonpairs)
 }
 
+pub(super) const DOTTED_INDEX: &str = "dotted-index";
+
+/// Resolution may learn that the bare word names a caller's type.
+/// `K.[0]` still means element access in that case.
+// Cost: O(n), n = nodes of the target and index.
+pub(super) fn dotted_index(
+    names: &NameScope,
+    target: &Expr,
+    index: &Expr,
+) -> Result<RakuAstNode, ParseFailure> {
+    let mut node = element_subscript_node(
+        names,
+        target,
+        std::slice::from_ref(index),
+        true,
+        None,
+        Vec::new(),
+    )?;
+    node.origin.3 = Some(DOTTED_INDEX.into());
+    Ok(node)
+}
+
 /// The postcircumfix node of a subscript that reads elements.
 // Cost: O(n), n = nodes of the target and dimensions.
-pub(super) fn element_subscript_node(
+fn element_subscript_node(
     names: &NameScope,
     target: &Expr,
     dims: &[Expr],

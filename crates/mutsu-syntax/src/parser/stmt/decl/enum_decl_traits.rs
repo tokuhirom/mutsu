@@ -6,7 +6,7 @@ use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::PError;
 use super::super::{ident, keyword, qualified_ident};
 use super::enum_decl::skip_balanced_brackets;
-use super::helpers::{has_export_tag_argument, parse_export_trait_tags};
+use super::helpers::parse_export_trait_tags;
 
 /// Parse a run of the declaration's trait clauses -- `is <trait>` (e.g. `is
 /// export`) and `does <Role>` -- BEFORE the enum's value list, which may
@@ -39,7 +39,9 @@ pub(super) fn parse_enum_trait_clauses<'a>(
                 *is_export = true;
                 // The rendered clauses before it: those read so far.
                 order.export = u8::try_from(roles.len() + custom_traits.len()).unwrap_or(u8::MAX);
-                let (r, tags) = if has_export_tag_argument(r) {
+                // Only an adjacent parenthesis introduces a trait argument.
+                // A space starts the enum body even when it holds pairs.
+                let (r, tags) = if r.starts_with('(') {
                     parse_export_trait_tags(r)?
                 } else {
                     (r, Vec::new())

@@ -18,6 +18,7 @@ use crate::scope::NameScope;
 /// A sigilled constant (`constant @a = 1, 2`) keeps its sigil in `name`. A
 /// typed one (`our Mu constant X = 1`) has the `type` between `scope` and
 /// `name`.
+// ast-walkers: allow -- builds a RakuAST declaration from its traits and initializer.
 pub(super) fn view_node(
     names: &NameScope,
     name: &str,
@@ -39,9 +40,6 @@ pub(super) fn view_node(
         sigil @ ("@" | "%" | "&") if name.starts_with(sigil) => name.to_string(),
         _ => return Err(unsupported("sigilled constant")),
     };
-    if !custom_traits.is_empty() {
-        return Err(unsupported("constant with traits"));
-    }
     let mut fields = Vec::new();
     // The package-scoped default (`constant X`) prints no scope; `my constant`
     // does. mutsu records the default as `is_our`.
@@ -54,10 +52,12 @@ pub(super) fn view_node(
     fields.push(leaf_field(Some("name"), Item::str(name)));
     // `constant X is export = …`: the trait sits between the name and the
     // initializer (measured on rakudo 2026.09).
-    if let Some(export) = export_trait {
+    let mut traits = super::decl_traits::view_node(names, custom_traits)?;
+    traits.extend(export_trait);
+    if !traits.is_empty() {
         fields.push(RakuAstField {
             name: Some("traits"),
-            value: RakuAstFieldValue::List(vec![export]),
+            value: RakuAstFieldValue::List(traits),
         });
     }
     // `constant X := EXPR` keeps its `Initializer::Bind`.

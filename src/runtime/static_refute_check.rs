@@ -95,6 +95,7 @@ struct Site<'ast> {
 /// A `sub` declared in a nested scope (a block, a routine body), which
 /// shadows a routine of its name for the calls that see it.
 struct InnerSub<'ast> {
+    package: String,
     name: &'ast str,
     scope: u32,
     order: u32,
@@ -132,8 +133,8 @@ struct Survey<'ast> {
     /// The roles of the unit with type parameters.
     generic_roles: HashSet<&'ast str>,
     /// The types a package of the unit holds, by their qualified name
-    /// (`M::C`), with their own.
-    qualified_types: HashMap<String, &'ast str>,
+    /// (`M::C`), with their own name and declaration. None for repeated paths.
+    qualified_types: HashMap<String, Option<(&'ast str, &'ast Stmt)>>,
     /// The packages around the walk, outermost first.
     packages: Vec<&'ast str>,
     /// Whether the unit augments a type.
@@ -207,6 +208,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                 let scope = self.scopes.last().copied().unwrap_or(0);
                 if scope != 0 {
                     self.inner_subs.push(InnerSub {
+                        package: self.packages.join("::"),
                         name: name.as_str(),
                         scope,
                         order: self.order,
@@ -239,7 +241,9 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                 }
                 self.packages.push(name.as_str());
                 if self.packages.len() > 1 {
-                    self.qualified_types.insert(self.packages.join("::"), name.as_str());
+                    self.qualified_types.entry(self.packages.join("::"))
+                        .and_modify(|entry| *entry = None)
+                        .or_insert(Some((name.as_str(), stmt)));
                 }
             }
             Stmt::AugmentClass { name, .. } => {

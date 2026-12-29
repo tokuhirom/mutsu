@@ -7,6 +7,46 @@ use super::flatten_into_slurpy;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// Bind a single argument whose elements have yet to be read (#24307).
+/// A sigilless parameter keeps the Seq. An array parameter requests the
+/// same cached List view as `.cache` (ADR-0038), so the caller can still
+/// read the elements. Copying and attribute assignment need the ordinary
+/// binder, as does coercion of a sigilless parameter.
+// Cost: O(t + r), t = parameter traits, r = reified prefix of a lazy Array.
+pub(super) fn deferred_onearg(pd: &crate::ast::ParamDef, single: &Value) -> Option<Value> {
+    match single.view() {
+        ValueView::Seq(body) if body.is_map_grep_source() || body.is_gather_source() => {
+            if pd.sigilless {
+                return pd.type_constraint.is_none().then(|| Value::seq_body(body.clone()));
+            }
+            if matches!(body.view(), crate::value::SeqView::List | crate::value::SeqView::ItemList)
+                || pd.traits.iter().any(|t| t == "copy")
+                || crate::value::attr_twigil_base(&pd.name).is_some()
+            {
+                return None;
+            }
+            body.mark_cache_requested();
+            Some(Value::seq_list_view(&body))
+        }
+        ValueView::LazyList(ll) if ll.is_genuinely_lazy() || ll.is_from_gather() => {
+            if pd.sigilless {
+                Some(single.clone())
+            } else {
+                Some(Value::lazy_list(crate::gc::Gc::new(ll.with_list_context())))
+            }
+        }
+        // An Array with a lazy tail or an unbounded Range is an Array
+        // to `+@a` and a List to `+a` (#23268).
+        _ => lazy_slurpy_part(single).map(|part| {
+            if pd.sigilless {
+                Interpreter::lazy_list_context(part)
+            } else {
+                Value::lazy_tailed_array(part)
+            }
+        }),
+    }
+}
+
 /// The lazy list `value` reads its elements from when they cannot all be
 /// taken now: a genuinely lazy list, an unbounded Range, or an `Array` whose
 /// lazy tail is still to pull. `None` for anything else, an itemized list

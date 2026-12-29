@@ -445,6 +445,7 @@ impl Em<'_, '_> {
                     index_first: true,
                     concat_append: false,
                     element_share: false,
+                    held_key: None,
                 } => {
                     let (v, _) = stack.pop()?;
                     let (index, _) = stack.pop()?;

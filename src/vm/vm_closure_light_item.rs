@@ -262,6 +262,7 @@ impl Interpreter {
             // costs, but not one that makes a list of its topic.
             || (shape.needs_names && !shape.lists_topic)
             || data.is_decl_expr_thunk
+            || crate::runtime::resolution_map_grep::sub_declares_return(data)
             || self.has_wrap_chain(data)
             || (one_topic
                 && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed)

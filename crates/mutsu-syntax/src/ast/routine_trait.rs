@@ -65,6 +65,49 @@ pub const NODAL_MARK: &str = "__is_nodal";
 /// keeps this registration step outside the syntax of an `is` name.
 pub const BEGIN_EFFECT: &str = "__begin effect";
 
+/// Internal expression holding a constant initializer and its ordered traits.
+pub const CONSTANT_TRAITS: &str = "__constant traits";
+
+/// Keep the trait applications with the initializer so the BEGIN prologue
+/// lifts both together. The compiler leaves the original value on the stack.
+// Cost: O(t + n), t = traits, n = length of the declared name.
+pub(crate) fn lower_constant_traits(stmt: &mut Stmt) {
+    use super::{ConstantSigil, Literal};
+    let Stmt::VarDecl {
+        name,
+        expr,
+        custom_traits,
+        constant: Some(sigil),
+        ..
+    } = stmt
+    else {
+        return;
+    };
+    if custom_traits.is_empty() {
+        return;
+    }
+    let symbol = if *sigil == ConstantSigil::Scalar {
+        format!("${name}")
+    } else {
+        name.clone()
+    };
+    let mut args = vec![
+        std::mem::replace(expr, Expr::Literal(Literal::NIL)),
+        Expr::Literal(Literal::str(symbol)),
+    ];
+    for (key, arg) in std::mem::take(custom_traits) {
+        args.push(Expr::Literal(Literal::str(
+            super::unescape_user_trait(&key).to_string(),
+        )));
+        args.push(arg.unwrap_or(Expr::Literal(Literal::TRUE)));
+    }
+    *expr = Expr::Call {
+        name: crate::symbol::Symbol::intern(CONSTANT_TRAITS),
+        args,
+        listop: false,
+    };
+}
+
 /// The entry the parser keeps for the core trait `name`, if it keeps one.
 // Cost: O(1).
 pub fn core_mark(name: &str) -> Option<&'static str> {

@@ -61,9 +61,9 @@ impl Parser {
                     sequence_for_multichar_literal(inner),
                 )))
             }
-            '$' if self.chars.get(self.pos + 1) == Some(&'<') => {
+            '$' | '@' if self.chars.get(self.pos + 1) == Some(&'<') => {
                 let start = self.pos;
-                self.parse_named_capture(false).or_else(|| {
+                self.parse_named_capture(ch == '@').or_else(|| {
                     self.pos = start;
                     self.parse_named_back_reference()
                 })
@@ -80,7 +80,6 @@ impl Parser {
                     self.parse_positional_back_reference()
                 })
             }
-            '@' if self.chars.get(self.pos + 1) == Some(&'<') => self.parse_named_capture(true),
             '%' if self.chars.get(self.pos + 1) == Some(&'<')
                 || self
                     .chars

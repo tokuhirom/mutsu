@@ -19,6 +19,9 @@ impl Interpreter {
     /// calls needs is wrapped like any other exception.
     // Cost: O(m), m = length of the exception's message, plus a user `message`.
     pub(super) fn begin_time_error(&mut self, inner: RuntimeError, phaser: &str) -> RuntimeError {
+        if inner.cold.as_ref().is_some_and(|c| c.declaration_error) {
+            return inner;
+        }
         let line = i64::from(self.current_source_line().unwrap_or(0));
         // The check of an `is default(...)` value belongs to the declaration;
         // no `BEGIN` of the program raised it.

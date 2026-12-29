@@ -10,7 +10,7 @@
 use super::Interpreter;
 use crate::runtime::methods_signature_errors::builtin_method_no_match;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 /// Whether [`Interpreter::receiver_type_object_argument`] may know `method`.
 // Cost: O(1).
@@ -36,6 +36,40 @@ pub(super) fn may_read(method: Symbol) -> bool {
 }
 
 impl Interpreter {
+    /// Instant.from-posix reads the seconds twice, for the whole second
+    /// and its fraction. Undefined Cool values warn at both reads.
+    // Cost: O(a), a = arguments, plus two numeric conversions.
+    pub(super) fn undefined_posix_seconds(&mut self, args: &[Value]) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let mut positional = args.iter().enumerate().filter(|(_, v)| !v.is_string_pair_value());
+        let Some((at, seconds)) = positional.next() else { return Ok(None) };
+        if let Some((_, prefer)) = positional.next()
+            && (!matches!(prefer.deref_container().view(), ValueView::Bool(_)) || positional.next().is_some())
+        {
+            return Ok(None);
+        }
+        let seconds = seconds.deref_container();
+        let seconds = seconds.descalarize();
+        if let ValueView::Package(name) = seconds.view() {
+            if matches!(name.as_str(), "Mu" | "Any" | "Int" | "Num" | "Rat" | "FatRat") {
+                return Ok(None);
+            }
+            if !self.type_matches_value("Cool", seconds) {
+                return Err(RuntimeError::meta_method_not_found("floor", name.as_str()));
+            }
+            if self.type_matches_value("Int", seconds) {
+                return Err(RuntimeError::parameter_invalid_concreteness(
+                    "Int", name.as_str(), "floor", "self", true, true,
+                ));
+            }
+        } else if !seconds.is_nil() {
+            return Ok(None);
+        }
+        let mut read = args.to_vec();
+        self.type_object_reads_as(seconds, "Numeric")?;
+        read[at] = self.type_object_reads_as(seconds, "Numeric")?;
+        Ok(Some(read))
+    }
+
     /// The value the type object `arg`, positional argument `nth` of the
     /// built-in `method` of `target`, stands for. `None` when the call is none
     /// of the ones this file is about.

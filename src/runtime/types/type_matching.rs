@@ -179,8 +179,10 @@ impl Interpreter {
             _ => None,
         })?;
         match argument {
-            // `(Int)` is the gist of the type.
-            Expr::Grouped(inner) if !matches!(inner.as_ref(), Expr::ArrayLiteral(_)) => None,
+            // `(Int)` is the gist of the type. A statement terminator in
+            // `(Int;)` belongs to the grouping, never to the type name.
+            Expr::Grouped(inner) if !matches!(inner.as_ref(), Expr::ArrayLiteral(_))
+                && !name.contains(';') => None,
             _ => self.value_of_type_argument(argument),
         }
     }

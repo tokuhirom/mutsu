@@ -75,6 +75,7 @@ fn is_multi_candidate(target: &Value) -> bool {
 
 impl Interpreter {
     /// Dispatch .WHAT method
+    // Cost: O(1) for a row view, otherwise as dispatch_own_what.
     pub(crate) fn dispatch_what(
         &mut self,
         target: &Value,
@@ -103,6 +104,9 @@ impl Interpreter {
         target: &Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if crate::value::shaped_array::is_row_view(target) {
+            return Ok(Value::package(Symbol::intern(crate::value::shaped_array::ROW_VIEW_TYPE)));
+        }
         if let Some(info) = self.types.container_type_metadata(target) {
             if let Some(declared) = info.declared_type {
                 return Ok(Value::package(Symbol::intern(&declared)));
@@ -140,8 +144,6 @@ impl Interpreter {
             | ValueView::RangeExclStart(_, _)
             | ValueView::RangeExclBoth(_, _)
             | ValueView::GenericRange { .. } => "Range",
-            // A row of a multi-dimensional shaped array (#19282).
-            ValueView::Array(items, _) if items.row_view => "Array::ShapedView",
             ValueView::Array(_, kind) if kind.is_real_array() => "Array",
             ValueView::Array(_, _) => "List",
             // `value_type_name` is the single oracle for what Raku type a
@@ -1211,6 +1213,7 @@ impl Interpreter {
     }
 
     /// Dispatch .^name method
+    // Cost: O(1) for a row view, plus the cost of any user metaclass calls.
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         if let Some(current) = self.composed_routine_view(target) {
             return self.dispatch_caret_name(&current);
@@ -1221,6 +1224,9 @@ impl Interpreter {
             return self.dispatch_caret_name(&what);
         }
         Ok(Value::str(match target.view() {
+            ValueView::Array(items, _) if items.row_view => {
+                crate::value::shaped_array::ROW_VIEW_TYPE.to_string()
+            }
             ValueView::Package(name) => {
                 let resolved = name.resolve();
                 // `.^set_name` on a `Package` value (a user-declared class's

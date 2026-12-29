@@ -1,6 +1,7 @@
 //! The arguments of a declaration's type (`my R[1] $x`), which Rakudo reads
 //! while it compiles: only literals, types and lists of them have a value then.
 
+use crate::ast::spelled::{KeepSpellings, Spelling};
 use crate::ast::{Expr, LitView, Literal};
 use crate::parser::parse_result::PError;
 use crate::token_kind::TokenKind;
@@ -22,6 +23,9 @@ pub(in crate::parser::stmt) fn refuse_type(input: &str) -> Result<(), PError> {
         return Ok(());
     };
     let written = &brackets[..brackets.len() - rest.len()];
+    // A comma list and several statements both lower to ArrayLiteral.
+    // Keep their spelling just for this check, including nested lists.
+    let _sections = written.contains(';').then(|| KeepSpellings::enter(true));
     match crate::parser::stmt::class::parse_bracket_arg_exprs(written.trim_end()) {
         Some(arguments) if arguments.iter().any(is_computed) => Err(PError::comp_adhoc_at(
             "Cannot do compile time parameterization with these args".to_string(),
@@ -54,7 +58,10 @@ fn is_computed(argument: &Expr) -> bool {
         Expr::Call { name, .. } => matches!(name.as_str(), "now" | "time" | "rand"),
         Expr::Literal(value) => is_negative(value) || matches!(value.view(), LitView::Complex(..)),
         Expr::Grouped(inner) => is_computed(inner),
-        Expr::Spelled(spelled) => is_computed(&spelled.expr),
+        Expr::Spelled(spelled) => match &spelled.spelling {
+            Spelling::ParenSections(sections) if sections.len() != 1 => true,
+            _ => is_computed(&spelled.expr),
+        },
         Expr::ArrayLiteral(elements) => elements.is_empty() || elements.iter().any(is_computed),
         Expr::Index { target, index, .. } if matches!(target.as_ref(), Expr::BareWord(_)) => {
             is_computed(index)

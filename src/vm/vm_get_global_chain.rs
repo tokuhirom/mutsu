@@ -90,9 +90,7 @@ impl Interpreter {
                                 // symbol; the empty prefix would rebuild the
                                 // name itself, which already missed above.
                                 let name_sym = code.const_sym(name_idx);
-                                for pkg in
-                                    crate::qualified::package_ancestors(self.current_package_sym())
-                                {
+                                for pkg in self.enclosing_packages() {
                                     let candidate = crate::qualified::qualified_var(pkg, name_sym);
                                     if let Some(v) = self.get_our_var(candidate.as_str()) {
                                         return Some(v);
@@ -137,11 +135,10 @@ impl Interpreter {
                     // it is written in or one enclosing it (`A::x` in a
                     // class nested in `A`); any other qualifier was
                     // written explicitly.
-                    let current = self.current_package_sym();
-                    if !crate::qualified::package_ancestors(current).any(|pkg| {
-                        pkg.as_str() == split.pkg
-                            || crate::qualified::last_segment(pkg).as_str() == split.pkg
-                    }) {
+                    if !self
+                        .enclosing_packages()
+                        .any(|pkg| pkg.as_str() == split.pkg)
+                    {
                         return None;
                     }
                     self.get_env_with_main_alias(split.bare)

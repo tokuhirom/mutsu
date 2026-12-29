@@ -76,7 +76,7 @@ impl Interpreter {
             self.run_str_ast_check_phase(tree)
         });
         let caller_terms = std::cell::OnceCell::new();
-        let result = result.map(|tree| {
+        let result = result.and_then(|tree| {
             let tree = crate::rakuast::Item::from(tree);
             let tree = if compunit {
                 crate::rakuast::str_dot_ast_compunit(tree, source)
@@ -94,7 +94,8 @@ impl Interpreter {
                             .iter()
                             .any(|term| term == name))
             };
-            crate::rakuast::annotate_str_ast(
+            let refused = std::cell::OnceCell::new();
+            let annotated = crate::rakuast::annotate_str_ast(
                 tree,
                 &|routine| self.unit_routine_imported(routine),
                 &|name| self.has_type_direct(name) || self.lexical_member_type(name).is_some(),
@@ -105,14 +106,27 @@ impl Interpreter {
                     // of every routine it hides (`M::f`).
                     is_term: &is_term,
                     is_role: &|name| {
-                        self.types.is_role(name)
-                            || self
-                                .lexical_member_type(name)
-                                .is_some_and(|key| self.types.is_role(key.as_str()))
+                        let lexical = self.lexical_member_type(name);
+                        let key = lexical.as_ref().map_or(name, |key| key.as_str());
+                        if self.types.is_role(key) {
+                            return true;
+                        }
+                        if (lexical.is_some() || self.has_type_direct(name))
+                            && self.is_non_parametric_type(key)
+                        {
+                            let _ = refused.set(Symbol::intern(name));
+                        }
+                        false
                     },
                 },
             )
-            .to_value()
+            .to_value();
+            if let Some(name) = refused.into_inner() {
+                let mut error = super::runtime_class_query::not_parametric_error(name);
+                error.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+                return Err(error);
+            }
+            Ok(annotated)
         });
         if let Ok(tree) = &result {
             crate::rakuast_model::declared_ahead::record_unit_layout(tree);

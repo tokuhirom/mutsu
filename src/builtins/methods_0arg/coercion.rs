@@ -461,8 +461,10 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             );
             Ok(Value::capture(vec![], named))
         }
-        // Nil.Capture → empty capture
-        ValueView::Nil => Ok(Value::capture(vec![], ValueMap::default())),
+        // Neither Nil nor a Junction has public attributes for Mu.Capture.
+        ValueView::Nil | ValueView::Junction { .. } => {
+            Ok(Value::capture(vec![], ValueMap::default()))
+        }
         // Types whose .Capture throws X::Cannot::Capture
         ValueView::Bool(_)
         | ValueView::Str(_)

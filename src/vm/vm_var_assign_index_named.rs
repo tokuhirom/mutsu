@@ -193,6 +193,7 @@ impl Interpreter {
         is_positional: bool,
         target_slot: Option<u32>,
         element_share: bool,
+        held_key: Option<u32>,
     ) -> Result<(), RuntimeError> {
         // `[value, index]`: a slice takes its values from what a Proxy FETCHes.
         self.fetch_proxy_on_stack(1)?;
@@ -2881,7 +2882,11 @@ impl Interpreter {
                     // coerces to the empty string with Rakudo's "uninitialized
                     // value of type X in string context" warning (a user
                     // `.Str`/`.Stringy` dispatches instead).
-                    self.plain_hash_key(&idx)?
+                    let word = self.plain_hash_key(&idx)?;
+                    if let Some(slot) = held_key {
+                        self.locals[slot as usize] = Value::str(word.clone());
+                    }
+                    word
                 } else {
                     idx.to_string_value()
                 };
@@ -4300,6 +4305,7 @@ impl Interpreter {
                 inner_positional,
                 target_slot,
                 false,
+                None,
             );
         }
         // A finite integer Range as the outer positional subscript
@@ -5096,6 +5102,7 @@ impl Interpreter {
                         inner_positional,
                         target_slot,
                         false,
+                        None,
                     );
                 }
             }

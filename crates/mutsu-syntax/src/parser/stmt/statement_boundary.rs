@@ -75,6 +75,26 @@ pub(in crate::parser) fn missing_block_separator(rest: &str) -> PError {
     )
 }
 
+/// A closing brace on an index ends a term. Give its unfinished operators
+/// the same diagnosis as after a variable, before blaming a block separator.
+pub(super) fn text_after_brace(stmt: &Stmt, source: &str, at: usize) -> PError {
+    let last = match stmt {
+        Stmt::Expr(expr) => Some(expr),
+        Stmt::Say(args) | Stmt::Put(args) | Stmt::Print(args) | Stmt::Note(args) => args.last(),
+        Stmt::Call { args, .. } => match args.last() {
+            Some(crate::ast::CallArg::Positional(expr)) => Some(expr),
+            _ => None,
+        },
+        _ => None,
+    };
+    if matches!(last, Some(crate::ast::Expr::Index { .. }))
+        && let Some(error) = crate::parser::dangling_prefix::error_at(source, at)
+    {
+        return error;
+    }
+    text_after_block(&source[at..])
+}
+
 /// The error for `rest`, the text after the block that ends a statement: a
 /// `:=` there has the block as its left side, which names no container.
 // Cost: O(w), w = white space ahead of the text.
