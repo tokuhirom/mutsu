@@ -315,7 +315,7 @@ impl Interpreter {
         let typed = loan_env!(self, var_type_constraint(name)).is_some();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
-            || self.type_constrained_unboxable(name)
+            || !undefined && self.type_constrained_unboxable(name)
             || undefined && typed == held.is_any_type_object()
         {
             return;
@@ -372,9 +372,9 @@ impl Interpreter {
             && !name.starts_with(['@', '%', '&', '\\'])
             && !code.state_locals.iter().any(|(s, _)| *s == slot)
             && !code.our_locals.iter().any(|(s, _)| *s == slot)
-            && !self.type_constrained_unboxable(name)
+            && (undefined || !self.type_constrained_unboxable(name))
             && (!undefined
-                || loan_env!(self, var_type_constraint(name)).is_some()
+                || self.held_slot_scalar_type(code, slot, name).is_some()
                     == !self.locals[slot].is_any_type_object())
         {
             let sym = code.locals_sym.get(slot).copied();

@@ -32,6 +32,7 @@ fn key_op_effect(op: &OpCode) -> Option<(usize, usize)> {
         | OpCode::LoadConst(_)
         | OpCode::MakeLambda(..) => Some((0, 1)),
         OpCode::Add | OpCode::Sub | OpCode::Mul => Some((2, 1)),
+        OpCode::FatalizeCallResult => Some((1, 1)),
         _ => None,
     }
 }
@@ -65,7 +66,11 @@ fn path_before(code: &CompiledCode, last: usize) -> Option<(OpCode, usize, Vec<L
     let mut levels = Vec::new();
     let mut end = key_start(code, last)?;
     loop {
-        let at = end.checked_sub(1)?;
+        let mut at = end.checked_sub(1)?;
+        // Under `use fatal` each read is followed by a check of its result.
+        while matches!(code.ops.get(at)?, OpCode::FatalizeCallResult) {
+            at = at.checked_sub(1)?;
+        }
         // A subscript of a captured variable reads it itself; the jump that
         // stands where the read was skips nothing else.
         let (is_positional, captured) = match code.ops.get(at)? {

@@ -411,6 +411,7 @@ impl Interpreter {
             let positional = matches!(first, crate::value::EntryStep::Index(_));
             self.vivify_typed_cell(&Value::container_ref(cell.clone()), positional, None)?;
         }
+        self.vivify_typed_levels(token, None)?;
         Ok(token.hash_entry_terminal())
     }
 
