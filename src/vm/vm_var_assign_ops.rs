@@ -1505,7 +1505,9 @@ fn array_inplace_reassign_inner(
     }
     let mut seen = Vec::new();
     new_data.rewrite_items_raw(|_, item| {
-        replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
+        if !item.is_scalar_leaf() {
+            replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
+        }
     });
     if !inherit_meta {
         refill_native_element_cells(old_gc, &mut new_data);
