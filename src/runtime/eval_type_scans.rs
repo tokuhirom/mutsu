@@ -1323,6 +1323,11 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         // Array[A] $.next }`) and after it.
         self.declare(stmt);
         self.check_statement(stmt);
+        // The return type of a block behind `if`, `for` and the like.
+        if let Some(tc) = crate::ast::block_return::declared(std::slice::from_ref(stmt)) {
+            self.check(Some(tc));
+            self.check_declared(tc, UndeclaredType::Return);
+        }
         // What a `unit` package declares stays visible: nothing follows it.
         let package = matches!(
             stmt,

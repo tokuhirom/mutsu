@@ -60,6 +60,32 @@ impl DefaultRun {
     }
 }
 
+/// The `is copy` scalars among `earlier`, the parameters before a default,
+/// that a closure in the default's `chunk` captures
+/// ([`ParamChunks::default_shares`]).
+// Cost: O(c * f * p), c = closures of the chunk, f = free variables of one,
+// p = `earlier`; O(1) without a closure.
+pub fn default_shares(
+    chunk: &crate::opcode::CompiledDeclExpr,
+    earlier: &[crate::ast::ParamDef],
+) -> Vec<crate::symbol::Symbol> {
+    let mut shares = Vec::new();
+    for closure in &chunk.code.closure_compiled_codes {
+        for &sym in &closure.free_var_syms {
+            let shared = earlier.iter().any(|pd| {
+                !pd.sigilless
+                    && !pd.name.starts_with(['@', '%', '&'])
+                    && pd.traits.iter().any(|t| t == "copy")
+                    && sym.with_str(|name| name == pd.name)
+            });
+            if shared && !shares.contains(&sym) {
+                shares.push(sym);
+            }
+        }
+    }
+    shares
+}
+
 /// The method that `code` calls when it is one call without arguments on the
 /// invocant (`$.x`, `self.x`), and whether the value is itemized (`$.x`).
 // Cost: O(1).
@@ -160,6 +186,10 @@ pub struct ParamChunks {
     pub default_chunk: Option<crate::opcode::CompiledDeclExpr>,
     /// How `default_chunk` may run.
     pub default_run: DefaultRun,
+    /// The `is copy` scalars of the signature that a closure in
+    /// `default_chunk` captures. The body and the closure may both assign
+    /// one, so the binder puts it in a shared cell before the default runs.
+    pub default_shares: Vec<crate::symbol::Symbol>,
     /// One entry per `shape_constraints` element; `None` for a `*` or literal
     /// dimension the binder reads without evaluating.
     pub shape_chunks: Vec<Option<crate::opcode::CompiledDeclExpr>>,

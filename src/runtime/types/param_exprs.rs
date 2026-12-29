@@ -77,11 +77,33 @@ impl Interpreter {
         {
             return Ok(value);
         }
-        let chunk = self.param_chunks(pd).and_then(|c| c.default_chunk.as_ref());
-        match chunk {
+        let chunks = self.param_chunks(pd);
+        for &sym in chunks.map_or(&[][..], |c| &c.default_shares) {
+            self.share_bound_param(sym);
+        }
+        match chunks.and_then(|c| c.default_chunk.as_ref()) {
             Some(chunk) => self.eval_param_chunk(chunk, false),
             None => Err(missing_chunk(pd, "default")),
         }
+    }
+
+    /// Put the parameter `sym`, bound in the env so far, in a cell that the
+    /// closure of a later default and the routine's body share
+    /// (`crate::param_code::ParamChunks::default_shares`).
+    // Cost: O(1).
+    pub(crate) fn share_bound_param(&mut self, sym: crate::symbol::Symbol) {
+        let Some(value) = self.env.get_sym(sym) else {
+            return;
+        };
+        if value.is_container_ref() {
+            return;
+        }
+        let name = sym.as_str();
+        let cell = value.clone().into_container_ref();
+        self.register_container_cell_constraint_for_name(&cell, name);
+        self.mark_fresh_cell_declared_untyped(&cell, name);
+        crate::value::name_container_cell(&cell, name);
+        self.env.insert_sym(sym, cell);
     }
 
     /// [`Self::eval_param_default_scoped`] for a readonly parameter's default
@@ -130,7 +152,7 @@ impl Interpreter {
         chunk: &crate::opcode::CompiledDeclExpr,
         record_free_var_writes: bool,
     ) -> Result<Value, RuntimeError> {
-        if !chunk.opens_no_scope() {
+        if !chunk.opens_no_scope() && !chunk.only_makes_closure() {
             return self.eval_precompiled_block_value(chunk, record_free_var_writes);
         }
         // The chunk leaves its value in the topic.

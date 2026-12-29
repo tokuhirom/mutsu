@@ -97,6 +97,9 @@ fn read_block(
     block: &RakuAstNode,
     topic: bool,
 ) -> Result<ParsedBlock, ParseFailure> {
+    let mut body = lower_block(names, block)?;
+    let returns = super::super::parameter_signature::block_return_type(names, block)?;
+    crate::ast::block_return::attach(&mut body, returns);
     let params = if block.class != RakuAstClass::PointyBlock {
         BlockParams::None
     } else if topic {
@@ -106,7 +109,7 @@ fn read_block(
         if defs.len() > 1 {
             return Ok(ParsedBlock {
                 params: BlockParams::List(defs),
-                body: lower_block(names, block)?,
+                body,
                 span: SrcSpan::NONE,
                 blockoid: SrcSpan::NONE,
                 list: SrcSpan::NONE,
@@ -122,7 +125,7 @@ fn read_block(
     };
     Ok(ParsedBlock {
         params,
-        body: lower_block(names, block)?,
+        body,
         span: SrcSpan::NONE,
         blockoid: SrcSpan::NONE,
         list: SrcSpan::NONE,

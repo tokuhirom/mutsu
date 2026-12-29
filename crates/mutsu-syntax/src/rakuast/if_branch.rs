@@ -124,12 +124,16 @@ pub fn is_if_bind_arg_tmp(name: &str) -> bool {
 // Cost: O(n), n = size of the body.
 pub fn if_pointy_clause(
     param_defs: Vec<ParamDef>,
-    then_branch: Vec<Stmt>,
+    mut then_branch: Vec<Stmt>,
 ) -> Result<(Option<String>, Vec<Stmt>), ParseFailure> {
     if param_defs.is_empty() {
         return Ok((None, then_branch));
     }
-    Ok(expand_if_pointy(param_defs, then_branch))
+    // A declared return type stays with the branch, whatever its body becomes.
+    let returns = crate::ast::block_return::take(&mut then_branch);
+    let (binding_var, mut branch) = expand_if_pointy(param_defs, then_branch);
+    branch.splice(0..0, returns);
+    Ok((binding_var, branch))
 }
 
 fn expand_if_pointy(
@@ -274,7 +278,15 @@ fn lower_else_binding(
     Ok(expand_else_binding(source_binding, else_clause))
 }
 
-fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stmt> {
+fn expand_else_binding(source_binding: &str, mut else_clause: ElseClause) -> Vec<Stmt> {
+    let returns = crate::ast::block_return::take(&mut else_clause.body);
+    let mut branch = bind_else_params(source_binding, else_clause);
+    branch.splice(0..0, returns);
+    branch
+}
+
+// Cost: O(p + n), p = parameters, n = AST nodes of the body.
+fn bind_else_params(source_binding: &str, else_clause: ElseClause) -> Vec<Stmt> {
     let Some(mut param_defs) = else_clause.binding_params else {
         return else_clause.body;
     };
