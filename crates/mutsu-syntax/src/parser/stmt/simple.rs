@@ -164,15 +164,16 @@ pub(in crate::parser) use module_exports::{
 pub use module_exports::{register_loaded_unit_facts, register_module_exports_with_tags};
 pub use pragma_preseed::CallerOperators;
 pub(in crate::parser) use pragma_preseed::{
-    cached_type_names, current_attributes_pragma, current_variables_pragma, fatal_pragma,
-    imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
-    is_user_declared_enum_type, note_import_export_hook, nqp_pragma, perl5_isms, push_package_path,
-    register_imported_enum_type, register_imported_enum_value, register_imported_type,
-    register_imported_type_constant, register_imported_value_term, register_type_capture,
-    register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
-    set_attributes_pragma, set_eval_caller_operators, set_eval_operator_preseed,
-    set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
-    set_fatal_pragma, set_nqp_pragma, set_perl5_isms, set_variables_pragma,
+    allows_augment, cached_type_names, current_attributes_pragma, current_variables_pragma,
+    fatal_pragma, imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
+    is_user_declared_enum_type, monkey_typing_pragma, note_import_export_hook, nqp_pragma,
+    perl5_isms, push_package_path, register_imported_enum_type, register_imported_enum_value,
+    register_imported_type, register_imported_type_constant, register_imported_value_term,
+    register_type_capture, register_user_enum_type, register_user_enum_value, register_user_type,
+    reset_package_path, set_attributes_pragma, set_eval_caller_operators,
+    set_eval_operator_preseed, set_eval_user_sub_preseed, set_eval_user_type_preseed,
+    set_eval_user_value_term_preseed, set_fatal_pragma, set_monkey_typing_pragma, set_nqp_pragma,
+    set_perl5_isms, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
     enter_unnamed_package_body, hides_used_type, in_package_body, in_unit_module_body,
@@ -393,6 +394,8 @@ pub(in crate::parser) struct LexicalScope {
     variables_pragma: String,
     /// `use nqp` is in effect.
     nqp_pragma: bool,
+    /// `use MONKEY-TYPING` is in effect.
+    monkey_typing_pragma: bool,
     /// `use isms` (or `use isms <Perl5>`) is in effect: `say;` and `lc;` are calls.
     perl5_isms: bool,
     /// The type captures (`::T`) of the routine this scope is the body of.
@@ -858,6 +861,7 @@ impl LexicalScope {
             attributes_pragma: parent.attributes_pragma.clone(),
             variables_pragma: parent.variables_pragma.clone(),
             nqp_pragma: parent.nqp_pragma,
+            monkey_typing_pragma: parent.monkey_typing_pragma,
             perl5_isms: parent.perl5_isms,
             quoted_newline: parent.quoted_newline,
             self_available: parent.self_available,

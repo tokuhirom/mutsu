@@ -390,6 +390,42 @@ pub(super) fn unit_variables(stmts: &[Stmt]) -> HashSet<String> {
         .collect()
 }
 
+/// The terms the unit declares at its top level: constants, sigilless
+/// variables, enum keys and types. rakudo offers them like the variables.
+// Cost: O(n), n = the unit's top-level statements and their enum keys.
+pub(super) fn unit_terms(stmts: &[Stmt]) -> HashSet<String> {
+    let mut terms = HashSet::new();
+    for stmt in crate::ast::scope_members(stmts) {
+        match stmt {
+            Stmt::VarDecl {
+                name,
+                marks,
+                constant,
+                ..
+            } if marks.sigilless_decl || matches!(
+                constant,
+                Some(ConstantSigil::Term | ConstantSigil::Code)
+            ) =>
+            {
+                terms.insert(names::bare_name(name).to_string());
+            }
+            Stmt::EnumDecl { name, variants, .. } => {
+                terms.insert(name.resolve());
+                terms.extend(variants.iter().map(|(key, _)| key.clone()));
+            }
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::SubsetDecl { name, .. }
+            | Stmt::Package { name, .. } => {
+                terms.insert(name.resolve());
+            }
+            _ => {}
+        }
+    }
+    terms.retain(|name| !name.is_empty() && !crate::qualified::is_qualified_str(name));
+    terms
+}
+
 fn scan_unit(stmts: &[Stmt], mode: ScanMode) -> Scan<'_> {
     scan_unit_ordered(stmts, mode, false)
 }
@@ -408,6 +444,7 @@ fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan<'
     }
     scan.declare_block_params();
     scan.declared_routines.extend(unit_variables(stmts));
+    scan.declared_routines.extend(unit_terms(stmts));
     scan.adopt_code_vars();
     scan.resolve_body_scoped_calls();
     scan.adopt_operator_vars();
@@ -812,7 +849,8 @@ impl Interpreter {
             if terms.is_empty() {
                 return Ok(());
             }
-            let own = unit_variables(stmts);
+            let mut own = unit_variables(stmts);
+            own.extend(unit_terms(stmts));
             return Err(undeclared_routines_report(
                 terms
                     .iter()
