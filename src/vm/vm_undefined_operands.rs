@@ -187,12 +187,21 @@ impl Interpreter {
     fn integer_operand_of_object(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
         if !matches!(value.view(), ValueView::Instance { .. })
             || crate::builtins::native_base::numeric_subclass_payload(&value).is_some()
-            // `Duration mod Real` is a `Duration`.
-            || (op == "mod"
-                && crate::builtins::arith::is_duration(&value))
         {
             return Ok(value);
         }
+        // `mod` keeps the type of a `Duration` and of an `Instant`.
+        let value = if op == "mod" {
+            let value = crate::builtins::arith::datetime_as_instant(value);
+            if crate::builtins::arith::is_duration(&value)
+                || crate::builtins::arith::instance_instant_value(&value).is_some()
+            {
+                return Ok(value);
+            }
+            value
+        } else {
+            value
+        };
         let number = match crate::runtime::infix_operand_coercion(op) {
             "Numeric" => value,
             coercion => {

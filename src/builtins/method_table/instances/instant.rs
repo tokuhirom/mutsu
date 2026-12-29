@@ -110,7 +110,7 @@ pub(super) static INSTANT_OWN_ROWS: &[MethodRow] = &[
     row!("Instant", "raku", instant_raku),
     row!("Instant", "to-posix", to_posix),
     row!("Instant", "Date", to_date),
-    row!("Instant", "DateTime", to_datetime),
+    row!("Instant", "DateTime", to_datetime, RowFlags::TYPE_OBJECT_OK),
     row!("Instant", "Instant", itself, RowFlags::TYPE_OBJECT_OK),
 ];
 
@@ -385,6 +385,9 @@ fn to_posix(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 /// `Instant.DateTime`: the UTC date and time of the instant.
 // Cost: O(l), l = leap seconds (a table of 28).
 fn to_datetime(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    if target.is_package_value() {
+        return Ok(Value::package(crate::sym!("DateTime")));
+    }
     let nanos = temporal::nanos_of(&seconds(target));
     Ok(temporal::make_datetime(temporal::tai_nanos_to_datetime(
         nanos, 0,
