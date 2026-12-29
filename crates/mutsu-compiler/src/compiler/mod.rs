@@ -1179,6 +1179,7 @@ mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
 mod list_assign_slices;
+mod list_assign_values;
 mod list_item_cells;
 mod literal_index_assign;
 mod loop_condition_decls;
