@@ -114,8 +114,8 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         // A `::T` capture is bound by the general binder (#7984).
         && pd.captured_type_name().is_none()
         // A plain `@x`/`%x` binds the caller's container itself
-        // (`light_aggregate_sigil`); every other `@`/`%` shape -- typed,
-        // defaulted, twigilled, `is copy` -- keeps the general binder.
+        // (`light_aggregate_sigil`), and so does one of a built-in element type
+        // (`typed_aggregate`); every other `@`/`%` shape -- defaulted, twigilled, `is copy` -- keeps the general binder.
         && (!pd.name.starts_with(['@', '%']) || planned_aggregate)
         // `$*x`, and the topic (used implicitly by regex, ff, etc.).
         && !pd.name.starts_with('*')
@@ -295,7 +295,8 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
             // the call's argument admits it
             // (`named_light_aggregate_args_admitted`).
             && (!pd.name.starts_with(['@', '%'])
-                || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some())
+                || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some())
             // A plain `&c` binds its Callable into the sigiled
             // slot, checked as `ImplicitCallable`; a typed one
             // (`Int &x`) constrains the routine's return type,

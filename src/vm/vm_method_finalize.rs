@@ -282,6 +282,26 @@ impl Interpreter {
         )
     }
 
+    /// [`OpCode::CheckBlockReturn`]: hold the value on the stack to the return
+    /// type of the block, compiled in line, that it is the value of.
+    // Cost: as `finalize_return_with_spec`, plus one owner walk of the package.
+    pub(super) fn exec_check_block_return_op(
+        &mut self,
+        code: &CompiledCode,
+        spec: u32,
+    ) -> Result<(), RuntimeError> {
+        let value = self.stack.pop().unwrap_or(Value::NIL);
+        let package = self.current_package().to_string();
+        let spec = self.resolve_return_spec_in(
+            &package,
+            super::vm_value_helpers::const_str(code, spec),
+            None,
+        );
+        let value = loan_env!(self, finalize_return_with_spec(Ok(value), Some(&spec)))?;
+        self.stack.push(value);
+        Ok(())
+    }
+
     /// The return type `spec` of a routine declared in `def_package`, for a
     /// check that runs outside the routine's scope. `written` is the type the
     /// spec names where the routine is declared

@@ -140,7 +140,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_param_default_prologue();
             let value = match self.take_matched_default(pd, true) {
                 Some(value) => value,
-                None => self.eval_deferred_default(pd, default_expr)?,
+                None => self.eval_deferred_default(pd, default_expr, &cf.code)?,
             };
             let value = self.checked_light_default(cf, i, value)?;
             let value = if pd.name.starts_with(['@', '%']) {

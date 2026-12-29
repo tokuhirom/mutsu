@@ -72,23 +72,24 @@ impl Interpreter {
             } else {
                 crate::opcode::CompiledFunction::constant_default_value(default_expr)
             };
-            // An omitted `is raw` parameter with a literal default has no
-            // container to store into.
-            if constant.is_some() && pd.binds_caller_container() {
-                self.lexicals
-                    .mark_readonly_sym_with(d.sym, crate::ast::ReadonlyKind::Immutable);
-            }
             let value = match constant {
                 Some(value) => value,
                 None => {
                     crate::vm::vm_stats::record_param_default_prologue();
                     match self.take_matched_default(pd, true) {
                         Some(value) => value,
-                        None => self.eval_deferred_default(pd, default_expr)?,
+                        None => self.eval_deferred_default(pd, default_expr, cc)?,
                     }
                 }
             };
             let value = self.checked_method_default(method_def, owner_sym, d.param_idx, value)?;
+            // An omitted `is raw` parameter whose default is a plain value has
+            // no container to store into.
+            if pd.binds_default_container() && !crate::runtime::types::is_default_container(&value)
+            {
+                self.lexicals
+                    .mark_readonly_sym_with(d.sym, crate::ast::ReadonlyKind::Immutable);
+            }
             let value = if aggregate {
                 self.default_aggregate_value(&pd.name, d.sym, value)
             } else if !pd.traits.iter().any(|t| t == "copy") {

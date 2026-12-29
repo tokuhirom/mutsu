@@ -6,7 +6,7 @@ use Test;
 # in Raku, so this pins mutsu's guarantee, not a Raku one: every round
 # finishes, with no panic and no corrupted heap.
 
-plan 11;
+plan 13;
 
 sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
 sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
@@ -21,11 +21,14 @@ my &taken = -> $a    { my $n = (* + *)(|$a[0..1]); $a[1], $n };
 
 my %warm = a => 1;
 my @warm = 1, 2, 3;
+sub two-first(@a)    { my ($x, $y) = @a; $y }
+sub sliced(@a)       { my @b = @a[0, 1]; my $n = @a[1 .. *].elems; @b.elems }
 my @seen;
 for ^400 {
     @seen = has-key(%warm, 'a'), count-keys(%warm), hash-elems(%warm),
         array-elems(@warm), array-true(@warm), mapped(@warm),
-        list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4));
+        list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4)),
+        two-first(@warm), sliced(@warm);
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -37,6 +40,8 @@ is @seen[6], 3, 'for over .list.kv';
 is @seen[7], 3, 'for over .reverse';
 is @seen[8], 3, 'an array refilled from it';
 is @seen[9], (4, 7), 'elements handed on, and slipped into a call';
+is @seen[10], 2, 'an array into two variables';
+is @seen[11], 2, 'a slice of an array';
 
 for ^20 {
     my %h = (^40).map({ "k$_" => 1 });
@@ -52,6 +57,7 @@ for ^20 {
                     has-key(%h, "n$k"); count-keys(%h); hash-elems(%h);
                     array-elems(@a); array-true(@a); mapped(@a);
                     list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
+                    two-first(@a); sliced(@a);
                 }
             }
         }

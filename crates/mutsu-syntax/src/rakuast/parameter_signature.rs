@@ -33,6 +33,26 @@ pub(super) fn attach_constraint(
     Ok(())
 }
 
+/// The return type the signature of the block `node` declares.
+// Cost: O(f + t), f = fields of the signature, t = size of the type.
+pub(super) fn block_return_type(
+    names: &NameScope,
+    node: &RakuAstNode,
+) -> Result<Option<String>, ParseFailure> {
+    match named_child(node, "signature") {
+        Ok(signature)
+            if signature
+                .fields
+                .iter()
+                .any(|field| field.name == Some("returns")) =>
+        {
+            let returns = named_child(signature, "returns")?;
+            super::type_lower::return_constraint(names, node, returns).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Lower a pointy block without discarding its binding or return constraints.
 // Cost: O(n), n = size of the block and signature.
 pub(super) fn lower_pointy(
@@ -45,21 +65,7 @@ pub(super) fn lower_pointy(
     let body = lower_block(names, node)?;
     crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
-    let return_type = match named_child(node, "signature") {
-        Ok(signature)
-            if signature
-                .fields
-                .iter()
-                .any(|field| field.name == Some("returns")) =>
-        {
-            Some(super::type_lower::return_constraint(
-                names,
-                node,
-                named_child(signature, "returns")?,
-            )?)
-        }
-        _ => None,
-    };
+    let return_type = block_return_type(names, node)?;
     match params.len() {
         // Only a plain parameter fits `Lambda`; an optional (`$p?`),
         // slurpy (`*@a`, `|c`), trait-carrying or destructuring

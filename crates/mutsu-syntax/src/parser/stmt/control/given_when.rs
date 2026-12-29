@@ -46,7 +46,7 @@ fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParam
         let (r, _) = ws(r)?;
         return Ok((r, crate::ast::parsed::BlockParams::List(defs)));
     }
-    // `given 1 -> $x --> Int { }`: the return type, as on `if`, is not kept.
+    // `given 1 -> $x --> Int { }`: rakudo does not hold the block to it.
     let r = match r.strip_prefix("-->") {
         Some(after) => {
             let (after, _) = super::super::parse_return_type_annotation_pub(after)?;
