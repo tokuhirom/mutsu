@@ -1020,6 +1020,7 @@ mod vm_uni_subscript;
 pub(crate) use vm_spec_sub::SubSpec;
 mod vm_captured_variables;
 mod vm_element_cell;
+mod vm_element_type;
 mod vm_outer_types;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;

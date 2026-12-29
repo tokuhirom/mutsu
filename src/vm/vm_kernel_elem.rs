@@ -37,6 +37,7 @@
 //! kernel access equals the generic one whenever it does not decline.
 
 use super::vm_container_lane::LeanLane;
+use super::vm_element_type::ElementType;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 
@@ -86,8 +87,16 @@ pub(super) fn kernel_elem_entry_ok(
         return true;
     }
     let node = crate::gc::Gc::as_ptr(&items) as usize;
-    interp.lean_store_variable_ok(code, idx, name_idx)
-        && interp.lean_store_alias_agrees(code.const_sym(name_idx), node, cell.as_ref())
+    // The variable's constraint and the array's own element type must say the
+    // same; each store then checks its value against that type.
+    let typed = match interp.lean_store_variable_constraint(code, idx, name_idx) {
+        Some(None) => !items.has_type_meta(),
+        Some(Some(name)) => {
+            items.value_type.as_deref() == Some(name.as_str()) && ElementType::of(&items).is_some()
+        }
+        None => false,
+    };
+    typed && interp.lean_store_alias_agrees(code.const_sym(name_idx), node, cell.as_ref())
 }
 
 /// The aggregate `GetLocal` fast path's dynamic half for slot `idx`: no
