@@ -71,6 +71,8 @@ pub enum MetaAssignIdentity {
     EmptySet,
     /// `infix:<(+)>()` and `(.)` are `bag()`.
     EmptyBag,
+    /// `infix:<,>()` is `()`: `my $x; $x ,= 4` is `((), 4)`.
+    EmptyList,
 }
 
 /// The JIT is the only consumer of this conversion pair: the interpreter
@@ -98,6 +100,7 @@ impl MetaAssignIdentity {
             MetaAssignIdentity::EmptyMinmax => 15,
             MetaAssignIdentity::NegativeInfinity => 16,
             MetaAssignIdentity::PositiveInfinity => 17,
+            MetaAssignIdentity::EmptyList => 18,
         }
     }
 
@@ -140,6 +143,7 @@ impl MetaAssignIdentity {
             15 => MetaAssignIdentity::EmptyMinmax,
             16 => MetaAssignIdentity::NegativeInfinity,
             17 => MetaAssignIdentity::PositiveInfinity,
+            18 => MetaAssignIdentity::EmptyList,
             _ => MetaAssignIdentity::Zero,
         }
     }

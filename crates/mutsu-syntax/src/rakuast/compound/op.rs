@@ -262,6 +262,9 @@ fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
         CompoundAssignOp::Gcd => MetaAssignIdentity::NoZeroArgGcd,
         CompoundAssignOp::Max => MetaAssignIdentity::NegativeInfinity,
         CompoundAssignOp::Min => MetaAssignIdentity::PositiveInfinity,
+        CompoundAssignOp::Comma if !matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) => {
+            MetaAssignIdentity::EmptyList
+        }
         _ => return lhs,
     };
     Expr::Unary {
@@ -572,7 +575,7 @@ pub fn compound_assigned_value_expr(lhs: Expr, op: CompoundAssignOp, rhs: Expr) 
         // self-reference in `[0]`, NOT a flattening append. An `ArrayLiteral`
         // (rather than a `,`-`Binary`, which flattens both operands into a flat
         // list) matches the direct `@a = @a, (...)` structure.
-        Expr::ArrayLiteral(vec![lhs, rhs])
+        Expr::ArrayLiteral(vec![autoviv_compound_lhs(lhs, op), rhs])
     } else if let Some(user_op_name) = compound_assign_user_infix_name(op)
         && crate::parser::is_user_declared_sub(&user_op_name)
     {

@@ -104,6 +104,11 @@ pub(crate) fn value_succ(v: &Value) -> Option<Value> {
         ValueView::Str(s) => Value::str(
             superscript_step(&s, 1).unwrap_or_else(|| crate::value::str_increment::string_succ(&s)),
         ),
+        ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("Date") || class_name == crate::sym!("Duration") =>
+        {
+            super::arith_add(v.clone(), Value::int(1)).ok()?
+        }
         ValueView::Mixin(inner, _) => return value_succ(inner),
         // An item (`5.item`) steps from what it holds.
         ValueView::Scalar(inner) => return value_succ(inner),

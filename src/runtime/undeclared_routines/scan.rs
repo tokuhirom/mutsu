@@ -73,6 +73,9 @@ pub(super) struct Scan<'u> {
     /// The calls in source order. Until [`Scan::resolve_body_scoped_calls`]
     /// has run, a call explained by an enclosing body's routine is still here.
     pub(super) calls: Vec<(String, i64)>,
+    /// The entries of `calls` that are a capitalised bareword (`O`, `O.uc`),
+    /// not a call: see [`Scan::keep_judged_uppercase_calls`].
+    pub(super) capital_words: HashSet<usize>,
     /// The innermost routine body of each entry of `calls`.
     pub(super) call_frames: Vec<Option<usize>>,
     pub(super) frames: Vec<Frame>,
@@ -431,15 +434,16 @@ impl<'u> Scan<'u> {
         // `été`, `一`) are checked: uppercase names are
         // type coercions (a different error class with many more legitimate
         // sources; the ordered scan keeps them, as it judges only the names
-        // the unit declares as terms), qualified/adverbed names carry `:`/`::`, and `__`-names
-        // are compiler-synthesized.
+        // the unit declares as terms, and the others those that
+        // `keep_judged_uppercase_calls` leaves), qualified/adverbed names carry
+        // `:`/`::`, and `__`-names are compiler-synthesized.
         // A phaser's name in call form (`BEGIN(1)`, `INIT(2)`) is a call of a
         // routine of that name, which the program has to declare (#20213).
         // `_a` is a routine too; `_` alone is refused when it runs.
         if !(first.is_ascii_lowercase()
             || first == '_' && name.len() > 1
             || !first.is_ascii() && first.is_alphabetic() && !first.is_uppercase()
-            || (self.eval || self.term_order) && first.is_ascii_uppercase()
+            || first.is_ascii_uppercase()
             || crate::ast::PhaserKind::is_phaser_keyword(name))
             || name.contains(':')
             || name.starts_with("__")
@@ -910,10 +914,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // `my $x = bar`) is the same "no-args routine reference" as the
         // statement form above; rakudo rejects it at CHECK time too. A
         // capitalised one is the undeclared-name check's, which does not know
-        // where a term is in scope: only the ordered scan judges it here.
+        // where a term or a routine is in scope: the ordered scan judges it
+        // here, and the others if a nested scope has such a routine.
         if let Expr::BareWord(name) = expr
             && name != "self"
-            && (self.term_order || !name.starts_with(|c: char| c.is_ascii_uppercase()))
         {
             // A parameterized type word (`gptr[Str]`, a typed attribute's
             // implicit default over a lowercase `constant gptr = Array`) refers
@@ -922,7 +926,11 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 Some(open) if name.ends_with(']') => &name[..open],
                 _ => name.as_str(),
             };
+            let at = self.calls.len();
             self.record_call(base);
+            if self.calls.len() > at && name.starts_with(|c: char| c.is_ascii_uppercase()) {
+                self.capital_words.insert(at);
+            }
         }
         // `-> $x { }`, whose parameter is no `ParamDef`.
         if let Expr::Lambda {

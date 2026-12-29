@@ -117,6 +117,7 @@ pub(super) fn seed_meta_assign_identity(
         MetaAssignIdentity::PositiveInfinity => Ok(Value::num(f64::INFINITY)),
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
+        MetaAssignIdentity::EmptyList => Ok(Value::array(Vec::new())),
     }
 }
 
@@ -321,9 +322,18 @@ impl Interpreter {
         &mut self,
         identity: MetaAssignIdentity,
     ) -> Result<(), RuntimeError> {
-        let Some(top) = self.stack.last() else {
+        let Some(top) = self.stack.last_mut() else {
             return Ok(());
         };
+        // `$x ,= 4`: the list holds the container of `$x`, unless that is
+        // still empty.
+        if identity == MetaAssignIdentity::EmptyList {
+            let held = top.as_varref().map_or(&*top, |(_, held, _)| held);
+            if is_meta_assign_undefined(held) {
+                *top = seed_meta_assign_identity(Value::NIL, Some(identity))?;
+            }
+            return Ok(());
+        }
         // The current value of a `Proxy` target (an `is rw` method or sub
         // returning one: `$obj.attr ~= "x"`) is what its FETCH answers. Left on
         // the stack, the operator saw the Proxy itself, so a user candidate
