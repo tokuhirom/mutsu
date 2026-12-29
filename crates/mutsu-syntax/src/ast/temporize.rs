@@ -134,6 +134,32 @@ fn may_answer_container(operand: &Expr) -> bool {
     }
 }
 
+/// Whether `operand` calls a built-in method that answers the container of an
+/// element of its invocant, or a list of them, and changes nothing: calling it
+/// twice reaches the same element.
+// Cost: O(d), d = calls in the chain.
+pub fn answers_element(operand: &Expr) -> bool {
+    let Expr::MethodCall {
+        target,
+        name,
+        args,
+        modifier: None,
+        quoted: false,
+        ..
+    } = operand.peel_parens()
+    else {
+        return false;
+    };
+    let picks = name.with_str(|name| {
+        matches!(
+            name,
+            "head" | "tail" | "first" | "item" | "AT-POS" | "AT-KEY"
+        ) || (args.is_empty() && matches!(name, "sort" | "reverse" | "values" | "list"))
+            || matches!(name, "grep" | "skip")
+    });
+    picks && (target.peel_parens().container_var_key().is_some() || answers_element(target))
+}
+
 /// The variable `name` when it is spelled through a pseudo-package
 /// (`$OUTER::x`), as the expression that reads it.
 // Cost: O(|name|).
@@ -183,7 +209,9 @@ fn bind_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Result<Stmt
     }
     // A compound assignment reads the operand again, which must be the same
     // variable.
-    if matches!(assigned, Assigned::Compound(_)) && super::call_result::is_container_call(&operand)
+    if matches!(assigned, Assigned::Compound(_))
+        && super::call_result::is_container_call(&operand)
+        && !answers_element(&operand)
     {
         return Err(operand);
     }

@@ -744,6 +744,11 @@ impl Compiler {
         if self.compile_late_cell(arg) {
             return true;
         }
+        // `item($y)` answers the variable's container, as `$y.item` does.
+        if let Some(source) = Self::item_call_argument(arg) {
+            self.compile_choice_arg_arm(callee, positional, below, &source, compile);
+            return true;
+        }
         if let Some(source) = self.symbolic_container_source(arg) {
             self.compile_choice_arg_arm(callee, positional, below, &source, compile);
             return true;
@@ -836,6 +841,30 @@ impl Compiler {
             || matches!(expr.peel_parens(), Expr::Index { target, .. }
             if matches!(target.as_ref(), Expr::PseudoStash(_)))
             || Self::is_outer_entry(expr)
+            || matches!(expr.peel_parens(), Expr::Call { .. })
+                && Self::container_behind_item(expr).is_some()
+    }
+
+    /// The argument `item($y)` as `$y.item`, and `item(@a[0])` as the element:
+    /// the forms whose container an argument hands over. `None` for any other
+    /// expression.
+    // Cost: O(n), n = nodes of the variable or element, which is copied.
+    pub(super) fn item_call_argument(expr: &Expr) -> Option<Expr> {
+        if !matches!(expr.peel_parens(), Expr::Call { .. }) {
+            return None;
+        }
+        let source = Self::container_behind_item(expr)?.clone();
+        if !matches!(source, Expr::Var(_)) {
+            return Some(source);
+        }
+        Some(Expr::MethodCall {
+            target: Box::new(source),
+            name: crate::sym!("item"),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        })
     }
 
     /// `target = value`, written in each arm of `target`; `value` is evaluated

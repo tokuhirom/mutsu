@@ -212,6 +212,29 @@ fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>>
     (dotted || is_compound_elem_container(target)).then(|| operand_stmt(input, is_temp))
 }
 
+/// `temp @a.head = v`, `let %h.AT-KEY("k")`, `temp $a.first(2) = v`: a method
+/// that answers an element of a variable. `None` for anything else.
+// Cost: O(n), n = length of the statement.
+fn element_method_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> {
+    let (_, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
+    let on_aggregate = matches!(
+        &operand,
+        Expr::MethodCall { target, .. }
+            if matches!(target.as_ref(), Expr::ArrayVar(name) | Expr::HashVar(name)
+                if !name.is_empty())
+    );
+    // `$o.list = 1, 2` is an accessor's: no method that lists elements.
+    let lists = matches!(
+        operand.peel_parens(),
+        Expr::MethodCall { name, .. }
+            if name.with_str(|name| {
+                matches!(name, "list" | "values" | "sort" | "reverse" | "grep" | "skip")
+            })
+    );
+    (on_aggregate || !lists && crate::ast::temporize::answers_element(&operand))
+        .then(|| operand_stmt(input, is_temp))
+}
+
 /// `temp @$r`, `temp %($r) = v`: an aggregate that a contextualizer reaches.
 /// `None` for anything else, an element of one (`temp @($r)[0]`) included.
 // Cost: O(n), n = length of the statement.
@@ -241,8 +264,9 @@ fn target_sigil(target: &Target) -> char {
         }
         Target::Operand(operand) => match operand.peel_parens() {
             Expr::SymbolicDeref { sigil, .. } => Some(sigil.as_str()),
-            // `temp ($a, $b) = 5, 6` is a list assignment, though refused.
-            Expr::ArrayLiteral(_) => Some("@"),
+            // `temp ($a, $b) = 5, 6` is a list assignment, though refused, and
+            // so is one to a sigilless name, which may be an aggregate's.
+            Expr::ArrayLiteral(_) | Expr::BareWord(_) => Some("@"),
             // `temp @($r) = 5, 6` assigns a list; `temp @$r = 5, 6` assigns 5.
             operand @ Expr::Contextualizer { .. } => {
                 crate::ast::call_result::contextualized_sigil(operand)
@@ -276,6 +300,9 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     // `let $obj.m = v`, `let Type.m = v`, a bare `let $obj.m;` (#18392).
     if let Some(parsed) = contextualized_stmt(rest, false) {
+        return parsed;
+    }
+    if let Some(parsed) = element_method_stmt(rest, false) {
         return parsed;
     }
     if let Ok((expr_rest, written)) = expression(rest) {
@@ -430,6 +457,9 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
         return parsed;
     }
     if let Some(parsed) = contextualized_stmt(rest, true) {
+        return parsed;
+    }
+    if let Some(parsed) = element_method_stmt(rest, true) {
         return parsed;
     }
     if let Ok((expr_rest, written)) = expression(rest) {
