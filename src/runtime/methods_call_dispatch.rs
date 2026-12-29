@@ -643,7 +643,7 @@ impl Interpreter {
             // for the original code's discarded `updated` map to propagate —
             // matches the plain `Value` this returns.
             let class_sym =
-                crate::symbol::Symbol::intern_static(crate::runtime::utils::value_type_name(&target));
+                crate::symbol::Symbol::intern_static(crate::vm::method_owner_name(&target));
             if let Some(result) =
                 self.try_dispatch_compiled_method_direct_as(class_sym, &target, method, &args)
             {
@@ -658,7 +658,7 @@ impl Interpreter {
                 .unwrap_or_else(|| target.clone());
             let (result, _) = self.run_instance_method_at(
                 "generalcalldispatch",
-                crate::runtime::utils::value_type_name(&target),
+                crate::vm::method_owner_name(&target),
                 AttrMap::new(),
                 method,
                 args,

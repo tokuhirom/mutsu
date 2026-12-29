@@ -120,6 +120,26 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, at);
             }
         }
+        // What an `augment` names, and the method it adds a second time.
+        Some("X::Augment::NoSuchType" | "X::Syntax::Augment::Illegal") => {
+            let Some(name) = text("package") else {
+                return err;
+            };
+            let kinds = Ahead::Word(&["class", "grammar", "role", "module", "package"]);
+            let augment = source[from..].find("augment").map_or(from, |at| from + at);
+            if let Some(at) = find(source, augment, &name, &kinds) {
+                place(&mut err, &exception, source, at - name.len());
+            }
+        }
+        Some("X::Method::Duplicate") => {
+            let Some(name) = text("method") else {
+                return err;
+            };
+            let augment = source[from..].find("augment").map_or(from, |at| from + at);
+            if let Some(at) = find(source, augment, &name, &Ahead::Word(&["method", "submethod"])) {
+                place(&mut err, &exception, source, at - name.len());
+            }
+        }
         Some("X::Syntax::Variable::Initializer") => {
             let at = text("name").and_then(|name| {
                 super::self_initializer_place::find_self_initialized(source, from, &name)

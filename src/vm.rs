@@ -242,6 +242,7 @@ mod vm_call_token_args;
 mod vm_caret_meta_dispatch;
 mod vm_light_closure_frame;
 mod vm_native_user_override;
+pub(crate) use vm_native_user_override::method_owner_name;
 mod vm_own_match_var;
 mod vm_protect_region;
 pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;

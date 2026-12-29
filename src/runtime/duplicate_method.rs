@@ -52,17 +52,7 @@ impl Interpreter {
             )));
         }
         let kind = crate::value::what_type_name(method).to_lowercase();
-        let mut attrs = crate::value::ValueMap::default();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
-                "Package '{shown}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
-            )),
-        );
-        attrs.insert("method".to_string(), Value::str_from(name));
-        attrs.insert("method-type".to_string(), Value::str(kind));
-        attrs.insert("typename".to_string(), Value::str_from(&shown));
-        Err(RuntimeError::typed("X::Method::Duplicate", attrs))
+        Err(duplicate_method_error(class_name, &kind, name))
     }
 
     /// Whether `class_name` itself declares the public attribute `name`.
@@ -79,4 +69,21 @@ impl Interpreter {
                     .any(|attr| attr.is_public && attr.name == name)
             })
     }
+}
+
+/// `X::Method::Duplicate`: `class_name` has the `kind` (`method`) `name` already.
+// Cost: O(1).
+pub(super) fn duplicate_method_error(class_name: &str, kind: &str, name: &str) -> RuntimeError {
+    let shown = crate::value::user_facing_type_name(class_name);
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!(
+            "Package '{shown}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
+        )),
+    );
+    attrs.insert("method".to_string(), Value::str_from(name));
+    attrs.insert("method-type".to_string(), Value::str_from(kind));
+    attrs.insert("typename".to_string(), Value::str_from(&shown));
+    RuntimeError::typed("X::Method::Duplicate", attrs)
 }
