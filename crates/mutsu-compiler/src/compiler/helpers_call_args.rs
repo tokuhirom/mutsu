@@ -1447,7 +1447,9 @@ impl Compiler {
         }
         let arg = Self::peel_assign_parens(arg);
         if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
-            if let Some(source) = self.symbolic_container_source(arg) {
+            // `item($y)` answers the variable's container, as `$y.item` does.
+            let behind_item = Self::item_call_argument(arg);
+            if let Some(source) = behind_item.or_else(|| self.symbolic_container_source(arg)) {
                 self.compile_named_callee_arg(callee, positional, &source, escaping);
                 if let (Some(callee), Some(positional)) = (callee, positional) {
                     self.mark_arg_as_rw_container_candidate(callee, positional, &source);

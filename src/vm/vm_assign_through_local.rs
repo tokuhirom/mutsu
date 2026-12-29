@@ -54,9 +54,16 @@ impl Interpreter {
     pub(super) fn exec_assign_through_local_op(&mut self, slot: u32) -> Result<(), RuntimeError> {
         let value = self.stack.pop().unwrap_or(Value::NIL);
         let container = self.bound_call_result(slot);
-        if let Some(Some(_)) = Self::binding_chain_readonly_kind(&container) {
-            return Err(RuntimeError::assignment_ro_value(container.into_deref()));
-        }
+        let container = if let Some(Some(_)) = Self::binding_chain_readonly_kind(&container) {
+            let held = container.into_deref();
+            // The name of an Array or a Hash is assigned like the aggregate.
+            if !Self::is_sigilless_assignable_aggregate(&held) {
+                return Err(RuntimeError::assignment_ro_value(held));
+            }
+            held
+        } else {
+            container
+        };
         let value = self.read_before_aggregate_store(&container, value)?;
         let stored = self.assign_through_rw_result(container, value)?;
         self.stack.push(stored);

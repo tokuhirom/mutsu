@@ -34,6 +34,24 @@ impl Interpreter {
                 "let"
             }));
         }
+        if is_positional && let Some(item) = self.listed_item(&container, &key)? {
+            // An item of a List or a Seq that is a container: what it holds is
+            // saved, and stored back into it.
+            if !item.is_container_ref() {
+                return Err(RuntimeError::localizer_no_container(if is_temp {
+                    "temp"
+                } else {
+                    "let"
+                }));
+            }
+            let old = item.deref_container();
+            self.control
+                .let_saves_push_elem(item, Value::NIL, old, is_temp);
+            if !vivified {
+                self.stack.push(Value::FALSE);
+            }
+            return Ok(());
+        }
         // A `Buf` element or a QuantHash weight has no container to save; its
         // value is, and the restore stores it back (#23213).
         // (`is_positional` is not asked: `$b<a>` on a scalar arrives with it set.)
@@ -74,6 +92,32 @@ impl Interpreter {
             self.stack.push(Value::FALSE);
         }
         Ok(())
+    }
+
+    /// The item `key` of `list` when that is a List or a Seq; `None` for any
+    /// other container and for an item it does not have.
+    // Cost: O(1), plus reading an unread Seq up to the item.
+    fn listed_item(&mut self, list: &Value, key: &Value) -> Result<Option<Value>, RuntimeError> {
+        let Some(at) = crate::vm::vm_var_multidim_helpers::index_to_usize(key) else {
+            return Ok(None);
+        };
+        match list.view() {
+            ValueView::Array(items, kind)
+                if !kind.is_real_array() && !kind.is_shaped() && !items.is_lazy() =>
+            {
+                Ok(items.items().get(at).cloned())
+            }
+            ValueView::Seq(_) => {
+                self.reify_map_grep_seq(list)?;
+                let ValueView::Seq(body) = list.view() else {
+                    return Ok(None);
+                };
+                let body = std::sync::Arc::clone(&body);
+                self.reify_seq_body_prefix(&body, at + 1)?;
+                Ok(body.get(at).cloned())
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Save what `reference` reads (each of the references a slice lists), to
