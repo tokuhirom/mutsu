@@ -428,7 +428,13 @@ impl<'a> TrirCompiler<'a> {
                 // The written-traits record is not code. The traits that change
                 // how a call runs are declined by the caller, off the
                 // execution fields the parser folded them into.
-                stmt if stmt.is_routine_traits() => continue,
+                stmt if stmt.is_routine_traits() => {
+                    // The value of the block is checked, which TRIR does not do.
+                    if crate::ast::block_return::declared(std::slice::from_ref(stmt)).is_some() {
+                        return None;
+                    }
+                    continue;
+                }
                 Stmt::Expr(e) => {
                     if !sink_all && Some(i) == final_idx {
                         let kind = self.compile_expr_tail(e)?;

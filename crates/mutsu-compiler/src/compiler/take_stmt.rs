@@ -29,6 +29,33 @@ impl Compiler {
         }
     }
 
+    /// The value `expr` of one turn of a loop, as `wrap_loop_body_last_in_take`
+    /// made it.
+    // ast-walkers: allow -- it emits code, and takes one wrapper off the value.
+    // Cost: O(n), n = size of `expr`.
+    fn compile_loop_value(&mut self, expr: &Expr) {
+        let body = match expr {
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                Stmt::SyntheticBlock(body) => body,
+                _ => return self.compile_expr(expr),
+            },
+            _ => return self.compile_expr(expr),
+        };
+        let spec = crate::ast::block_return::declared(body);
+        if spec.is_some()
+            && let Some(Stmt::Expr(value)) = body.last()
+        {
+            self.compile_loop_value(value);
+            self.emit_block_return_check(spec);
+        } else if Self::body_has_toplevel_when(body) {
+            // A loop body with a `when`: the clause that matches ends the
+            // iteration, and its value is the iteration's (#23983).
+            self.with_succeed_barrier(body, true, |c| c.compile_synthetic_block_inline(body));
+        } else {
+            self.compile_expr(expr);
+        }
+    }
+
     /// Compile a [`Stmt::Take`]; with `value` the taken value stays on the
     /// stack (`take` answers it, so a block that ends in one has it).
     // Cost: as compiling the operand.
@@ -120,14 +147,8 @@ impl Compiler {
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_term;
             }
-        } else if kind == crate::ast::TakeKind::LoopValue
-            && let Expr::DoStmt(body) = expr
-            && let Stmt::SyntheticBlock(body) = body.as_ref()
-            && Self::body_has_toplevel_when(body)
-        {
-            // A loop body with a `when`: the clause that matches ends the
-            // iteration, and its value is the iteration's (#23983).
-            self.with_succeed_barrier(body, true, |c| c.compile_synthetic_block_inline(body));
+        } else if kind == crate::ast::TakeKind::LoopValue {
+            self.compile_loop_value(expr);
         } else {
             self.compile_expr(expr);
         }

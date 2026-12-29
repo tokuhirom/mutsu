@@ -3882,9 +3882,8 @@ fn mark_default_rw(block: &mut RakuAstNode) -> Result<(), ParseFailure> {
     Ok(())
 }
 
-/// A multi/zero-parameter pointy block (`-> $a, $b { }`, `-> { }`). An empty
-/// parameter list with no `--> T` return type omits the `signature` field
-/// entirely (matching raku).
+/// A multi/zero-parameter pointy block (`-> $a, $b { }`, `-> { }`). Without
+/// parameters and a `--> T` it has no `signature` field (matching raku).
 pub(super) fn pointy_block(
     names: &NameScope,
     param_defs: &[ParamDef],
@@ -3892,6 +3891,7 @@ pub(super) fn pointy_block(
     returns: Option<&str>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
+    let returns = returns.or_else(|| crate::ast::block_return::declared(body));
     let mut fields = Vec::new();
     if !param_defs.is_empty() || returns.is_some() {
         fields.push(node_field(

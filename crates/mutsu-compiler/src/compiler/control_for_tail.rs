@@ -51,6 +51,10 @@ impl Compiler {
         let Some(Stmt::Expr(Expr::Var(name))) = body.last() else {
             return None;
         };
+        // The value a declared return type gave, not the variable's container.
+        if crate::ast::block_return::declared(body).is_some() {
+            return None;
+        }
         if name == "_"
             || !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             || param.as_deref() == Some(name.as_str())
