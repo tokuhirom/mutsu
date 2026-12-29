@@ -1493,6 +1493,15 @@ pub enum ListAssignStep {
     /// past the first `offset`, and what follows them. `at_most_one`: the
     /// width is another target's, and this one takes a value if that did.
     Take { offset: u32, at_most_one: bool },
+    /// `[list] → [values]`: the first this many values, read before any target
+    /// is written, as an Array. A lazy list runs as far as that.
+    Values(u32),
+    /// `[list] → [value, ...]`: the same values, each on the stack, the first
+    /// on top.
+    Spread(u32),
+    /// `[value, ...] → [value, ...]`: this many values off their containers
+    /// and in reverse, so that the first is on top.
+    Settle(u32),
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
