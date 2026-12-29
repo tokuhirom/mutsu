@@ -129,6 +129,9 @@ pub fn wrap_dot_assign_with_terms(
     super::compound::expansion::dotty_assign_marker(source, method_call, expanded)
 }
 
+/// The store of `target .= method`, whatever shape `target` has.
+// Cost: O(n), n = size of the target and the method call (both are cloned).
+// ast-walkers: allow -- a lowering: the arms of a conditional target each get a store
 fn expand_dot_assign(
     target: Expr,
     method_call_fn: &impl Fn(Expr) -> Expr,

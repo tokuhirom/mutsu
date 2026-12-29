@@ -192,23 +192,19 @@ impl Compiler {
         escaping: bool,
         suppress_multidim_bind_ref: bool,
     ) -> bool {
+        // `($x with 1)`: a statement whose value is a statement's.
+        let mut arg = arg;
+        while let Expr::DoStmt(stmt) = arg
+            && let Stmt::Expr(inner) = stmt.as_ref()
+            && Self::is_block_argument(inner.peel_parens())
+        {
+            arg = inner.peel_parens();
+        }
         if let Some(operand) = Self::quiet_operand(arg) {
             self.code.emit(OpCode::WarnSuppressPush);
             self.compile_return_rw_arg(operand);
             self.code.emit(OpCode::WarnSuppressPop);
             return true;
-        }
-        // `($x with 1)`: a statement whose value is a statement's.
-        if let Expr::DoStmt(stmt) = arg
-            && let Stmt::Expr(inner) = stmt.as_ref()
-            && Self::is_block_argument(inner.peel_parens())
-        {
-            // ast-walkers: allow -- it follows only the tail position
-            return self.compile_bind_through_block(
-                inner.peel_parens(),
-                escaping,
-                suppress_multidim_bind_ref,
-            );
         }
         match arg {
             Expr::Grouped(inner) => {
