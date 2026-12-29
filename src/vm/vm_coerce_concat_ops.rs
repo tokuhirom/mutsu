@@ -102,7 +102,6 @@ impl Interpreter {
         self.fetch_proxy_on_stack(depth)?;
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
-        let keeps_keys = matches!(operand.view(), ValueView::Hash(map) if map.has_typed_keys());
         if let ValueView::Junction { kind, values } = operand.view() {
             // `|(1|2)` is the Junction of two Slips.
             let slips = values
@@ -112,16 +111,8 @@ impl Interpreter {
             self.stack[at] = Value::junction(kind, slips);
         } else if operand.is_any_pair_value() {
             self.stack[at] = Value::slip(vec![Self::containerize_pair_item(operand)]);
-        } else if keeps_keys {
-            let operand =
-                crate::value::container_read::shared_snapshot(&operand).unwrap_or(operand);
-            if let ValueView::Hash(map) = operand.view() {
-                let pairs = map
-                    .iter()
-                    .map(|(k, v)| map.typed_pair(k, v.clone().into_descalarized()))
-                    .collect();
-                self.stack[at] = Value::slip(pairs);
-            }
+        } else if let Some(pairs) = operand.hash_pairs() {
+            self.stack[at] = Value::slip(pairs);
         } else if depth == 0 {
             self.exec_make_slip_op()?;
         } else {

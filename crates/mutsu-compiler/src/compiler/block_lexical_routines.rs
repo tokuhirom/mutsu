@@ -348,13 +348,12 @@ impl Compiler {
                 }
             }
         }
-        // A frame-lexical routine reads the block's lexicals through the env
-        // of the frame it is called from, not through a capture of the
-        // activation that declared it, and none of the declaration-site
-        // boxing a registered routine's free variables get applies to it
-        // (giving it a capture is ADR-20766 §2 step 4, a later slice). So a
-        // routine with free variables keeps the registry path and its
-        // per-activation captures.
+        // In a routine's body a routine with free variables reads them through
+        // the per-activation aliases of ADR-0114, as one declared directly in
+        // the body does. A mainline block has no activation to hang them on:
+        // there such a routine keeps the registry path and its captures
+        // (giving it one is ADR-20766 §2 step 4, a later slice).
+        let free_vars_refuse = !self.is_routine;
         let _ = called_elsewhere;
         for name in &names {
             let free = bodies
@@ -365,7 +364,7 @@ impl Compiler {
                     // A body reading its call's capture (`nqp::usecapture`)
                     // needs the full call paths that record it.
                     visit_code(&cf.code, &mut |c| {
-                        any |= !c.free_var_syms.is_empty() || c.uses_capture
+                        any |= (free_vars_refuse && !c.free_var_syms.is_empty()) || c.uses_capture
                     });
                     any
                 });

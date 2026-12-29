@@ -188,10 +188,8 @@ impl Interpreter {
                 }
                 // A bare hash is decomposed into its pairs; an itemized one
                 // (`$(%h)`, `%h.item`) is a single element, like `$[...]` above
-                ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                    for (k, v) in map.iter() {
-                        // ADR-0021 I2: data-minted pairs default positional.
-                        let pair = Value::value_pair(Value::str(k.clone()), v.clone());
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    for pair in arg.hash_pairs().unwrap_or_default() {
                         insert_value(&pair, &mut elems, &mut original_keys);
                     }
                 }
@@ -347,10 +345,8 @@ impl Interpreter {
                 }
                 // A bare hash is flattened into its pairs (each pair is a single
                 // element); an itemized one is a single element
-                ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                    for (k, v) in map.iter() {
-                        // ADR-0021 I2: data-minted pairs default positional.
-                        let pair = Value::value_pair(Value::str(k.clone()), v.clone());
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    for pair in arg.hash_pairs().unwrap_or_default() {
                         add_item(&mut counts, &mut original_keys, &pair);
                     }
                 }
@@ -416,10 +412,8 @@ impl Interpreter {
                 }
                 // A bare hash is flattened into its pairs (each pair becomes a key);
                 // an itemized one is a single element
-                ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                    for (k, v) in map.iter() {
-                        // ADR-0021 I2: data-minted pairs default positional.
-                        let pair = Value::value_pair(Value::str(k.clone()), v.clone());
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    for pair in arg.hash_pairs().unwrap_or_default() {
                         insert_value(&pair, &mut weights, &mut original_keys);
                     }
                 }

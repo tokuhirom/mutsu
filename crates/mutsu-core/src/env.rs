@@ -1422,6 +1422,14 @@ impl Env {
             std::num::NonZeroU64::new(block_id).map(|owner| (owner, target));
     }
 
+    /// Put back a record [`Self::block_return`] answered before.
+    // Cost: O(1).
+    pub fn restore_block_return(&mut self, record: Option<(u64, u64)>) {
+        self.frame_ids.block_return = record.and_then(|(owner, target)| {
+            std::num::NonZeroU64::new(owner).map(|owner| (owner, target))
+        });
+    }
+
     /// This env's visible `?FILE` as a `Symbol`, or `None` when `?FILE` is
     /// unset or is not a `Str`.
     ///

@@ -83,6 +83,15 @@ impl Compiler {
         });
     }
 
+    /// Whether `stmts` has a KEEP or an UNDO phaser of its own.
+    // Cost: O(n), n = statements.
+    pub(super) fn has_keep_or_undo(stmts: &[Stmt]) -> bool {
+        stmts.iter().any(|stmt| {
+            matches!(stmt, Stmt::Phaser { kind, .. }
+                if matches!(kind, PhaserKind::Keep | PhaserKind::Undo))
+        })
+    }
+
     /// Compile the phasers of `stmts` that run when their block is left:
     /// `LEAVE`, and `on` (`KEEP` or `UNDO`), the last one first. Each stands
     /// behind a guard, so one that dies does not keep the others from running.

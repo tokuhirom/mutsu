@@ -1493,6 +1493,15 @@ pub enum ListAssignStep {
     /// past the first `offset`, and what follows them. `at_most_one`: the
     /// width is another target's, and this one takes a value if that did.
     Take { offset: u32, at_most_one: bool },
+    /// `[list] → [values]`: the first this many values, read before any target
+    /// is written, as an Array. A lazy list runs as far as that.
+    Values(u32),
+    /// `[list] → [value, ...]`: the same values, each on the stack, the first
+    /// on top.
+    Spread(u32),
+    /// `[value, ...] → [value, ...]`: this many values off their containers
+    /// and in reverse, so that the first is on top.
+    Settle(u32),
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
@@ -3873,6 +3882,10 @@ pub enum OpCode {
         /// success, while one that leaves any other block runs that block's
         /// UNDO.
         routine_body: bool,
+        /// True when the block has a KEEP or an UNDO of its own. Choosing
+        /// between them asks the block's value whether it is defined, which
+        /// handles a `Failure`; a LEAVE runs either way and asks nothing.
+        asks_result: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -6719,6 +6732,7 @@ mod const_pool_dedup {
             is_bare_block: true,
             decont_result: false,
             routine_body: false,
+            asks_result: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {

@@ -1954,7 +1954,11 @@ impl Interpreter {
                     // package body the BEGIN prologue split, #10608): assigning
                     // Nil resets it to Any, as the SetLocal store does. Binds,
                     // raw parameter stores and declarations keep their value.
-                    val = self.reset_nil_untyped_scalar(&name, val);
+                    val = match self.env().get(&name).cloned() {
+                        Some(bound) => self.missing_element_nil(&bound)?,
+                        None => None,
+                    }
+                    .unwrap_or_else(|| self.reset_nil_untyped_scalar(&name, val));
                     // `given $x { $_ = Nil }` / `for $x { $_ = Nil }` assigns the
                     // topic's SOURCE container, so the Nil decays to that
                     // variable's default (`my $x is default(Nil)` stays Nil,
@@ -8146,6 +8150,7 @@ impl Interpreter {
                 is_bare_block,
                 decont_result,
                 routine_body,
+                asks_result,
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_block_scope_op(
@@ -8163,6 +8168,7 @@ impl Interpreter {
                         is_bare_block: *is_bare_block,
                         decont_result: *decont_result,
                         routine_body: *routine_body,
+                        asks_result: *asks_result,
                     },
                     ip,
                     compiled_fns,

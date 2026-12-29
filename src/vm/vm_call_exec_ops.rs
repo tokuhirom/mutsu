@@ -80,6 +80,11 @@ impl Interpreter {
                 if let Some(err) = self.failure_to_runtime_error_if_unhandled(value) {
                     return Err(err);
                 }
+                if let Some(err) =
+                    crate::runtime::native_methods::proc_unsuccessful_sink_error(value)
+                {
+                    return Err(err);
+                }
             }
         }
         Ok(())

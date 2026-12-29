@@ -1047,11 +1047,8 @@ pub(crate) fn sort_value_generic(
                 Ok(Value::seq(sorted))
             }
         }
-        ValueView::Hash(map) => {
-            let items: Vec<Value> = map
-                .iter()
-                .map(|(k, v)| map.typed_pair(k, v.clone()))
-                .collect();
+        ValueView::Hash(_) => {
+            let items = target.hash_pairs().unwrap_or_default();
             sort_value_generic(caller, Value::array(items), args)
         }
         // Set/Bag/Mix sort their decomposition into `key => weight` pairs (a
