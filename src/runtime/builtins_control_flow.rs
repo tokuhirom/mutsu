@@ -815,6 +815,7 @@ impl Interpreter {
                     crate::vm::vm_element_operand_name::list_element_name(source, item, at);
                 interp.io.element_operand_names = Some(Box::new([name, None]));
             }
+            refuse_step_of_list_item(routine, source, item)?;
             let result = apply_hyper_prefix(interp, routine, item.clone());
             interp.io.element_operand_names = None;
             result
@@ -895,6 +896,37 @@ impl Interpreter {
         }
         Ok(Value::array(results))
     }
+}
+
+/// Refuse `++«` and `--«` on an element of the `List` `source` that has no
+/// container of its own, as `++1` is refused.
+// Cost: O(1).
+fn refuse_step_of_list_item(
+    routine: &str,
+    source: &Value,
+    item: &Value,
+) -> Result<(), RuntimeError> {
+    let is_list = matches!(source.view(), ValueView::Array(_, kind)
+        if !kind.is_real_array() && !kind.is_shaped());
+    // An object may have a candidate of its own, and a list is descended into.
+    let is_plain = !matches!(
+        item.view(),
+        ValueView::ContainerRef(_)
+            | ValueView::HashEntryRef { .. }
+            | ValueView::Array(..)
+            | ValueView::Hash(_)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::Instance { .. }
+            | ValueView::Mixin(..)
+    );
+    if is_list && is_plain && matches!(routine, "prefix:<++>" | "prefix:<-->") {
+        return Err(crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+            routine,
+            Some(item),
+        ));
+    }
+    Ok(())
 }
 
 /// What an array holds after `++«` or `--«` stepped its elements to `results`:

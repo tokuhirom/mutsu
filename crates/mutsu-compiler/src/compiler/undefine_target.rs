@@ -46,6 +46,17 @@ pub(super) fn undefine_call(operand: &Expr) -> Expr {
         &Expr::BareWord(TARGET.to_string()),
         &crate::term_names::term_key(TARGET),
     );
+    let mut operand = operand.clone();
+    if let Expr::Index {
+        target,
+        index,
+        is_positional,
+        ..
+    } = &mut operand
+    {
+        // `undefine %h{*}`: the keys the hash has now.
+        **index = crate::rakuast::compound::settled_star(target, (**index).clone(), *is_positional);
+    }
     let mut param = ParamDef::blank(TARGET.to_string());
     param.sigilless = true;
     param.block_param = true;
@@ -61,6 +72,6 @@ pub(super) fn undefine_call(operand: &Expr) -> Expr {
             is_whatever_code: false,
             declarator: crate::ast::RoutineDeclarator::PointyBlock,
         }),
-        args: vec![operand.clone()],
+        args: vec![operand],
     }
 }
