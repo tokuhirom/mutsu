@@ -32,6 +32,10 @@ impl Interpreter {
         } else {
             target.descalarize()
         };
+        // An argument of a Capture that brought its container.
+        if let Some(argument) = Self::captured_element_reference(target, index, is_positional) {
+            return argument.is_container_ref().then_some(argument);
+        }
         if is_positional {
             listed_reference(target, index).or_else(|| self.buf_element_reference(target, index))
         } else {
@@ -255,7 +259,7 @@ impl Interpreter {
             return false;
         };
         self.stack.truncate(self.stack.len() - 2);
-        self.stack.push(cell);
+        self.stack.push(Self::bound_aggregate_or_cell(cell));
         true
     }
 

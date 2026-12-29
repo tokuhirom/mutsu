@@ -71,6 +71,16 @@ impl Interpreter {
         let Some(held) = err.take_refused_element() else {
             return Err(err);
         };
+        // `OP=` and `.=` assign to what the subscript answers, and an Array or
+        // a Hash in that place is a container itself.
+        if site == crate::opcode::compound_store_sites::CompoundStore::Update
+            && let Some(value) = err.take_refused_store()
+            && let value = Self::update_of_aggregate(&held, value)
+            && let Some(stored) = self.store_into_aggregate_lvalue(&held, value)?
+        {
+            self.stack.push(stored);
+            return Ok(());
+        }
         // An accessor that is not rw refuses the write-back too, but the program
         // assigned nothing to it.
         if site == crate::opcode::compound_store_sites::CompoundStore::WriteBack {
@@ -83,6 +93,30 @@ impl Interpreter {
             }
             None => self.assignment_ro_error_for(held),
         })
+    }
+
+    /// What `OP=` or `.=` stores into the Array or Hash `held`: a list, and
+    /// `held` in it is no item (`%h<a> ,= (b => 2)` of a bound `%h<a>`).
+    // Cost: O(1); O(n) for a List of n items.
+    fn update_of_aggregate(held: &Value, value: Value) -> Value {
+        let value = value.deitemize_element();
+        let is_held = |item: &Value| {
+            let item = item.deref_container();
+            item.descalarize().same_binding(held)
+        };
+        match value.view() {
+            ValueView::Array(items, crate::value::ArrayKind::List) if items.iter().any(is_held) => {
+                let items = items.iter().map(|item| {
+                    if is_held(item) {
+                        held.clone().deitemize_element()
+                    } else {
+                        item.clone()
+                    }
+                });
+                Value::array(items.collect())
+            }
+            _ => value,
+        }
     }
 
     /// The value of `container[index]` when that element has no container for

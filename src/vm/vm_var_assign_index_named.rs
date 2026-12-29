@@ -1893,7 +1893,7 @@ impl Interpreter {
                     self.stack.push(stored);
                     return Ok(());
                 }
-                return Err(self.refuse_list_store(&target_val, &idx));
+                return Err(self.refuse_list_store(&target_val, &idx).storing(val));
             }
         }
         // Buf/Blob element and slice assignment (`$b[i] = v` / `$b[i,j] = v,w`):
@@ -2001,14 +2001,14 @@ impl Interpreter {
             && !is_positional
             && let Some(held) = self.hash_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(Self::refuse_element_store(held));
+            return Err(Self::refuse_element_store(held).storing(val));
         }
         // And for an element `@a.BIND-POS($i, 42)` bound (#10924).
         if !bind_mode
             && is_positional
             && let Some(held) = self.array_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(Self::refuse_element_store(held));
+            return Err(Self::refuse_element_store(held).storing(val));
         }
         // Native typed arrays store unboxed scalars and cannot bind containers to
         // their elements: `my num @a; @a[0] := $x` is illegal.
@@ -7521,7 +7521,8 @@ hash.insert(
                 Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
             )
         {
-            return Err(self.refuse_list_store(target.descalarize(), &idx));
+            let refused = self.refuse_list_store(target.descalarize(), &idx);
+            return Err(refused.storing(raw_val));
         }
         // An element of a List that is a container checks what it is given:
         // `my Int @a = 1, 2; @a.batch(2)[0][0] = "x"`.

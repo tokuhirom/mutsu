@@ -630,7 +630,7 @@ impl Interpreter {
         let cell = self.subscript_element_cell(&target, &index, is_positional, argument)?;
         self.stack.pop();
         self.stack.pop();
-        Some(cell)
+        Some(Self::bound_aggregate_or_cell(cell))
     }
 
     /// The container of the element a `handles <AT-POS AT-KEY>` forwarder asks

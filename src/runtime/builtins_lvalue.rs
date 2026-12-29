@@ -182,6 +182,12 @@ impl Interpreter {
                 _ => None,
             };
             let fetched = contents.unwrap_or(fetched);
+            // `FETCH => { %h<new> }`: an element that does not exist yet.
+            let fetched = if fetched.is_hash_entry_ref_value() {
+                fetched.hash_entry_read()
+            } else {
+                fetched
+            };
             if !fetched.is_proxy_value() {
                 return Ok(fetched);
             }
