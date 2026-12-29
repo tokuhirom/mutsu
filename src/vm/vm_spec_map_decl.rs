@@ -1,10 +1,13 @@
-//! `my @x = @a.map(-> $v { ... })` and `my @x = @a.kv.map(-> $k, $v { ... })`
-//! in the specializing tier (ADR-22989).
+//! `my @x = @a.map(-> $v { ... })`, `my @x = @a.kv.map(-> $k, $v { ... })`,
+//! the same with `.grep`, and either followed by `.sum`, `.elems` or
+//! `.join(...)`, in the specializing tier (ADR-22989).
 //!
-//! The assignment consumes the whole list at once, so when the block is pure
-//! nothing can see the block value, the `.kv` Seq or the `.map` Seq the frame
-//! makes on the way: the tier runs the block's own compiled body per element
-//! and stores the results. The block's captures are the running body's
+//! The assignment, or the method that follows, consumes the whole list at
+//! once, so when the block is pure nothing can see the block value, the `.kv`
+//! Seq or the `.map` Seq the frame makes on the way: the tier runs the block's
+//! own compiled body per element and stores or folds the results. A
+//! `{ ... $_ ... }` block runs as its topic-in-a-slot twin, as the `.map` loop
+//! runs it. The block's captures are the running body's
 //! variables ([`MapCapture`]). Anything else, a block that is not compiled
 //! yet included, leaves the statement to the frame, which starts it over:
 //! the block had no effect.
@@ -14,21 +17,30 @@ use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
+use super::vm_spec_map_shape::{
+    MapEnd, after_containerize, map_block, map_end, map_value, plain_call,
+};
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
 use super::vm_spec_stack::SpecStack;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
-/// One such declaration of a body (`SOp::MapDecl`).
+/// One such statement or expression of a body (`SOp::MapDecl`,
+/// `SOp::MapValue`).
 #[derive(Debug)]
 pub(super) struct SpecMap {
-    /// The block, in the body's `closure_compiled_codes`.
-    code: u32,
-    /// The declared `my @`.
-    k: u8,
+    /// The block's code, or its topic twin.
+    block: Arc<CompiledCode>,
+    /// What takes the results.
+    end: MapEnd,
     /// `.kv.map(-> $k, $v { ... })`; else `.map(-> $v { ... })`.
     kv: bool,
+    /// `.grep`: the results choose among the elements.
+    grep: bool,
+    /// The block takes no value but a plain scalar: it is a `{ $_ }` or a
+    /// WhateverCode, whose element could be a regex or a list to itemize.
+    plain_only: bool,
     /// What the block captures, by upvalue index.
     captures: Box<[MapCapture]>,
 }
@@ -42,10 +54,10 @@ enum MapCapture {
     Arg(u16),
 }
 
-/// The declaration whose `.kv`, or whose block without one, is body op `at`,
-/// and the number of body ops up to its store.
-// Cost: O(n + u * k), n = the block's ops, u = its captures, k = the body's
-// variables.
+/// The statement or expression whose `.kv`, or whose block without one, is
+/// body op `at`, and the number of body ops up to its last.
+// Cost: O(n + u * k), n = the block's ops and AST nodes, u = its captures, k =
+// the body's variables; the first question about a `{ $_ }` copies its body.
 pub(super) fn map_decl_shape(
     body: &CompiledCode,
     at: usize,
@@ -54,39 +66,15 @@ pub(super) fn map_decl_shape(
 ) -> Option<(SpecMap, usize)> {
     let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"));
     let from = at + usize::from(kv);
-    let (decl, code) = match body.ops.get(from)? {
-        OpCode::MakeAnonSubParams(
-            decl,
-            Some(code),
-            false,
-            None,
-            crate::ast::RoutineDeclarator::PointyBlock,
-        )
-        | OpCode::MakeLambda(decl, Some(code), false) => (decl, code),
+    let block = map_block(body, from, 1 + usize::from(kv))?;
+    let next = after_containerize(body, from + 1);
+    let grep = match plain_call(body, next, 1)? {
+        name if name == crate::sym!("map") => false,
+        name if name == crate::sym!("grep") && !kv => true,
         _ => return None,
     };
-    let mut next = from + 1;
-    if matches!(body.ops.get(next)?, OpCode::ContainerizePair) {
-        next += 1;
-    }
-    if plain_call(body, next, 1) != Some(crate::sym!("map")) {
-        return None;
-    }
-    let OpCode::SetLocalDecl {
-        slot,
-        typechecked: false,
-        ..
-    } = body.ops.get(next + 1)?
-    else {
-        return None;
-    };
-    if !arrays.contains(slot) {
-        return None;
-    }
-    let cc = body.closure_compiled_codes.get(*code as usize)?;
-    if !plain_block(body.stmt_pool.get(*decl as usize)?, cc, 1 + usize::from(kv)) {
-        return None;
-    }
+    let (end, last) = map_end(body, next + 1, (declared, arrays))?;
+    let cc = &block;
     let captures = (0..cc.upvalue_syms.len())
         .map(|i| {
             let slot = (*cc.upvalue_parent_slots.get(i)?)?;
@@ -103,105 +91,14 @@ pub(super) fn map_decl_shape(
         })
         .collect::<Option<Box<[MapCapture]>>>()?;
     let map = SpecMap {
-        code: *code,
-        k: local_index(declared, *slot)?,
+        plain_only: block.is_topic_param_code() || block.is_whatever_code,
+        block,
+        end,
         kv,
+        grep,
         captures,
     };
-    Some((map, next + 2 - at))
-}
-
-/// The name of the method that body op `at` calls with `arity` plain
-/// positional arguments.
-// Cost: O(1).
-fn plain_call(body: &CompiledCode, at: usize, arity: u32) -> Option<Symbol> {
-    match body.ops.get(at)? {
-        OpCode::CallMethod {
-            name_idx,
-            arity: n,
-            modifier_idx: None,
-            quoted: false,
-            ..
-        }
-        | OpCode::CallMethodMut {
-            name_idx,
-            arity: n,
-            modifier_idx: None,
-            quoted: false,
-            named_spec_idx: None,
-            ..
-        } if *n == arity => Some(body.const_sym(*name_idx)),
-        _ => None,
-    }
-}
-
-/// Whether `decl`, compiled as `cc`, is a pointy block of `arity` untyped
-/// `$` parameters whose body the light closure call takes and calls nothing
-/// from: then only its value can show that it ran.
-// Cost: O(n), n = the block's ops and statements.
-fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
-    let Stmt::SubDecl {
-        params,
-        param_defs,
-        custom_traits,
-        return_type: None,
-        is_rw: false,
-        is_raw: false,
-        multi: false,
-        body,
-        ..
-    } = decl
-    else {
-        return false;
-    };
-    let Some(shape) = cc
-        .light_closure_shape
-        .get_or_init(|| crate::light_closure_shape::LightClosureShape::of(cc))
-        .as_ref()
-    else {
-        return false;
-    };
-    cc.is_pointy_block
-        && custom_traits.is_empty()
-        && params.len() == arity
-        && shape.params as usize == arity
-        && shape.lexical_calls.is_empty()
-        && shape.named_captures.is_empty()
-        && !shape.reads_self
-        && shape.written_params == 0
-        && shape.bare_words.is_empty()
-        && shape.code_var_upvalues.is_empty()
-        && shape.param_method_sites.is_empty()
-        && !shape.needs_names
-        && shape.deferred_slots == 0
-        && !body.iter().any(|s| matches!(s, Stmt::Phaser { .. }))
-        && params.iter().zip(&cc.locals).all(|(name, local)| {
-            name == local && super::vm_spec_body_shape::plain_scalar_name(name)
-        })
-        // (`-> $x` with nothing else to say has no definition.)
-        && matches!(param_defs.len(), n if n == arity || (n == 0 && arity == 1))
-        && param_defs.iter().all(|pd| {
-            !(pd.named
-                || pd.slurpy
-                || pd.double_slurpy
-                || pd.is_invocant
-                || pd.sigilless
-                || pd.onearg
-                || pd.does_target
-                || pd.optional_marker)
-                && !pd.declares_self_lexical()
-                && !pd.is_type_only()
-                && pd.type_constraint.is_none()
-                && pd.type_capture.is_none()
-                && pd.default.is_none()
-                && pd.literal_value.is_none()
-                && pd.where_constraint.is_none()
-                && pd.sub_signature.is_none()
-                && pd.outer_sub_signature.is_none()
-                && pd.code_signature.is_none()
-                && pd.shape_constraints.is_none()
-                && pd.traits.is_empty()
-        })
+    Some((map, last + 1 - at))
 }
 
 /// The compiled op of a fused subscript of a captured variable; `params`
@@ -232,6 +129,13 @@ pub(super) fn upvalue_index_op(op: &OpCode, declared: &[u32], params: usize) -> 
         },
         _ => return None,
     })
+}
+
+impl SpecMap {
+    // Cost: O(1).
+    pub(super) fn end(&self) -> MapEnd {
+        self.end
+    }
 }
 
 impl SpecBody {
@@ -290,9 +194,10 @@ impl Interpreter {
         }
     }
 
-    /// `SOp::MapDecl`: the block of `run.spec.maps[m]` over the list on top of
-    /// `stack`, into the declared Array. `None`, with nothing changed, when
-    /// the frame has to run the statement.
+    /// `SOp::MapDecl` and `SOp::MapValue`: the block of `run.spec.maps[m]` over
+    /// the list on top of `stack`, into the declared Array, or folded into a
+    /// value that replaces the list. `None`, with nothing changed, when the
+    /// frame has to run the statement.
     // Cost: O(e * n), e = elements, n = the block's ops.
     pub(super) fn spec_map_decl(
         &mut self,
@@ -302,9 +207,9 @@ impl Interpreter {
         locals: &mut [Value; MAX_SPEC_LOCALS],
     ) -> Option<()> {
         let map = run.spec.maps.get(usize::from(m))?;
-        let cc = run.body.closure_compiled_codes.get(map.code as usize)?;
+        let cc = &map.block;
         let list = stack.peek(0)?;
-        if !plain_array_source(list) || !self.list_map_is_builtin(list, map.kv) {
+        if !plain_array_source(list) || !self.list_map_is_builtin(list, map) {
             return None;
         }
         // The block runs over a copy once another thread may restructure the
@@ -315,7 +220,9 @@ impl Interpreter {
         };
         // The arguments of the block for element `i`.
         let pair = |i: usize, item: &Value| -> Option<[Value; 2]> {
-            let v = loop_item(item).filter(|v| !v.is_nil())?;
+            let v = loop_item(item)
+                .filter(|v| !v.is_nil())
+                .filter(|v| !(map.plain_only || map.grep) || v.is_inert_scalar_store_payload())?;
             Some([Value::int(i64::try_from(i).ok()?), v])
         };
         let skip = usize::from(!map.kv);
@@ -327,7 +234,14 @@ impl Interpreter {
         if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
-        let name = self.spec_array_decl_name(run, map.k)?;
+        let name = match map.end {
+            MapEnd::Decl(k) => Some(self.spec_array_decl_name(run, k)?),
+            _ => None,
+        };
+        let which = match map.grep {
+            true => crate::sym!("grep"),
+            false => crate::sym!("map"),
+        };
         let upvalues = map
             .captures
             .iter()
@@ -348,7 +262,7 @@ impl Interpreter {
         for (i, item) in items.iter().enumerate() {
             let pair = pair(i, item)?;
             let args = &pair[skip..];
-            let block = entry.compiled(cc, args, crate::sym!("map"))?;
+            let block = entry.compiled(cc, args, which)?;
             if !block.runs_as_map_block() {
                 return None;
             }
@@ -370,10 +284,17 @@ impl Interpreter {
                     // (A block that returns its parameter returns it in a
                     // Scalar, which the array's element does not keep.)
                     let v = v.into_deref();
-                    if !v.is_inert_scalar_store_payload() || v.is_nil() {
-                        return None;
+                    if map.grep {
+                        // (Any other verdict is the loop's to judge.)
+                        if v.as_bool()? {
+                            out.push(args.first()?.clone());
+                        }
+                    } else {
+                        if !v.is_inert_scalar_store_payload() || v.is_nil() {
+                            return None;
+                        }
+                        out.push(v);
                     }
-                    out.push(v);
                 }
                 // The frame's own run of the block meets whatever this one
                 // met, an error included.
@@ -388,26 +309,41 @@ impl Interpreter {
             }
             block.bail_streak.store(0, Relaxed);
         }
-        let mut array = Value::real_array(out);
-        array.stamp_descriptor_name(name);
-        stack.pop()?;
-        *locals.get_mut(usize::from(map.k))? = array;
-        Some(())
+        if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
+            let mut array = Value::real_array(out);
+            array.stamp_descriptor_name(name);
+            stack.pop()?;
+            *locals.get_mut(usize::from(k))? = array;
+            return Some(());
+        }
+        let value = map_value(run.body, map.end, out)?;
+        stack.set_top(value)
     }
 
-    /// Whether `list.map(...)`, or (`kv`) `list.kv.map(...)`, calls the
-    /// built-in methods only.
+    /// Whether the methods that `map` calls on `list`, and on the Seqs made
+    /// from it, are the built-in ones.
     // Cost: O(1) expected (memoized per type and method).
-    fn list_map_is_builtin(&mut self, list: &Value, kv: bool) -> bool {
-        let map = crate::symbol::wk::map();
-        if !kv {
-            return !self.types.wrap_chains_may_reach(list)
-                && !self.native_lever_a_user_override_sym(list, map);
+    fn list_map_is_builtin(&mut self, list: &Value, map: &SpecMap) -> bool {
+        let name = match map.grep {
+            true => crate::sym!("grep"),
+            false => crate::symbol::wk::map(),
+        };
+        let first = match map.kv {
+            true => crate::sym!("kv"),
+            false => name,
+        };
+        if self.types.wrap_chains_may_reach(list)
+            || self.native_lever_a_user_override_sym(list, first)
+        {
+            return false;
         }
-        let pairs = Value::seq(Vec::new());
-        !self.types.wrap_chains_may_reach(list)
-            && !self.types.wrap_chains_may_reach(&pairs)
-            && !self.native_lever_a_user_override_sym(list, crate::sym!("kv"))
-            && !self.native_lever_a_user_override_sym(&pairs, map)
+        let end = map.end.method();
+        if !map.kv && end.is_none() {
+            return true;
+        }
+        let seq = Value::seq(Vec::new());
+        !self.types.wrap_chains_may_reach(&seq)
+            && !(map.kv && self.native_lever_a_user_override_sym(&seq, name))
+            && !end.is_some_and(|end| self.native_lever_a_user_override_sym(&seq, end))
     }
 }

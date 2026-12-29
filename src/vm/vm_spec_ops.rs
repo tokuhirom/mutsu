@@ -494,6 +494,8 @@ pub(super) enum SOp {
     /// `m` of `SpecBody::maps`: the block's own compiled body run per element
     /// of the top value, without making the block (`vm_spec_map_decl`).
     MapDecl { m: u8 },
+    /// `e.map({ ... }).sum` and the like: entry `m`, folded into a value.
+    MapValue { m: u8 },
     /// `%h<k>` / `%h{$k}` on captured variable `i` of the closure being run
     /// (`KeyUpvalueAt`).
     KeyUpvalue { i: u16, key: KeyFrom },

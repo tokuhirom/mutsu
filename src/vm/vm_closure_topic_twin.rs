@@ -14,9 +14,18 @@ pub(super) fn topic_twin<'c>(
     data: &SubData,
     own: &'c CompiledCode,
 ) -> Option<&'c Arc<CompiledCode>> {
+    topic_twin_of(&data.body, own)
+}
+
+/// [`topic_twin`] of a block that has not been made: its statements and code.
+// Cost: as `topic_twin`.
+pub(super) fn topic_twin_of<'c>(
+    body: &[Stmt],
+    own: &'c CompiledCode,
+) -> Option<&'c Arc<CompiledCode>> {
     own.topic_param_code
         .get_or_init(|| {
-            crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
+            crate::compiler::for_topic_alias::topic_alias_unobservable(body)
                 .then(|| own.derive_topic_param_code())
                 .flatten()
         })

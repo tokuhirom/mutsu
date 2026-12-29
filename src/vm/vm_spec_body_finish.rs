@@ -192,6 +192,7 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
                 | SOp::CallImport { .. }
                 | SOp::CallPure { .. }
                 | SOp::MapDecl { .. }
+                | SOp::MapValue { .. }
                 | SOp::ValueArg(_)
                 | SOp::New { .. }
                 | SOp::Make { .. }

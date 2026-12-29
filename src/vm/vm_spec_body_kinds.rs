@@ -98,6 +98,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ArrayDecl { .. }
         | SOp::ArrayRefill { .. }
         | SOp::MapDecl { .. }
+        | SOp::MapValue { .. }
         | SOp::KeyUpvalue { .. }
         | SOp::IndexUpvalue { .. }
         | SOp::Unscalar
@@ -251,6 +252,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ArrayDecl { .. }
             | SOp::ArrayRefill { .. }
             | SOp::MapDecl { .. }
+            | SOp::MapValue { .. }
             | SOp::KeyUpvalue { .. }
             | SOp::IndexUpvalue { .. }
             | SOp::MatchNums { .. }

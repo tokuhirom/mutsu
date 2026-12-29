@@ -77,6 +77,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::ArrayDecl { .. }
         | SOp::MapDecl { .. } => (1, 0),
         SOp::Accessor(..)
+        | SOp::MapValue { .. }
         | SOp::IndexUpvalue { .. }
         | SOp::AttrPushValue(_)
         | SOp::AttrTake(..)

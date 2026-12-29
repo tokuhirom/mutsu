@@ -985,6 +985,7 @@ mod vm_spec_list_elem;
 mod vm_spec_loop_run;
 mod vm_spec_loop_source;
 mod vm_spec_map_decl;
+mod vm_spec_map_shape;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
