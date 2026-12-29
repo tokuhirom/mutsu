@@ -79,8 +79,8 @@ impl SubEntry {
     }
 
     /// The body of code `cc` for the kinds of `args`, compiled now when it was
-    /// not tried before; `None` when it is outside the tier, or these kinds
-    /// are a third set.
+    /// not tried before; `None` when it is outside the tier, or there are
+    /// bodies for too many other kinds.
     // Cost: O(p), p = parameters; O(n) the first time, n = body ops.
     pub(super) fn compiled(
         &self,
