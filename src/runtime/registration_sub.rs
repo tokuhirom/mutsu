@@ -3106,7 +3106,6 @@ impl Interpreter {
             self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`
-        let has_computed_keys = matches!(variants, [(key, Some(_))] if key == "__DYNAMIC__");
         let expanded;
         let computed;
         let known = match site {
@@ -3395,8 +3394,9 @@ impl Interpreter {
                 self.record_package_enum_key(key, enum_val.clone());
             }
             // The compiler knows the written keys of a class body's `my enum`
-            // in the methods, but not computed ones.
-            if is_my && has_computed_keys && !self.at_module_toplevel() {
+            // in the methods, but not computed ones, nor those that a string
+            // evaluated in the body names.
+            if is_my && !self.at_module_toplevel() {
                 self.record_type_body_enum_key(key, enum_val.clone());
             }
             if is_my
