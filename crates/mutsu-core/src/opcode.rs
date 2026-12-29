@@ -6850,6 +6850,39 @@ impl CompiledDeclExpr {
             && !code.needs_reflective_capture
     }
 
+    /// Whether the chunk only builds a list or hash out of compile-time
+    /// constants (`1, 2`, `[]`, `{}`, `a => 1, b => 2`): running it reads and
+    /// changes nothing, and every run builds an equal container.
+    // Cost: O(n), n = ops of the chunk.
+    pub fn builds_constant_container(&self) -> bool {
+        let ops = match self.code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        self.opens_no_scope()
+            && matches!(
+                ops.last(),
+                Some(
+                    OpCode::MakeArray(_)
+                        | OpCode::MakeRealArray(_)
+                        | OpCode::MakeHash(_)
+                        | OpCode::MakePair
+                )
+            )
+            && ops.iter().all(|op| {
+                matches!(
+                    op,
+                    OpCode::LoadConst(_)
+                        | OpCode::LoadTrue
+                        | OpCode::LoadFalse
+                        | OpCode::MakeArray(_)
+                        | OpCode::MakeRealArray(_)
+                        | OpCode::MakeHash(_)
+                        | OpCode::MakePair
+                )
+            })
+    }
+
     /// Whether the chunk is the read of one scalar attribute (`$!x`).
     // Cost: O(1) after the first call per chunk.
     pub fn is_attribute_read(&self) -> bool {

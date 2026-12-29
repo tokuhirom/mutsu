@@ -105,7 +105,8 @@ impl Interpreter {
         }
     }
 
-    /// `Class.new(k => v, ...)` at a `CallMethodMut` site whose every
+    /// `Class.new(k => v, ...)`, or a constructor's own `self.bless(...)` on
+    /// a type object, at a `CallMethodMut` site whose every
     /// argument travels out-of-band: answered by the construction lane from
     /// the spec's keys and the values where they lie on the stack
     /// (`try_ctor_lane_kv_at_site`), so no Pair is built or dropped. `None`, with
@@ -145,8 +146,10 @@ impl Interpreter {
             None if arity == 0 && arg_sources_idx.is_none() => &NO_NAMED_ARGS,
             None => return None,
         };
+        let method_sym = code.const_sym(name_idx);
+        let bless = method_sym == crate::symbol::wk::bless_method();
         if spec.keys.len() != arity
-            || code.const_sym(name_idx) != crate::symbol::wk::new_method()
+            || !(bless || method_sym == crate::symbol::wk::new_method())
             || target_slot.is_some_and(|slot| code.local_attr_key(slot as usize).is_some())
         {
             return None;
@@ -164,6 +167,7 @@ impl Interpreter {
                 &[],
                 &[],
                 false,
+                bless,
             )
         } else if spec.entries.iter().all(|e| e.wrap.is_none()) {
             // The lane reads the values where they lie: the stack is lent
@@ -177,6 +181,7 @@ impl Interpreter {
                 &spec.keys,
                 &stack[target_idx + 1..],
                 false,
+                bless,
             );
             debug_assert!(
                 self.stack.is_empty(),
@@ -185,7 +190,7 @@ impl Interpreter {
             self.stack = stack;
             answer
         } else {
-            self.try_named_ctor_with_variables(code, ip, spec, class_sym, target_idx + 1)
+            self.try_named_ctor_with_variables(code, ip, spec, class_sym, target_idx + 1, bless)
         };
         let value = match answer? {
             Ok(value) => value,
@@ -214,10 +219,15 @@ impl Interpreter {
         spec: &crate::opcode::NamedArgsSpec,
         class_sym: crate::symbol::Symbol,
         base: usize,
+        bless: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         const MAX_VALUES: usize = 8;
         if spec.entries.len() > MAX_VALUES
-            || self.caches.ctor_lane.is_empty()
+            || (if bless {
+                self.caches.bless_lane.is_empty()
+            } else {
+                self.caches.ctor_lane.is_empty()
+            })
             || self.accessor_ref().get()
         {
             return None;
@@ -242,6 +252,7 @@ impl Interpreter {
             &spec.keys,
             &values[..spec.entries.len()],
             true,
+            bless,
         )
     }
 
