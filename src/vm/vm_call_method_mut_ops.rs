@@ -243,6 +243,22 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // `@a.push($x, $y)`, `@a.append(@b)` and the like
+        // (`vm_array_grow_lane.rs`), likewise.
+        if modifier_idx.is_none()
+            && arity > 0
+            && !name.quoted
+            && crate::sym_in!(name.sym, "push" | "append" | "unshift" | "prepend")
+            && self.try_stack_receiver_array_grow(
+                code,
+                name.sym,
+                arity,
+                code.const_sym(target_name_idx),
+                arg_sources_idx,
+            )
+        {
+            return Ok(());
+        }
         // A Range with a user-object endpoint answers through its elements,
         // and no Range method writes its receiver back: run the call as
         // `CallMethod` does (`$r.list` / `$r.elems` on a variable, #22966).

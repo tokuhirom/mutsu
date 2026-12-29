@@ -71,6 +71,7 @@ pub fn accessor_call(code: &crate::opcode::CompiledCode) -> Option<(crate::symbo
     };
     let (ops, itemized) = match ops {
         [ops @ .., OpCode::Itemize] => (ops, true),
+        [ops @ .., OpCode::DerefResult] => (ops, false),
         ops => (ops, false),
     };
     let [receiver, call] = ops else {
@@ -78,7 +79,9 @@ pub fn accessor_call(code: &crate::opcode::CompiledCode) -> Option<(crate::symbo
     };
     match receiver {
         OpCode::GetSelfOrNoSelf(_) => {}
-        OpCode::GetGlobal(name, _) | OpCode::GetBareWord(name, _)
+        OpCode::GetGlobal(name, _)
+        | OpCode::GetBareWord(name, _)
+        | OpCode::GetBareWordOverScalar(name, _)
             if code.const_sym(*name).with_str(|name| name == "self") => {}
         _ => return None,
     }
