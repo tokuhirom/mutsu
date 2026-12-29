@@ -2735,6 +2735,7 @@ impl Interpreter {
                 if let Some(raw) = trir_args
                     && cf.trir.is_some()
                     && !self.has_multi_candidates_cached_sym(name_sym)
+                    && !self.nominal_params_unwarmed(cf)
                     && let Some(result) =
                         self.try_call_trir_values(cf, raw, Some(code), compiled_fns, false)
                 {
