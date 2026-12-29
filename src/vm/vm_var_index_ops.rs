@@ -2332,12 +2332,18 @@ impl Interpreter {
                         self.stack.push(target.clone());
                         self.stack.push(effective_idx.clone());
                         self.exec_index_op_with_positional(is_positional)?;
-                        out.push(self.stack.pop().unwrap_or(Value::NIL));
+                        let part = self.stack.pop().unwrap_or(Value::NIL);
+                        // A part that names nothing leaves nothing.
+                        if !names_no_element(&part) {
+                            out.push(part);
+                        }
                     // Range index in a multi-index context produces a sublist
                     } else if let Some(range_items) =
                         resolve_range_index_slice(effective_idx, &items, kind, len, self)
                     {
-                        out.push(Value::array(range_items));
+                        if !range_items.is_empty() {
+                            out.push(Value::array(range_items));
+                        }
                     } else if let Some(i) = slice_position(effective_idx).filter(|i| *i < 0) {
                         return Err(position_error(i));
                     } else if let Some(i) =
@@ -4599,6 +4605,12 @@ pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Valu
     } else {
         make_scalar_index_out_of_range_failure(i)
     }
+}
+
+/// Whether `part`, the answer for a nested part of a slice, is an empty list.
+// Cost: O(1).
+fn names_no_element(part: &Value) -> bool {
+    matches!(part.view(), ValueView::Array(items, _) if items.is_empty())
 }
 
 /// Normalize a bind-time array-slice index (`@array[1,2]`) to a list of

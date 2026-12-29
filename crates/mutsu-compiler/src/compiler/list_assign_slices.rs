@@ -223,6 +223,77 @@ pub(super) fn declared_variable(target: &Expr) -> Option<Expr> {
     }
 }
 
+/// The container that a `temp` or `let` in the list (`(temp $x, $y) = LIST`)
+/// saves and leaves there to be assigned.
+// Cost: O(n), n = size of the target.
+fn saved_target(target: &Expr) -> Option<Expr> {
+    let Expr::DoStmt(stmt) = target.peel_parens() else {
+        return None;
+    };
+    match stmt.as_ref() {
+        Stmt::Let {
+            value: Some(element),
+            nested_lvalue: true,
+            undefine_first: false,
+            ..
+        } if matches!(element.as_ref(), Expr::Index { .. }) => Some(element.as_ref().clone()),
+        Stmt::Let {
+            name,
+            index,
+            value: None,
+            undefine_first: false,
+            ..
+        } => Some(match index {
+            Some(index) => crate::ast::temporize::element_expr(
+                name,
+                index,
+                !name.starts_with('%'),
+                Default::default(),
+            ),
+            None => crate::ast::temporize::variable_expr(name),
+        }),
+        Stmt::TempMethodAssign {
+            var_name,
+            method_name,
+            method_args,
+            value: None,
+            is_attribute: false,
+            type_invocant: false,
+            invocant_expr: None,
+            method_expr: None,
+            ..
+        } => Some(Expr::MethodCall {
+            target: Box::new(crate::ast::temporize::variable_expr(var_name)),
+            name: crate::symbol::Symbol::intern(method_name),
+            args: method_args.clone(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        }),
+        _ => None,
+    }
+}
+
+/// `targets` with each `temp` and `let` ([`saved_target`]) replaced by the
+/// container it saves, and the statements that save them. `None` without one.
+// Cost: O(n), n = size of `targets`.
+pub(super) fn split_saves(targets: &[Expr]) -> Option<(Vec<Stmt>, Vec<Expr>)> {
+    let mut saves = Vec::new();
+    let targets = targets
+        .iter()
+        .map(|target| match saved_target(target) {
+            Some(saved) => {
+                if let Expr::DoStmt(stmt) = target.peel_parens() {
+                    saves.push(stmt.as_ref().clone());
+                }
+                saved
+            }
+            None => target.clone(),
+        })
+        .collect();
+    (!saves.is_empty()).then_some((saves, targets))
+}
+
 /// Whether `dimensions` hold a `*`, a list or a Range, which select several
 /// elements.
 fn selects_along_a_dimension(dimensions: &[Expr]) -> bool {

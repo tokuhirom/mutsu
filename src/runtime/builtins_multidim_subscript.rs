@@ -713,6 +713,8 @@ impl Interpreter {
         let mut truncate_oob = false;
         let index = if subscript_is_positional == Some(false) {
             index
+        } else if args[0].is_package_value() {
+            crate::vm::vm_slice_index_tree::index_of_undefined(index)
         } else {
             self.resolved_slice_index(index, &target)?
         };
@@ -1268,7 +1270,10 @@ impl Interpreter {
                     live_target,
                     deleted.as_deref_mut(),
                 );
-                out.push(Value::array(sub_out));
+                // A part that finds nothing leaves nothing in the slice.
+                if !sub_out.is_empty() {
+                    out.push(Value::array(sub_out));
+                }
                 continue;
             }
             let (key, mut value, mut exists) =
