@@ -361,9 +361,11 @@ impl Interpreter {
         use super::vm_spec_body::{SpecReturn, kind_fixes_type_check};
         // A sub's frame decides whether a returned container reaches the
         // caller or its value does (ADR-20111).
+        // A block's always reaches it (`closure_keeps_container`).
         if !target.receiver && matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_))
         {
-            return None;
+            let block = target.closure && !cc.is_routine;
+            return (block && matches!(spec.ret, SpecReturn::Plain)).then_some(v);
         }
         match spec.ret {
             SpecReturn::Plain => return Some(v),
