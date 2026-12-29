@@ -189,6 +189,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                             continue;
                         }
                     }
+                    crate::parser::stmt::sub::refuse_broken_argument(inner_start)?;
                     let r2 = skip_balanced_parens(r);
                     routine_trait::note(&mut written, || {
                         RoutineTrait::Unsupported(format!("is {trait_name}(...)"))

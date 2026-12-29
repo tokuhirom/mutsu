@@ -115,19 +115,30 @@ impl Interpreter {
         } else {
             (tc.as_str(), None)
         };
-        if matches!(value_type, "Mu" | "Any") && key_type.is_none() {
-            return Ok(if is_bind {
-                val
+        // A bind installs the very container it is given: that one must have the
+        // declared type itself, whatever its elements are.
+        if is_bind {
+            if let Some(key_type) = key_type {
+                self.check_object_hash_bind(name, value_type, key_type, &val)?;
+                return Ok(val);
+            }
+            if self.typed_container_param_matches(name, &tc, &val, None, None) {
+                return Ok(val);
+            }
+            let role = if name.starts_with('%') {
+                "Associative"
             } else {
-                Self::clear_hash_type_metadata(val)
-            });
+                "Positional"
+            };
+            return Err(self.container_bind_failure(name, &format!("{role}[{tc}]"), &val));
         }
-        if !is_bind {
-            let owner = self.self_instance_class();
-            let sigil = if name.starts_with('%') { '%' } else { '@' };
-            let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
-            val = self.converted_attr_contents(owner, bare, sigil, &tc, val)?;
+        if matches!(value_type, "Mu" | "Any") && key_type.is_none() {
+            return Ok(Self::clear_hash_type_metadata(val));
         }
+        let owner = self.self_instance_class();
+        let sigil = if name.starts_with('%') { '%' } else { '@' };
+        let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
+        val = self.converted_attr_contents(owner, bare, sigil, &tc, val)?;
         let elems: Option<Vec<Value>> = match val.view() {
             ValueView::Array(items, _) => Some(items.iter().cloned().collect()),
             ValueView::Hash(map) => Some(map.values().cloned().collect()),
@@ -137,8 +148,6 @@ impl Interpreter {
             return Ok(val);
         };
         let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
-        let owner = self.self_instance_class();
-        let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
         for item in &elems {
             if !matches!(value_type, "Mu" | "Any")
                 && !item.is_nil()
@@ -147,9 +156,7 @@ impl Interpreter {
                 return Err(self.type_check_element_failure(name, value_type, item));
             }
         }
-        if !is_bind {
-            val = self.coerce_container_elements(value_type, val)?;
-        }
+        val = self.coerce_container_elements(value_type, val)?;
         // A native array source (`my str @x`, declared `array[str]`) keeps its
         // declared type when it lands in a same-typed attribute: `nqp::atpos_s`
         // and friends accept only a native array (DirHandle/P5opendir).

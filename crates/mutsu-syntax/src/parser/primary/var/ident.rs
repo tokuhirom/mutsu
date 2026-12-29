@@ -204,3 +204,68 @@ pub(super) fn leading_colon_variable(sigil: &str, name: String, plain: fn(String
         _ => plain(name),
     }
 }
+
+/// The name `A` of the dynamic variable at `input` (`$*A::B`) when a package
+/// separator follows it, and the text from the separator on.
+// Cost: O(n), n = length of the name.
+fn dynamic_in_package(input: &str) -> Option<(&str, &str)> {
+    let name = input
+        .strip_prefix(['$', '@', '%', '&'])?
+        .strip_prefix('*')?;
+    let (rest, name) = parse_ident_with_hyphens(name).ok()?;
+    rest.starts_with("::").then_some((name, rest))
+}
+
+/// Refuses the variable at `input` when it is a dynamic one in a package:
+/// `$*A::B`.
+// Cost: O(n), n = length of the name.
+pub(in crate::parser) fn refuse_dynamic_in_package(input: &str) -> Result<(), PError> {
+    let Some((_, separator)) = dynamic_in_package(input) else {
+        return Ok(());
+    };
+    // `$*A::("b")` is the symbol `$*A::b` as well.
+    let quoted = separator
+        .strip_prefix("::(")
+        .and_then(|name| name.split_once(')'))
+        .and_then(|(name, _)| {
+            name.trim()
+                .strip_prefix(['"', '\''])?
+                .strip_suffix(['"', '\''])
+        });
+    let symbol = match quoted {
+        Some(tail) => format!("{}::{tail}", &input[..input.len() - separator.len()]),
+        None => {
+            let end = separator
+                .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':')))
+                .unwrap_or(separator.len());
+            input[..input.len() - separator.len() + end].to_string()
+        }
+    };
+    let message = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "Dynamic variables cannot have package-like names (with '::'), so '{symbol}' is not allowed."
+        ),
+        72,
+    );
+    Err(crate::parser::stmt::decl::refusal(
+        "X::Dynamic::Package",
+        &message,
+        &[("symbol", &symbol)],
+        input,
+    ))
+}
+
+/// Refuses the parameter at `input` when its name is a dynamic one in a
+/// package: rakudo reads `$*A` and finds no way on at the `::`.
+// Cost: O(n), n = length of the name.
+pub(in crate::parser) fn refuse_dynamic_parameter(input: &str) -> Result<(), PError> {
+    match dynamic_in_package(input) {
+        None => Ok(()),
+        Some((_, separator)) => Err(PError::raw_with_what(
+            "X::Syntax::Malformed: Malformed parameter".to_string(),
+            Some(separator.len()),
+            "X::Syntax::Malformed",
+            "parameter",
+        )),
+    }
+}

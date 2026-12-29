@@ -54,7 +54,13 @@ impl Interpreter {
                     && !pd.required
                     && !resolved.contains(":D")
                     && (matches!(memo, Some((_, false)))
-                        || matches!(inline, Some(InlineParamAdmission::Enum { .. }))))
+                        || matches!(
+                            inline,
+                            Some(
+                                InlineParamAdmission::Enum { .. }
+                                    | InlineParamAdmission::Identity(_)
+                            )
+                        )))
                 .then(|| self.omitted_optional_param_value(pd));
                 Some(crate::opcode::ParamTypeKey {
                     resolved,

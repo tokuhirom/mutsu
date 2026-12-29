@@ -37,6 +37,7 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 | [`cut-release`](.agents/skills/cut-release/SKILL.md) | Releasing: picking the version, the bump on the release branch, the `vX.Y.Z` tag, verifying tarballs/npm/Release |
 | [`install-raku`](.agents/skills/install-raku/SKILL.md) | `raku` is missing and the Rakudo oracle needs installing |
 | [`reclaim-disk`](.agents/skills/reclaim-disk/SKILL.md) | Disk is filling up: stale agent worktrees, `target/` caches |
+| [`pr-review`](.agents/skills/pr-review/SKILL.md) | Reviewing a PR or recent merges without building: what to look for, and confirming with CI's binary |
 | [`security-audit`](.agents/skills/security-audit/SKILL.md) | A security audit, or a change touching a trust boundary (code loading, parse-time execution, `unsafe`/threads, runtime-created files, `site/`, `.github/`) |
 
 ### Reference docs

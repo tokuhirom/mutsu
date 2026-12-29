@@ -210,38 +210,39 @@ pub fn note_parent(
 /// What follows `is NAME` in a header, read the way it was written: `(EXPR)`
 /// is a parenthesised argument, a comma list `(a, b)` its grouped array
 /// literal (as a routine's `is native("libc", v1)` reads). A spelling the
-/// expression parser cannot read skips its balanced parentheses and is `Err`.
+/// expression parser cannot read skips its balanced parentheses and is `Err`,
+/// one that breaks off (`(1 +)`) is refused.
 // Cost: O(n), n = length of the argument.
-pub fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>, ()>) {
-    if !input.starts_with('(') {
-        return (input, Ok(None));
-    }
+pub fn trait_argument(input: &str) -> PResult<'_, Result<Option<TraitArgument>, ()>> {
+    let Some(inner) = input.strip_prefix('(') else {
+        return Ok((input, Ok(None)));
+    };
+    let unreadable = |after| {
+        crate::parser::stmt::sub::refuse_broken_argument(inner)?;
+        Ok((after, Err(())))
+    };
     let Some((content, after)) = crate::parser::heredoc_timing::parenthesized(input) else {
-        return (input, Err(()));
+        return unreadable(input);
     };
     let content = content.trim();
     if content.is_empty() {
-        return (
-            after,
-            Ok(Some(TraitArgument::Parentheses(Expr::ArrayLiteral(
-                Vec::new(),
-            )))),
-        );
+        let empty = Expr::ArrayLiteral(Vec::new());
+        return Ok((after, Ok(Some(TraitArgument::Parentheses(empty)))));
     }
     let Ok((rest, expr)) = expression(content) else {
-        return (after, Err(()));
+        return unreadable(after);
     };
     let expr = if rest.trim_start().starts_with(',') {
         match expression(&format!("({content})")) {
             Ok((_, list)) => list,
-            Err(_) => return (after, Err(())),
+            Err(_) => return unreadable(after),
         }
     } else if rest.trim().is_empty() {
         expr
     } else {
-        return (after, Err(()));
+        return unreadable(after);
     };
-    (after, Ok(Some(TraitArgument::Parentheses(expr))))
+    Ok((after, Ok(Some(TraitArgument::Parentheses(expr)))))
 }
 
 /// The argument of `is NAME[ITEMS]` or `is NAME{PAIRS}` at `input`, right after
@@ -301,7 +302,7 @@ pub(super) fn parse_custom_is_trait<'a>(
         custom_traits.push((name.to_string(), Some(value)));
         return Ok((rest, ()));
     }
-    let (rest, argument) = trait_argument(input);
+    let (rest, argument) = trait_argument(input)?;
     let value = match argument {
         Ok(argument) => {
             // `is name()` passes the trait no argument.

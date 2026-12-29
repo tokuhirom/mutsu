@@ -251,6 +251,13 @@ impl Interpreter {
                 // storage name (`tmp\0<id>`, #17477).
                 .or_else(|| self.resolve_package_alias_prefix(package))
                 .or_else(|| self.own_export_package(package))
+                // A statement of a class body reads the body's `my enum E` by
+                // its binding; the compiler names it for the methods.
+                .or_else(|| {
+                    crate::runtime::enum_bare_names::enum_bare_keys_in_use()
+                        .then(|| self.resolve_enum_type_key(package))
+                        .flatten()
+                })
                 .unwrap_or_else(|| package.to_string());
             return Some(target);
         }

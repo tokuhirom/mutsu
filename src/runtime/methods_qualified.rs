@@ -451,6 +451,10 @@ impl Interpreter {
                 &inst_cn_str,
             )));
         }
+        // `self.Mu::new(...)` on an object builds one of its class.
+        if qualifier == "Mu" && actual_method == "new" {
+            return self.mu_new_base(Value::package(inst_class), args);
+        }
         // Relaxed-dispatch ambiguity: if the qualifier names a parametric role and the
         // nearest consumer (the class itself, or a role it composes) composes that base
         // role under two or more *distinct* concretizations, the qualified lookup is

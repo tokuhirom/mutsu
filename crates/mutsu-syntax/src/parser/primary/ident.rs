@@ -19,6 +19,7 @@ pub use anon_sub::{
 mod statement_terminator;
 mod term_literals;
 mod term_symbols;
+pub mod unknown_name;
 
 pub(super) use circumfix::declared_circumfix_op;
 pub(in crate::parser) use term_literals::starts_with_type_smiley;

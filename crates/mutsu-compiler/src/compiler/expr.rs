@@ -2786,6 +2786,7 @@ impl Compiler {
                 is_positional,
                 spelling,
             } => {
+                self.check_dynamic_target(target);
                 let start = self.code.ops.len();
                 let kept = (!Self::for_index_is_slice(index.peel_parens()))
                     .then(|| super::list_item_cells::stored_item(value))
@@ -2807,6 +2808,7 @@ impl Compiler {
                 value,
                 is_positional,
             } => {
+                self.check_dynamic_target(target);
                 self.compile_expr_multidim_index_assign(target, dimensions, value, *is_positional);
             }
             Expr::IndirectTypeLookup(inner) => {

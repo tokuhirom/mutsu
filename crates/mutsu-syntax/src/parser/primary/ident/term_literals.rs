@@ -253,6 +253,9 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             Expr::IndirectTypeLookup(Box::new(Expr::Literal(crate::ast::Literal::str(full_name)))),
         ));
     }
+    if let Some(error) = super::unknown_name::unknown_symbol(&full_name, input) {
+        return Err(error);
+    }
     // `::Array`, `::Int:D`: RakuAST keeps the leading `::` as the name's
     // empty edge.
     Ok((

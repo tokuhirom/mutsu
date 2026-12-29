@@ -3265,7 +3265,19 @@ impl Interpreter {
                     _ if source_is_attr_slot => {
                         crate::gc::Gc::new(crate::value::ContainerCell::new(val.clone()))
                     }
-                    _ => match self.env().get(&effective_source).map(Value::view) {
+                    // A variable of this frame has its cell in its slot, which
+                    // no env tier mirrors: the caller's `$l` in the slot of
+                    // `$p is rw`.
+                    _ => match crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                        code,
+                        bind_source_slot,
+                        &effective_source,
+                    )
+                    .and_then(|slot| self.locals.get(slot))
+                    .filter(|held| held.is_container_ref())
+                    .or_else(|| self.env().get(&effective_source))
+                    .map(Value::view)
+                    {
                         Some(ValueView::ContainerRef(arc)) => arc.clone(),
                         _ => self
                             .mainline_lexical_cell(&effective_source)

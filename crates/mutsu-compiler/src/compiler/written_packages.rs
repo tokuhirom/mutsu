@@ -218,7 +218,16 @@ impl Compiler {
                 Some(_) => qualifier_head(package),
                 None => is_package_head(package).then_some(package),
             })
-            .and_then(|head| self.written_under_head(stash, head));
+            .and_then(|head| {
+                // A type of the class body around the code (`E::.keys` in a
+                // method of the class that declares `enum E`).
+                // Where its name is not known here, the spelling stands and
+                // the binding the code sees tells.
+                match self.class_body_type(head) {
+                    Some(full) => full.map(|full| format!("{full}{}", &stash[head.len()..])),
+                    None => self.written_under_head(stash, head),
+                }
+            });
         let name = written.unwrap_or_else(|| stash.to_string());
         self.code.add_constant(Value::str(name))
     }

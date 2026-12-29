@@ -125,6 +125,7 @@ pub fn test_reset() {
     STW_RETRY_AT_MS.store(0, Ordering::Release);
 }
 
+// Cost: O(1), plus one system call while a stop is requested.
 pub(super) fn quiescent_enter() {
     // SeqCst (not AcqRel): this store participates in the Dekker-style handshake
     // with `try_stop_the_world` (which stores STOP then loads QUIESCENT). AcqRel
@@ -135,8 +136,14 @@ pub(super) fn quiescent_enter() {
     // deletion mid-scan. Making both sides' store+load SeqCst forces a single
     // total order in which at least one side observes the other's write.
     QUIESCENT.fetch_add(1, Ordering::SeqCst);
-    // Wake a collector waiting for the count to reach its target.
-    rendezvous().1.notify_all();
+    // Wake a collector waiting for the count to reach its target. Without one
+    // there is nobody to wake, and the wake is a system call that every native
+    // call would pay. The load is SeqCst for the handshake above: when it does
+    // not see the stop, the collector's store comes later in the total order,
+    // so its first look at `QUIESCENT` already counts this thread.
+    if STOP_REQUESTED.load(Ordering::SeqCst) {
+        rendezvous().1.notify_all();
+    }
 }
 
 /// Wake a collector blocked in [`try_stop_the_world`] so it re-evaluates its
