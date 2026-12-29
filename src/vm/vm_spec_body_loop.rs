@@ -340,6 +340,7 @@ pub(super) fn while_test(
         matches!(
             s,
             SOp::LocalSet(_)
+                | SOp::ConcatLocal { .. }
                 | SOp::TempSet(_)
                 | SOp::SeedSet { .. }
                 | SOp::SlipRefill(_)

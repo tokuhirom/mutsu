@@ -37,6 +37,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NoArrayShare
         | SOp::AttrStore(_)
         | SOp::AttrStep { .. }
+        | SOp::AttrMeta(..)
+        | SOp::ConcatLocal { .. }
+        | SOp::MinMax(_)
         | SOp::Join(_)
         | SOp::LocalGet(_)
         | SOp::LocalSet(_)
@@ -272,6 +275,9 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HyperScalar(_)
             | SOp::Concat
             | SOp::AttrStep { .. }
+            | SOp::AttrMeta(..)
+            | SOp::ConcatLocal { .. }
+            | SOp::MinMax(_)
             | SOp::Join(_)
             | SOp::ListRepeat { .. }
             | SOp::OwnPush { .. }

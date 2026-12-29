@@ -289,6 +289,15 @@ pub(super) enum SOp {
     /// next value (buffered as `AttrStore`'s), and a push of it or, for a
     /// postfix (`post`), of the value before.
     AttrStep { slot: u32, up: bool, post: bool },
+    /// The first half of `$!a OP= e`: the attribute behind local slot `.0`,
+    /// or while it is undefined the operator's identity (1 with `true`, else
+    /// 0).
+    AttrMeta(u32, bool),
+    /// `$s ~= e` on the body's `my` `k`; with `seed`, an undefined one starts
+    /// as the empty string.
+    ConcatLocal { k: u8, seed: bool },
+    /// `min` (`true`) or `max` of two plain numbers.
+    MinMax(bool),
     /// `"$a-$b"`: the string of the top `n` values.
     Join(u8),
     /// Push the body's `my` scalar `k` (`Any` until it is stored).

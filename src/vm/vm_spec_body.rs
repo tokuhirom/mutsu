@@ -900,32 +900,36 @@ impl SpecBody {
                         post: matches!(op, OpCode::PostIncrement(..) | OpCode::PostDecrement(..)),
                     }
                 }
-                OpCode::CheckReadOnly(_) => match body.ops.get(i + 1) {
-                    Some(OpCode::SetLocal(idx))
-                        if stores_attribute(cc, body, *idx)
-                            && !stored.contains(idx)
-                            && stored.len() < MAX_SPEC_STORES =>
-                    {
-                        stored.push(*idx);
-                        i += 1;
-                        SOp::AttrStore(*idx)
-                    }
-                    // `%!h = e` (`vm_spec_exec_attr_hash`).
-                    Some(OpCode::SetGlobal(name_idx, _)) => {
-                        i += 1;
-                        // `@!a = e` (`vm_spec_exec_attr_array`).
-                        if let Some(k) =
-                            super::vm_spec_exec_attr_array::attr_array_name(body, *name_idx)
+                OpCode::CheckReadOnly(_) | OpCode::CheckReadOnlyModify(_) => {
+                    match body.ops.get(i + 1) {
+                        Some(OpCode::SetLocal(idx))
+                            if stores_attribute(cc, body, *idx)
+                                && !stored.contains(idx)
+                                && stored.len() < MAX_SPEC_STORES =>
                         {
-                            SOp::AttrArrayAssign(k)
-                        } else {
-                            SOp::AttrHashAssign(super::vm_spec_exec_attr_hash::attr_hash_name(
-                                body, *name_idx,
-                            )?)
+                            stored.push(*idx);
+                            i += 1;
+                            SOp::AttrStore(*idx)
                         }
+                        // `%!h = e` (`vm_spec_exec_attr_hash`).
+                        Some(OpCode::SetGlobal(name_idx, _))
+                            if matches!(op, OpCode::CheckReadOnly(_)) =>
+                        {
+                            i += 1;
+                            // `@!a = e` (`vm_spec_exec_attr_array`).
+                            if let Some(k) =
+                                super::vm_spec_exec_attr_array::attr_array_name(body, *name_idx)
+                            {
+                                SOp::AttrArrayAssign(k)
+                            } else {
+                                SOp::AttrHashAssign(super::vm_spec_exec_attr_hash::attr_hash_name(
+                                    body, *name_idx,
+                                )?)
+                            }
+                        }
+                        _ => return None,
                     }
-                    _ => return None,
-                },
+                }
                 // A branch's block scope (`if c { my $x; ... }`): its `my`
                 // scalars are the run's own locals like any other, so the
                 // scope has nothing to set up or take back, unless it
@@ -984,6 +988,8 @@ impl SpecBody {
                     SOp::ReplaceBelow(u8::try_from(*n).ok()?)
                 }
                 OpCode::Not => SOp::Not,
+                OpCode::InfixMin { chained: false } => SOp::MinMax(true),
+                OpCode::InfixMax { chained: false } => SOp::MinMax(false),
                 OpCode::Concat => SOp::Concat,
                 OpCode::StringConcat(n) => SOp::Join(u8::try_from(*n).ok()?),
                 OpCode::GetHashVar(name_idx)

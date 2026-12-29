@@ -41,6 +41,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Capture(_)
         | SOp::AttrElems(_)
         | SOp::AttrStep { .. }
+        | SOp::AttrMeta(..)
         | SOp::LocalMeta(..) => (0, 1),
         SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
@@ -94,6 +95,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::NoRwBind(_) | SOp::NoAttrRw => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
+        | SOp::ConcatLocal { .. }
         | SOp::TempSet(_)
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
@@ -102,6 +104,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::MinMax(_)
         | SOp::Concat
         | SOp::ListRepeat { .. }
         | SOp::Divide(_)

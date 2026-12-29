@@ -18,6 +18,26 @@ pub(super) fn stores_attribute(cc: &CompiledCode, body: &CompiledCode, slot: u32
             .is_some_and(|name| !crate::local_read_names::possible(name))
 }
 
+/// `$s ~= right` on the variable `local`, whose string grows in place when
+/// nothing else holds it. `None`, with nothing changed, for a value the frame
+/// has to convert.
+// Cost: O(m) amortized, m = bytes of `right`; O(n + m) when the string is
+// shared.
+pub(super) fn append(local: &mut Value, right: &Value, seed: bool) -> Option<()> {
+    let left = if super::vm_coerce_concat_ops::plain_concat_operand(local) {
+        std::mem::replace(local, Value::NIL)
+    } else if seed
+        && !local.is_container_ref()
+        && super::vm_arith_ops::is_meta_assign_undefined(local)
+    {
+        Value::str(String::new())
+    } else {
+        return None;
+    };
+    *local = crate::builtins::str_prim::concat(left, right);
+    Some(())
+}
+
 impl Interpreter {
     /// `$!a = v` on the attribute behind local slot `idx`: kept in `stores`
     /// until the body's first effect (`effected`), then made at once. `None`,

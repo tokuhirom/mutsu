@@ -663,6 +663,31 @@ impl Interpreter {
                 let v = self.spec_attr_step(run, (slot, up, post), stores, *effected)?;
                 stack.push(v)?;
             }
+            SOp::AttrMeta(slot, one) => {
+                let v = match stores.get(slot) {
+                    Some(v) => v.clone(),
+                    None => self.spec_attr_read(run, slot as usize)?,
+                };
+                if v.is_proxy_value() {
+                    return None;
+                }
+                let undefined = super::vm_arith_ops::is_meta_assign_undefined(&v);
+                stack.push(match undefined {
+                    true => Value::int(i64::from(one)),
+                    false => v,
+                })?;
+            }
+            SOp::ConcatLocal { k, seed } => {
+                let right = self.spec_concat_operand(stack.peek(0)?)?;
+                let local = locals.get_mut(usize::from(k))?;
+                super::vm_spec_attr_step::append(local, &right, seed)?;
+                stack.pop()?;
+            }
+            SOp::MinMax(min) => {
+                let r = super::vm_spec_exec_arith::min_max(min, stack.peek(1)?, stack.peek(0)?)?;
+                stack.pop()?;
+                stack.set_top(r)?;
+            }
             SOp::Join(n) => {
                 let n = usize::from(n);
                 let text = self.spec_join(stack.top(n)?)?;

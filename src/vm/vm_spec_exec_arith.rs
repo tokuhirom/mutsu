@@ -66,6 +66,21 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
     }
 }
 
+/// `a min b` (`min`) or `a max b` of two `Int`s, or of a `Num` and an `Int` or
+/// `Num` that are not equal.
+// Cost: O(1).
+pub(super) fn min_max(min: bool, a: &Value, b: &Value) -> Option<Value> {
+    let (a, b) = (&*uncelled(a), &*uncelled(b));
+    let first = match (a.as_int(), b.as_int()) {
+        (Some(x), Some(y)) => (x <= y) == min,
+        _ => {
+            let (x, y) = float_pair(a, b)?;
+            (x < y || x > y).then_some((x < y) == min)?
+        }
+    };
+    Some(if first { a.clone() } else { b.clone() })
+}
+
 /// `a op b` (`+ - *`) with at least one plain Rat: exact with a Rat or Int,
 /// in floats with a Num.
 // Cost: O(log min(|n|, |d|)), the gcd.
