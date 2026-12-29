@@ -72,6 +72,12 @@ impl Interpreter {
             } else {
                 crate::opcode::CompiledFunction::constant_default_value(default_expr)
             };
+            // An omitted `is raw` parameter with a literal default has no
+            // container to store into.
+            if constant.is_some() && pd.binds_caller_container() {
+                self.lexicals
+                    .mark_readonly_sym_with(d.sym, crate::ast::ReadonlyKind::Immutable);
+            }
             let value = match constant {
                 Some(value) => value,
                 None => {
