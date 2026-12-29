@@ -7,6 +7,7 @@ use super::regex_eval_class::{
 };
 use super::regex_grammar_cursor::RuleEntry;
 use super::regex_helpers::{
+    follows_word_char,
     LTM_DECLARATIVE_MODE, grapheme_end, is_grapheme_boundary, is_word_char, matches_named_builtin,
 };
 use super::regex_ltm_fate::{ltm_fate_frame_close_into, ltm_fate_frame_open, ltm_record_fate};
@@ -203,7 +204,7 @@ impl Interpreter {
                 return Some(pos);
             }
             RegexAtom::LeftWordBoundary => {
-                let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+                let before_is_word = follows_word_char(chars, pos);
                 let at_is_word = pos < chars.len() && is_word_char(chars[pos]);
                 return if !before_is_word && at_is_word {
                     Some(pos)
@@ -212,7 +213,7 @@ impl Interpreter {
                 };
             }
             RegexAtom::RightWordBoundary => {
-                let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+                let before_is_word = follows_word_char(chars, pos);
                 let at_is_word = pos < chars.len() && is_word_char(chars[pos]);
                 return if before_is_word && !at_is_word {
                     Some(pos)
@@ -223,7 +224,7 @@ impl Interpreter {
             RegexAtom::WordBoundary { negated } => {
                 // `<?wb>` / `<!wb>`: a boundary is a transition between a word char
                 // and a non-word char (either direction) — i.e. `<<` or `>>`.
-                let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+                let before_is_word = follows_word_char(chars, pos);
                 let at_is_word = pos < chars.len() && is_word_char(chars[pos]);
                 let is_boundary = before_is_word != at_is_word;
                 return if is_boundary != *negated {
@@ -237,7 +238,7 @@ impl Interpreter {
                 // a word character on both sides. A position at either end of the
                 // subject is never within a word, so this is NOT the negation of
                 // `<?wb>` — both are false between two non-word characters.
-                let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+                let before_is_word = follows_word_char(chars, pos);
                 let at_is_word = pos < chars.len() && is_word_char(chars[pos]);
                 let within = before_is_word && at_is_word;
                 return if within != *negated { Some(pos) } else { None };

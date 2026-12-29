@@ -255,6 +255,11 @@ impl Interpreter {
             return self.type_argument_conforms(actual, target)
                 || self.type_argument_conforms(actual, source.unwrap_or("Any"));
         }
+        // A pinned name against a plain one, as in `type_argument_is`.
+        if actual.starts_with("CORE::") != expected.starts_with("CORE::") {
+            let plain = |name: &str| name.strip_prefix("CORE::").unwrap_or(name).to_string();
+            return self.type_argument_conforms(&plain(actual), &plain(expected));
+        }
         if crate::native_types::is_boxed_for_native(expected, actual) {
             return false;
         }
@@ -725,6 +730,9 @@ impl Interpreter {
         if crate::native_types::is_native_array_element_type(constraint) {
             return element == constraint;
         }
+        // The type object of a pinned `CORE::Int` is `Int`: a `my class Int`
+        // has its storage name (#25425).
+        let element = element.strip_prefix("CORE::").unwrap_or(element);
         self.type_matches_value(constraint, &Value::package(Symbol::intern(element)))
     }
 
@@ -2565,8 +2573,12 @@ impl Interpreter {
             // a `my class Inner` in the running scope does not turn the
             // package class `Inner` handed in as an argument into itself
             // (#18175; a closure's capture answers `Inner` before its callers).
+            // The type object `Int` is the core one next to a `my class Int`,
+            // whose own has the storage name (#25425).
             let package_str = package_name.resolve();
-            let registry_key = if self.has_type_direct(&package_str) {
+            let registry_key = if self.has_type_direct(&package_str)
+                || crate::ast::core_named_type::is_core_type_name(&package_str)
+            {
                 package_str.to_string()
             } else {
                 self.resolve_lexical_type_key(&package_str)
@@ -2582,9 +2594,13 @@ impl Interpreter {
                 // `subset X of Y` declaration; resolve it the same way before
                 // the recursive `type_matches_value` call, which is what
                 // actually walks `Y`'s MRO/composed roles.
-                let resolved_base = self
-                    .resolve_lexical_type_key(&subset_base)
-                    .unwrap_or(subset_base);
+                let resolved_base = if crate::ast::core_named_type::is_core_type_name(&subset_base)
+                {
+                    subset_base
+                } else {
+                    self.resolve_lexical_type_key(&subset_base)
+                        .unwrap_or(subset_base)
+                };
                 if constraint == package_name.resolve()
                     || self.type_matches_value(
                         constraint,

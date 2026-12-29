@@ -17,6 +17,24 @@ pub fn is_call_result_name(name: &str) -> bool {
     name.starts_with(PREFIX)
 }
 
+/// The name prefix of the temporaries that hold the root of an element that
+/// `++`/`--` steps (`$o.a[1]++`), when the root is no plain variable.
+const STEP_ROOT_PREFIX: &str = "__mutsu_incdec_root_";
+
+/// The temporary for the root of a stepped element. `n` tells the temporaries
+/// of a chunk apart.
+// Cost: O(1).
+pub fn step_root_name(n: usize) -> String {
+    format!("{STEP_ROOT_PREFIX}{n}")
+}
+
+/// Whether `name` is a temporary that holds what an expression returned while
+/// something under it is changed.
+// Cost: O(1).
+pub fn is_result_temporary(name: &str) -> bool {
+    is_call_result_name(name) || name.starts_with(STEP_ROOT_PREFIX)
+}
+
 /// The start of a name [`step_name`] makes.
 const STEP_PREFIX: &str = "__mutsu_call_result_step_";
 
