@@ -139,8 +139,11 @@ fn atom_mentions_subrule(atom: &RegexAtom, depth: u32) -> bool {
         // the atom's first-set reads the rule registry. The condition is
         // stated once, in the module that does the reading, so the two cannot
         // disagree — and disagreeing here is a wrong answer, not a slow scan.
-        RegexAtom::CompositeClass { positive, .. } => {
+        // A negative item that is no built-in class does too: what nothing
+        // declares dies where the class is reached.
+        RegexAtom::CompositeClass { positive, negative } => {
             super::regex_prefilter_composite::composite_class_reads_registry(positive)
+                || super::regex_prefilter_composite::names_unknown_rule(&[], negative)
         }
         RegexAtom::Group(p)
         | RegexAtom::CaptureGroup(p)

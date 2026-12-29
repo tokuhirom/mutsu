@@ -509,7 +509,7 @@ impl Interpreter {
     /// operand is: a string that is no number is a Failure, a type object
     /// warns or is refused.
     // Cost: as the other operand's numification.
-    pub(super) fn temporal_add_sub(
+    pub(crate) fn temporal_add_sub(
         &mut self,
         op: &str,
         left: Value,

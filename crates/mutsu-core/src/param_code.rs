@@ -170,8 +170,22 @@ pub trait ParamCode {
     /// lexical type of the same spelling is another type (#23111).
     fn written_type(&self) -> Option<&str>;
 
+    /// Whether the constraint names a `my` type of the scope the signature is
+    /// written in, which an import of the same name does not replace.
+    // Cost: O(n), n = length of the registered name.
+    fn names_lexical_type(&self) -> bool {
+        self.written_type().is_some_and(is_lexical_type_key)
+    }
+
     /// Record [`Self::written_type`]; the first record wins.
     fn set_written_type(&self, registered: &str);
+}
+
+/// Whether `registered` is the registered name of a `my` type that no package
+/// holds.
+// Cost: O(n), n = its length.
+pub fn is_lexical_type_key(registered: &str) -> bool {
+    registered.contains('\u{0}') && !registered.contains("::")
 }
 
 impl ParamCode for HostCell {

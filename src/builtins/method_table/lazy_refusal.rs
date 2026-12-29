@@ -142,7 +142,8 @@ pub(crate) fn sorted_range(method: &str, target: &Value, args: &[Value]) -> Opti
     if method != "sort" || !target.is_range() || args.iter().any(|arg| arg.as_sub().is_some()) {
         return None;
     }
-    let list = crate::runtime::unbounded_range::lazy_list(target)?;
+    let list = crate::runtime::unbounded_range::lazy_list(target)
+        .or_else(|| crate::runtime::unbounded_range::without_first(target))?;
     Some(Value::lazy_list(crate::gc::Gc::new(list)))
 }
 

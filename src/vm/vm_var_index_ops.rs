@@ -1452,7 +1452,12 @@ impl Interpreter {
                 probe = &inner;
             }
             match probe.descalarize().view() {
-                ValueView::Hash(arc) => arc.has_typed_keys(),
+                // Only a key type that a Junction is of keeps it one key.
+                ValueView::Hash(arc) => {
+                    arc.has_typed_keys()
+                        && (arc.key_type.is_none()
+                            || super::vm_var_delete_ops::takes_junction_keys(probe))
+                }
                 // An `is Hash[V, K]` subclass instance keys its backing
                 // storage by identity too (#20753).
                 ValueView::Instance { attributes, .. } => attributes
@@ -1521,7 +1526,11 @@ impl Interpreter {
             let mut results = Vec::with_capacity(values.len());
             for value in values.iter() {
                 self.stack.push(target.clone());
-                self.stack.push(value.clone());
+                self.stack.push(if is_positional {
+                    value.clone()
+                } else {
+                    one_key(value)
+                });
                 self.dispatch.type_name_subscript = names_type;
                 self.exec_index_op_with_positional(is_positional)?;
                 results.push(self.stack.pop().unwrap_or(Value::NIL));
@@ -4578,6 +4587,20 @@ fn slice_bind_indices(index: &Value) -> Option<Vec<usize>> {
         .iter()
         .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
         .collect()
+}
+
+/// An eigenstate of a Junction between braces as the one key it is: a list, a
+/// range or a `*` in it selects no slice, unlike one written there
+/// (`%h{any((1, 2), 3)}` asks for the keys "1 2" and "3").
+// Cost: O(1).
+pub(super) fn one_key(eigenstate: &Value) -> Value {
+    let selects_many = matches!(eigenstate.view(), ValueView::Whatever)
+        || super::vm_hyper_method_ops::hyper_subscript_index_is_slice(eigenstate);
+    if selects_many {
+        Value::str(eigenstate.to_string_value())
+    } else {
+        eigenstate.clone()
+    }
 }
 
 /// Whether a lazy (bind/container-mode) subscript's run-time index selects

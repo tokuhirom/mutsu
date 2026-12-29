@@ -273,7 +273,10 @@ pub(crate) fn rat_with_epsilon(
 ) -> Option<Result<Value, RuntimeError>> {
     Some(Ok(match target.view() {
         ValueView::Rat(..) | ValueView::BigRat(..) => {
-            if let Err(e) = epsilon_arg(epsilon, "<anon>") {
+            // The parameter has no `:D`: it takes `Int` itself too.
+            if !is_real_type_object(epsilon)
+                && let Err(e) = epsilon_arg(epsilon, "<anon>")
+            {
                 return Some(Err(e));
             }
             rat_of(target)?
@@ -295,7 +298,10 @@ pub(crate) fn fat_rat_with_epsilon(
 ) -> Option<Result<Value, RuntimeError>> {
     Some(Ok(match target.view() {
         ValueView::Rat(..) | ValueView::BigRat(..) => {
-            if let Err(e) = epsilon_arg(epsilon, "<anon>") {
+            // The parameter has no `:D`: it takes `Int` itself too.
+            if !is_real_type_object(epsilon)
+                && let Err(e) = epsilon_arg(epsilon, "<anon>")
+            {
                 return Some(Err(e));
             }
             fat_rat_of(target)?
@@ -357,6 +363,13 @@ fn is_real_epsilon(arg: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `arg` is the type object of a built-in real number.
+// Cost: O(1).
+fn is_real_type_object(arg: &Value) -> bool {
+    matches!(arg.view(), ValueView::Package(name)
+        if crate::sym_in!(name, "Real" | "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Bool" | "Duration" | "Instant"))
 }
 
 /// The epsilon `.Rat(eps)` / `.FatRat(eps)` was bound to. Rakudo's parameter is

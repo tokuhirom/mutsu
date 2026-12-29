@@ -75,8 +75,11 @@ impl Interpreter {
                 if !crate::symbol::may_have_lexical_storage(head) {
                     return None;
                 }
-                let key = crate::term_names::lexical_type_key_sym(head);
-                self.env.get_sym(key).and_then(site_enum_key)
+                // Not a plain read of the key: while parameters are bound, that
+                // one sees the caller's scope, where the name may be imported.
+                self.lexical_type_binding_sym(head)
+                    .as_ref()
+                    .and_then(site_enum_key)
             })
         });
         if shadowed_by.is_some() {
