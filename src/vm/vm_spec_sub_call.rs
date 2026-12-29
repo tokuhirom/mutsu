@@ -459,7 +459,11 @@ impl Interpreter {
                 .and_then(Value::as_int)
                 .zip(stack.peek(1).and_then(Value::as_int))
                 .map(|(end, start)| end.saturating_sub(start)),
-            LoopSource::Array | LoopSource::Kv | LoopSource::Reversed => {
+            LoopSource::Array
+            | LoopSource::Kv
+            | LoopSource::Reversed
+            | LoopSource::Sorted
+            | LoopSource::Values => {
                 stack.peek(0).and_then(|list| {
                     // Another thread may be restructuring the Array (ADR-0068).
                     let _structure =

@@ -479,6 +479,8 @@ impl SpecBody {
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::TagContainerRef(..)
+                | OpCode::MarkAccessorRefContext
+                | OpCode::MarkValuesReadContext
                 | OpCode::CallMethod { .. }
                 | OpCode::CallMethodMut { .. }
                     if (open_loop.is_none() || !in_given)
