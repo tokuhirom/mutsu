@@ -1103,6 +1103,21 @@ impl Interpreter {
         self.bind_param_value_sym(binding_name, name_sym, value);
     }
 
+    /// Record whether the sigilless parameter `name_sym`, bound to its default,
+    /// is `writable`: it is when the default gave a container. The marks of a
+    /// name of the caller's go.
+    // Cost: O(1).
+    fn note_sigilless_default(&mut self, name_sym: Symbol, writable: bool) {
+        use crate::runtime::runtime_var_meta as meta;
+        self.lexicals.sigilless_alias_seen = true;
+        self.env
+            .remove_sym(meta::sigilless_alias_key_for_sym(name_sym));
+        self.env.insert_sym_noting(
+            meta::sigilless_readonly_key_for_sym(name_sym),
+            Value::truth(!writable),
+        );
+    }
+
     /// Bind a method's explicit parameters while keeping its implicit
     /// invocant under the plain `self` binding. `param_name_syms` holds the
     /// interned storage names of `param_defs` (index-parallel, or empty; see
@@ -3346,9 +3361,6 @@ impl Interpreter {
                 }
                 let mut default_checked = false;
                 if !found && let Some(default_expr) = &pd.default {
-                    if omitted_raw_is_value(pd) {
-                        raw_nonlvalue_params.push(pd.name.clone());
-                    }
                     let value = match self.take_matched_default(pd, skip_constraint_recheck) {
                         Some(value) => {
                             default_checked = true;
@@ -3357,6 +3369,14 @@ impl Interpreter {
                         None => self.eval_param_default(pd, default_expr)?,
                     };
                     let value = self.checked_default_param_value(pd, value)?;
+                    if pd.binds_default_container() {
+                        let writable = super::is_default_container(&value);
+                        if pd.sigilless {
+                            self.note_sigilless_default(pd_name_sym(), writable);
+                        } else if !writable {
+                            raw_nonlvalue_params.push(pd.name.clone());
+                        }
+                    }
                     // A `$` parameter's default is an item binding, like a
                     // supplied argument -- after any coercion (`List() :$a =
                     // []` binds `$()`), so it is one subscript key, not a slice.
@@ -4981,14 +5001,19 @@ impl Interpreter {
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
-                    if omitted_raw_is_value(pd) {
-                        raw_nonlvalue_params.push(pd.name.clone());
-                    }
                     let value = match self.take_matched_default(pd, skip_constraint_recheck) {
                         Some(value) => value,
                         None => self.eval_param_default(pd, default_expr)?,
                     };
                     let mut value = self.checked_default_param_value(pd, value)?;
+                    if pd.binds_default_container() {
+                        let writable = super::is_default_container(&value);
+                        if pd.sigilless {
+                            self.note_sigilless_default(pd_name_sym(), writable);
+                        } else if !writable {
+                            raw_nonlvalue_params.push(pd.name.clone());
+                        }
+                    }
                     if pd.traits.iter().any(|t| t == "copy") {
                         value = self.param_container_copy(&pd.name, value)?;
                     }
@@ -5224,16 +5249,13 @@ impl Interpreter {
     }
 }
 
-/// Whether the omitted `$` parameter `pd` is an `is raw` one that binds a bare
-/// value, a type object or a literal default: with no container behind it, it
-/// is read-only.
+/// Whether the omitted `$` parameter `pd`, which has no default, is an `is raw`
+/// one: it binds a bare type object, with no container behind it, and is
+/// read-only.
 // Cost: O(t), t = traits.
 fn omitted_raw_is_value(pd: &ParamDef) -> bool {
     pd.traits.iter().any(|t| t == "raw")
         && !pd.name.starts_with(['@', '%', '&'])
-        && pd.default.as_ref().is_none_or(|default| {
-            crate::opcode::CompiledFunction::constant_default_value(default).is_some()
-        })
 }
 
 /// Evaluate a named parameter's `where` constraint against its currently
