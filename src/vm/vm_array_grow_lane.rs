@@ -9,7 +9,8 @@
 //!
 //! - `push` and `unshift` add each argument, `append` and `prepend` do so too
 //!   when they are given several;
-//! - `append` and `prepend` of one list that is not an item add its elements.
+//! - `append` and `prepend` of one list that is not an item, or of a `Seq`
+//!   nobody else holds (`@a.append: $s.split(',')`), add its elements.
 //!
 //! Anything else declines with the stack untouched.
 
@@ -108,6 +109,18 @@ impl Interpreter {
                     }
                     values.reserve(items.len());
                     for item in items.iter() {
+                        values.push(plain_element(item)?);
+                    }
+                }
+                // A Seq only this call holds: nobody finds it consumed.
+                ValueView::Seq(body) if one_list && args.len() == 1 && body.has_bare_values() => {
+                    let body = std::sync::Arc::clone(&body);
+                    if !body.is_sole_unread(2) {
+                        return None;
+                    }
+                    let items = body.live_generation();
+                    values.reserve(items.len());
+                    for item in items {
                         values.push(plain_element(item)?);
                     }
                 }

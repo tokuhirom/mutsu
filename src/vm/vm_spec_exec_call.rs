@@ -20,9 +20,14 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
-        if method == crate::sym!("substr")
-            && let Some(v) = self.spec_substr(run.body, usize::from(at), stack.top(n + 1)?)
-        {
+        let at_once = if method == crate::sym!("substr") {
+            self.spec_substr(run.body, usize::from(at), stack.top(n + 1)?)
+        } else if method == crate::sym!("split") {
+            self.plain_split_answer(run.body, usize::from(at), stack.top(n + 1)?)
+        } else {
+            None
+        };
+        if let Some(v) = at_once {
             stack.truncate(stack.len.checked_sub(n)?);
             stack.set_top(v)?;
             return Some(Step::Next);

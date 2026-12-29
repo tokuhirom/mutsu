@@ -333,6 +333,6 @@ impl Interpreter {
 /// compilation unit's top level, outside every block and routine.
 // Cost: O(1).
 #[inline]
-fn is_unit_level_routine(code: &crate::opcode::CompiledCode) -> bool {
+pub(crate) fn is_unit_level_routine(code: &crate::opcode::CompiledCode) -> bool {
     code.outer_is_unit && !code.declared_in_block && !code.declared_in_routine
 }
