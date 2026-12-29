@@ -78,6 +78,15 @@ pub(super) fn lower_complain(
     if !is_complain(t) {
         return Err(super::lower::unsupported(t));
     }
+    lower_entry(names, t)
+}
+
+/// The `custom_traits` entry of any `will PHASE BLOCK`.
+// Cost: O(n), n = nodes of the block.
+pub(super) fn lower_entry(
+    names: &NameScope,
+    t: &RakuAstNode,
+) -> Result<(String, Option<Expr>), ParseFailure> {
     let (phase, block) = lower(names, t)?;
     Ok(crate::ast::routine_trait::will_entry(&phase, block))
 }
