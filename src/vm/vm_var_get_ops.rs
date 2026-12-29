@@ -1277,6 +1277,15 @@ impl Interpreter {
                 && self.has_function(&real)
             {
                 self.call_function_compiled_first(&real, Vec::new(), compiled_fns)?
+            // An `our sub` that an `EVAL` unit declared in a package: the
+            // routine table went with the unit, the package's stash stays, as
+            // for the call form `N::f()`.
+            } else if !self.has_type(name)
+                && !self.is_declared_package(name)
+                && let Some(def) = self.our_scoped_routine(Symbol::intern(name))
+            {
+                let routine = self.sub_value_from_function_def((*def).clone());
+                self.vm_call_on_value(routine, Vec::new(), Some(compiled_fns))?
             // Try resolving as a package-qualified function call (e.g.
             // `Module::func` used as a term without parens).
             } else if self.has_function(

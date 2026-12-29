@@ -64,6 +64,7 @@ impl Scan<'_> {
     /// the `BEGIN` reaches it, running it reports the error (#23108).
     // Cost: O(c * d), c = calls, d = routine-body nesting depth.
     pub(super) fn resolve_body_scoped_calls(&mut self) {
+        self.keep_judged_uppercase_calls();
         let frames = &self.frames;
         let call_frames = std::mem::take(&mut self.call_frames);
         let explained: Vec<bool> = self
@@ -96,5 +97,33 @@ impl Scan<'_> {
             })
             .map(|(call, _)| call.clone())
             .collect();
+    }
+
+    /// A capitalised name (in an `EVAL`, a bareword, not a call) is left to the
+    /// undeclared-name check, which takes a routine as declared wherever it is. So the names
+    /// that the unit declares only as a routine of some nested scope are
+    /// judged here (`module M { sub O { } }; say O`).
+    // Cost: O(c), c = calls.
+    fn keep_judged_uppercase_calls(&mut self) {
+        if self.term_order {
+            return;
+        }
+        let kept: Vec<bool> = self
+            .calls
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| {
+                !name.starts_with(|c: char| c.is_ascii_uppercase())
+                    || self.eval && !self.capital_words.contains(&i)
+                    || crate::ast::PhaserKind::is_phaser_keyword(name)
+                    || self.body_routines.contains(name)
+                        && !self.declared.contains(name)
+                        && !self.all_terms.contains(name)
+            })
+            .collect();
+        let mut keep = kept.iter();
+        self.calls.retain(|_| keep.next().copied().unwrap_or(true));
+        let mut keep = kept.iter();
+        self.call_frames.retain(|_| keep.next().copied().unwrap_or(true));
     }
 }
