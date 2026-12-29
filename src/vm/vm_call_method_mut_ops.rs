@@ -437,6 +437,14 @@ impl Interpreter {
         if self.try_maybe_call_miss_lane(code, name.sym, arity, modifier_idx) {
             return Ok(());
         }
+        // `$buf.push($n)` / `$buf.pop` (`vm_buf_lane`).
+        if modifier_idx.is_none()
+            && !quoted
+            && let Some(answer) = self.try_buffer_edit_lane(name.sym, arity)
+        {
+            self.stack.push(answer);
+            return Ok(());
+        }
         // A bare-word call of a routine imported at run time (`errno.symbol`
         // for an `is raw` sub returning a `Proxy`): the receiver is the
         // routine's result, not a variable, so a read of it FETCHes exactly as

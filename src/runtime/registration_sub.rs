@@ -858,9 +858,10 @@ impl Interpreter {
                 continue;
             };
             // `Cancellation :$c = Cancellation` of an imported type: the parser
-            // has the type's full name, and its default is the same type.
+            // may have the type's full name, and its default is the same type.
+            // One spelling in both places is one type, too: the name of a core
+            // class that the unit imports another class for (#25348).
             if let Expr::BareWord(written) = default_expr
-                && written != base_constraint
                 && crate::qualified::last_segment(Symbol::intern(base_constraint)).as_str()
                     == written
             {

@@ -8513,19 +8513,8 @@ fn write_buf_element_if_buf_instance(
     {
         return Err(refusal);
     }
-    let mut resize_err = None;
-    crate::value::value_buf::with_buf_elems_mut(&attributes, |buf_arr| {
-        if let Err(e) = crate::runtime::Interpreter::autoviv_resize(buf_arr, pos + 1, Value::int(0))
-        {
-            resize_err = Some(e);
-            return;
-        }
-        buf_arr[pos] = val;
-    });
-    match resize_err {
-        Some(e) => Err(e),
-        None => Ok(true),
-    }
+    crate::vm::vm_plain_value_element_store::store_buf_elem(&attributes, pos, &val)?;
+    Ok(true)
 }
 
 /// Replace `aggregate`'s contents with `val`, the way rakudo's `.STORE`

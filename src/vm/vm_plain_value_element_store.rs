@@ -5,6 +5,21 @@
 use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::vm::vm_var_assign_index_named::is_bare_scalar;
+use crate::vm::vm_var_assign_ops::autoviv_alloc_error;
+
+/// Store `elem` as element `pos` of the buffer in `attributes`, growing it with
+/// zeros up to there. An index too large to grow to is an error.
+// Cost: O(1) amortized, plus the elements the buffer grows by.
+pub(crate) fn store_buf_elem(
+    attributes: &crate::value::InstanceAttrs,
+    pos: usize,
+    elem: &Value,
+) -> Result<(), RuntimeError> {
+    match crate::value::value_buf::try_set_buf_elem(attributes, pos, elem) {
+        Some(false) => Err(autoviv_alloc_error(pos.saturating_add(1))),
+        _ => Ok(()),
+    }
+}
 
 impl Interpreter {
     /// Store `val` at `idx` of the `Buf` of class `class` whose storage is
@@ -74,57 +89,42 @@ impl Interpreter {
                 }
                 elems.push(elem);
             }
-            let mut resize_err = None;
-            crate::value::value_buf::with_buf_elems_mut(attributes, |arr| {
-                if let Err(e) = Self::autoviv_resize(arr, max_idx + 1, Value::int(0)) {
-                    resize_err = Some(e);
-                    return;
-                }
-                for (elem, &pos) in elems.into_iter().zip(&indices) {
-                    // Stored unconverted: encode_elems masks to the
-                    // node's own element width (a Buf[uint64] element
-                    // must keep all 8 bytes), and its `elem_to_u64`
-                    // does the coercion. Pre-converting with `to_int`
-                    // would saturate a `uint64` element above
-                    // `i64::MAX` at `0x7FFF_FFFF_FFFF_FFFF`.
-                    arr[pos] = elem;
-                }
-            });
-            if let Some(e) = resize_err {
-                return Err(e);
+            if !indices.is_empty()
+                && crate::value::value_buf::buf_len_or_zero(attributes) <= max_idx
+                && crate::value::value_buf::resize_buf(attributes, max_idx + 1) == Some(false)
+            {
+                return Err(autoviv_alloc_error(max_idx + 1));
+            }
+            for (elem, &pos) in elems.iter().zip(&indices) {
+                // Stored unconverted: the encoding masks to the node's own
+                // element width (a Buf[uint64] element must keep all 8
+                // bytes) and does the coercion. Pre-converting with `to_int`
+                // would saturate a `uint64` element above `i64::MAX` at
+                // `0x7FFF_FFFF_FFFF_FFFF`.
+                store_buf_elem(attributes, pos, elem)?;
             }
             // The slice-assignment expression yields the values AS
-            // STORED (width-masked by encode_elems): read them back
+            // STORED (width-masked by the encoding): read them back
             // (`($b[0,1] = 300, -1)` is `(44, 255)` on a buf8).
-            let assigned = crate::value::value_buf::with_buf_elems(attributes, |arr| {
+            let assigned = if crate::value::value_buf::has_buf_elems(attributes) {
                 indices
                     .iter()
-                    .map(|&pos| arr.get(pos).cloned().unwrap_or(Value::NIL))
+                    .map(|&pos| {
+                        crate::value::value_buf::buf_elem_at(attributes, pos).unwrap_or(Value::NIL)
+                    })
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            } else {
+                Vec::new()
+            };
             Ok(Value::array(assigned))
         } else if let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx) {
-            // Full-width element value, stored unconverted: encode_elems
-            // masks to the node's element width (Buf[uint64] keeps all
-            // 8 bytes) and coerces via `elem_to_u64`. Pre-converting
-            // with `to_int` would saturate an element above `i64::MAX`.
+            // Full-width element value, stored unconverted, as above.
             let elem = self.auto_fetch_proxy(&val)?;
             if let Some(refusal) = crate::runtime::native_pos_ref::buf_element_refusal(class, &elem)
             {
                 return Err(refusal);
             }
-            let mut resize_err = None;
-            crate::value::value_buf::with_buf_elems_mut(attributes, |arr| {
-                if let Err(e) = Self::autoviv_resize(arr, pos + 1, Value::int(0)) {
-                    resize_err = Some(e);
-                    return;
-                }
-                arr[pos] = elem;
-            });
-            if let Some(e) = resize_err {
-                return Err(e);
-            }
+            store_buf_elem(attributes, pos, &elem)?;
             Ok(val)
         } else {
             Err(RuntimeError::new("Index out of range"))

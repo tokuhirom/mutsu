@@ -154,6 +154,7 @@ impl Interpreter {
             let place = LeanStorePlace::Holder(slot);
             return if is_positional {
                 self.try_lean_array_store(code, &place, name_idx, index_first)
+                    || self.try_lean_buffer_store(code, slot, name_idx, index_first)
             } else {
                 self.try_lean_hash_store(code, &place, name_idx, index_first)
             };
@@ -607,6 +608,20 @@ impl Interpreter {
         let val = self.stack.swap_remove(ops.value_at);
         let index = self.stack.pop().unwrap_or(Value::NIL);
         (val, index)
+    }
+
+    /// Whether the name of a scalar holding the buffer in `attributes` reaches
+    /// that buffer: no `:=` pair and no alias record says otherwise.
+    // Cost: as `lean_store_alias_agrees`.
+    pub(super) fn lean_buffer_name_agrees(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> bool {
+        let name = code.const_sym(name_idx);
+        (self.local_bind_pairs.is_empty() || !self.bind_pair_names_container(code, name.as_str()))
+            && self.lean_store_alias_agrees(name, crate::gc::Gc::as_ptr(attributes) as usize, None)
     }
 
     /// Whether a sigilless alias record on the name (ADR-14632 §2.1,
