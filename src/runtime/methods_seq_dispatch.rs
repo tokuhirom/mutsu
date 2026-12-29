@@ -84,8 +84,16 @@ impl Interpreter {
                 _ => {}
             }
         }
-        if callables.is_empty() {
-            return Ok(Value::seq(Vec::new()));
+        if !(1..=3).contains(&callables.len())
+            || !callables
+                .iter()
+                .all(|callable| self.type_matches_value("Callable", callable))
+        {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &Value::package(crate::sym!("Seq")),
+                "from-loop",
+                &callables,
+            ));
         }
         let endless = callables.len() == 1;
         for (name, callable) in ["body", "condition", "afterwards"].iter().zip(callables) {

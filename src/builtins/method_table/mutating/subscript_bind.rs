@@ -60,7 +60,7 @@ pub(super) static ROWS: &[MethodRow] = &[
 /// `Hash.BIND-KEY($key, $source)`: bind the pair to the caller's variable (or,
 /// for a source that is not a variable, to a read-only cell holding the
 /// value). An object hash keys by `.WHICH` and remembers the key object.
-/// Answers the bound value.
+/// Answers the element: its container when it has a writable one.
 // Cost: O(T + k) expected, T = key type check/coercion, k = key string length.
 pub(super) fn hash_bind_key(
     interp: &mut Interpreter,
@@ -136,9 +136,20 @@ pub(crate) fn bind_key_in(
         } else {
             key_arg.to_string_value()
         };
-        data.map.insert(key, Value::container_ref(cell));
+        data.map.insert(key, Value::container_ref(cell.clone()));
     });
-    Ok((value, install))
+    Ok((bound_answer(cell, value), install))
+}
+
+/// What a bind of an element to `cell`, which holds `value`, answers: the
+/// container itself, or the value when nothing can be assigned to it.
+// Cost: O(1).
+fn bound_answer(cell: crate::gc::Gc<crate::value::ContainerCell>, value: Value) -> Value {
+    if cell.is_readonly() {
+        value
+    } else {
+        Value::container_ref(cell)
+    }
 }
 
 /// `BIND-KEY` on a `Set`, `Bag`, `Mix` or their mutable forms: refused.
@@ -161,7 +172,7 @@ fn quanthash_bind_key(
 
 /// `Array.BIND-POS($index, $source)`: bind element `$index` to the caller's
 /// scalar variable, growing the array (the gap stays a hole). Answers the
-/// bound value.
+/// element: its container when it has a writable one.
 // Cost: O(1) amortized, in place (the element type is read off the node).
 fn array_bind_pos(
     interp: &mut Interpreter,
@@ -217,10 +228,10 @@ fn array_bind_pos(
     // SAFETY: audited aliased in-place container write (see value::aliased_mut);
     // no borrow into the node is live.
     let data = unsafe { crate::value::gc_contents_mut(&items) };
-    data.store_element(index, Value::container_ref(cell));
+    data.store_element(index, Value::container_ref(cell.clone()));
     if let Some((name, cell)) = install {
         place.install_source_cell(interp, &name, cell);
     }
     place.reseat(interp);
-    Some(Ok(value))
+    Some(Ok(bound_answer(cell, value)))
 }
