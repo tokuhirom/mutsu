@@ -201,7 +201,7 @@ impl Compiler {
             self.compile_expr(&wrap(with_elem_chain_root(expr, root)));
             return true;
         }
-        let tmp = format!("__mutsu_incdec_root_{}", self.code.constants.len());
+        let tmp = crate::ast::call_result::step_root_name(self.code.constants.len());
         // A package stash root (`Foo::<%reg><x>++`): the stash is no container
         // to write through, but its entry (`Foo::<%reg>`, the shared `our %reg`)
         // is, so the temporary binds the entry and the chain continues below it.

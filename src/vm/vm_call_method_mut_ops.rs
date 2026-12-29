@@ -1264,7 +1264,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor");
             let val = val?;
             match modifier.is_none() && args.is_empty() {
-                true if want_ref => self.note_ref_accessor_lane(&target, method_sym),
+                true if want_ref => self.note_ref_accessor_lane(&target, method_sym, &val),
                 true => self.note_accessor_lane(&target, method_sym),
                 false => {}
             }

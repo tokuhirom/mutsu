@@ -198,7 +198,9 @@ impl Interpreter {
     }
 
     /// The value of the accessor `method` of the receiver on top of the stack,
-    /// when the lane knows it and it is not `is rw`.
+    /// when the lane knows it and that value is the container the accessor has
+    /// to give: any value of one that is not `is rw`, an array or a hash of one
+    /// that is.
     // Cost: O(1).
     fn ref_accessor_value(&mut self, method: crate::symbol::Symbol) -> Option<Value> {
         let class = self.stack.last()?.as_instance()?.class_name;
@@ -206,8 +208,17 @@ impl Interpreter {
             return None;
         }
         let (layout_id, entry) = self.accessor_lane_entry(method)?;
+        // An `is rw` accessor hands out the attribute's container: an
+        // aggregate is that itself, a scalar needs its cell.
         if entry & LANE_RW != 0 {
-            return None;
+            let instance = self.stack.last()?.as_instance()?;
+            let map = instance.attributes.as_map();
+            if !map
+                .slot((entry & LANE_SLOT_MASK) as usize)
+                .is_some_and(crate::vm::vm_rw_attr_container::is_its_own_container)
+            {
+                return None;
+            }
         }
         // An attribute bound to a `Proxy` has the Proxy as its container.
         self.accessor_lane_read(self.stack.last()?, layout_id, entry)
@@ -215,19 +226,22 @@ impl Interpreter {
     }
 
     /// [`Self::note_accessor_lane`] for an answer given while a container was
-    /// asked for: only an accessor that is not `is rw` read its plain value.
+    /// asked for: an accessor that is not `is rw`, or whose attribute holds an
+    /// array or a hash (`answer`), read its plain value.
     // Cost: O(1) amortized (`rw_accessor_type_constraint`), then as
     // `note_accessor_lane`.
     pub(super) fn note_ref_accessor_lane(
         &mut self,
         target: &Value,
         method_sym: crate::symbol::Symbol,
+        answer: &Value,
     ) {
         if let Some(instance) = target.as_instance()
             && let class = instance.class_name
-            && self
-                .rw_accessor_type_constraint(class.as_str(), method_sym.as_str())
-                .is_none()
+            && (crate::vm::vm_rw_attr_container::is_its_own_container(answer)
+                || self
+                    .rw_accessor_type_constraint(class.as_str(), method_sym.as_str())
+                    .is_none())
         {
             self.note_accessor_lane(target, method_sym);
         }

@@ -8818,6 +8818,12 @@ const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
 /// captured outer lexical (forced free var): `local_read_plain`, but not
 /// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
 const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
+/// Set beside [`LOCAL_READ_PLAIN_SCALAR`] for a slot
+/// [`CompiledCode::lean_holder_slot`] admits.
+const LOCAL_READ_HOLDER: u8 = 0x80;
+/// Set beside [`LOCAL_READ_HOLDER`] for a slot
+/// [`CompiledCode::is_result_temporary_slot`] answers for.
+const LOCAL_READ_TEMPORARY: u8 = 0x40;
 
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
@@ -11804,12 +11810,48 @@ impl CompiledCode {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_USER_HASH
     }
 
+    /// Whether slot `idx` is a plain scalar this chunk declares, not `our` or
+    /// `state`: a user variable, a sigilless one, or the temporary a call's
+    /// result is bound to. The array or hash it holds is reached through the
+    /// slot, so an element store may take the lean lanes.
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub fn lean_holder_slot(&self, idx: usize) -> bool {
+        self.local_read_word(idx) & LOCAL_READ_HOLDER != 0
+    }
+
+    /// Whether slot `idx` is the temporary a call's result is bound to
+    /// (`ast::call_result::is_result_temporary`).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub fn is_result_temporary_slot(&self, idx: usize) -> bool {
+        self.local_read_word(idx) & LOCAL_READ_TEMPORARY != 0
+    }
+
+    /// Whether the scalar in slot `i` is one [`Self::lean_holder_slot`] admits.
+    // Cost: O(o + s + n), o / s = the chunk's `our` / `state` locals, n = the
+    // name's length.
+    fn is_holder_slot(&self, i: usize) -> bool {
+        let name = &self.locals[i];
+        self.declares_slot(i)
+            && !name.starts_with('&')
+            && crate::env::is_plain_user_lexical(name)
+            && !self.our_locals.iter().any(|(s, _)| *s == i)
+            && !self.state_locals.iter().any(|(s, _)| *s == i)
+    }
+
     /// The memoized read class of slot `idx`: not plain, a plain scalar, or a
     /// plain aggregate (see the two predicates above).
     // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
     // locals, o / s = the chunk's `our` / `state` locals (a handful).
     #[inline]
     fn local_read_class(&self, idx: usize) -> u8 {
+        self.local_read_word(idx) & !(LOCAL_READ_HOLDER | LOCAL_READ_TEMPORARY)
+    }
+
+    /// [`Self::local_read_class`] with its [`LOCAL_READ_HOLDER`] and
+    /// [`LOCAL_READ_TEMPORARY`] flags.
+    // Cost: as `local_read_class`.
+    #[inline]
+    fn local_read_word(&self, idx: usize) -> u8 {
         let slots: &[u8] = match self.local_read_plain.get() {
             Some(slots) => slots,
             None => self.local_read_classes_init(),
@@ -11852,6 +11894,12 @@ impl CompiledCode {
                         {
                             LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
                         }
+                        // The declaration of a temporary is a lowering, which
+                        // records no `declares_slot`.
+                        _ if crate::ast::call_result::is_result_temporary(&self.locals[i]) => {
+                            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_HOLDER | LOCAL_READ_TEMPORARY
+                        }
+                        _ if self.is_holder_slot(i) => LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_HOLDER,
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
