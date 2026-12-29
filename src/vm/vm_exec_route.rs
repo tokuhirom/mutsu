@@ -495,7 +495,6 @@ impl Interpreter {
             | OpCode::KeepLocalCell(..)
             | OpCode::LocalHasElementContainers(..)
             | OpCode::LocalHoldsContainer(..)
-            | OpCode::StepNestedElement { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::PublishHidingConstant { .. }
@@ -511,6 +510,7 @@ impl Interpreter {
             | OpCode::ShareLaterDecl { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::StepNestedElement { .. }
             | OpCode::StepThroughLocal { .. }
             | OpCode::VarTraitCtl { .. }
             | OpCode::WheneverScope { .. }
