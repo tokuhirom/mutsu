@@ -572,6 +572,7 @@ impl Interpreter {
         ignore_case: bool,
     ) -> Option<usize> {
         if pos >= chars.len() {
+            self.call_class_rules_at_end(atom, pkg, pos);
             return None;
         }
         let c = chars[pos];
@@ -902,6 +903,40 @@ impl Interpreter {
         } else {
             None
         }
+    }
+
+    /// The rules that the class `atom` calls at the end of the text, where no
+    /// character is left to test: one that nothing declares dies there too.
+    // Cost: O(1) for any other atom; O(k) token-table probes for a class of k
+    // items that names a rule.
+    fn call_class_rules_at_end(&mut self, atom: &RegexAtom, pkg: Symbol, pos: usize) {
+        let RegexAtom::CompositeClass { positive, negative } = atom else {
+            return;
+        };
+        for item in positive.iter().chain(negative) {
+            if let ClassItem::NamedBuiltin(name) = item
+                && self.no_such_class_item(name, pkg)
+            {
+                self.note_no_such_class_rule(name, pkg, pos);
+                return;
+            }
+        }
+    }
+
+    /// Whether `name` in a character class is neither a built-in class nor a
+    /// rule of `pkg`.
+    // Cost: O(1) for a built-in name; one token-table probe otherwise.
+    pub(super) fn no_such_class_item(&mut self, name: &str, pkg: Symbol) -> bool {
+        if crate::regex_syntax::parse::regex_parser::RegexParser::is_builtin_char_class_name(name) {
+            return false;
+        }
+        if pkg.is_empty() {
+            return true;
+        }
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
+        self.resolve_token_patterns_static_in_pkg(name, pkg).is_empty()
+            && self.resolve_token_defs_in_pkg(name, pkg).is_empty()
+            && !self.has_proto_token_in_pkg(name, pkg)
     }
 
     /// A character class at `pos` called the rule `name` (`<-name>`), which

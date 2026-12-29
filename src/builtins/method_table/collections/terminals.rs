@@ -216,6 +216,8 @@ pub(crate) fn is_lazy_tail_target(target: &Value) -> bool {
         | ValueView::RangeExcl(_, end)
         | ValueView::RangeExclStart(_, end)
         | ValueView::RangeExclBoth(_, end) => end == i64::MAX,
+        // `NaN..1` has no elements at all.
+        ValueView::GenericRange { .. } if crate::value::flat::is_range_from_nan(target) => false,
         ValueView::GenericRange { start, end, .. } => {
             let start_f = start.to_f64();
             let end_f = end.to_f64();

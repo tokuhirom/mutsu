@@ -67,7 +67,7 @@ macro_rules! touches {
 
 /// Every touch.
 pub(crate) static TOUCHES: &[SeqTouch] = touches![
-    "Seq"."is-lazy" @ Early => resolve_laziness,
+    "Seq"."is-lazy" @ Early => list_laziness,
     "Seq"."gist" @ Early => resolve_laziness,
     "Seq"."gist" @ Late => gist,
     "Any"."map" @ Early => map_grep,
@@ -162,6 +162,25 @@ pub(crate) fn lazy_unpulled_iterator(
     }
     interp.resolve_seq_iterator_laziness(body)?;
     Ok(body.is_lazy())
+}
+
+/// A List checks for a lazy tail by reading its finite stages. A Seq
+/// instead asks its iterator, without running the map or grep (#24307).
+// Cost: O(n) plus the callbacks for n elements of an unread finite List.
+fn list_laziness(
+    interp: &mut Interpreter,
+    target: &Value,
+    body: &Arc<SeqBody>,
+    ctx: &TouchCtx,
+) -> Option<Result<Value, RuntimeError>> {
+    use crate::value::SeqView;
+    if matches!(body.view(), SeqView::List | SeqView::ItemList)
+        && !body.is_lazy()
+        && body.is_map_grep_or_stage()
+    {
+        return interp.pull_seq_body(body).err().map(Err);
+    }
+    resolve_laziness(interp, target, body, ctx)
 }
 
 /// `is-lazy` and `gist` ask a `Seq.new($iterator)` for its laziness first

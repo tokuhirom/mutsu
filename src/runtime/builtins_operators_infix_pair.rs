@@ -234,6 +234,17 @@ impl Interpreter {
                 }
                 break 'pair;
             }
+            // A `Date`, an `Instant` and a `Duration` have candidates of their
+            // own: `&[+](5, $date)` is a `Date`.
+            if matches!(op, "+" | "-") {
+                use crate::builtins::arith::is_temporal_operand;
+                let lhs = acc.unwrap_varref().deref_container().deitemize_element();
+                let right = rhs.unwrap_varref().deref_container().deitemize_element();
+                if is_temporal_operand(&lhs) || is_temporal_operand(&right) {
+                    acc = self.temporal_add_sub(op, lhs, right)?;
+                    break 'pair;
+                }
+            }
             // Smart match needs the full interpreter for regex dispatch
             if op == "~~" {
                 acc = self.smart_match_value(&acc, rhs)?;

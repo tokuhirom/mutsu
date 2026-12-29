@@ -127,7 +127,9 @@ jobs:
     # and the build in front of it the job was cancelled at 30 with every
     # file it reached green (#21347). The job is nightly and off the PR
     # gate, so the headroom costs runner time only on the nights it is used.
-    timeout-minutes: 45
+    # 60 since the suite passed 16k files: the job took 25-36 min on the
+    # nights before 2026-12-29 and was cancelled at 45 that night (#25382).
+    timeout-minutes: 60
     env:
       MUTSU_GC: "on"
       MUTSU_GC_EVERY_CANDIDATE: "1024"

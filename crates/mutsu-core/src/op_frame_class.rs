@@ -406,6 +406,7 @@ impl OpCode {
             | OpCode::MakeRangeExclStart
             | OpCode::MakeRangeExclBoth
             | OpCode::MakeArray(..)
+            | OpCode::MakeSplicedList { .. }
             | OpCode::MakeArrayOfRefs(..)
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)

@@ -567,6 +567,7 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
         return bits & name_bits::TAKES != 0 && has_no_text(&first) && !reads_as_such(method, &first)
             // On a type object nothing else reads the text.
             || crate::sym_in!(method, "combinations") && first.is_str_value()
+            || crate::sym_in!(method, "polymod") && matches!(first.view(), ValueView::Hash(_))
             || bits & name_bits::LIST != 0 && is_list(&first)
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
@@ -606,6 +607,15 @@ impl Interpreter {
             && !Interpreter::is_regex_like_value(&first)
         {
             return None;
+        }
+        // `10.polymod({ a => 1 })` divides by the hash's pairs.
+        if crate::sym_in!(method, "polymod")
+            && let ValueView::Hash(pairs) = first.view()
+            && let Some((key, value)) = pairs.iter().next()
+        {
+            let pair = Value::pair(key.to_string(), value.clone());
+            let reader = if self.type_matches_value("Int", target) { "Real" } else { "Numeric" };
+            return Some(super::methods_signature_errors::builtin_method_no_match(&pair, reader, &[]));
         }
         let mut unreadable = has_no_text(&first) && !reads_as_such(method, &first);
         let target = target.deref_container();

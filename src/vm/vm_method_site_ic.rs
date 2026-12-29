@@ -238,12 +238,13 @@ impl Interpreter {
         }
         let key = arm.key;
         if let MethodSiteIcAction::Plan { plan, .. } = &action
-            && !(plan.lean || plan.lean_but_slurpy)
+            && !plan.runs_lean()
         {
             // A plan off the lean frame may run a body that rebinds the
             // receiver's variable through `CALLER::`; the site's writeback
-            // check stays on the full path for it. One that only its `*@x`
-            // keeps off the frame passed the same tests of the body.
+            // check stays on the full path for it. One that only its `*@x` or
+            // its computed defaults keep off the frame passed the same tests
+            // of the body.
             return;
         }
         if self.types.find_method_on(class) {
@@ -374,7 +375,7 @@ impl Interpreter {
             return;
         }
         let action = match self.method_call_plan_for(method, owner, def, target, args) {
-            Some(plan) if plan.lean || plan.lean_but_slurpy => MethodSiteIcAction::Plan {
+            Some(plan) if plan.runs_lean() => MethodSiteIcAction::Plan {
                 arg_keys: arg_keys.into(),
                 plan,
             },

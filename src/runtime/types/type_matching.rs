@@ -345,6 +345,8 @@ impl Interpreter {
             .iter()
             .find(|(alias, _)| alias == base)
             .map(|(_, target)| target.clone())
+            // A `my` type hides what an import binds to its name.
+            .or_else(|| self.bound_lexical_type_storage(base).map(|own| own.resolve()))
             .or_else(|| self.type_alias_target(base));
         match (target, smiley) {
             (Some(target), Some(smiley)) => format!("{target}{smiley}"),

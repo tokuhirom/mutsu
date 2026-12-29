@@ -256,7 +256,12 @@ impl Interpreter {
             let type_constraint = pd
                 .type_constraint
                 .as_deref()
-                .and_then(|tc| self.declared_type_alias_target_inner(tc, frame, direct_subset));
+                .and_then(|tc| self.declared_type_alias_target_inner(tc, frame, direct_subset))
+                // An import does not replace a `my` type of the scope.
+                .filter(|target| {
+                    target.contains('\u{0}')
+                        || !crate::param_code::ParamCode::names_lexical_type(&pd.code)
+                });
             let sub_signature = pd
                 .sub_signature
                 .as_deref()

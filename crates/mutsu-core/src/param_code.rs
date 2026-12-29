@@ -29,6 +29,9 @@ pub enum DefaultRun {
     /// combines constants and variables with built-in operators
     /// (`CompiledDeclExpr::is_operator_expression`).
     Operator,
+    /// By reading the invocant's attribute: the expression is `$!x`
+    /// (`CompiledDeclExpr::is_attribute_read`).
+    Attribute,
 }
 
 impl DefaultRun {
@@ -36,10 +39,11 @@ impl DefaultRun {
     // Cost: O(n + t), n = the chunk's ops and free variables, t = traits.
     pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
         // An `is rw` or `is raw` parameter keeps the container a default gives.
-        if pd.traits.iter().any(|t| t == "raw" || t == "rw")
-            || !chunk.opens_no_scope()
-            || may_read_binding_of(&chunk.code, pd)
-        {
+        if pd.traits.iter().any(|t| t == "raw" || t == "rw") {
+            Self::Scoped
+        } else if chunk.is_attribute_read() {
+            Self::Attribute
+        } else if !chunk.opens_no_scope() || may_read_binding_of(&chunk.code, pd) {
             Self::Scoped
         } else if chunk.is_operator_expression() {
             Self::Operator
@@ -170,8 +174,22 @@ pub trait ParamCode {
     /// lexical type of the same spelling is another type (#23111).
     fn written_type(&self) -> Option<&str>;
 
+    /// Whether the constraint names a `my` type of the scope the signature is
+    /// written in, which an import of the same name does not replace.
+    // Cost: O(n), n = length of the registered name.
+    fn names_lexical_type(&self) -> bool {
+        self.written_type().is_some_and(is_lexical_type_key)
+    }
+
     /// Record [`Self::written_type`]; the first record wins.
     fn set_written_type(&self, registered: &str);
+}
+
+/// Whether `registered` is the registered name of a `my` type that no package
+/// holds.
+// Cost: O(n), n = its length.
+pub fn is_lexical_type_key(registered: &str) -> bool {
+    registered.contains('\u{0}') && !registered.contains("::")
 }
 
 impl ParamCode for HostCell {

@@ -85,10 +85,37 @@ pub(super) fn analyze_composite_class(
     negative: &[ClassItem],
     ctx: Ctx,
 ) -> Info {
+    // `<-nosuch>` dies where it is reached, which may be the end of the text.
+    if names_unknown_rule(positive, negative)
+        && an.interp.as_deref_mut().is_some_and(|interp| {
+            positive.iter().chain(negative).any(|item| {
+                matches!(item, ClassItem::NamedBuiltin(name)
+                    if interp.no_such_class_item(name, ctx.pkg))
+            })
+        })
+    {
+        an.resolved_subrule = true;
+        return Info {
+            first: FirstSet::universal(),
+            nullable: true,
+            min_len: 0,
+        };
+    }
     match composite_class_chain_set(an, positive, negative, ctx) {
         Some(set) => Info::consuming(set, ctx),
         None => Info::consuming(FirstSet::universal(), ctx),
     }
+}
+
+/// Whether a class names a rule that is no built-in class: one of a grammar,
+/// or one that nothing declares.
+// Cost: O(k), k = items of the class.
+pub(super) fn names_unknown_rule(positive: &[ClassItem], negative: &[ClassItem]) -> bool {
+    use crate::regex_syntax::parse::regex_parser::RegexParser;
+    positive.iter().chain(negative).any(|item| {
+        matches!(item, ClassItem::NamedBuiltin(name)
+            if !RegexParser::is_builtin_char_class_name(name))
+    })
 }
 
 /// The first-character set of a `<+a -b>` composite class, or `None` when a
