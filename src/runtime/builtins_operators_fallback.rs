@@ -540,25 +540,15 @@ impl Interpreter {
             return Err(self.multi_no_match_error(name, args));
         }
 
+        if !args.is_empty()
+            && super::type_invocation::is_typed_quanthash(name)
+            && let Some(made) = self.coerce_by_core_new(name, args)
+        {
+            return made;
+        }
+
         if matches!(name, "DateTime" | "Date") && args.len() == 1 {
-            // A `Date` takes a string or a moment, no bare number.
-            if name == "Date"
-                && matches!(
-                    args[0].view(),
-                    ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..)
-                )
-            {
-                return Err(impossible_coercion(
-                    &crate::runtime::types::diagnostic_type_name(&args[0]),
-                    name,
-                    "no acceptable coercion method found",
-                ));
-            }
-            return self.call_method_with_values(
-                Value::package(Symbol::intern(name)),
-                "new",
-                args.to_vec(),
-            );
+            return self.coerce_to_moment(name, &args[0]);
         }
 
         // Fallback: if name is a known class/role with CALL-ME, invoke it on the type object.
@@ -1029,9 +1019,12 @@ impl Interpreter {
             );
         }
         if matches!(name, "Instant" | "Scalar") {
-            return Some(Err(RuntimeError::new(format!(
-                "Cannot make a {name} object using .new"
-            ))));
+            return Some(match self.call_method_with_values(coercee, name, vec![]) {
+                Err(err) if err.is_method_not_found_for(name) => Err(
+                    crate::runtime::native_ctor::arguments::cannot_new(Symbol::intern(name)),
+                ),
+                done => done,
+            });
         }
         if matches!(name, "Version" | "Duration") {
             let ty = Value::package(Symbol::intern(name));
@@ -1330,9 +1323,14 @@ impl Interpreter {
 /// none of its variants has (`E(7)`, `my E() $e = 7`).
 // Cost: O(n), n = length of the value's string form.
 pub(crate) fn enum_no_value_failure(enum_name: &str, value: Value) -> Value {
+    // A type object and a regex have no text.
+    let text = if value.is_package_value() || Interpreter::is_regex_like_value(&value) {
+        String::new()
+    } else {
+        value.to_string_value()
+    };
     let msg = format!(
-        "No value '{}' found in enum {}",
-        value.to_string_value(),
+        "No value '{text}' found in enum {}",
         crate::value::type_arg_display_name(enum_name)
     );
     let mut attrs = std::collections::HashMap::new();

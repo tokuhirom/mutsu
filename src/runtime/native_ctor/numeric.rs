@@ -41,20 +41,36 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             let args = self.duration_seconds(args)?;
+        if let Some(ValueView::Rat(_, 0) | ValueView::FatRat(_, 0)) = args.first().map(Value::view) {
+            return Ok(RuntimeError::divide_by_zero_failure_for_method("Int"));
+        }
             // Shared with the VM's native fast path (pure Rational build;
             // a bad string arg is the one fallible built-in builder).
             crate::runtime::methods_object_native_ctors_temporal::build_native_duration_value(&args)
     }
 
     /// The seconds `Duration.new` is given as a number: an undefined real
-    /// number is refused, and any other undefined value warns and counts as 0.
-    // Cost: O(1), plus the warning.
+    /// number is refused, any other undefined value warns and counts as 0, and
+    /// a value that is no number answers its `Numeric`.
+    // Cost: O(1), plus the warning or the method.
     pub(crate) fn duration_seconds(&mut self, args: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
         let Some(seconds) = args.first() else {
             return Ok(args);
         };
         if !seconds.is_nil() && !seconds.is_package_value() {
-            return Ok(args);
+            let number = seconds.deref_container();
+            if number.is_numeric() {
+                return Ok(args);
+            }
+            let number = self.call_method_with_values(number, "Numeric", vec![])?;
+            Self::unhandled_failure_error(&number)?;
+            // An `Instant` is its own `Numeric`.
+            return Ok(vec![match number.view() {
+                ValueView::Instance { .. } => {
+                    self.call_method_with_values(number, "Rat", vec![])?
+                }
+                _ => number,
+            }]);
         }
         if !seconds.is_nil() && self.type_matches_value("Real", seconds) {
             let shown = crate::value::what_type_name(seconds);

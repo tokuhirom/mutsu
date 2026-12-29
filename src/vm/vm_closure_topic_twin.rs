@@ -115,19 +115,103 @@ pub(super) fn topic_call_code(data: &SubData, own: &CompiledCode) -> Option<Arc<
     let twin = match topic_twin(data, own) {
         Some(twin) => twin,
         None => match own.topic_call_code.get_or_init(|| {
-            crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
-                .then(|| own.derive_topic_call_code())
-                .flatten()
+            (crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
+                || crate::compiler::for_topic_alias::topic_calls_unobservable(&data.body))
+            .then(|| own.derive_topic_call_code())
+            .flatten()
         }) {
             Some(twin) => twin,
             None => topic_list_twin(data, own)?,
         },
     };
-    let shape = twin
-        .light_closure_shape
+    twin.light_closure_shape
         .get_or_init(|| LightClosureShape::of(twin))
         .as_ref()?;
-    // A callee that is looked up by name, or reads this frame's names, finds
-    // `$_` in the env, where the twin does not keep it.
-    (!shape.uses_capture_env() && shape.lexical_calls.is_empty()).then(|| twin.clone())
+    Some(twin.clone())
+}
+
+/// Whether a callee may look for the topic of a block held in a slot: one that
+/// is found by name, or that reads this frame's names. The call's env tier
+/// holds it as `$_`.
+// Cost: O(1).
+pub(super) fn callee_may_name_topic(shape: &LightClosureShape) -> bool {
+    shape.topic_param && (shape.uses_capture_env() || !shape.lexical_calls.is_empty())
+}
+
+/// Whether an argument is one item: a call hands it on the same way out of a
+/// variable and as a value. A list is spread or not by where it comes from.
+// Cost: O(1).
+fn is_one_item(arg: &Value) -> bool {
+    matches!(
+        arg.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Instance { .. }
+            | ValueView::Sub(_)
+    )
+}
+
+impl Interpreter {
+    /// Whether the body `cc` of a block does the same with `arg`'s value as
+    /// with its variable: no callee binds the variable, and no read of the
+    /// topic comes after what may have written it. `has_variable`: the call
+    /// site names the argument's variable.
+    // Cost: O(t), t = the body's calls with the topic as an argument, one
+    // signature lookup each.
+    pub(super) fn topic_value_serves(
+        &mut self,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        arg: &Value,
+        has_variable: bool,
+    ) -> bool {
+        use crate::light_closure_topic::TopicCallee;
+        if shape.topic_read_after_effect && (has_variable || !topic_has_no_container(arg)) {
+            return false;
+        }
+        if shape.topic_args.is_empty() {
+            return true;
+        }
+        let one_item = if arg.is_varref() || arg.is_container_ref() {
+            is_one_item(&arg.unwrap_varref().deref_container())
+        } else {
+            is_one_item(arg)
+        };
+        one_item
+            && shape.topic_args.iter().all(|topic| {
+                let name = cc.const_sym(topic.name_idx);
+                match topic.callee {
+                    TopicCallee::Routine { builtin } => {
+                        if let Some(def) = self.frame_lexical_call_def(cc, topic.name_idx) {
+                            return !crate::runtime::rw_arg_container::routine_binds_container_at(
+                                def,
+                                topic.positional as usize,
+                            );
+                        }
+                        match self.registered_routine_binds_container_at_sym(
+                            name.as_str(),
+                            name,
+                            topic.positional as usize,
+                        ) {
+                            Some(binds) => !binds,
+                            None => builtin,
+                        }
+                    }
+                    TopicCallee::Method { builtin } => {
+                        let registry = self.types.registry();
+                        !registry.container_binding_method_names.contains(&name)
+                            && (builtin
+                                || name != crate::symbol::wk::new_method()
+                                    && registry.user_method_names.contains(&name))
+                    }
+                }
+            })
+    }
 }
