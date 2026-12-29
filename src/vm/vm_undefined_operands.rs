@@ -323,7 +323,7 @@ impl Interpreter {
                 return Ok(None);
             }
         }
-        let text = self.call_method_with_values(left.clone(), "Str", Vec::new())?;
+        let text = self.text_of_object(left)?;
         Ok(Some(RuntimeError::divide_by_zero_failure(
             Some(text),
             Some(named),

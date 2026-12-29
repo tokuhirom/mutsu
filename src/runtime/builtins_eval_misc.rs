@@ -564,16 +564,16 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. }
                     if self.types.user_declared_classes.contains(class_name.as_str()) =>
                 {
-                    if self.type_matches_value("Cool", &first_arg) {
-                        let text = self.text_of_object(&first_arg)?;
+                    if self.type_matches_value("Cool", first_arg) {
+                        let text = self.text_of_object(first_arg)?;
                         let mut args = args.to_vec();
                         if let Some(arg) = args.iter_mut().find(|arg| !arg.is_string_pair_value()) {
                             *arg = text;
                         }
-                        return self.builtin_eval_in(&args, repl_unit, prologue);
+                        return self.builtin_eval(&args);
                     }
                     return Err(super::utils::typecheck_binding_parameter_where(
-                        "$code", &first_arg,
+                        "$code", first_arg,
                     ));
                 }
                 _ => {}

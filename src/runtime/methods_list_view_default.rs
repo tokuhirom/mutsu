@@ -54,6 +54,10 @@ impl Interpreter {
         if method == "Seq" && crate::builtins::native_base::has_iterable_payload(target) {
             return Ok(None);
         }
+        // A junction of an `Iterable` object is one of what it iterates over.
+        if matches!(method, "any" | "all" | "one" | "none") && target.is_iterable_instance() {
+            return Ok(None);
+        }
         // `Any.Seq` is `Seq.new(self.iterator)`: a class that declares its own
         // `iterator` is read through it, never through a `list` that may well
         // be written in terms of `.Seq` itself (BinaryHeap's
