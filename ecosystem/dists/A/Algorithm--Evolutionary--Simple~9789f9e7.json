@@ -25,7 +25,7 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.19,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -35,6 +35,28 @@
         "nok": 0,
         "ok": 43,
         "plan": 43,
+        "secs": 0.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 286,
+        "plan": 286,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 286,
+        "plan": 286,
         "secs": 1.28,
         "skip": 0,
         "todo": 0,
@@ -45,31 +67,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 286,
-        "plan": 286,
-        "secs": 0.31,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/01-basic.t",
-      "raku": {
-        "nok": 0,
-        "ok": 286,
-        "plan": 286,
-        "secs": 1.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
         "ok": 4058,
         "plan": 4058,
-        "secs": 18.72,
+        "secs": 17.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -79,7 +79,7 @@
         "nok": 0,
         "ok": 4058,
         "plan": 4058,
-        "secs": 7.97,
+        "secs": 7.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -93,10 +93,32 @@
         "nok": 1,
         "ok": 1,
         "plan": 2,
-        "secs": 0.54,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/03-p-peaks.t",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     },
     {
@@ -110,34 +132,12 @@
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/03-p-peaks.t",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 0.66,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 0.04,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
       "path": "t/04-leading-ones.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.53,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -150,10 +150,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-28",
+    "date": "2026-12-29",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1dfd2903",
+    "mutsu_commit": "7fbe85f6",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

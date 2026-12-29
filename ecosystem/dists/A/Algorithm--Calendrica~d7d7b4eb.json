@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Algorithm::Calendrica",
+  "files": [],
+  "load": {
+    "Algorithm::Calendrica": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-29",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "7fbe85f6",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/A/LG/ALGORITHM_CALENDRICA/fe064d1ca0c724fc6ea81e501abc9a5b36ef2822.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.2.1"
+}

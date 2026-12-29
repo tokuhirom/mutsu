@@ -173,10 +173,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-28",
+    "date": "2026-12-29",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1dfd2903",
+    "mutsu_commit": "7fbe85f6",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -185,7 +185,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/P/DF/PDF_CLASS/602af09699fc6330eed0ba4c8d41c319db5920b1.tar.gz"
+    "url": "https://360.zef.pm/P/DF/PDF_CLASS/305fa1ce7948fd0b9e92670e67a16478c435c61a.tar.gz"
   },
   "status": "blocked_load",
   "totals": {
@@ -195,5 +195,5 @@
     "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "0.6.0"
+  "version": "0.6.1"
 }
