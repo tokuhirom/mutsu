@@ -91,6 +91,7 @@ impl Compiler {
             return false;
         }
 
+        let steps_out = depth;
         if depth > 0 {
             depth = self.written_outer_depth("", depth);
         }
@@ -106,8 +107,31 @@ impl Compiler {
         let outermost = if is_lexical { 0 } else { target_index };
         let mut seen: HashSet<&str> = HashSet::new();
         let mut entries: Vec<Value> = Vec::new();
+        let mut body_entries = Vec::new();
+        // The statement of a class or role body is compiled in a scope of its
+        // own, whose names are the body's.
+        if !is_lexical && depth == 0 && target.type_body.is_none() {
+            body_entries.extend(self.type_body_right_here().map(type_body_entries));
+        }
         for frame_index in (outermost..=target_index).rev() {
             let frame_depth = depth + (target_index - frame_index);
+            // A name of a type body lives with the type: no slot or cell has it.
+            if scopes[frame_index].type_body.is_some() {
+                let mut own = type_body_entries(&scopes[frame_index]);
+                own.retain_mut(|(_, name, read)| {
+                    let nearer = scopes[frame_index + 1..]
+                        .iter()
+                        .any(|scope| scope.declares(name) || scope.declares_body_term(name));
+                    if nearer && !is_lexical && depth > 0 && is_plain_variable(name) {
+                        *read = outer_variable(name, steps_out);
+                        return true;
+                    }
+                    !nearer && !seen.contains(name.as_str())
+                });
+                body_entries.push(own);
+                seen.extend(scopes[frame_index].keys().map(String::as_str));
+                continue;
+            }
             // Sorted: a scope is a hash map, and the order reaches the spec
             // constant, which a precompiled entry must reproduce byte for
             // byte (`MUTSU_PRECOMP_VERIFY`, #21347).
@@ -128,6 +152,20 @@ impl Compiler {
                         lex_scope::OuterResolution::Read { slot, .. } => slot,
                         lex_scope::OuterResolution::NotDeclared => None,
                     };
+                // A read by name would find a nearer variable, or a caller's,
+                // where an enclosing frame holds the variable.
+                if (slot.is_none() || frame_index < self.enclosing_scopes.len())
+                    && !is_lexical
+                    && frame_depth > 0
+                    && is_plain_variable(var_name)
+                {
+                    body_entries.push(vec![(
+                        Self::lexical_stash_display_name(var_name),
+                        var_name.clone(),
+                        outer_variable(var_name, steps_out),
+                    )]);
+                    continue;
+                }
                 entries.push(Value::array(vec![
                     Value::str(Self::lexical_stash_display_name(var_name)),
                     Value::str(var_name.clone()),
@@ -224,6 +262,16 @@ impl Compiler {
                 ]));
             }
         }
+        let mut body_reads = Vec::new();
+        for (display, name, read) in body_entries.into_iter().flatten() {
+            entries.push(Value::array(vec![
+                Value::str(display.clone()),
+                Value::str(name),
+                Value::int(0),
+                Value::int(crate::opcode::LEXICAL_STASH_STACKED_SLOT),
+            ]));
+            body_reads.push((display, read));
+        }
         // A keyed read (`MY::<$x>`) needs only the key's entry, when the pad
         // has one; otherwise every entry, as the plain stash.
         let mut keyed_read = false;
@@ -239,10 +287,16 @@ impl Compiler {
                 .cloned()
                 .collect();
             if !keyed.is_empty() {
+                body_reads.retain(|(display, _)| display == key);
                 entries = keyed;
                 keyed_read = true;
             }
         }
+        let key_filter = self.lexical_stash_key_filter.take();
+        for (_, read) in &body_reads {
+            self.compile_expr(read);
+        }
+        self.lexical_stash_key_filter = key_filter;
         let spec_idx = self.code.add_constant(Value::array(entries));
         // `LEXICAL::` is every lexical visible from the frame, so its routines
         // are all the visible ones; only `MY::` is narrowed to the frame's own.
@@ -580,9 +634,7 @@ impl Compiler {
     /// own entry.
     // Cost: O(|name|).
     fn is_listed_ahead(&self, name: &str) -> bool {
-        !name
-            .trim_start_matches(['$', '@', '%', '&'])
-            .starts_with("__")
+        !is_compiler_made(name)
             && self
                 .decl_in_flight
                 .as_ref()
@@ -676,6 +728,77 @@ impl Compiler {
             .count() as u32;
         LexicalStashRoutines::OwnImports { skip }
     }
+}
+
+/// The variable `name` of the scope `steps` times `OUTER::` out.
+// Cost: O(|name| + steps).
+fn outer_variable(name: &str, steps: usize) -> Expr {
+    let sigil = name.len() - name.trim_start_matches(['@', '%']).len();
+    let (sigil, bare) = name.split_at(sigil);
+    super::pseudo_stash_store::variable_named(&format!("{sigil}{}{bare}", "OUTER::".repeat(steps)))
+}
+
+/// Whether `name` is an ordinary scalar, array or hash: no routine, term,
+/// dynamic or special variable.
+// Cost: O(|name|).
+fn is_plain_variable(name: &str) -> bool {
+    !is_compiler_made(name)
+        && name != "_"
+        && name
+            .trim_start_matches(['@', '%'])
+            .starts_with(|c: char| c.is_alphabetic() || c == '_')
+}
+
+/// Whether the variable `name` is one the compiler makes.
+// Cost: O(|name|).
+fn is_compiler_made(name: &str) -> bool {
+    name.trim_start_matches(['$', '@', '%', '&'])
+        .starts_with("__")
+}
+
+/// What the class or role body of `scope` declares, sorted: the key a stash
+/// lists it under, its name in the scope, and the expression that reads it.
+// Cost: O(n log n), n = the names.
+fn type_body_entries(scope: &lex_scope::ScopeFrame) -> Vec<(String, String, Expr)> {
+    let terms = scope
+        .body_terms
+        .iter()
+        .map(|term| term.name.as_str())
+        .chain(
+            scope
+                .future_sigilless()
+                .map(|name| crate::term_names::term_spelling(name).unwrap_or(name)),
+        )
+        .map(|term| {
+            let read = match term.strip_prefix('&') {
+                Some(rule) => Expr::CodeVar(rule.to_string()),
+                None => Expr::BareWord(term.to_string()),
+            };
+            (term.to_string(), term.to_string(), read)
+        });
+    let is_term = |name: &str| {
+        crate::term_names::term_spelling(name).is_some()
+            || scope.declares_body_term(name)
+            || scope.future_sigilless().any(|term| term == name)
+    };
+    let variables = scope
+        .keys()
+        .filter(|name| !is_term(name) && !is_compiler_made(name))
+        .map(|name| {
+            let read = match name.strip_prefix('&') {
+                Some(routine) => Expr::CodeVar(routine.to_string()),
+                None => super::pseudo_stash_store::variable_named(name),
+            };
+            (
+                Compiler::lexical_stash_display_name(name),
+                name.clone(),
+                read,
+            )
+        });
+    let mut entries: Vec<_> = terms.chain(variables).collect();
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    entries.dedup_by(|a, b| a.0 == b.0);
+    entries
 }
 
 /// The stash and the variable `MY::x` / `LEXICAL::x` names.

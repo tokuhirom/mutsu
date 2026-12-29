@@ -275,6 +275,7 @@ impl Compiler {
             frame.note_future_sigilless(&term);
         }
         frame.type_body = Some(Self::type_body_tag(name, decl_id));
+        frame.body_terms = Self::type_body_terms(body);
         std::rc::Rc::new(frame)
     }
 
@@ -560,9 +561,14 @@ impl Compiler {
                 .then(|| self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
-        let saved_body_scope = self
-            .type_body_scope
-            .replace(Self::type_body_frame(body, *name, *decl_id));
+        let body_frame = Self::type_body_frame(body, *name, *decl_id);
+        if !body_frame.body_terms.is_empty() {
+            self.declared_body_terms.insert(
+                Self::type_body_tag(*name, *decl_id),
+                body_frame.body_terms.clone(),
+            );
+        }
+        let saved_body_scope = self.type_body_scope.replace(body_frame);
         let stored_as = (name_expr.is_none() && !self.in_role_body).then(|| {
             self.declared_class_storage_name(
                 name.as_str(),

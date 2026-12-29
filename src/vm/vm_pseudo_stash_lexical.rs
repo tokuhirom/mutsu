@@ -21,6 +21,20 @@ impl Interpreter {
             self.stack.push(stash);
             return;
         };
+        let is_stacked = |item: &Value| match item.view() {
+            ValueView::Array(parts, _) => parts.items().get(3).is_some_and(|slot| {
+                matches!(
+                    slot.view(),
+                    ValueView::Int(crate::opcode::LEXICAL_STASH_STACKED_SLOT)
+                )
+            }),
+            _ => false,
+        };
+        let stacked = spec.items().iter().filter(|item| is_stacked(item)).count();
+        let mut stacked = self
+            .stack
+            .split_off(self.stack.len().saturating_sub(stacked))
+            .into_iter();
         for item in spec.items() {
             let ValueView::Array(parts, _) = item.view() else {
                 continue;
@@ -43,7 +57,9 @@ impl Interpreter {
                 continue;
             };
             let depth = depth.max(0) as usize;
-            let value = if slot == crate::opcode::LEXICAL_STASH_LATER_SLOT {
+            let value = if slot == crate::opcode::LEXICAL_STASH_STACKED_SLOT {
+                stacked.next().unwrap_or(Value::NIL)
+            } else if slot == crate::opcode::LEXICAL_STASH_LATER_SLOT {
                 // An aggregate is a new one each time: the spec is shared.
                 let unset = match name.as_bytes().first() {
                     Some(b'@') => Value::real_array(Vec::new()),

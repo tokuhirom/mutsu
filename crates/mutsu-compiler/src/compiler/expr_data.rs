@@ -1321,6 +1321,10 @@ impl Compiler {
             && (!use_autovivify || stash.starts_with("CLIENT::") || stash == "DYNAMIC::")
             && !is_positional
             && !Self::is_lexical_stash_name(stash)
+            // `OUTER::{$k}` reads the pad of that scope. That of an `EVAL` is
+            // the caller's, which its env holds.
+            && (self.in_eval_unit
+                || !matches!(Self::parse_outer_stash(stash), Some(OuterStash::At(_))))
         {
             // `Pkg::<$x>` / `Pkg::{$k}`: fuse the stash with its subscript so an
             // ordinary package answers the one key instead of building its whole

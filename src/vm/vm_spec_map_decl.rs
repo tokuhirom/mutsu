@@ -2,6 +2,8 @@
 //! the same with `.grep` or `.sort`, and either followed by `.sum`, `.elems`, `.max`,
 //! `.min` or `.join(...)`, or by another of these calls, or under a `[+]`, a `[*]` or a `so`, and the one element
 //! of a `.first`, `.max` or `.min` with a block, in the specializing tier (ADR-22989).
+//! List methods without a block (`.sort`, `.keys`: `vm_spec_map_list`) may be among
+//! the calls, or all of them.
 //!
 //! The assignment, or the method that follows, consumes the whole list at
 //! once, so when the block is pure nothing can see the block value, the `.kv`
@@ -20,6 +22,7 @@ use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
 use super::vm_spec_map_capture::{MapCapture, map_captures};
 use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
+use super::vm_spec_map_list::ListStep;
 use super::vm_spec_map_shape::{
     MapEnd, after_containerize, item_end, map_block, map_end, map_value, pair_block, plain_call,
 };
@@ -29,22 +32,39 @@ use super::vm_spec_stack::SpecStack;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
-/// The most calls with a block in one chain.
+/// The most calls in one chain.
 const MAX_STAGES: usize = 4;
 
 /// One such statement or expression of a body (`SOp::MapDecl`,
 /// `SOp::MapValue`).
 #[derive(Debug)]
 pub(super) struct SpecMap {
-    /// The calls with a block, each over the results of the one before.
+    /// The calls, each over the results of the one before.
     stages: Box<[Stage]>,
     /// What takes the last results.
     end: MapEnd,
 }
 
+/// One call of the chain.
+#[derive(Debug)]
+enum Stage {
+    Block(BlockStage),
+    List(ListStep),
+}
+
+impl Stage {
+    // Cost: O(1).
+    fn name(&self) -> Symbol {
+        match self {
+            Stage::Block(block) => block.verb.name(),
+            Stage::List(step) => step.name(),
+        }
+    }
+}
+
 /// One call with a block.
 #[derive(Debug)]
-struct Stage {
+struct BlockStage {
     /// The block's code, or its topic twin.
     block: Arc<CompiledCode>,
     /// `.kv.map(-> $k, $v { ... })`; else `.map(-> $v { ... })`.
@@ -68,10 +88,36 @@ pub(super) fn map_decl_shape(
     (declared, arrays, hashes): (&[u32], &[u32], &[u32]),
     frame: (&MethodFramePlan, usize, bool),
 ) -> Option<(SpecMap, usize)> {
-    let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"));
+    // `.kv.map(-> $k, $v { ... })` hands the block both at once.
+    let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"))
+        && matches!(
+            body.ops.get(at + 1),
+            Some(OpCode::MakeAnonSubParams(..) | OpCode::MakeLambda(..))
+        );
     let mut next = at + usize::from(kv);
-    let mut stages = Vec::new();
+    let mut stages: Vec<Stage> = Vec::new();
     let (end, last) = loop {
+        if stages.len() == MAX_STAGES {
+            return None;
+        }
+        if let Some(step) = ListStep::at(body, next) {
+            stages.push(Stage::List(step));
+            next += 1;
+            match map_end(body, next, (declared, arrays, hashes)) {
+                None => continue,
+                Some((MapEnd::HashDecl(_), _)) => return None,
+                // A list of anything else is the declaration's own to copy.
+                Some((MapEnd::Decl(_), _))
+                    if !stages.iter().any(|s| {
+                        matches!(s, Stage::Block(_))
+                            || matches!(s, Stage::List(step) if step.compares())
+                    }) =>
+                {
+                    return None;
+                }
+                Some(end) => break end,
+            }
+        }
         let arity = 1 + usize::from(kv && stages.is_empty());
         let (block, pairs) = match map_block(body, next, arity) {
             Some(block) => (block, false),
@@ -82,13 +128,13 @@ pub(super) fn map_decl_shape(
         let verb =
             MapVerb::of(plain_call(body, call, 1)?).filter(|v| arity == 1 || *v == MapVerb::Map)?;
         next = call + 1;
-        stages.push(Stage {
+        stages.push(Stage::Block(BlockStage {
             plain_only: block.is_topic_param_code() || block.is_whatever_code,
             captures: map_captures((body, &block), declared, frame)?,
             block,
             kv: arity == 2,
             verb,
-        });
+        }));
         if pairs {
             break map_end(body, next, (declared, arrays, hashes))
                 .filter(|end| verb == MapVerb::Map && matches!(end.0, MapEnd::HashDecl(_)))?;
@@ -102,9 +148,6 @@ pub(super) fn map_decl_shape(
                 return None;
             }
             break end;
-        }
-        if stages.len() == MAX_STAGES {
-            return None;
         }
     };
     let stages = stages.into_boxed_slice();
@@ -218,31 +261,40 @@ impl Interpreter {
     ) -> Option<()> {
         let map = run.spec.maps.get(usize::from(m))?;
         let list = stack.peek(0)?;
-        if !plain_array_source(list) || !self.list_map_is_builtin(list, map) {
+        let (first, rest) = map.stages.split_first()?;
+        let takes = match first {
+            Stage::Block(_) => plain_array_source(list),
+            Stage::List(step) => step.takes(list),
+        };
+        if !takes || !self.list_map_is_builtin(list, map) {
             return None;
         }
         // The block runs over a copy once another thread may restructure the
         // list: no stripe is held while it runs (ADR-0068).
         let snapshot = crate::value::container_read::shared_snapshot(list);
-        let ValueView::Array(items, _) = snapshot.as_ref().unwrap_or(list).view() else {
-            return None;
-        };
+        let source = snapshot.as_ref().unwrap_or(list);
         let name = match map.end {
             MapEnd::Decl(k) => Some(self.spec_array_decl_name(run, k)?),
             _ => None,
         };
-        let (first, rest) = map.stages.split_first()?;
         let pairs = |after: usize| after == 0 && matches!(map.end, MapEnd::HashDecl(_));
-        let mut out =
-            self.run_map_stage(run, first, &items, pairs(rest.len()), (locals, stores))?;
+        let mut out = match first {
+            Stage::List(step) => step.run(source)?,
+            Stage::Block(block) => {
+                let ValueView::Array(items, _) = source.view() else {
+                    return None;
+                };
+                self.run_map_stage(run, block, &items, pairs(rest.len()), (locals, stores))?
+            }
+        };
         for (i, stage) in rest.iter().enumerate() {
-            out = self.run_map_stage(
-                run,
-                stage,
-                &out,
-                pairs(rest.len() - 1 - i),
-                (locals, stores),
-            )?;
+            out = match stage {
+                Stage::List(step) => step.run(&Value::real_array(out))?,
+                Stage::Block(block) => {
+                    let pairs = pairs(rest.len() - 1 - i);
+                    self.run_map_stage(run, block, &out, pairs, (locals, stores))?
+                }
+            };
         }
         if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
             let mut array = Value::real_array(out);
@@ -267,7 +319,7 @@ impl Interpreter {
     fn run_map_stage(
         &mut self,
         run: &SpecRun<'_>,
-        stage: &Stage,
+        stage: &BlockStage,
         items: &[Value],
         pairs: bool,
         (locals, stores): (&[Value; MAX_SPEC_LOCALS], &SpecStores),
@@ -372,11 +424,19 @@ impl Interpreter {
     /// from it, are the built-in ones.
     // Cost: O(1) expected (memoized per type and method).
     fn list_map_is_builtin(&mut self, list: &Value, map: &SpecMap) -> bool {
-        let kv = map.stages.first().is_some_and(|stage| stage.kv);
+        let kv = matches!(
+            map.stages.first(),
+            Some(Stage::Block(BlockStage { kv: true, .. }))
+        );
+        // `.List` answers a List, whose methods may differ from the Seq's.
+        let listed = map
+            .stages
+            .iter()
+            .any(|stage| matches!(stage, Stage::List(_)));
         let mut names = kv
             .then(|| crate::sym!("kv"))
             .into_iter()
-            .chain(map.stages.iter().map(|stage| stage.verb.name()))
+            .chain(map.stages.iter().map(Stage::name))
             .chain(map.end.method());
         let first = names.next();
         if self.types.wrap_chains_may_reach(list)
@@ -389,7 +449,9 @@ impl Interpreter {
             return true;
         }
         let seq = Value::seq(Vec::new());
-        !self.types.wrap_chains_may_reach(&seq)
-            && !names.any(|name| self.native_lever_a_user_override_sym(&seq, name))
+        let list = listed.then(|| Value::array(Vec::new()));
+        let made = || std::iter::once(&seq).chain(&list);
+        !made().any(|v| self.types.wrap_chains_may_reach(v))
+            && !names.any(|name| made().any(|v| self.native_lever_a_user_override_sym(v, name)))
     }
 }

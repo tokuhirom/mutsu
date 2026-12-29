@@ -40,6 +40,22 @@ pub(crate) fn return_target_in_env(env: &Env) -> Option<u64> {
     Some(current)
 }
 
+/// Stamp a `return` or a `fail` that leaves a block written in `env` with the
+/// routine it targets, unless it has a target already.
+// Cost: O(1).
+pub(crate) fn stamp_exit_target(err: &mut crate::value::RuntimeError, env: &Env) {
+    if err.is_fail() {
+        if err.fail_target_callable_id().is_none() {
+            err.set_fail_target_callable_id(return_target_in_env(env));
+        }
+    } else if err.is_return()
+        && err.return_target_callable_id().is_none()
+        && let Some(id) = return_target_in_env(env)
+    {
+        err.set_return_target_callable_id(Some(id));
+    }
+}
+
 /// Record, in the env of a block invocation `block_id` about to run, the
 /// routine its `return` targets — the one its captured env `captured` resolves
 /// to. Called before the block's own id is bound as its callable id.

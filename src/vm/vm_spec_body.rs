@@ -479,6 +479,8 @@ impl SpecBody {
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::TagContainerRef(..)
+                | OpCode::MarkAccessorRefContext
+                | OpCode::MarkValuesReadContext
                 | OpCode::CallMethod { .. }
                 | OpCode::CallMethodMut { .. }
                     if (open_loop.is_none() || !in_given)
@@ -829,6 +831,17 @@ impl SpecBody {
                     && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
+                }
+                // The spread that a `Slip` calls for is the frame's.
+                OpCode::IsSlip => {
+                    width = match body.ops.get(i + 1)? {
+                        OpCode::Not => 3,
+                        OpCode::JumpIfFalse(t) => {
+                            super::vm_method_slot_frame::forward_target(*t, i, n)? - i
+                        }
+                        _ => return None,
+                    };
+                    SOp::NoSlip
                 }
                 OpCode::ContainerizePair => SOp::PosArg,
                 OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) | OpCode::SinkPopAssign => {

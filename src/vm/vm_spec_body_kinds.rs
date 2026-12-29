@@ -79,6 +79,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::RoCell(_)
         | SOp::NoRwBind(_)
         | SOp::NoAttrRw
+        | SOp::NoSlip
         | SOp::BareWord(_)
         | SOp::HashVar(_)
         | SOp::Defined
@@ -227,6 +228,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::RoCell(_)
             | SOp::NoRwBind(_)
             | SOp::NoAttrRw
+            | SOp::NoSlip
             | SOp::BareWord(_)
             | SOp::HashVar(_)
             | SOp::Defined
