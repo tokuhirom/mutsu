@@ -87,7 +87,7 @@ impl Interpreter {
         let mut via_done = false;
         let mut passed_on = reason.clone();
         for qcb in phasers {
-            match self.run_whenever_quit_phaser(qcb, reason.clone()) {
+            match self.run_whenever_quit_phaser(qcb, reason.clone())? {
                 QuitOutcome::HandledViaDone => {
                     handled = true;
                     via_done = true;

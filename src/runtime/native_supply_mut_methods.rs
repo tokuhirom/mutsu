@@ -592,12 +592,11 @@ impl Interpreter {
                             && (body_ran_done || quit_delivered)
                             && err.control.is_none())
                     {
-                        on_demand_quit = Some(
-                            err.exception
-                                .as_deref()
-                                .cloned()
-                                .unwrap_or_else(|| Value::str(err.message.to_string())),
-                        );
+                        if self.leaves_running_routine(&err) {
+                            return Err(err);
+                        }
+                        on_demand_quit =
+                            Some(crate::runtime::supply_promise::quit_reason_of(&err));
                         on_demand_quit_err = Some(err);
                     }
 
@@ -1229,11 +1228,10 @@ impl Interpreter {
                                             upstream_taps.push(inner_tap);
                                         }
                                     }
+                                    Err(err) if self.leaves_running_routine(&err) => return Err(err),
                                     Err(err) => {
                                         let reason =
-                                            err.exception.as_deref().cloned().unwrap_or_else(
-                                                || Value::str(err.message.to_string()),
-                                            );
+                                            crate::runtime::supply_promise::quit_reason_of(&err);
                                         self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
                                         if let Some(ref qf) = quit_cb {
                                             self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
@@ -1302,16 +1300,12 @@ impl Interpreter {
                                             // quit replays its values, then quits
                                             // (the QUIT phaser sees the reason).
                                             Ok(items) => (items, inner_map.get("quit_reason").cloned()),
+                                            Err(err) if self.leaves_running_routine(&err) => {
+                                                return Err(err);
+                                            }
                                             Err(err) => (
                                                 Vec::new(),
-                                                Some(
-                                                    err.exception
-                                                        .as_deref()
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            Value::str(err.message.to_string())
-                                                        }),
-                                                ),
+                                                Some(crate::runtime::supply_promise::quit_reason_of(&err)),
                                             ),
                                         }
                                     }
