@@ -482,6 +482,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         type_args: &Option<Vec<String>>,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if class_name == crate::sym!("Map")
+            && let [code] = args
+            && crate::builtins::map_hash_coerce::is_code_or_regex(code)
+        {
+            return Err(crate::builtins::map_hash_coerce::code_only_error("Map"));
+        }
         // `Hash.new`/`Map.new` take `*@args` and let named arguments fall into
         // the implicit `%_`, but rakudo also honours the all-named call as data
         // — the rule, derived by probing raku, is: **named arguments are data

@@ -206,7 +206,7 @@ impl Interpreter {
         let (constraints, literals, total) = usage_constraints(pd, sp, &ty);
         // A bare literal parameter (`'add'`) carries a placeholder name.
         let anonymous = sp.name.is_empty() || pd.is_literal();
-        if sp.double_slurpy || (sp.slurpy && sp.sigil == '%') {
+        if (sp.slurpy || sp.double_slurpy) && sp.sigil == '%' {
             // A named slurpy: `*%h` collects every other option.
             let argument = format!("--<{}>=...", sp.name);
             return (!anonymous)
@@ -251,7 +251,7 @@ impl Interpreter {
                 } else {
                     constraints.clone()
                 };
-                if self.usage_type_accepts_true(pd, sp, &ty) {
+                if self.usage_type_accepts_true(pd, sp, &ty) || self.clause_accepts_true(pd) {
                     argument.push_str(&format!("[={shown}]"));
                 } else {
                     argument.push_str(&format!("=<{shown}>"));
@@ -282,7 +282,7 @@ impl Interpreter {
         } else {
             format!("<{}>", usage_type_name(sp, &ty))
         };
-        if sp.slurpy {
+        if sp.slurpy || sp.double_slurpy {
             argument = format!("[{argument} ...]");
         } else if pd.optional_marker || pd.default.is_some() {
             argument = format!("[{argument}]");
@@ -317,10 +317,8 @@ impl Interpreter {
             None => true,
             Some(tc) => self.type_matches_value(tc, &Value::TRUE),
         };
-        // Rakudo also counts any constraint that accepts `True`. A `where`
-        // clause is not run here: it only narrows a nominal type, and the
-        // nominal types that reject `True` (`Str`, `Num`, ...) are rarely
-        // narrowed to accept it.
+        // A `where` clause only narrows the nominal type, so it makes no flag
+        // (`clause_accepts_true` is how the usage message shows it).
         nominal_accepts
             || ty
                 .subset
@@ -330,6 +328,16 @@ impl Interpreter {
                 .literal_value
                 .as_ref()
                 .is_some_and(|lit| matches!(lit.view(), crate::ast::LitView::Bool(true)))
+    }
+
+    /// Whether the `where` clause of `pd` alone accepts `True`. Rakudo shows
+    /// the value of such an option as optional, whatever its type says.
+    // Cost: one evaluation of the clause.
+    fn clause_accepts_true(&mut self, pd: &ParamDef) -> bool {
+        pd.where_constraint.as_deref().is_some_and(|clause| {
+            crate::runtime::types::where_constraint_matches(self, clause, pd, &Value::TRUE)
+                .unwrap_or(false)
+        })
     }
 
     /// The sorted value names of the enum `type_name`, space-separated.

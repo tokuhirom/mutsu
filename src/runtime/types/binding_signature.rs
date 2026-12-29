@@ -858,10 +858,8 @@ impl Interpreter {
                         CoercionBindError::TypeCheck(e) => {
                             e.with_parameter_object(pd, Some(&*self))
                         }
-                        CoercionBindError::Coerce(e) => {
-                            normalize_coercion_binding_error(e, pd, Some(&*self))
-                        }
-                        CoercionBindError::Impossible(e) => e,
+                        // What a coercion throws is the answer.
+                        CoercionBindError::Coerce(e) | CoercionBindError::Impossible(e) => e,
                     })?;
             } else if pd.name.starts_with('@') || pd.name.starts_with('%') {
                 let expected = self
@@ -895,8 +893,7 @@ impl Interpreter {
                 return Err(self.nominal_param_mismatch_error(pd, &resolved_constraint, &value));
             } else {
                 value = self
-                    .try_coerce_value_for_constraint(&resolved_constraint, value)
-                    .map_err(|e| normalize_coercion_binding_error(e, pd, Some(&*self)))?;
+                    .try_coerce_value_for_constraint(&resolved_constraint, value)?;
             }
             if (resolved_constraint.starts_with("Associative[")
                 || resolved_constraint.starts_with("Hash["))
@@ -5295,26 +5292,6 @@ pub(super) fn rename_leaf_value_name(pd: &ParamDef) -> Option<String> {
     }
 }
 
-/// Build an `X::TypeCheck::Binding::Parameter` for a `where`-constraint
-/// binding failure, carrying a real `Parameter` object in `.parameter`
-/// (not just the bare name) — consumers like Cro::HTTP::Router's
-/// bind-failure classifier call `.parameter.named`/`.parameter.type` on
-/// whatever this exception's `.parameter` returns.
-fn parameter_binding_error(
-    message: String,
-    pd: &ParamDef,
-    interp: Option<&Interpreter>,
-) -> RuntimeError {
-    let mut err = RuntimeError::new(message);
-    let mut ex_attrs = std::collections::HashMap::new();
-    ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
-    ex_attrs.insert("symbol".to_string(), Value::str(param_display_name(pd)));
-    let exception =
-        Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
-    err.exception = Some(Box::new(exception));
-    err.with_parameter_object(pd, interp.map(|i| i as _))
-}
-
 /// Build the runtime error used when an anonymous `where` predicate does
 /// not accept its bound value. Keep this in the binder rather than in the
 /// call-site formatter: the binder still has the actual value needed for
@@ -5336,27 +5313,6 @@ fn parameter_where_binding_error(
         err.with_omitted_optional_note()
     } else {
         err
-    }
-}
-
-fn normalize_coercion_binding_error(
-    err: RuntimeError,
-    pd: &ParamDef,
-    interp: Option<&Interpreter>,
-) -> RuntimeError {
-    // A coercion that raised a real exception -- X::Coerce::Impossible, or
-    // whatever the target's `COERCE`/`new` threw (`die "boom"` reads as
-    // X::AdHoc on rakudo) -- propagates unchanged. Only an internal
-    // failure without an exception object becomes the binding error.
-    if err
-        .exception
-        .as_deref()
-        .is_some_and(|ex| matches!(ex.view(), ValueView::Instance { .. }))
-    {
-        err
-    } else {
-        let message = err.message.to_string();
-        parameter_binding_error(message, pd, interp)
     }
 }
 
