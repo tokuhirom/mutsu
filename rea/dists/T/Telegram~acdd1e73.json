@@ -43,7 +43,7 @@
     "date": "2026-12-29",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "d941bbc0",
+    "mutsu_commit": "fdba7969",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
