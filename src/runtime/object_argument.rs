@@ -6,6 +6,7 @@
 //! of the object before they run ([`super::count_argument`]).
 
 use super::*;
+use crate::value::container_read::read_operand;
 
 /// What a built-in does with an object among its positional arguments.
 #[derive(Clone, Copy, PartialEq)]
@@ -141,8 +142,13 @@ pub(super) fn is_object(value: &Value) -> bool {
 /// `arg`: an object, or for `split` a list of strings with one.
 // Cost: O(1), but O(n) for the n strings of `split`.
 pub(super) fn is_read(method: Symbol, arg: &Value) -> bool {
-    if let ValueView::Array(items, _) = arg.view() {
-        return crate::sym_in!(method, "split") && holds_object(&items);
+    if arg.is_array_view_value() {
+        // Other threads may restructure the list: it is read from a copy.
+        return crate::sym_in!(method, "split")
+            && matches!(
+                read_operand(arg.clone()).view(),
+                ValueView::Array(items, _) if holds_object(&items)
+            );
     }
     is_object(arg) && reads_objects(method)
 }
@@ -184,7 +190,8 @@ impl Interpreter {
             position += 1;
             // The strings `split` takes in a list.
             if known == Some(ObjectArg::Matcher)
-                && let ValueView::Array(items, _) = arg.view()
+                && let list = read_operand(arg.clone())
+                && let ValueView::Array(items, _) = list.view()
                 && holds_object(&items)
             {
                 let mut texts = Vec::with_capacity(items.len());
