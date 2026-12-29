@@ -12,17 +12,19 @@ use Test;
 
 plan 9;
 
+# Naming one outside its block does not compile, so each check is an EVAL.
+
 # --- a block-scoped named sub must not leak out of its block ---
 { sub blk-sub { 1 } };
-nok defined(&blk-sub), 'block-scoped sub does not leak';
+nok defined(try EVAL '&blk-sub'), 'block-scoped sub does not leak';
 
 # --- a sub nested in an inline if-branch must not leak ---
 { if True { sub if-sub { 2 } } };
-nok defined(&if-sub), 'sub in inline if-branch does not leak';
+nok defined(try EVAL '&if-sub'), 'sub in inline if-branch does not leak';
 
 # --- a sub in a nested bare block must not leak ---
 { { sub bare-sub { 3 } } };
-nok defined(&bare-sub), 'sub in nested bare block does not leak';
+nok defined(try EVAL '&bare-sub'), 'sub in nested bare block does not leak';
 
 # --- a block-scoped operator must not leak (still callable inside) ---
 my $inside;
@@ -32,7 +34,7 @@ nok (try EVAL '6 blkop 7').defined, 'block-scoped operator does not leak';
 
 # --- a `my &foo` binding must not leak ---
 { my &loc-code = -> { 99 } };
-nok defined(&loc-code), 'block-scoped &-var binding does not leak';
+nok defined(try EVAL '&loc-code'), 'block-scoped &-var binding does not leak';
 
 # --- a grammar parse with actions (declaration-free token bodies) still works ---
 grammar Ident {

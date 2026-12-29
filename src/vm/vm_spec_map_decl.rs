@@ -1,6 +1,7 @@
 //! `my @x = @a.map(-> $v { ... })`, `my @x = @a.kv.map(-> $k, $v { ... })`,
-//! the same with `.grep`, and either followed by `.sum`, `.elems`, `.max`,
-//! `.min` or `.join(...)`, or under a `[+]` or `[*]`, in the specializing tier (ADR-22989).
+//! the same with `.grep` or `.sort`, and either followed by `.sum`, `.elems`, `.max`,
+//! `.min` or `.join(...)`, or under a `[+]`, a `[*]` or a `so`, and the one element
+//! of a `.first`, `.max` or `.min` with a block, in the specializing tier (ADR-22989).
 //!
 //! The assignment, or the method that follows, consumes the whole list at
 //! once, so when the block is pure nothing can see the block value, the `.kv`
@@ -17,8 +18,9 @@ use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
+use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
 use super::vm_spec_map_shape::{
-    MapEnd, after_containerize, map_block, map_end, map_value, plain_call,
+    MapEnd, after_containerize, item_end, map_block, map_end, map_value, plain_call,
 };
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
@@ -36,8 +38,8 @@ pub(super) struct SpecMap {
     end: MapEnd,
     /// `.kv.map(-> $k, $v { ... })`; else `.map(-> $v { ... })`.
     kv: bool,
-    /// `.grep`: the results choose among the elements.
-    grep: bool,
+    /// What the block decides about the elements.
+    verb: MapVerb,
     /// The block takes no value but a plain scalar: it is a `{ $_ }` or a
     /// WhateverCode, whose element could be a regex or a list to itemize.
     plain_only: bool,
@@ -68,12 +70,11 @@ pub(super) fn map_decl_shape(
     let from = at + usize::from(kv);
     let block = map_block(body, from, 1 + usize::from(kv))?;
     let next = after_containerize(body, from + 1);
-    let grep = match plain_call(body, next, 1)? {
-        name if name == crate::sym!("map") => false,
-        name if name == crate::sym!("grep") && !kv => true,
-        _ => return None,
+    let verb = MapVerb::of(plain_call(body, next, 1)?).filter(|v| !kv || *v == MapVerb::Map)?;
+    let (end, last) = match verb.picks_one() {
+        true => (item_end(body, next + 1)?, next),
+        false => map_end(body, next + 1, (declared, arrays))?,
     };
-    let (end, last) = map_end(body, next + 1, (declared, arrays))?;
     let cc = &block;
     let captures = (0..cc.upvalue_syms.len())
         .map(|i| {
@@ -95,7 +96,7 @@ pub(super) fn map_decl_shape(
         block,
         end,
         kv,
-        grep,
+        verb,
         captures,
     };
     Some((map, last + 1 - at))
@@ -220,9 +221,9 @@ impl Interpreter {
         };
         // The arguments of the block for element `i`.
         let pair = |i: usize, item: &Value| -> Option<[Value; 2]> {
-            let v = loop_item(item)
-                .filter(|v| !v.is_nil())
-                .filter(|v| !(map.plain_only || map.grep) || v.is_inert_scalar_store_payload())?;
+            let v = loop_item(item).filter(|v| !v.is_nil()).filter(|v| {
+                !(map.plain_only || map.verb != MapVerb::Map) || v.is_inert_scalar_store_payload()
+            })?;
             Some([Value::int(i64::try_from(i).ok()?), v])
         };
         let skip = usize::from(!map.kv);
@@ -238,10 +239,7 @@ impl Interpreter {
             MapEnd::Decl(k) => Some(self.spec_array_decl_name(run, k)?),
             _ => None,
         };
-        let which = match map.grep {
-            true => crate::sym!("grep"),
-            false => crate::sym!("map"),
-        };
+        let which = map.verb.name();
         let upvalues = map
             .captures
             .iter()
@@ -258,7 +256,11 @@ impl Interpreter {
                 }
             })
             .collect::<Option<Vec<Option<Value>>>>()?;
-        let mut out = Vec::with_capacity(items.len());
+        let mut out = Vec::with_capacity(match map.verb {
+            MapVerb::First => 1,
+            _ => items.len(),
+        });
+        let mut keys = Vec::new();
         for (i, item) in items.iter().enumerate() {
             let pair = pair(i, item)?;
             let args = &pair[skip..];
@@ -284,10 +286,17 @@ impl Interpreter {
                     // (A block that returns its parameter returns it in a
                     // Scalar, which the array's element does not keep.)
                     let v = v.into_deref();
-                    if map.grep {
+                    if map.verb.has_keys() {
+                        plain_key(&v).then_some(())?;
+                        keys.push(v);
+                        out.push(args.first()?.clone());
+                    } else if map.verb != MapVerb::Map {
                         // (Any other verdict is the loop's to judge.)
                         if v.as_bool()? {
                             out.push(args.first()?.clone());
+                            if map.verb == MapVerb::First {
+                                break;
+                            }
                         }
                     } else {
                         if !v.is_inert_scalar_store_payload() || v.is_nil() {
@@ -309,6 +318,9 @@ impl Interpreter {
             }
             block.bail_streak.store(0, Relaxed);
         }
+        if map.verb.has_keys() {
+            out = by_key(map.verb, keys, out)?;
+        }
         if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
             let mut array = Value::real_array(out);
             array.stamp_descriptor_name(name);
@@ -324,10 +336,7 @@ impl Interpreter {
     /// from it, are the built-in ones.
     // Cost: O(1) expected (memoized per type and method).
     fn list_map_is_builtin(&mut self, list: &Value, map: &SpecMap) -> bool {
-        let name = match map.grep {
-            true => crate::sym!("grep"),
-            false => crate::symbol::wk::map(),
-        };
+        let name = map.verb.name();
         let first = match map.kv {
             true => crate::sym!("kv"),
             false => name,

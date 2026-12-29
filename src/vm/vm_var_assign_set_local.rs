@@ -898,6 +898,11 @@ impl Interpreter {
         if self.exec_set_local_bind_decl_fast(code, idx) {
             return Ok(());
         }
+        // And the temporary a call's result is bound to (see
+        // `exec_set_local_bind_result_fast`).
+        if self.exec_set_local_bind_result_fast(code, idx) {
+            return Ok(());
+        }
         // And `my $x := $y` between two such slots (see
         // `exec_set_local_bind_decl_var_fast`).
         if self.exec_set_local_bind_decl_var_fast(code, idx) {

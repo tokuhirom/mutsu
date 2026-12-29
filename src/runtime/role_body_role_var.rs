@@ -13,7 +13,7 @@
 
 use crate::symbol::Symbol;
 
-use super::Interpreter;
+use super::{Interpreter, Value};
 
 impl Interpreter {
     /// Open the record scope a role body composed into `class` runs in:
@@ -47,4 +47,51 @@ impl Interpreter {
         self.end_scoped_fixtures(mark);
         result
     }
+
+    /// Give the role body about to run a topic of its own: an undefined,
+    /// writable `$_`, whatever the topic where the role is composed is.
+    // Cost: O(1).
+    pub(crate) fn begin_role_body_topic(&mut self) -> RoleBodyTopic {
+        let topic = crate::symbol::wk::topic();
+        let around = self.env.get_sym(topic).cloned();
+        let around_readonly = self.lexicals.readonly_kind_sym(topic);
+        self.lexicals.unmark_readonly_topic();
+        RoleBodyTopic {
+            own: Value::package(crate::symbol::wk::any()).into_container_ref(),
+            around,
+            around_readonly,
+        }
+    }
+
+    /// Show the body's topic to its next statement: the one before published
+    /// its value through `$_`.
+    // Cost: O(1).
+    pub(crate) fn show_role_body_topic(&mut self, topic: &RoleBodyTopic) {
+        self.env
+            .insert_sym(crate::symbol::wk::topic(), topic.own.clone());
+    }
+
+    /// Restore the topic around the role body.
+    // Cost: O(1).
+    pub(crate) fn end_role_body_topic(&mut self, topic: RoleBodyTopic) {
+        let name = crate::symbol::wk::topic();
+        match topic.around {
+            Some(value) => {
+                self.env.insert_sym(name, value);
+            }
+            None => {
+                self.env.remove_sym(name);
+            }
+        }
+        if let Some(kind) = topic.around_readonly {
+            self.lexicals.mark_readonly_sym_with(name, kind);
+        }
+    }
+}
+
+/// The topic of a running role body ([`Interpreter::begin_role_body_topic`]).
+pub(crate) struct RoleBodyTopic {
+    own: Value,
+    around: Option<Value>,
+    around_readonly: Option<crate::ast::ReadonlyKind>,
 }

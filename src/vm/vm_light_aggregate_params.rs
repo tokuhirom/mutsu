@@ -274,12 +274,7 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
             }
             return false;
         };
-        let sigil = if cf.param_defs[i].name.starts_with('@') {
-            '@'
-        } else {
-            '%'
-        };
-        if !light_aggregate_arg_admitted(sigil, arg) {
+        if !aggregate_arg_admitted_for(&cf.param_defs[i], arg) {
             return false;
         }
     }
@@ -390,9 +385,8 @@ fn named_aggregate_args_walk(
         if i >= 64 || cf.aggregate_positional_params & (1u64 << i) == 0 {
             continue;
         }
-        let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
         let admitted = match arg {
-            Some((_, arg)) => light_aggregate_arg_admitted(sigil, arg),
+            Some((_, arg)) => aggregate_arg_admitted_for(pd, arg),
             // An omitted `@x = ...` binds no argument.
             None => pd.default.is_some(),
         };
@@ -460,6 +454,25 @@ pub(super) fn spec_names_light_aggregate(
             && pd.name.starts_with(['@', '%', '&'])
             && spec.entries.iter().any(|e| e.key == pd.name[1..])
     })
+}
+
+/// Whether the `@x`/`%x` parameter `pd` may bind `arg` as it is: a container
+/// of its kind and, for an `Int @x`
+/// ([`crate::opcode::FastParamCheck::typed_aggregate`]), one declared with
+/// that element type.
+// Cost: O(t), t = the length of the element type's name.
+pub(super) fn aggregate_arg_admitted_for(pd: &crate::ast::ParamDef, arg: &Value) -> bool {
+    let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
+    light_aggregate_arg_admitted(sigil, arg)
+        && crate::opcode::FastParamCheck::typed_aggregate(pd).is_none_or(|(_, element)| {
+            let arg = arg.unwrap_varref();
+            match arg.as_array() {
+                Some((items, _)) => items.value_type.as_deref() == Some(element),
+                None => arg
+                    .as_hash()
+                    .is_some_and(|items| items.value_type.as_deref() == Some(element)),
+            }
+        })
 }
 
 /// One argument of [`positional_light_aggregate_args_admitted`].
@@ -571,16 +584,16 @@ pub(super) fn method_aggregate_args_light(
         if !pd.name.starts_with(['@', '%']) {
             continue;
         }
-        let Some(sigil) = crate::opcode::FastParamCheck::shared_aggregate_sigil(pd) else {
+        if crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_none() {
             // A twigilled (`@!x`) or `is copy` parameter never forced the
             // full binder; every other shape still does.
             if pd.name[1..].starts_with(['!', '.']) || pd.traits.iter().any(|t| t == "copy") {
                 continue;
             }
             return false;
-        };
+        }
         match args.get(this_idx) {
-            Some(arg) if light_aggregate_arg_admitted(sigil, arg) => {}
+            Some(arg) if aggregate_arg_admitted_for(pd, arg) => {}
             None if pd.default.is_some() && method_def.default_prologue(param_idx) => {}
             _ => return false,
         }

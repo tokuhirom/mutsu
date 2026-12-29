@@ -8818,6 +8818,12 @@ const LOCAL_READ_PLAIN_USER_HASH: u8 = 4;
 /// captured outer lexical (forced free var): `local_read_plain`, but not
 /// `local_read_front_plain`, since `GetLocal` reads such a slot deitemized.
 const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
+/// Set beside [`LOCAL_READ_PLAIN_SCALAR`] for a slot
+/// [`CompiledCode::lean_holder_slot`] admits.
+const LOCAL_READ_HOLDER: u8 = 0x80;
+/// Set beside [`LOCAL_READ_HOLDER`] for a slot
+/// [`CompiledCode::is_result_temporary_slot`] answers for.
+const LOCAL_READ_TEMPORARY: u8 = 0x40;
 
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
@@ -11804,12 +11810,48 @@ impl CompiledCode {
         self.local_read_class(idx) == LOCAL_READ_PLAIN_USER_HASH
     }
 
+    /// Whether slot `idx` is a plain scalar this chunk declares, not `our` or
+    /// `state`: a user variable, a sigilless one, or the temporary a call's
+    /// result is bound to. The array or hash it holds is reached through the
+    /// slot, so an element store may take the lean lanes.
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub fn lean_holder_slot(&self, idx: usize) -> bool {
+        self.local_read_word(idx) & LOCAL_READ_HOLDER != 0
+    }
+
+    /// Whether slot `idx` is the temporary a call's result is bound to
+    /// (`ast::call_result::is_result_temporary`).
+    // Cost: O(1) (memoized per chunk with `local_read_plain`).
+    pub fn is_result_temporary_slot(&self, idx: usize) -> bool {
+        self.local_read_word(idx) & LOCAL_READ_TEMPORARY != 0
+    }
+
+    /// Whether the scalar in slot `i` is one [`Self::lean_holder_slot`] admits.
+    // Cost: O(o + s + n), o / s = the chunk's `our` / `state` locals, n = the
+    // name's length.
+    fn is_holder_slot(&self, i: usize) -> bool {
+        let name = &self.locals[i];
+        self.declares_slot(i)
+            && !name.starts_with('&')
+            && crate::env::is_plain_user_lexical(name)
+            && !self.our_locals.iter().any(|(s, _)| *s == i)
+            && !self.state_locals.iter().any(|(s, _)| *s == i)
+    }
+
     /// The memoized read class of slot `idx`: not plain, a plain scalar, or a
     /// plain aggregate (see the two predicates above).
     // Cost: O(1) after the first call per chunk; O(L * (o + s)) once, L =
     // locals, o / s = the chunk's `our` / `state` locals (a handful).
     #[inline]
     fn local_read_class(&self, idx: usize) -> u8 {
+        self.local_read_word(idx) & !(LOCAL_READ_HOLDER | LOCAL_READ_TEMPORARY)
+    }
+
+    /// [`Self::local_read_class`] with its [`LOCAL_READ_HOLDER`] and
+    /// [`LOCAL_READ_TEMPORARY`] flags.
+    // Cost: as `local_read_class`.
+    #[inline]
+    fn local_read_word(&self, idx: usize) -> u8 {
         let slots: &[u8] = match self.local_read_plain.get() {
             Some(slots) => slots,
             None => self.local_read_classes_init(),
@@ -11852,6 +11894,12 @@ impl CompiledCode {
                         {
                             LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW
                         }
+                        // The declaration of a temporary is a lowering, which
+                        // records no `declares_slot`.
+                        _ if crate::ast::call_result::is_result_temporary(&self.locals[i]) => {
+                            LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_HOLDER | LOCAL_READ_TEMPORARY
+                        }
+                        _ if self.is_holder_slot(i) => LOCAL_READ_PLAIN_SCALAR | LOCAL_READ_HOLDER,
                         _ => LOCAL_READ_PLAIN_SCALAR,
                     }
                 })
@@ -13094,6 +13142,10 @@ impl CompiledCode {
                 .ops
                 .iter()
                 .any(|op| matches!(op, OpCode::LoadRegexClosure { topic: Some(_), .. }))
+            // A parameter's default that hands out the topic.
+            || self
+                .forced_free_var_syms
+                .contains(&crate::symbol::wk::topic())
             || self
                 .closure_compiled_codes
                 .iter()
@@ -19024,6 +19076,10 @@ impl FastParamCheck {
     /// The plan for parameter `pd`: [`Self::of`] its type constraint, except
     /// that an untyped `&` parameter still checks the implicit `Callable`.
     pub fn of_param(pd: &ParamDef) -> Option<Self> {
+        // The admission of its argument checks the element type.
+        if Self::typed_aggregate(pd).is_some() {
+            return Some(Self::Unconstrained);
+        }
         if pd.type_constraint.is_none() && pd.name.starts_with('&') && !pd.slurpy {
             return Some(Self::ImplicitCallable);
         }
@@ -19075,10 +19131,33 @@ impl FastParamCheck {
     }
 
     /// The sigil of a positional `@x`/`%x`, with a default or without, whose
-    /// given argument binds as the caller's container itself.
-    // Cost: O(1).
+    /// given argument binds as the caller's container itself; also of a
+    /// [`Self::typed_aggregate`].
+    // Cost: O(t), t = the constraint's length.
     pub fn shared_aggregate_sigil(pd: &ParamDef) -> Option<char> {
-        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+        Self::plain_aggregate_sigil(pd)
+            .filter(|_| pd.no_traits())
+            .or_else(|| Self::typed_aggregate(pd).map(|(sigil, _)| sigil))
+    }
+
+    /// The sigil and the element type of a required positional `Int @x` or
+    /// `Int %x`, plain but for its type, a built-in one that no declaration of
+    /// the program shadows where the signature is written. An argument that
+    /// declares the very same element type binds as to an untyped parameter:
+    /// the container carries the constraint. Every other argument, one of a
+    /// narrower type included, is the general binder's.
+    // Cost: O(t), t = the constraint's length.
+    pub fn typed_aggregate(pd: &ParamDef) -> Option<(char, &str)> {
+        use crate::param_code::ParamCode;
+        let element = pd.type_constraint.as_deref()?;
+        let sigil = Self::sigil_of_plain_shape(pd).filter(|sigil| *sigil != '&')?;
+        (!pd.named
+            && pd.default.is_none()
+            && pd.no_traits()
+            && (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
+                || crate::native_types::is_native_int_type(element))
+            && pd.code.written_type().is_none())
+        .then_some((sigil, element))
     }
 
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
@@ -19121,6 +19200,12 @@ impl FastParamCheck {
     /// traits, its default and whether it is named.
     // Cost: O(1).
     fn plain_sigil(pd: &ParamDef) -> Option<char> {
+        Self::sigil_of_plain_shape(pd).filter(|_| pd.type_constraint.is_none())
+    }
+
+    /// [`Self::plain_sigil`] of a parameter of any type.
+    // Cost: O(1).
+    fn sigil_of_plain_shape(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
         let sigil = chars.next().filter(|c| matches!(c, '@' | '%' | '&'))?;
         let plain = chars.next().is_some_and(|c| c.is_alphabetic())
@@ -19130,7 +19215,6 @@ impl FastParamCheck {
             && !pd.sigilless
             && !pd.is_invocant
             && !pd.optional_marker
-            && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
             && pd.literal_value.is_none()

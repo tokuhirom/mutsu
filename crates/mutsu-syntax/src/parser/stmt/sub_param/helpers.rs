@@ -236,6 +236,11 @@ pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
             traits.push(name.clone());
             args.push((name, block));
             rest = r;
+        } else if let Some((r, phase, block)) = super::super::sub::will_trait(rest)? {
+            let (name, block) = crate::ast::routine_trait::will_entry(&phase, block);
+            traits.push(name.clone());
+            args.extend(block.map(|block| (name, block)));
+            rest = ws(r)?.0;
         } else if let Some((r, name, role)) = super::super::sub::does_clause(rest)? {
             let (name, role) = crate::ast::routine_trait::does_entry(name, role);
             traits.push(name.clone());

@@ -428,7 +428,7 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
         }
         // `will prefix { ... }`: `trait_mod:<will>($routine, { ... }, :prefix)`
         // (#22962).
-        if let Some((r_after, phase, block)) = routine_will_trait(r)? {
+        if let Some((r_after, phase, block)) = will_trait(r)? {
             custom_traits.push(crate::ast::routine_trait::will_entry(&phase, block.clone()));
             source_traits.push(RoutineTrait::Will { phase, block });
             input = r_after;
@@ -514,7 +514,7 @@ pub fn does_clause(input: &str) -> Result<Option<(&str, &str, crate::ast::Expr)>
 /// `will PHASE BLOCK` at `input`, with the block a plain or a pointy one.
 /// `None` when no `will` trait with its block starts there.
 // Cost: O(n), n = length of the trait.
-fn routine_will_trait(input: &str) -> Result<Option<(&str, String, crate::ast::Expr)>, PError> {
+pub fn will_trait(input: &str) -> Result<Option<(&str, String, crate::ast::Expr)>, PError> {
     let Some(Ok((r, _))) = keyword("will", input).map(ws1) else {
         return Ok(None);
     };

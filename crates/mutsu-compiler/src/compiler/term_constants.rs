@@ -240,20 +240,80 @@ impl Compiler {
         words
     }
 
-    /// Emit the lookup of the name on the stack (`::('Dir')`), telling it the
-    /// types that hide a term of their name here.
-    // Cost: O(1) where no type hides a term, else as `packages_here`.
-    pub(super) fn emit_indirect_type_lookup(&mut self) {
+    /// Emit the type that the lookup of the constant `name` (`::('Dir')`)
+    /// finds, a type of a scope around this frame, as the bare word does;
+    /// `false`, with nothing emitted, for any other name.
+    // Cost: as `emit_written_type`.
+    pub(super) fn emit_looked_up_type(&mut self, name: &Expr) -> bool {
+        let Expr::Literal(literal) = name.peel_parens() else {
+            return false;
+        };
+        let crate::ast::LitView::Str(name) = literal.view() else {
+            return false;
+        };
+        name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && self.type_is_nearer_than_terms(name)
+            // The package of `P::I` may be one that a `use` elsewhere loaded.
+            && name
+                .split_once("::")
+                .is_none_or(|(head, _)| self.written_type_word(head).is_some())
+            && self.emit_written_type(name)
+    }
+
+    /// Whether the constant `name` is that of a type that hides a term here.
+    // Cost: O(1) where no type hides a term, else as
+    // `words_of_types_over_terms`.
+    pub(super) fn names_type_over_term(&self, name: &Expr) -> bool {
+        matches!(name.peel_parens(), Expr::Literal(literal)
+            if matches!(literal.view(), crate::ast::LitView::Str(name)
+                if self.words_of_types_over_terms().iter().any(|word| word == name)))
+    }
+
+    /// Whether no sigilless variable `name` hides a type of a scope around
+    /// this frame: none is in scope, or a class body nearer than it declares
+    /// the type.
+    // Cost: O(s), s = scope frames.
+    fn type_is_nearer_than_terms(&self, name: &str) -> bool {
+        !self.names_sigilless_binding(name) || matches!(self.class_body_type(name), Some(Some(_)))
+    }
+
+    /// The types that the lookup of a name known only at run time finds here
+    /// ahead of what the running scopes bind, with their registered names:
+    /// those that hide a term of their name, and those of the class bodies
+    /// around the code, which no running scope lists (#25252).
+    // Cost: O(t * s) where a class body or a hidden term is around, t = the
+    // types of the scopes, s = scope frames; else O(1).
+    fn types_for_indirect_lookup(&self) -> Vec<Value> {
         let hiding = self.words_of_types_over_terms();
-        let types_idx = (!hiding.is_empty()).then(|| {
-            let types = self
-                .packages_here()
-                .into_iter()
-                .filter(|package| hiding.contains(&package.name))
-                .flat_map(|package| [Value::str(package.name), Value::str(package.full)])
-                .collect();
-            self.code.add_constant(Value::array(types))
-        });
+        let mut found: std::collections::BTreeMap<String, String> = Default::default();
+        for name in self.class_body_types.keys() {
+            // A key of an enum is listed by the spelling behind its mark.
+            let name = name.trim_start_matches('\u{0}');
+            if self.type_is_nearer_than_terms(name)
+                && let Some(registered) = self.written_type_word(name)
+            {
+                found.insert(name.to_string(), registered);
+            }
+        }
+        if !hiding.is_empty() {
+            for package in self.packages_here() {
+                if hiding.contains(&package.name) {
+                    found.insert(package.name, package.full);
+                }
+            }
+        }
+        found
+            .into_iter()
+            .flat_map(|(name, registered)| [Value::str(name), Value::str(registered)])
+            .collect()
+    }
+
+    /// Emit the lookup of the name on the stack (`::($name)`), telling it
+    /// [`Self::types_for_indirect_lookup`].
+    // Cost: as `types_for_indirect_lookup`.
+    pub(super) fn emit_indirect_type_lookup(&mut self) {
+        let types = self.types_for_indirect_lookup();
+        let types_idx = (!types.is_empty()).then(|| self.code.add_constant(Value::array(types)));
         self.code.emit(OpCode::IndirectTypeLookup { types_idx });
     }
 

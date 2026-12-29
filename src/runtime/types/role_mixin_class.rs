@@ -521,9 +521,33 @@ impl Interpreter {
         self.compile_class_methods(class_name);
     }
 
+    /// Run `eval`, the evaluation of an attribute's default, with `$_` being
+    /// `topic`, what the attribute holds before it is initialized: the caller's
+    /// topic is not in sight there (#25252).
+    // Cost: O(1) beyond `eval`.
+    pub(super) fn with_attr_topic<T>(
+        &mut self,
+        topic: Value,
+        eval: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let name = crate::symbol::wk::topic();
+        let around = self.env.get_sym(name).cloned();
+        self.env.insert_sym(name, topic);
+        let result = eval(self);
+        match around {
+            Some(value) => {
+                self.env.insert_sym(name, value);
+            }
+            None => {
+                self.env.remove_sym(name);
+            }
+        }
+        result
+    }
+
     /// What an attribute without a default holds.
     // Cost: O(1) expected.
-    fn unset_attr_value(&self, sigil: char, constraint: Option<&str>) -> Value {
+    pub(super) fn unset_attr_value(&self, sigil: char, constraint: Option<&str>) -> Value {
         match sigil {
             '@' => Value::real_array(Vec::new()),
             '%' => Value::hash_with_data(Value::hash_arc(ValueMap::default())),
@@ -623,9 +647,12 @@ impl Interpreter {
                         }
                     }
                     let constraint = self.get_attr_type_constraint(mixin_class, attr_name);
+                    let unset = self.unset_attr_value(*sigil, constraint.as_deref());
                     let given = match default_expr {
-                        Some(arg) => self.eval_decl_trait_arg(arg),
-                        None => Ok(self.unset_attr_value(*sigil, constraint.as_deref())),
+                        Some(arg) => {
+                            self.with_attr_topic(unset, |interp| interp.eval_decl_trait_arg(arg))
+                        }
+                        None => Ok(unset),
                     };
                     let value = match given {
                         Ok(value) if matches!(sigil, '@' | '%') => {

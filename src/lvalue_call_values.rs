@@ -3,7 +3,6 @@
 
 use crate::lvalue_call::{
     ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB, INDEX_ASSIGN_METHOD, INDEX_ASSIGN_METHOD_POS,
-    INDEX_DELETE_METHOD,
 };
 use crate::value::Value;
 
@@ -52,15 +51,6 @@ pub(crate) struct ValueIndexAssignMethodArgs<'a> {
     pub(crate) index_pos: usize,
 }
 
-/// The run-time arguments of an [`INDEX_DELETE_METHOD`] call.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ValueIndexDeleteMethodArgs<'a> {
-    pub(crate) invocant: &'a Value,
-    pub(crate) method: &'a Value,
-    pub(crate) index: &'a Value,
-    pub(crate) target_var: &'a Value,
-}
-
 /// A write-through call after its arguments have been evaluated by the VM.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ValueLvalueCall<'a> {
@@ -68,7 +58,6 @@ pub(crate) enum ValueLvalueCall<'a> {
     AssignNamedSub(ValueNamedSubArgs<'a>),
     AssignCallable(ValueCallableArgs<'a>),
     IndexAssignMethod(ValueIndexAssignMethodArgs<'a>),
-    IndexDeleteMethod(ValueIndexDeleteMethodArgs<'a>),
 }
 
 /// Name the evaluated arguments of one write-through call. A malformed
@@ -118,14 +107,6 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 },
             ))
         }
-        INDEX_DELETE_METHOD if args.len() >= 4 => Some(ValueLvalueCall::IndexDeleteMethod(
-            ValueIndexDeleteMethodArgs {
-                invocant: &args[0],
-                method: &args[1],
-                index: &args[2],
-                target_var: &args[3],
-            },
-        )),
         _ => None,
     }
 }

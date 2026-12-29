@@ -116,6 +116,7 @@ impl Interpreter {
         }
         if is_positional && vivify {
             self.positional_store_index_on_top(None)?;
+            self.refuse_container_outside_shape()?;
         }
         if !is_positional && vivify {
             // `%h{*}.push(7)`: the slice, which is a List, not an element.
@@ -396,6 +397,9 @@ impl Interpreter {
             !self.missing_symbol_on_top() && self.index_arg_callee_binds_container(code, mark);
         if binds && !mark.is_positional {
             self.hash_key_on_top_through_str()?;
+        }
+        if binds && mark.is_positional {
+            self.refuse_container_outside_shape()?;
         }
         // The elements of an Array or Hash with roles mixed in are its own.
         if binds
