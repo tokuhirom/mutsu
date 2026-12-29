@@ -363,7 +363,12 @@ impl Interpreter {
         {
             return None;
         }
-        let admitted = self.closure_light_admits(
+        if shape.topic_param
+            && !self.topic_value_serves(&cc, shape, &self.stack[start].clone(), sources_any)
+        {
+            return None;
+        }
+        let mut admitted = self.closure_light_admits(
             &data,
             &cc,
             shape,
@@ -374,6 +379,12 @@ impl Interpreter {
             ),
             sources_any,
         )?;
+        if super::vm_closure_topic_twin::callee_may_name_topic(shape) && !admitted.needs_names {
+            if !self.light_params_can_be_named(&data, &cc) {
+                return None;
+            }
+            admitted.needs_names = true;
+        }
         if spread.is_some()
             && let LightBind::Def(params) = admitted.bind
             && params.iter().any(crate::vm::LightDefParam::aliases_arg)
@@ -403,7 +414,14 @@ impl Interpreter {
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
         guard.module.lexical_fatal_mode = data.captured_fatal_mode;
+        // The caller's topic is not where the `$_` this frame names came from
+        // (`call_compiled_closure_with_topic`).
+        let topic_source = (shape.topic_param && admitted.needs_names)
+            .then(|| guard.topic_state.take_topic_source());
         let result = guard.run_closure_light(&data, &cc, shape, &admitted, base, compiled_fns);
+        if let Some(saved) = topic_source {
+            guard.topic_state.restore_topic_source(saved);
+        }
         drop(guard);
         self.current_unit = saved_unit;
         Some(result)
