@@ -206,6 +206,24 @@ impl Interpreter {
             };
             return Ok(super::sequence::ending_sequence_seq(terms, state));
         }
+        self.succ_sequence(seed, end, after_end, exclusive)
+    }
+
+    /// The endless sequence of `first`, `first.succ`, ..., computed on demand.
+    // Cost: O(1); each element is one `.succ`.
+    pub(crate) fn endless_succ_seq(&mut self, first: Value) -> Result<Value, RuntimeError> {
+        self.succ_sequence(&first, None, Vec::new(), false)
+    }
+
+    /// `seed ... end`, stepped by `*.succ`.
+    // Cost: as `eval_sequence`.
+    fn succ_sequence(
+        &mut self,
+        seed: &Value,
+        end: Option<(&Value, bool)>,
+        after_end: Vec<Value>,
+        exclusive: bool,
+    ) -> Result<Value, RuntimeError> {
         // The generator code tests a code object or a regex itself.
         let step = crate::runtime::prelude_source::parse_prelude_source("*.succ")?.0;
         let step = self.eval_block_value(&step)?;
