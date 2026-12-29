@@ -444,7 +444,14 @@ impl Compiler {
                     .filter(|d| !Self::is_bound_without_evaluation(d))
                     .map(|d| {
                         let compile = |body: &[Stmt]| {
-                            self.compile_param_chunk(body, sigilless, package, &own_amps, 1)
+                            self.compile_param_chunk(
+                                body,
+                                sigilless,
+                                package,
+                                &own_amps,
+                                1,
+                                pd.binds_default_container().then_some(&param_defs[..nth]),
+                            )
                         };
                         let chunk = compile(&[Stmt::Expr(d.clone())]);
                         // The name of `:d(:$dir)` is a key, not a variable.
@@ -480,7 +487,7 @@ impl Compiler {
                         let body = inline_where
                             .clone()
                             .unwrap_or_else(|| Self::where_chunk_body(w));
-                        self.compile_param_chunk(&body, sigilless, package, &own_amps, 0)
+                        self.compile_param_chunk(&body, sigilless, package, &own_amps, 0, None)
                     }),
                     default_chunk,
                     default_run,
@@ -497,6 +504,7 @@ impl Compiler {
                                     package,
                                     &own_amps,
                                     0,
+                                    None,
                                 )
                             })
                         })
@@ -616,9 +624,60 @@ impl Compiler {
         }
     }
 
+    /// Make `chunk`, the compiler of the default `body` of a raw parameter,
+    /// give the container the default names, as the last expression of an
+    /// `is raw` routine does (#25411). A read-only parameter, one of `earlier`
+    /// or of a routine around the declaration, gives a read-only one.
+    // Cost: O(p + r), p = parameters of `earlier`, r = the read-only
+    // parameters around the declaration.
+    fn keep_default_container(
+        &self,
+        chunk: &mut Compiler,
+        earlier: &[crate::ast::ParamDef],
+        body: &[Stmt],
+    ) {
+        let is_scalar = |pd: &crate::ast::ParamDef| {
+            !pd.name.is_empty() && !pd.sigilless && !pd.name.starts_with(['@', '%', '&', '!', '.'])
+        };
+        let (readonly, writable): (Vec<_>, Vec<_>) = earlier
+            .iter()
+            .filter(|pd| is_scalar(pd))
+            .partition(|pd| pd.traits.is_empty());
+        // A parameter of a type that holds no list is bound to the value
+        // itself, with no container around it.
+        if let [Stmt::Expr(default)] = body
+            && let Expr::Var(name) = default.peel_parens()
+            && readonly.iter().any(|pd| {
+                &pd.name == name
+                    && !super::readonly_return_params::param_type_itemizes(
+                        pd.type_constraint.as_deref(),
+                    )
+            })
+        {
+            return;
+        }
+        chunk.rw_tail = true;
+        chunk.unit_tail_on_stack = true;
+        chunk.raw_default_tail = true;
+        chunk.readonly_return_params = self
+            .readonly_scalar_params
+            .iter()
+            .chain(&self.enclosing_readonly_scalar_params)
+            .filter(|name| {
+                *name != "_" && !self.local_map.contains_key(name.as_str())
+                    || self.readonly_scalar_params.contains(*name)
+            })
+            .filter(|name| !writable.iter().any(|pd| pd.name == **name))
+            .cloned()
+            .chain(readonly.iter().map(|pd| pd.name.clone()))
+            .collect();
+    }
+
     /// The chunk of the signature expression `body`. `call_frames` counts the
     /// call frames Raku runs it in on top of the routine's: one for a default,
-    /// so that `callframe(1)` there is the routine itself.
+    /// so that `callframe(1)` there is the routine itself. `raw_after` holds
+    /// the parameters before the one whose default `body` is, if that one binds
+    /// the container its default names.
     fn compile_param_chunk(
         &self,
         body: &[Stmt],
@@ -626,8 +685,12 @@ impl Compiler {
         package: &ParamChunkScope,
         own_amps: &[&str],
         call_frames: u32,
+        raw_after: Option<&[crate::ast::ParamDef]>,
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
+        if let Some(earlier) = raw_after {
+            self.keep_default_container(&mut chunk_compiler, earlier, body);
+        }
         chunk_compiler.callframe_block_depth = call_frames;
         chunk_compiler
             .class_body_types
@@ -674,7 +737,18 @@ impl Compiler {
         chunk_compiler
             .routine_scoped_names
             .extend(package.bound.iter().cloned());
+        let hands_out_container = chunk_compiler.raw_default_tail;
         let (mut code, fns) = chunk_compiler.compile(body);
+        // The routine can write to the variable it takes the container of, so
+        // it captures that variable as one it writes.
+        if hands_out_container {
+            for &sym in &code.free_var_syms {
+                // The topic may be the routine's own.
+                if sym != crate::symbol::wk::topic() && !code.free_var_writes.contains(&sym) {
+                    code.free_var_writes.push(sym);
+                }
+            }
+        }
         code.routine_scoped_free = code
             .free_var_syms
             .iter()
@@ -763,6 +837,21 @@ impl Compiler {
             if !skip {
                 sym.with_str(|name| child.note_forced_outer_scalar_capture(name, writes));
             }
+        }
+        // `-> $t is raw = $_ { ... }` writes to the topic around the block; a
+        // routine has its own.
+        let topic = crate::symbol::wk::topic();
+        let hands_out_topic = param_defs.iter().any(|pd| {
+            pd.binds_default_container()
+                && pd.code.chunks().is_some_and(|chunks| {
+                    chunks
+                        .default_chunk
+                        .as_ref()
+                        .is_some_and(|chunk| chunk.code.free_var_syms.contains(&topic))
+                })
+        });
+        if hands_out_topic && !child.is_routine {
+            child.note_forced_outer_scalar_capture("_", true);
         }
     }
 

@@ -13059,6 +13059,10 @@ impl CompiledCode {
                 .ops
                 .iter()
                 .any(|op| matches!(op, OpCode::LoadRegexClosure { topic: Some(_), .. }))
+            // A parameter's default that hands out the topic.
+            || self
+                .forced_free_var_syms
+                .contains(&crate::symbol::wk::topic())
             || self
                 .closure_compiled_codes
                 .iter()

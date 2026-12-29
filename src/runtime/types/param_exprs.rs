@@ -137,6 +137,9 @@ impl Interpreter {
         let topic = crate::symbol::wk::topic();
         let saved = self.env.get_sym(topic).cloned();
         let value = self.eval_precompiled_block_fast(&chunk.code, &chunk.fns);
+        if value.as_ref().is_ok_and(|value| self.topic_is_cell(value)) {
+            return value;
+        }
         match saved {
             Some(saved) => {
                 self.env.insert_sym(topic, saved);
@@ -146,6 +149,17 @@ impl Interpreter {
             }
         }
         value
+    }
+
+    /// Whether `cell`, which a default gave, is the container the topic is now
+    /// held in (`$t is raw = $_`): the topic then stays in it.
+    // Cost: O(1).
+    pub(super) fn topic_is_cell(&self, cell: &Value) -> bool {
+        matches!(
+            (cell.view(), self.env.get_sym(crate::symbol::wk::topic()).map(Value::view)),
+            (ValueView::ContainerRef(cell), Some(ValueView::ContainerRef(topic)))
+                if crate::gc::Gc::ptr_eq(&cell, &topic)
+        )
     }
 
     /// The value of `pd`'s shape dimension `index`, an expression other than
