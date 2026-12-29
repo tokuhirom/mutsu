@@ -1218,6 +1218,25 @@ impl Interpreter {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
             };
+        if bind_mode && !element_share {
+            let slice = idx.is_range()
+                || matches!(
+                    idx.view(),
+                    ValueView::Array(..)
+                        | ValueView::Seq(_)
+                        | ValueView::HyperSeq(_)
+                        | ValueView::RaceSeq(_)
+                        | ValueView::Slip(_)
+                        | ValueView::LazyList(_)
+                        | ValueView::Junction { .. }
+                        | ValueView::Whatever
+                );
+            if !slice && bind_sources.len() > 1 {
+                // `@a[1] := ($v, $w)`: one element takes the whole list, so
+                // no single variable is its source.
+                bind_sources.clear();
+            }
+        }
         if bind_mode
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
@@ -2733,6 +2752,14 @@ impl Interpreter {
                                     self.promote_bind_source_cell(source_name, v),
                                 )),
                             }
+                        } else if i < vals.len() && !matches!(v.view(), ValueView::Proxy { .. }) {
+                            // A bare value: the entry refuses an assignment.
+                            Some((
+                                None,
+                                crate::gc::Gc::new(crate::value::ContainerCell::new_readonly(
+                                    v.into_descalarized(),
+                                )),
+                            ))
                         } else {
                             None
                         };
@@ -4825,11 +4852,11 @@ impl Interpreter {
                 outer_positional,
             )
         {
-            loan_env!(self, assign_proxy_lvalue(proxy, val.clone()))?;
+            loan_env!(self, store_proxy_lvalue(&proxy, val.clone()))?;
             // The STORE may have written a caller lexical by name (the same
             // drain the single-subscript `Proxy`-store site runs).
             self.apply_pending_rw_writeback(code);
-            self.stack.push(val);
+            self.stack.push(Self::stored_proxy_answer(&proxy, val));
             return Ok(());
         }
 
@@ -6624,11 +6651,11 @@ impl Interpreter {
                 positional_flags[depth - 1],
             )
         {
-            loan_env!(self, assign_proxy_lvalue(proxy, val.clone()))?;
+            loan_env!(self, store_proxy_lvalue(&proxy, val.clone()))?;
             // The STORE may have written a caller lexical by name (the same
             // drain the other two store sites run).
             self.apply_pending_rw_writeback(code);
-            self.stack.push(val);
+            self.stack.push(Self::stored_proxy_answer(&proxy, val));
             return Ok(());
         }
 
@@ -7475,7 +7502,11 @@ hash.insert(
 
         let (val, bind_source, was_bind) =
             match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
-                Ok((value, sources)) => (value, sources.into_iter().next().flatten(), true),
+                // More than one name is a list bound to the one element.
+                Ok((value, sources)) => match <[Option<String>; 1]>::try_from(sources) {
+                    Ok([source]) => (value, source, true),
+                    Err(_) => (value, None, true),
+                },
                 Err(raw_val) => (raw_val, None, false),
             };
 
@@ -7525,9 +7556,9 @@ hash.insert(
             && let Some(existing) = Self::existing_element_container(&target, &idx, is_positional)
             && matches!(existing.view(), ValueView::Proxy { storer, .. } if !storer.is_nil())
         {
-            loan_env!(self, assign_proxy_lvalue(existing, val.clone()))?;
+            loan_env!(self, store_proxy_lvalue(&existing, val.clone()))?;
             self.apply_pending_rw_writeback(code);
-            self.stack.push(val);
+            self.stack.push(Self::stored_proxy_answer(&existing, val));
             return Ok(());
         }
 

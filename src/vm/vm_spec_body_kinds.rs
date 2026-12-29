@@ -115,6 +115,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ListPair { .. }
         | SOp::HashDeclList { .. }
         | SOp::IndexArgCode(_)
+        | SOp::CodeArgPlain(_)
         | SOp::HashStore(_)
         | SOp::CArrayNew { .. }
         | SOp::PlainList
@@ -270,6 +271,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ListPair { .. }
             | SOp::HashDeclList { .. }
             | SOp::IndexArgCode(_)
+            | SOp::CodeArgPlain(_)
             | SOp::HashStore(_)
             | SOp::CArrayNew { .. }
             | SOp::CArrayStore(_)

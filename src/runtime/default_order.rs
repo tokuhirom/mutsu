@@ -63,6 +63,11 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> Result<i32, RuntimeError> {
+        // The order of a Junction is a Junction, which is neither of the orders
+        // an extreme is looked for with.
+        if is_junction(left) || is_junction(right) {
+            return Ok(0);
+        }
         if self.needs_dispatched_order(left) || self.needs_dispatched_order(right) {
             return crate::runtime::methods_collection_ops::sort::dispatched_cmp_ordering(
                 self, left, right,
@@ -78,8 +83,42 @@ impl Interpreter {
         &mut self,
         values: impl Iterator<Item = &'a Value>,
     ) -> Result<Value, RuntimeError> {
-        crate::runtime::minmax_bounds::minmax_by(values, &mut |left: &Value, right: &Value| {
-            self.default_order(left, right)
-        })
+        let range =
+            crate::runtime::minmax_bounds::minmax_by(values, &mut |left: &Value, right: &Value| {
+                self.default_order(left, right)
+            })?;
+        self.thread_range_ends(range)
+    }
+
+    /// The Range `minmax` answers; one with a Junction for an end is a Junction
+    /// of Ranges, as `..` makes it.
+    // Cost: O(1), or a Range for each pair of eigenstates.
+    pub(crate) fn thread_range_ends(&mut self, range: Value) -> Result<Value, RuntimeError> {
+        let ends = match range.view() {
+            ValueView::GenericRange {
+                start,
+                end,
+                excl_start: false,
+                excl_end: false,
+            } if is_junction(start) || is_junction(end) => ((**start).clone(), (**end).clone()),
+            _ => return Ok(range),
+        };
+        self.stack.push(ends.0);
+        self.stack.push(ends.1);
+        self.exec_make_range_op()?;
+        Ok(self.stack.pop().unwrap_or(range))
+    }
+}
+
+/// Whether `value` is a Junction, itself or in a container.
+// Cost: O(1).
+pub(crate) fn is_junction(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Junction { .. } => true,
+        ValueView::ContainerRef(..) | ValueView::Scalar(..) => matches!(
+            value.deref_container().descalarize().view(),
+            ValueView::Junction { .. }
+        ),
+        _ => false,
     }
 }

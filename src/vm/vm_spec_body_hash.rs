@@ -270,6 +270,11 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
                 1,
             )
         }
+        OpCode::RwArgCalleeBindsContainer(mark)
+            if matches!(mark.callee, crate::opcode::RwArgCallee::Code) =>
+        {
+            (SOp::CodeArgPlain(u8::try_from(mark.stack_offset).ok()?), 1)
+        }
         OpCode::CallOnValue {
             arity,
             arg_sources_idx: None,

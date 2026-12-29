@@ -132,6 +132,10 @@ impl Interpreter {
                 .and_then(|arg| self.module.decl_arg_constant(arg))
                 .filter(|value| super::literal_needs_no_type_check(*sigil, value, attr_type_constraint.as_deref()));
             match default_literal {
+                // `has $.x is default(Nil)` holds `Nil`.
+                Some(lit_val) if lit_val.is_nil() && attr.default_is_trait => {
+                    attrs.insert(attr_sym, Value::NIL);
+                }
                 // Raku: assigning `Nil` resets a container to its declared
                 // type's default, so `has Str $.n = Nil` holds `Str` — exactly
                 // what the no-initializer form holds — not `Nil`.

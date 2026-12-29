@@ -286,6 +286,20 @@ fn itemize_if_descended(source: &Value, result: Value) -> Value {
 }
 
 impl Interpreter {
+    /// `@a>>++` / `@a>>--` of the element `proxy`: FETCH, step, STORE. Answers
+    /// the old value.
+    // Cost: O(1), plus the FETCH and STORE bodies.
+    fn step_hyper_proxy(&mut self, proxy: &Value, method: &str) -> Result<Value, RuntimeError> {
+        let old = Self::normalize_incdec_source(self.auto_fetch_proxy(proxy)?);
+        let new_val = if method == "postfix:<++>" {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        self.store_proxy_lvalue(proxy, new_val)?;
+        Ok(old)
+    }
+
     /// Write a mutating hyper's result back to its *named* `@`/`%` target
     /// variable precisely. If the variable is bound (holds a shared
     /// `ContainerRef` cell, e.g. `$b := @a`), write through the cell so all
@@ -839,6 +853,11 @@ impl Interpreter {
                     "containerref-postfix",
                 );
                 let inner = cell.load();
+                // `@a[0] := $proxy` shares the cell that holds the Proxy.
+                if inner.is_proxy_value() {
+                    results.push(self.step_hyper_proxy(&inner, &method)?);
+                    continue;
+                }
                 // An element that is a list or a hash is descended into.
                 if steps_in_place(&inner) {
                     let old = self.hyper_step_nested(&inner, &method, method_sym, false)?;
@@ -858,14 +877,7 @@ impl Interpreter {
             }
             // The same for an element of a `Buf`, whose container is a Proxy.
             if steps_container && item.is_proxy_value() {
-                let old = self.auto_fetch_proxy(item)?;
-                let new_val = if method == "postfix:<++>" {
-                    self.increment_value_smart(&old)?
-                } else {
-                    self.decrement_value_smart(&old)?
-                };
-                self.assign_proxy_lvalue(item.clone(), new_val)?;
-                results.push(old);
+                results.push(self.step_hyper_proxy(item, &method)?);
                 continue;
             }
             // A shared `ContainerRef` element (a `.grep` rw alias / `:=`-bound

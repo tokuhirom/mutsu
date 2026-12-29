@@ -163,7 +163,12 @@ impl Interpreter {
         }
         // The missing entry `%h.AT-KEY("a")` answers is created by the store.
         if let ValueView::HashEntryRef { .. } = operand.view() {
-            let current = Self::normalize_incdec_source(operand.hash_entry_read());
+            let held = operand.hash_entry_read();
+            // `%h<a> := $proxy`, then `.value++ for %h`.
+            if held.is_proxy_value() {
+                return self.builtin_incdec_operand(&[Value::str(label), held]);
+            }
+            let current = Self::normalize_incdec_source(held);
             let new = step(self, &current)?;
             if let Some(stored) = self.assign_lvalue_container(operand, new.clone()) {
                 stored?;

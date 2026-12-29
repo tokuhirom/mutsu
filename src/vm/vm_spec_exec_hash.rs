@@ -135,20 +135,29 @@ impl Interpreter {
         })
     }
 
+    /// Whether the code value `callee` binds no positional argument to its
+    /// caller's container, neither by a parameter nor as a bare block's topic.
+    // Cost: O(p), p = the callee's parameters.
+    pub(super) fn spec_takes_plain_args(callee: &Value) -> Option<()> {
+        let ValueView::Sub(sub) = callee.view() else {
+            return None;
+        };
+        let raw = sub.param_defs.iter().any(|pd| {
+            !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        });
+        // (A block that reads `@_` takes values, but only its body tells.)
+        let topic = sub.is_bare_block
+            && sub.param_defs.is_empty()
+            && !sub.params.iter().any(|p| p != "_" && !p.starts_with(':'));
+        (!raw && !topic).then_some(())
+    }
+
     /// `@a[$i]` as argument of the code value `offset` arguments below it:
     /// the element itself, since none of that callee's parameters binds its
     /// caller's container.
     // Cost: O(p), p = the callee's parameters.
     pub(super) fn spec_index_arg_code(&self, stack: &mut SpecStack, offset: u8) -> Option<()> {
-        let callee = stack.peek(usize::from(offset) + 2)?;
-        let ValueView::Sub(sub) = callee.view() else {
-            return None;
-        };
-        if sub.param_defs.iter().any(|pd| {
-            !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
-        }) {
-            return None;
-        }
+        Self::spec_takes_plain_args(stack.peek(usize::from(offset) + 2)?)?;
         let v = self.spec_index(stack.peek(1)?, stack.peek(0)?, true)?;
         stack.pop()?;
         stack.set_top(v)

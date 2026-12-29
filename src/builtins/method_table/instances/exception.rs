@@ -221,24 +221,8 @@ pub(crate) fn formatted(target: &Value) -> Option<String> {
     };
     let class = class_of(target);
     let attrs = attributes.as_map();
-    // A hand-built `X::TypeCheck::Assignment.new(:symbol, :got, :expected)` (Red's
-    // `Red::Model.new` rejects a mistyped column that way) has the text rakudo's
-    // `message` builds; the interpreter-raised ones store theirs in `message`.
-    // It lives here, not in the value-layer table, because naming the value
-    // (`Int (42)`) needs the type-check renderers of the runtime.
-    if class == "X::TypeCheck::Assignment"
-        && let (Some(got), Some(expected)) = (attrs.get("got"), attrs.get("expected"))
-    {
-        // Rakudo's `message` names `$!symbol`; with none it dies (see
-        // [`message`]), so there is no text to build.
-        let symbol = attrs
-            .get("symbol")
-            .filter(|v| !v.is_nil() && !matches!(v.view(), ValueView::Package(_)))?;
-        return Some(crate::runtime::utils::type_check_assignment_error(
-            &symbol.to_string_value(),
-            &crate::runtime::utils::got_type_name(expected),
-            got,
-        ));
+    if class == "X::Method::NotFound" {
+        return Some(crate::runtime::did_you_mean::not_found_text(&attrs));
     }
     crate::value::exception_message::format_exception_message(&class, &attrs)
 }
@@ -326,7 +310,13 @@ fn text(target: &Value, unthrown: &str, unexplained: &str) -> String {
         }
         return unexplained.to_string();
     }
-    formatted(target).unwrap_or_else(|| format!("{class} with no message"))
+    formatted(target).unwrap_or_else(|| {
+        let class = crate::value::user_facing_type_name(&class);
+        match attr(target, "backtrace") {
+            Some(_) => format!("Died with {class}"),
+            None => format!("Unthrown {class} with no message"),
+        }
+    })
 }
 
 /// `Exception.gist`: the message, then the backtrace when there is one.

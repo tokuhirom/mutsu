@@ -510,7 +510,11 @@ impl Interpreter {
     // Cost: O(s), s = number of sources.
     pub(crate) fn unwrap_bind_index_value(val: Value) -> (Value, Option<String>) {
         match split_bind_index_marker(val) {
-            Ok((value, sources)) => (value, sources.into_iter().next().flatten()),
+            // More than one name is a list bound to the one element.
+            Ok((value, sources)) => match <[Option<String>; 1]>::try_from(sources) {
+                Ok([source]) => (value, source),
+                Err(_) => (value, None),
+            },
             Err(val) => (val, None),
         }
     }

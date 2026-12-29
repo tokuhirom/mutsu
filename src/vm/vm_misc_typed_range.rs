@@ -214,7 +214,7 @@ impl Interpreter {
     }
 
     // Cost: that of `range_between`, for each eigenstate of a Junction.
-    pub(super) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
+    pub(crate) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
         if self.thread_infix("infix:<..>", Self::exec_make_range_op)? {
             return Ok(());
         }

@@ -440,6 +440,19 @@ impl Compiler {
         self.enclosing_scopes.len() + local - usize::from(self.runs_in_type_body && local == 0)
     }
 
+    /// The scope of the class or role whose body, and no block or routine in
+    /// it, is compiled here.
+    // Cost: O(1).
+    pub(super) fn type_body_right_here(&self) -> Option<&super::lex_scope::ScopeFrame> {
+        let scope = match self.local_scopes.as_slice() {
+            [] | [_] if self.runs_in_type_body => self.enclosing_scopes.last(),
+            scopes => scopes.last(),
+        };
+        scope
+            .map(std::rc::Rc::as_ref)
+            .filter(|scope| scope.type_body.is_some())
+    }
+
     /// Whether a scope outside the one at index `scope` of the full scope chain
     /// declares `name`.
     // Cost: O(s), s = scopes in the chain.

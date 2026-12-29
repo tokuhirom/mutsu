@@ -1223,6 +1223,26 @@ impl Compiler {
             return;
         }
 
+        // `MY::<$x>` in the body of a type, for a variable of that body: it
+        // lives with the package, not in the pad.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && !is_positional
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && !name.starts_with('&')
+            && self
+                .type_body_right_here()
+                .is_some_and(|scope| scope.contains_key(&name))
+        {
+            self.compile_expr(&match name.split_at_checked(1) {
+                Some(("@", rest)) => Expr::ArrayVar(rest.to_string()),
+                Some(("%", rest)) => Expr::HashVar(rest.to_string()),
+                _ => Expr::Var(name),
+            });
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame
         // declares it, so the read stops building every lexical in scope

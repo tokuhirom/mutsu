@@ -1197,11 +1197,7 @@ fn attribute<'a>(
         );
         attrs.insert(
             "what",
-            crate::ast::compile_error::ErrAttr::str("Attribute".to_string()),
-        );
-        attrs.insert(
-            "maybe",
-            crate::ast::compile_error::ErrAttr::str("marked as required or".to_string()),
+            crate::ast::compile_error::ErrAttr::str("attribute".to_string()),
         );
         attrs.insert("type", crate::ast::compile_error::ErrAttr::str(tc_display));
         attrs.insert(
