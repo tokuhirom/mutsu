@@ -93,7 +93,9 @@ pub(crate) enum LeanShapes {
     SlurpyMethod,
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
-    /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`).
+    /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
+    /// and with a plain `*%h`, whose arguments the plan's replay checked and
+    /// promoted (`vm_method_named_slurpy`, `MethodCallPlan::named_slurpy`).
     DefaultedMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
@@ -183,6 +185,8 @@ pub(crate) fn lean_frame_eligible_with(
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(def, idx, pd))
                 || (named_ok && lean_plain_named_ok(def, idx, pd, deferred))
                 || (named_ok && crate::opcode::FastParamCheck::is_plain_code(pd))
+                || (shapes == LeanShapes::DefaultedMethod
+                    && crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 // A user type the method's own type cache resolves and
@@ -530,7 +534,7 @@ impl Interpreter {
         let mut args = args;
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
-        let mut copied_arrays: Vec<usize> = Vec::new();
+        let mut own_constraint_binds: Vec<usize> = Vec::new();
         // Omitted parameters whose default the prologue runs
         // (`LeanShapes::DefaultedMethod`).
         let mut deferred_defaults: Vec<super::vm_method_default_prologue::DeferredDefault> =
@@ -549,6 +553,14 @@ impl Interpreter {
             // next positional argument; the implicit `*%_` nothing.
             let array_slurpy =
                 pd.is_some_and(crate::vm::vm_method_array_slurpy::method_array_slurpy_light);
+            if let Some(pd) =
+                pd.filter(|pd| crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
+            {
+                own_constraint_binds.push(param_values.len());
+                let value = self.method_named_slurpy_value(method_def, pd, &args);
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], value));
+                continue;
+            }
             if !array_slurpy && pd.is_some_and(|pd| pd.slurpy) {
                 continue;
             }
@@ -606,10 +618,10 @@ impl Interpreter {
                     )
                 } else if array_slurpy {
                     // (Its constraint is registered as a copied array's is.)
-                    copied_arrays.push(param_values.len());
+                    own_constraint_binds.push(param_values.len());
                     val
                 } else if pd.is_some_and(crate::opcode::FastParamCheck::is_copied_array) {
-                    copied_arrays.push(param_values.len());
+                    own_constraint_binds.push(param_values.len());
                     crate::vm::vm_light_aggregate_params::copied_array_value(val)
                 } else {
                     self.itemize_method_param(method_def, idx, val)
@@ -644,7 +656,7 @@ impl Interpreter {
             cc.static_name_lookup || cc.needs_reflective_capture || !deferred_defaults.is_empty(),
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
-        for i in copied_arrays {
+        for i in own_constraint_binds {
             let (name, sym, ref val) = param_values[i];
             let val = val.clone();
             self.bind_light_aggregate_constraint(name, sym, &val);

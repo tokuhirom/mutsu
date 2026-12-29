@@ -867,9 +867,14 @@ impl Interpreter {
         // that is no declaration of `name` but a composition of the role `name`.
         let pun_of_role =
             pkg != name && !self.types.registry().roles.contains_key(pkg) && self.types.registry().roles.contains_key(name);
+        // `MM::A` in a block's `my class A` of `module MM` is the module's own
+        // `class A`, where it has one (#25414).
+        let names_package_type =
+            || pkg != name && crate::qualified::is_qualified_str(name) && self.has_type_direct(name);
         if !pun_of_role
             && self.has_type_direct(pkg)
             && crate::value::user_facing_type_name(pkg).as_ref() == name
+            && !names_package_type()
         {
             return Some(pkg.to_string());
         }

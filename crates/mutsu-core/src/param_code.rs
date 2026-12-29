@@ -32,12 +32,19 @@ pub enum DefaultRun {
     /// By reading the invocant's attribute: the expression is `$!x`
     /// (`CompiledDeclExpr::is_attribute_read`).
     Attribute,
+    /// By reading the attribute that a generated accessor of the invocant
+    /// answers: the expression is `$.x` or `self.x` ([`accessor_call`]).
+    /// Another method of that name leaves it to [`Self::Scoped`].
+    Accessor,
 }
 
 impl DefaultRun {
     /// How `chunk`, the default of `pd`, may run.
     // Cost: O(n + t), n = the chunk's ops and free variables, t = traits.
     pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
+        if accessor_call(&chunk.code).is_some() {
+            return Self::Accessor;
+        }
         // An `is rw` or `is raw` parameter keeps the container a default gives.
         if pd.traits.iter().any(|t| t == "raw" || t == "rw") {
             Self::Scoped
@@ -50,6 +57,50 @@ impl DefaultRun {
         } else {
             Self::Simple
         }
+    }
+}
+
+/// The method that `code` calls when it is one call without arguments on the
+/// invocant (`$.x`, `self.x`), and whether the value is itemized (`$.x`).
+// Cost: O(1).
+pub fn accessor_call(code: &crate::opcode::CompiledCode) -> Option<(crate::symbol::Symbol, bool)> {
+    use crate::opcode::OpCode;
+    let ops = match code.ops.as_slice() {
+        [ops @ .., OpCode::SetTopic] => ops,
+        ops => ops,
+    };
+    let (ops, itemized) = match ops {
+        [ops @ .., OpCode::Itemize] => (ops, true),
+        [ops @ .., OpCode::DerefResult] => (ops, false),
+        ops => (ops, false),
+    };
+    let [receiver, call] = ops else {
+        return None;
+    };
+    match receiver {
+        OpCode::GetSelfOrNoSelf(_) => {}
+        OpCode::GetGlobal(name, _)
+        | OpCode::GetBareWord(name, _)
+        | OpCode::GetBareWordOverScalar(name, _)
+            if code.const_sym(*name).with_str(|name| name == "self") => {}
+        _ => return None,
+    }
+    match call {
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        }
+        | OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        } => Some((code.const_sym(*name_idx), itemized)),
+        _ => None,
     }
 }
 
@@ -185,11 +236,14 @@ pub trait ParamCode {
     fn set_written_type(&self, registered: &str);
 }
 
-/// Whether `registered` is the registered name of a `my` type that no package
-/// holds.
+/// Whether `registered` is the registered name of a `my` type: `C\0<id>`, or
+/// `P::C\0<id>` where a scope of package `P` declares it. `C\0<id>::D` is a
+/// type of the package `C`.
 // Cost: O(n), n = its length.
 pub fn is_lexical_type_key(registered: &str) -> bool {
-    registered.contains('\u{0}') && !registered.contains("::")
+    registered
+        .rsplit_once('\u{0}')
+        .is_some_and(|(_, id)| !id.contains("::"))
 }
 
 impl ParamCode for HostCell {

@@ -110,6 +110,26 @@ impl Interpreter {
         }
     }
 
+    /// The Hash that `pd`, the `*%h` of `method_def`, binds: the leftover
+    /// named arguments, as [`Self::promote_method_named_slurpy_args`] left
+    /// them.
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(super) fn method_named_slurpy_value(
+        &self,
+        method_def: &crate::runtime::MethodDef,
+        pd: &crate::ast::ParamDef,
+        args: &[Value],
+    ) -> Value {
+        let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, args);
+        if pd.elems_exposed {
+            crate::runtime::types::bare_named_entries(
+                &mut entries,
+                self.dispatch.call_site_bare_args.named,
+            );
+        }
+        Value::hash_bare_values(entries)
+    }
+
     /// Whether argument `idx` was read from a variable that holds no container
     /// (the topic of a loop over values, a sigilless term).
     // Cost: O(1).

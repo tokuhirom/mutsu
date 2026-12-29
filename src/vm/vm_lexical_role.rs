@@ -21,7 +21,13 @@ impl Interpreter {
             .to_string();
         let value = Value::package(Symbol::intern(storage));
         self.bind_lexical_type_keys(storage, &[qualified, name, short.as_str()]);
+        // `MM::R` stays the role of `module MM` that a block's `my role R`
+        // hides (#25414).
+        let hides_package_type = qualified != short && self.has_type_direct(qualified);
         for bound in [qualified, name, short.as_str()] {
+            if hides_package_type && bound == qualified {
+                continue;
+            }
             // Hand an enclosing same-named binding back when a branch/loop body
             // that declared this role exits (#10594).
             self.save_lexical_type_binding_for_scope_exit(bound);

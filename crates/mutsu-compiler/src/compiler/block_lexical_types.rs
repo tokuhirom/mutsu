@@ -255,14 +255,10 @@ impl Compiler {
                 Some(spelled.clone())
             }
             Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),
-            // A `my class` of a package or of a routine in it is stored under
+            // A `my class` or `my role` of a package or of a routine in it is stored under
             // the package's name. A type of a role body belongs to a
             // composition, which gives it its name.
-            Some(Some(id))
-                if id != 0
-                    && matches!(stmt, Stmt::ClassDecl { .. } | Stmt::SubsetDecl { .. })
-                    && !self.in_role_body =>
-            {
+            Some(Some(id)) if id != 0 && !self.in_role_body => {
                 // `spelled` is a plain name, in a unit package too.
                 Some(self.declared_class_storage_name(&spelled, false, true, id))
             }
@@ -392,6 +388,21 @@ impl Compiler {
         registered
             .contains('\u{0}')
             .then(|| format!("{registered}{}", smiley.unwrap_or("")))
+    }
+
+    /// Whether the qualified `name` (`P::K`) is a type that a scope around this
+    /// point declares for its package, which a `my class K` of a nearer block
+    /// does not replace (#25414).
+    ///
+    /// Cost: O(s + |name|), s = scope frames.
+    pub(super) fn names_package_type(&self, name: &str) -> bool {
+        let Some((_, member)) = name.rsplit_once("::") else {
+            return false;
+        };
+        self.local_scopes
+            .iter()
+            .chain(&self.enclosing_scopes)
+            .any(|frame| frame.declared_type(member) == Some(name))
     }
 
     /// The type an `OUTER::` lookup of `bare` at `depth` names, when the
