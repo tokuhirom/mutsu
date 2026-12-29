@@ -817,10 +817,12 @@ impl Interpreter {
             None if batched => items.len().div_ceil(arity),
             None => chunked_items.len(),
         };
+        let items_are_bare = spec.source_items_are_bare
+            || self.is_bare_variable_item(code, spec, container_binding.as_deref(), items);
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare
+                && (items_are_bare
                     || source_map_values
                     || outer_topic_readonly
                     // `for $!y` over an attribute that is bound to a value.
@@ -1210,7 +1212,7 @@ impl Interpreter {
                 // binds it and dies later, at the assignment ("Cannot modify an
                 // immutable Int"), not here. An `is raw` one is the same.
                 if spec.do_writeback
-                    && (spec.source_items_are_bare || source_map_values)
+                    && (items_are_bare || source_map_values)
                     && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
@@ -1228,7 +1230,7 @@ impl Interpreter {
                 // above is (an unrouted producer also yields no cell, and raku
                 // aliases through it).
                 if !spec.multi_param_names.is_empty()
-                    && (spec.source_items_are_bare
+                    && (items_are_bare
                         || spec.source_has_bare_items
                         || source_value_buffer
                         || source_immutable_quant
@@ -1499,7 +1501,7 @@ impl Interpreter {
                 // variable.
                 let binds_any = spec.param_sigilless || spec.param_raw;
                 let bare_sigilless_source = binds_any
-                    && ((spec.source_items_are_bare && !is_itemized_aggregate(&item))
+                    && ((items_are_bare && !is_itemized_aggregate(&item))
                         || (spec.do_writeback && bare_item));
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
@@ -1577,7 +1579,7 @@ impl Interpreter {
                     && matches!(item.view(), ValueView::Array(chunk, ..)
                     if !chunk.items().iter().any(binding_carries_element_cell)
                         && (source_value_buffer
-                            || (spec.source_items_are_bare
+                            || (items_are_bare
                                 && chunk.items().iter().all(|v| {
                                     matches!(
                                         v.view(),

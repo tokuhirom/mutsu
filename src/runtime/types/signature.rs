@@ -38,11 +38,7 @@ pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) ->
         ValueView::Hash(..) => Vec::new(),
         // A `Match` destructures through its `.Capture`: the positional
         // captures are its positional part (`-> ($a, $b) {...}($/)`).
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("Match") => match attributes.as_map().get(crate::sym!("list")).map(Value::view) {
+        ValueView::Instance { attributes, .. } if value.is_match_instance() => match attributes.as_map().get(crate::sym!("list")).map(Value::view) {
             Some(ValueView::Array(data, _)) => data.items().to_vec(),
             _ => Vec::new(),
         },
@@ -429,11 +425,7 @@ pub(in crate::runtime) fn named_values_from_unpack_target(value: &Value) -> Valu
         // A `Match`'s named part is its named captures (`-> (:$key) {...}`
         // as an `.subst` replacement, Lumberjack's formatter), not its
         // object attributes.
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("Match") => match attributes.as_map().get(crate::sym!("named")).map(Value::view) {
+        ValueView::Instance { attributes, .. } if value.is_match_instance() => match attributes.as_map().get(crate::sym!("named")).map(Value::view) {
             Some(ValueView::Hash(map)) => map.map.clone(),
             _ => ValueMap::default(),
         },
@@ -462,10 +454,14 @@ pub(in crate::runtime) fn extract_named_from_unpack_target(
     }
     // A Capture or a Hash carries its named entries in its map: a name it does
     // not hold is absent, not a method of the container (`Bool :$cache` must
-    // not read `Capture.cache`).
+    // not read `Capture.cache`). A list has no named part at all.
     if matches!(
         value.view(),
-        ValueView::Capture { .. } | ValueView::Hash(..)
+        ValueView::Capture { .. }
+            | ValueView::Hash(..)
+            | ValueView::Array(..)
+            | ValueView::Seq(..)
+            | ValueView::Slip(..)
     ) {
         return None;
     }
@@ -618,7 +614,7 @@ fn unpack_target_capture(
         .into_descalarized();
     match value.view() {
         ValueView::Capture { .. } | ValueView::Hash(..) => {}
-        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Match") => {}
+        ValueView::Instance { .. } if value.is_match_instance() => {}
         ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
             // ADR-0058: a destructured argument can be a not-yet-run
             // `gather`, `.map` or `.grep` Seq (`fsort([$p?, *@r])` called as
@@ -794,8 +790,7 @@ fn sub_signature_matches_value_unbound(
     }
     // If there are unconsumed positional elements and no slurpy param, the match
     // fails.
-    let has_slurpy = sub_params.iter().any(|p| !p.named && p.slurpy);
-    if !has_slurpy && positional_idx < positional.len() {
+    if !takes_remaining_positionals(sub_params) && positional_idx < positional.len() {
         return Ok(false);
     }
     // Reject unexpected named arguments (for the multi-dispatch case where the
@@ -1544,6 +1539,10 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             bind_sub_signature_from_value(interpreter, outer, &candidate)?;
         }
     }
+    // Unconsumed positional elements need a parameter that takes them.
+    if !takes_remaining_positionals(sub_params) && nested_positional_idx < positional.len() {
+        return Err(sub_signature_arity_error(sub_params, positional.len()));
+    }
     // Reject unexpected named arguments the sub-signature does not name.
     // `sub_signature_matches_value` (above) already applies this rule when a
     // MULTI candidate is being matched; a plain (non-multi) call reaches this
@@ -1606,15 +1605,16 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             }
         }
     }
-    // If there are unconsumed positional elements and no slurpy param, error
-    let has_slurpy = sub_params.iter().any(|p| p.slurpy);
-    // `[]` takes a list of no elements.
-    let has_positional_params =
-        sub_params.is_empty() || sub_params.iter().any(|p| !p.named && !p.slurpy);
-    if has_positional_params && !has_slurpy && nested_positional_idx < positional.len() {
-        return Err(sub_signature_arity_error(sub_params, positional.len()));
-    }
     Ok(())
+}
+
+/// Whether a slurpy of `sub_params` takes the positional elements no other
+/// parameter took; a `*%rest` does not.
+// Cost: O(p), p = the sub-signature's parameters.
+fn takes_remaining_positionals(sub_params: &[ParamDef]) -> bool {
+    sub_params
+        .iter()
+        .any(|p| p.slurpy && !p.named && !p.name.starts_with('%'))
 }
 
 /// How rakudo ends the message of a value a sub-signature cannot take.
