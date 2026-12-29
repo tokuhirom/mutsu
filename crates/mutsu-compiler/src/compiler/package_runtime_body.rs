@@ -50,6 +50,10 @@ impl Compiler {
             PackageRuntimeDecl::Class { decl_id, .. } => Some(Self::type_body_tag(name, decl_id)),
             PackageRuntimeDecl::Package => None,
         };
+        let declared = type_body
+            .as_ref()
+            .and_then(|body| self.declared_body_terms.get(body))
+            .cloned();
         let outer_keys = self.outer_cell_keys_of_next_scope(lexicals, type_body.as_deref());
         bound.extend(outer_keys.iter().map(String::as_str));
         if matches!(decl, PackageRuntimeDecl::Class { .. }) {
@@ -127,6 +131,12 @@ impl Compiler {
             self.push_local_scope();
         }
         if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+            for term in declared.unwrap_or_default() {
+                if let Some(full) = &term.enum_key {
+                    frame.note_enum_key(&term.name, full.clone());
+                }
+                frame.body_terms.push(term);
+            }
             frame.type_body = type_body;
             // Each names the body's variable from here on, and hides the slot
             // an outer one of the name has.
@@ -160,13 +170,13 @@ impl Compiler {
             self.constant_vars_in_scope.extend(constant);
             self.enclosing_term_constants.extend(enclosing);
         }
-        let declared: Vec<&str> = crate::ast::scope_members(body)
+        let own_names: Vec<&str> = crate::ast::scope_members(body)
             .filter_map(|stmt| match stmt {
                 Stmt::VarDecl { name, .. } => Some(name.as_str()),
                 _ => None,
             })
             .collect();
-        self.set_package_scope_own_slots(pkg_idx, locals_from, declared);
+        self.set_package_scope_own_slots(pkg_idx, locals_from, own_names);
         self.package_body_lexicals = saved_lexicals;
         self.package_runtime_our_names = saved_our_names;
         self.current_package = saved_package;

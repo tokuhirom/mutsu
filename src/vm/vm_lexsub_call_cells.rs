@@ -33,6 +33,11 @@ pub(crate) struct LexSubCallCells {
     /// selection came from anywhere else (a code value's captured env, the
     /// latest-activation table, a by-name alias of another activation).
     pub(crate) outer: Option<u64>,
+    /// The hidden aliases of the running body's own declaration, as (free
+    /// variable, alias), when another live same-named sub has an alias for
+    /// one of the variables too: a by-name access must take these. Empty
+    /// otherwise.
+    pub(crate) own: Vec<(Symbol, Symbol)>,
 }
 
 impl Interpreter {
@@ -218,6 +223,7 @@ impl Interpreter {
         Some(LexSubCallCells {
             cells: entry.cells.clone(),
             outer: Some(entry.declaring_id),
+            own: Vec::new(),
         })
     }
 
@@ -342,6 +348,8 @@ impl Interpreter {
                 })
                 .collect()
         };
+        let covered: Vec<Symbol> = captured.iter().map(|(var, _)| *var).collect();
+        let mut own = Vec::new();
         for (var, cell) in captured {
             if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
                 *bound = cell;
@@ -349,7 +357,15 @@ impl Interpreter {
                 cells.push((var, cell));
             }
         }
-        for (var, _, cell) in alias_cells {
+        for (var, alias, cell) in alias_cells {
+            // The body's own declaration is live: an alias of another
+            // same-named sub (each branch of an `if` in a loop declares its
+            // own `k`, and an earlier pass left the other branch's alias
+            // bound) does not answer for a variable it covers.
+            if covered.contains(&var) && !decl.aliases.contains(&(var, alias)) {
+                own.extend(decl.aliases.iter().filter(|(v, _)| *v == var));
+                continue;
+            }
             if let Some((_, bound)) = cells.iter_mut().find(|(name, _)| *name == var) {
                 *bound = cell;
             } else {
@@ -367,7 +383,24 @@ impl Interpreter {
                     })
             })
             .map(|entry| entry.declaring_id);
-        Some(LexSubCallCells { cells, outer })
+        Some(LexSubCallCells { cells, outer, own })
+    }
+
+    /// The alias of the running sub's own declaration for its free variable
+    /// `name`, when a same-named sub's alias competes with it.
+    // Cost: O(1) expected, plus O(v) for such a sub (v = its variables).
+    pub(super) fn lexsub_own_alias(&self, name: &str) -> Option<Symbol> {
+        if self.lexicals.lexsub_call_cells.is_empty() {
+            return None;
+        }
+        let id = self.routine_stack().last()?.invocation_id;
+        self.lexicals
+            .lexsub_call_cells
+            .get(&id)?
+            .own
+            .iter()
+            .find(|(var, _)| var.as_str() == name)
+            .map(|(_, alias)| *alias)
     }
 
     /// The binding selected at call entry for a compiled free-variable read.
@@ -394,5 +427,6 @@ fn unlinked_alias_cells(alias_cells: Vec<(Symbol, Symbol, Value)>) -> Option<Lex
             .map(|(var, _, cell)| (var, cell))
             .collect(),
         outer: None,
+        own: Vec::new(),
     })
 }

@@ -18,11 +18,25 @@
 //!   such lists, and every target is a plain predeclared scalar,
 //!   [`Compiler::direct_destructure`] assigns the items straight into the
 //!   targets: no helper, no staging array, no `Index` per target (#22591).
+//!   A target that then holds a `Slip` has the list assigned after all.
 
 use super::Compiler;
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::opcode::OpCode;
 use crate::symbol::Symbol;
+
+/// What [`Compiler::direct_destructure`] makes of a destructuring declaration.
+pub(super) struct DirectDestructure {
+    /// The declarations of the targets and the assignments of the items.
+    pub(super) assigned: Vec<Stmt>,
+    /// The targets (bare names) that hold a `Slip` when their item was one.
+    pub(super) may_hold_slip: Vec<String>,
+    /// The list assignment of the targets' values to the targets, for when one
+    /// of them does hold a `Slip`.
+    pub(super) spread: Vec<Stmt>,
+    /// The statements after the assignment.
+    pub(super) rest: Vec<Stmt>,
+}
 
 impl Compiler {
     /// Compile `__mutsu_list_assign_rhs(arg)` as `arg` followed by
@@ -95,10 +109,12 @@ impl Compiler {
     /// the condition once). `None` for every other shape.
     ///
     /// Assigning item by item instead of evaluating the whole list first is
-    /// the same: a plain item cannot mention a target (that is checked), and
-    /// cannot be a `Slip` that would shift the later items.
+    /// the same, as a plain item cannot mention a target (that is checked),
+    /// unless a variable or an element holds a `Slip`, which shifts the later
+    /// items (`my ($x, $y) = $slip, 3`, #25484). The targets that may have got
+    /// one are in [`DirectDestructure::may_hold_slip`].
     // Cost: O(n), n = statements plus the RHS's items.
-    pub(super) fn direct_destructure(stmts: &[Stmt]) -> Option<Vec<Stmt>> {
+    pub(super) fn direct_destructure(&self, stmts: &[Stmt]) -> Option<DirectDestructure> {
         let tmp_at = stmts.iter().position(
             |s| matches!(s, Stmt::VarDecl { name, .. } if name == "@__destructure_tmp__"),
         )?;
@@ -182,7 +198,11 @@ impl Compiler {
                     .all(|i| Self::is_direct_destructure_item(i, &target_names)))
             .then(|| items.clone())
         };
-        let assigns = |items: Vec<Expr>| -> Vec<Stmt> {
+        let mut may_hold_slip = vec![false; targets.len()];
+        let mut assigns = |items: Vec<Expr>| -> Vec<Stmt> {
+            for (at, item) in items.iter().enumerate() {
+                may_hold_slip[at] |= self.item_may_be_slip(item);
+            }
             targets
                 .iter()
                 .zip(items)
@@ -211,17 +231,49 @@ impl Compiler {
             }],
             _ => return None,
         };
-        let mut out = stmts[..tmp_at].to_vec();
-        out.extend(direct);
-        out.extend_from_slice(&stmts[end..]);
-        Some(out)
+        let mut assigned = stmts[..tmp_at].to_vec();
+        assigned.extend(direct);
+        // The targets hold the items now, so the list is made of them.
+        let mut spread = stmts[tmp_at..end].to_vec();
+        if let Stmt::VarDecl {
+            expr: Expr::Call { args, .. },
+            ..
+        } = &mut spread[0]
+        {
+            args[0] = Expr::ArrayLiteral(target_names.iter().cloned().map(Expr::Var).collect());
+        }
+        Some(DirectDestructure {
+            assigned,
+            may_hold_slip: target_names
+                .into_iter()
+                .zip(may_hold_slip)
+                .filter_map(|(name, may)| may.then_some(name))
+                .collect(),
+            spread,
+            rest: stmts[end..].to_vec(),
+        })
+    }
+
+    /// Whether the plain destructuring item `item` may answer a `Slip`: a
+    /// variable that is not declared with a type no Slip has, or an element.
+    // Cost: O(1) expected.
+    fn item_may_be_slip(&self, item: &Expr) -> bool {
+        match item {
+            Expr::Var(name) => self.local_types.get(name).is_none_or(|constraint| {
+                matches!(
+                    crate::type_smiley::strip_type_smiley(constraint),
+                    "Any" | "Mu" | "Cool" | "List" | "Slip" | "Iterable" | "Positional"
+                )
+            }),
+            Expr::Index { .. } => true,
+            _ => false,
+        }
     }
 
     /// Whether `item`, one element of a destructuring RHS list, is plain
     /// enough to assign straight into its target: a plain operand
     /// ([`Compiler::is_direct_destructure_operand`]) or an infix of two.
-    /// Such an item yields one value (never a `Slip`, which a call could
-    /// return and the list would flatten) and cannot observe the targets.
+    /// Such an item yields one value and cannot observe the targets.
     // Cost: O(1) (the bare `targets` are few).
     fn is_direct_destructure_item(item: &Expr, targets: &[String]) -> bool {
         if let Expr::Binary { left, right, .. } = item {
