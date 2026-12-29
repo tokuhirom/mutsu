@@ -3,7 +3,50 @@
 //! define them: structural equivalence, which ignores a positional
 //! parameter's name (`:(Int $x) eqv :(Int $y)`) but not a named one's.
 
-use super::signature::{SigInfo, SigParam};
+use super::signature::{SigHome, SigInfo, SigParam, param_def_to_sig_param};
+use crate::ast::ParamDef;
+
+/// Whether two multi candidates impose the same sub-signatures on their
+/// arguments. The caller already compares the outer parameter types and names.
+// Cost: O(p + n*p + s^2), p = outer parameters, n = destructured named
+// parameters, s = parameters in sub-signatures.
+pub fn same_destructuring(a: &[ParamDef], b: &[ParamDef]) -> bool {
+    fn parts(p: &ParamDef) -> Option<&[ParamDef]> {
+        // In :key($alias) the inner name binds the entire argument.
+        if p.named_alias {
+            p.outer_sub_signature.as_deref()
+        } else {
+            p.sub_signature.as_deref()
+        }
+    }
+    fn same_parts(a: &ParamDef, b: &ParamDef) -> bool {
+        match (parts(a), parts(b)) {
+            (None, None) => true,
+            (Some(left), Some(right)) => {
+                let params = |defs: &[ParamDef]| -> Vec<_> {
+                    defs.iter()
+                        .map(|p| param_def_to_sig_param(p, SigHome::Routine))
+                        .collect()
+                };
+                params_eqv(&params(left), &params(right))
+            }
+            _ => false,
+        }
+    }
+    let positional =
+        |p: &&ParamDef| !p.is_invocant && !p.named && !(p.slurpy && p.name.starts_with('%'));
+    let named = |p: &&ParamDef| p.named && parts(p).is_some();
+    a.iter()
+        .filter(positional)
+        .zip(b.iter().filter(positional))
+        .all(|(left, right)| same_parts(left, right))
+        && a.iter().filter(named).count() == b.iter().filter(named).count()
+        && a.iter().filter(named).all(|left| {
+            b.iter()
+                .find(|p| p.named && p.name == left.name)
+                .is_some_and(|right| same_parts(left, right))
+        })
+}
 
 /// Whether two signatures are equivalent: the same return type, the same
 /// number of parameters, the positionals pairwise equivalent and the nameds
