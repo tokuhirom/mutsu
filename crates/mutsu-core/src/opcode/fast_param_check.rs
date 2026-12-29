@@ -169,6 +169,22 @@ pub fn numeric_inline_answer(val: &Value, real: bool) -> Option<bool> {
     }
 }
 
+/// Whether `val` is a built-in object that is plainly both an `Any` and
+/// defined.
+// Cost: O(1).
+#[inline]
+fn plain_object(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+    )
+}
+
 /// The inline answer of an interpreter-assisted kind
 /// ([`crate::opcode::FastParamType::interp_assisted`]), or `None` when
 /// only the type matcher can decide `val`.
@@ -180,19 +196,24 @@ pub fn assisted_inline_answer(val: &Value, kind: crate::opcode::FastParamType) -
         T::UInt => uint_inline_answer(val),
         T::Numeric => numeric_inline_answer(val, false),
         T::Real => numeric_inline_answer(val, true),
+        T::AnyDefinite => plain_object(val).then_some(true),
+        T::AnyUndefined => plain_object(val).then_some(false),
         _ => None,
     }
 }
 
 /// Whether a type name is one of the basic types that the fast type check
-/// handles: a light-checkable name, or a boxed concrete one with a `:D`/`:U`
-/// smiley (see [`crate::opcode::FastParamCheck::of_param`]).
+/// handles: a light-checkable name, or a boxed concrete one, `Any` or `Mu`
+/// with a `:D`/`:U` smiley (see [`crate::opcode::FastParamCheck::of_param`]).
 // Cost: O(1).
 pub fn is_fast_type_name(name: &str) -> bool {
     match crate::opcode::TypeSmiley::split(name) {
         (base, None) => crate::opcode::FastParamType::of(base).is_some(),
-        (base, Some(_)) => crate::opcode::FastParamType::of(base)
-            .is_some_and(crate::opcode::TypeSmiley::param_kind_admits),
+        (base, Some(smiley)) => {
+            crate::opcode::FastParamType::of(base)
+                .is_some_and(crate::opcode::TypeSmiley::param_kind_admits)
+                || crate::opcode::FastParamType::of_top_type(base, smiley).is_some()
+        }
     }
 }
 
