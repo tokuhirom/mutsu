@@ -723,11 +723,8 @@ impl Interpreter {
         let saved_file = self.enter_source_file(role.decl_file.as_deref());
         // The body's lexical effects are kept on purpose (a composed
         // method may close over `my $sol = nativesizeof(T)`), but the
-        // *topic* is not one of them: each statement publishes its
-        // value through `$_`, and composition happens wherever the
-        // role was first parameterised — inside a `with`/`given`
-        // block, that would retopicalize the caller.
-        let saved_topic = self.env.get("_").cloned();
+        // *topic* is not one of them: the body has its own (#25252).
+        let body_topic = self.begin_role_body_topic();
         // `$?CLASS` in a role body is the class being composed: Rakudo runs
         // the body once per consuming class, so `my @attrs =
         // $?CLASS.^attributes` computes each class's own list (SBOM). The
@@ -921,6 +918,7 @@ impl Interpreter {
                 // The body's `:=` sources are the declaration site's
                 // variables, not the composer's (#11087).
                 let bind_cells = this.enter_role_body_bind_cells(base_role_name);
+                this.show_role_body_topic(&body_topic);
                 let result = match &op.chunk {
                     Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
                     // `TokenRule`: register directly from the raw statement plus
@@ -1007,15 +1005,8 @@ impl Interpreter {
                 self.types.pop_enum_scope();
                 self.end_scoped_fixtures(fixtures_mark);
                 self.restore_role_body_statics(base_role_name, &role.deferred_body);
+                self.end_role_body_topic(body_topic);
                 if err.control.is_none() {
-                    match saved_topic.clone() {
-                        Some(topic) => {
-                            self.env.insert("_".to_string(), topic);
-                        }
-                        None => {
-                            self.env.remove("_");
-                        }
-                    }
                     self.set_current_package(saved_body_pkg.clone());
                     self.leave_source_file(saved_file);
                     return Err(RuntimeError::role_instantiation(base_role_name, err));
@@ -1025,14 +1016,7 @@ impl Interpreter {
             }
         }
         self.types.pop_enum_scope();
-        match saved_topic {
-            Some(topic) => {
-                self.env.insert("_".to_string(), topic);
-            }
-            None => {
-                self.env.remove("_");
-            }
-        }
+        self.end_role_body_topic(body_topic);
         self.end_scoped_fixtures(fixtures_mark);
         self.leave_source_file(saved_file);
         self.restore_role_body_statics(base_role_name, &role.deferred_body);
