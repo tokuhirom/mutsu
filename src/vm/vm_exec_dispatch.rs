@@ -553,6 +553,14 @@ impl Interpreter {
                 self.stack.push(Value::truth(has_container));
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::IsSlip => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let is_slip = value
+                    .with_deref(|held| matches!(held.descalarize().view(), ValueView::Slip(_)));
+                self.stack.push(Value::truth(is_slip));
+                *ip += 1;
+            }
             // Cost: O(d) on a live capture, d = env tiers walked (two probes);
             // otherwise the `GetBareWord` resolution.
             OpCode::GetTypeCapture(name_idx) => {
