@@ -45,7 +45,7 @@ impl Interpreter {
 
     /// The truth of `v` for a branch: a kernel value's, or a `Match`'s whose
     /// class declares no `Bool` (it matched unless it is a failed
-    /// `.subparse`). `None` for anything else.
+    /// `.subparse`), or a plain Array's or Hash's. `None` for anything else.
     // Cost: O(1) amortized.
     pub(super) fn spec_truthy(&mut self, v: &Value) -> Option<bool> {
         // A Match first: `KV::of` views the value, which materializes a lazy
@@ -57,7 +57,20 @@ impl Interpreter {
             )
             .then(|| !v.match_is_failed());
         }
-        KV::of(v).and_then(|kv| self.kernel_truthy(&kv))
+        if let Some(kv) = KV::of(v) {
+            return self.kernel_truthy(&kv);
+        }
+        // An Array, List or Hash is true when it has elements.
+        let plain = match v.view() {
+            ValueView::Array(items, _) => !items.composition.is_composed(),
+            ValueView::Hash(items) => !items.composition.is_composed(),
+            _ => false,
+        };
+        if !plain || self.native_lever_a_user_override_sym(v, crate::sym!("Bool")) {
+            return None;
+        }
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, v);
+        Some(v.truthy())
     }
 
     /// `make` of the top value at body op `at`: the built-in's effects on

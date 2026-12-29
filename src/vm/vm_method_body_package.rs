@@ -1,7 +1,9 @@
 //! The package a method body runs in.
 
+use crate::meta_ns::MetaNs;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::{Value, ValueView};
 
 impl Interpreter {
     /// The package to make current while the body of `method_def`, declared
@@ -81,6 +83,30 @@ impl Interpreter {
             .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
             .map(Symbol::intern)
     }
+}
+
+/// The type whose attributes the body of `method_def` works on, and whether it
+/// is a role. It is the owner, except for a role mixed into the value `base`
+/// whose body has a scope of its own there: the owner is then that scope's
+/// home, the mixin type, and the attributes are the role's all the same.
+// Cost: O(1) for a method that comes from no role or a `base` that is no
+// mixin; else O(n), n = length of the role's name.
+pub(crate) fn attribute_owner(
+    base: &Value,
+    owner: Symbol,
+    owner_is_role: bool,
+    method_def: &crate::runtime::MethodDef,
+) -> (Symbol, bool) {
+    if !owner_is_role
+        && let Some(role) = method_def.role_origin.as_deref()
+        && let ValueView::Mixin(_, mixins) = base.view()
+        && mixins
+            .get(MetaNs::RoleBodyHome.str_key_for_str(role))
+            .is_some_and(|home| matches!(home.view(), ValueView::Package(home) if home == owner))
+    {
+        return (Symbol::intern(role), true);
+    }
+    (owner, owner_is_role)
 }
 
 impl Interpreter {

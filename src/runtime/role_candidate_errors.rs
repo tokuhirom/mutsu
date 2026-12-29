@@ -76,7 +76,7 @@ impl Interpreter {
         let shown = if args.is_empty() {
             crate::value::user_facing_type_name(base).into_owned()
         } else {
-            format!("{}:U", crate::value::parametric_role_display_name(base, args))
+            crate::value::parametric_role_display_name(base, args)
         };
         let types = if super::call_value_profile::signatures_have_where(&signatures) {
             self.call_values_profile(args)

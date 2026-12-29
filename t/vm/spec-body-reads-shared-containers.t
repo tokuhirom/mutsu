@@ -6,7 +6,7 @@ use Test;
 # in Raku, so this pins mutsu's guarantee, not a Raku one: every round
 # finishes, with no panic and no corrupted heap.
 
-plan 13;
+plan 15;
 
 sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
 sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
@@ -19,6 +19,9 @@ sub refilled(@a)     { my @b = 1; @b = @a; my $c = $[ @a ]; @b.elems }
 sub mapped(@a)       { my @b = @a.map({ $_ + 1 }); @b.elems }
 my &taken = -> $a    { my $n = (* + *)(|$a[0..1]); $a[1], $n };
 
+sub picked(@a, %h)   { my $n = @a ?? 1 !! 2; %h ?? $n !! 3 }
+sub cut(@a)          { my $n = 'a1b'.split(@a, :skip-empty).elems; $n + 0 }
+
 my %warm = a => 1;
 my @warm = 1, 2, 3;
 sub two-first(@a)    { my ($x, $y) = @a; $y }
@@ -28,7 +31,8 @@ for ^400 {
     @seen = has-key(%warm, 'a'), count-keys(%warm), hash-elems(%warm),
         array-elems(@warm), array-true(@warm), mapped(@warm),
         list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4)),
-        two-first(@warm), sliced(@warm);
+        two-first(@warm), sliced(@warm), picked(@warm, %warm),
+        cut(<1 2>);
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -42,6 +46,8 @@ is @seen[8], 3, 'an array refilled from it';
 is @seen[9], (4, 7), 'elements handed on, and slipped into a call';
 is @seen[10], 2, 'an array into two variables';
 is @seen[11], 2, 'a slice of an array';
+is @seen[12], 1, 'an array and a hash as conditions of ?? !!';
+is @seen[13], 2, 'an array of separators';
 
 for ^20 {
     my %h = (^40).map({ "k$_" => 1 });
@@ -57,7 +63,7 @@ for ^20 {
                     has-key(%h, "n$k"); count-keys(%h); hash-elems(%h);
                     array-elems(@a); array-true(@a); mapped(@a);
                     list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
-                    two-first(@a); sliced(@a);
+                    two-first(@a); sliced(@a); picked(@a, %h); cut(@a);
                 }
             }
         }

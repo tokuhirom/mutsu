@@ -362,6 +362,27 @@ impl Interpreter {
             .is_none_or(|made_for| !foreign_owner(*made_for, owner))
     }
 
+    /// The one of `aliases` (hidden aliases of one variable of a sub's name)
+    /// that `env` has, with its cell. Two routines that both declare a
+    /// `sub f { $k }` and call each other are both on the chain: the innermost
+    /// declaration is the `f` the running code can name.
+    // Cost: O(a * d), a = the aliases, d = env chain depth.
+    pub(super) fn innermost_lexsub_alias(
+        env: &crate::env::Env,
+        mut aliases: impl Iterator<Item = Symbol>,
+    ) -> Option<(Symbol, &Value)> {
+        let (first, cell) = aliases
+            .by_ref()
+            .find_map(|alias| Some((alias, env.get_sym(alias)?)))?;
+        let Some(second) = aliases.by_ref().find(|alias| env.get_sym(*alias).is_some()) else {
+            return Some((first, cell));
+        };
+        let mut bound = vec![first, second];
+        bound.extend(aliases);
+        let chosen = env.innermost_bound_of(&bound).unwrap_or(first);
+        Some((chosen, env.get_sym(chosen)?))
+    }
+
     /// The env binding of the running routine-nested sub's alias for its free
     /// variable `name`: what [`Self::lexsub_alias_sym`] finds, read in the
     /// same env walk that found it rather than walked a second time. `name_sym`
@@ -388,14 +409,16 @@ impl Interpreter {
         if let Some(cell) = self.lexsub_own_alias(name).and_then(|a| env.get_sym(a)) {
             return Some(cell);
         }
-        list.iter()
+        let owner = (frame.package, frame.def_file);
+        let aliases = list
+            .iter()
             .filter(|(var, _)| match name_sym {
                 Some(sym) => *var == sym,
                 None => var.as_str() == name,
             })
-            .filter_map(|(_, alias)| Some((alias, env.get_sym(*alias)?)))
-            .find(|(alias, _)| self.lexsub_alias_is_of(**alias, (frame.package, frame.def_file)))
-            .map(|(_, cell)| cell)
+            .map(|(_, alias)| *alias)
+            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        Self::innermost_lexsub_alias(env, aliases).map(|(_, cell)| cell)
     }
 
     #[inline]
@@ -420,13 +443,13 @@ impl Interpreter {
         {
             return Some(alias);
         }
-        list.iter()
+        let owner = (frame.package, frame.def_file);
+        let aliases = list
+            .iter()
             .filter(|(var, _)| var.as_str() == name)
             .map(|(_, alias)| *alias)
-            .find(|alias| {
-                self.env().get_sym(*alias).is_some()
-                    && self.lexsub_alias_is_of(*alias, (frame.package, frame.def_file))
-            })
+            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        Self::innermost_lexsub_alias(self.env(), aliases).map(|(alias, _)| alias)
     }
 
     /// True while the running routine is a routine-nested sub with bound
@@ -561,10 +584,13 @@ impl Interpreter {
             return None;
         }
         let list = self.lexicals.lexsub_free_aliases.get(&callee)?;
-        list.iter()
+        let aliases = list
+            .iter()
             .filter(|(var, _)| var.as_str() == name)
-            .filter(|(_, alias)| self.lexsub_alias_is_of(*alias, owner))
-            .find_map(|(_, alias)| self.env().get_sym(*alias).cloned())
+            .map(|(_, alias)| *alias)
+            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        Self::innermost_lexsub_alias(self.env(), aliases)
+            .map(|(_, cell)| cell.clone())
             .or_else(|| {
                 let entry = self
                     .lexicals

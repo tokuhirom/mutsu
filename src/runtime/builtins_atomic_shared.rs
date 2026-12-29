@@ -739,8 +739,15 @@ impl Interpreter {
             return None;
         }
         // An instance's cell, or a `Proxy` subclass instance's (#14259).
-        let attrs = Self::self_instance_attrs(&self.frame_invocant()?)?;
+        // A role's method on a value that is no object (`5 but R`) works on the
+        // attributes the role brought.
+        let invocant = self.frame_invocant()?;
         let bare = Symbol::intern(bare);
+        let Some(attrs) = Self::self_instance_attrs(&invocant) else {
+            let owner = self.types.method_class_stack.last()?.name.as_str();
+            let key = Self::role_attr_key(&invocant, owner, bare)?;
+            return Some((self.method_attr_cell(&invocant, owner)?, key));
+        };
         let key = match self.types.method_class_stack.last() {
             Some(owner) => {
                 let qualified = crate::qualified::qualified_attr_key(owner.name, bare);
