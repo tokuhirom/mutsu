@@ -6783,6 +6783,28 @@ impl CompiledDeclExpr {
             && self.fns.is_empty()
     }
 
+    /// Whether the chunk only makes a closure (`:&by = { $_ }`): like
+    /// [`Self::opens_no_scope`], the scope around it has nothing to undo.
+    // Cost: O(1).
+    pub fn only_makes_closure(&self) -> bool {
+        let code = &*self.code;
+        let ops = match code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        matches!(
+            ops,
+            [OpCode::MakeBlockClosure(..)
+                | OpCode::MakeAnonSub(..)
+                | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeLambda(..)]
+        ) && code.locals.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.my_declared_sym.is_empty()
+            && code.state_locals.is_empty()
+            && !code.needs_reflective_capture
+    }
+
     /// Whether the chunk is the read of one scalar attribute (`$!x`).
     // Cost: O(1) after the first call per chunk.
     pub fn is_attribute_read(&self) -> bool {
