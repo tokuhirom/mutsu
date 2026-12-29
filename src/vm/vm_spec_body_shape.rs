@@ -79,6 +79,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Accessor(..)
         | SOp::IndexUpvalue { .. }
         | SOp::AttrPushValue(_)
+        | SOp::AttrTake(..)
         | SOp::MatchValue(_)
         | SOp::NoArrayShare
         | SOp::Decont

@@ -475,6 +475,8 @@ pub(super) enum SOp {
     /// `@!a.push(v)` whose value is used (a method's last statement): the
     /// push, leaving the Array on the stack (an effect).
     AttrPushValue(u32),
+    /// `@!a.pop`, or `@!a.shift` (`true`), of the Array on top (an effect).
+    AttrTake(u32, bool),
     /// `@!a = []` (an effect).
     AttrClear(u32),
     /// `%!h = %p` of the top value into the receiver's `%` attribute that
