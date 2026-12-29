@@ -67,6 +67,14 @@ const READ_ONLY_METAMETHODS: &[&str] = &[
     "enum_value_list",
 ];
 
+impl Mentions {
+    /// Whether the code reads a bare word.
+    // Cost: O(n), n = the names.
+    pub(super) fn has_terms(&self) -> bool {
+        self.names.iter().any(|(_, kind)| matches!(kind, NameKind::Term))
+    }
+}
+
 impl<'ast> Visit<'ast> for Mentions {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         self.has_begin |= matches!(

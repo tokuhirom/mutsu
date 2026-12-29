@@ -1900,11 +1900,7 @@ impl Interpreter {
                                 lazy_value.clone(),
                             );
                         } else {
-                            let key = if pd.name.starts_with('@') {
-                                pd.name.clone()
-                            } else {
-                                format!("@{}", pd.name)
-                            };
+                            let key = array_key(&pd.name);
                             self.bind_param_value(&key, lazy_value.clone());
                             self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
                         }
@@ -1920,11 +1916,11 @@ impl Interpreter {
                 // variable (or already is a cell, `$ = 1`) binds as that
                 // variable's shared cell, written back at return.
                 let raw_alias = !pd.name.is_empty() && pd.collects_containers();
-                let raw_alias_key = if pd.sigilless || pd.name.starts_with('@') {
-                    pd.name.clone()
+                let raw_alias_key = if pd.sigilless {
+                    binding_name.to_string()
                 } else {
-                    format!("@{}", pd.name)
-                };
+ array_key(&pd.name)
+ };
                 let remaining_idx: Vec<usize> = (positional_idx..args.len())
                     .filter(|i| {
                         !matches!(
@@ -2137,11 +2133,7 @@ impl Interpreter {
                         );
                     }
                 } else if !pd.name.is_empty() {
-                    let key = if pd.name.starts_with('@') {
-                        pd.name.clone()
-                    } else {
-                        format!("@{}", pd.name)
-                    };
+                    let key = array_key(&pd.name);
                     let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                     self.bind_param_value(&key, assigned);
                     self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
@@ -2389,8 +2381,11 @@ impl Interpreter {
                 } else if pd.double_slurpy {
                     // **@ (non-flattening slurpy): keep each argument as-is, skip Pairs
                     let mut items = Vec::new();
+                    let raw_key = (!pd.name.is_empty() && pd.collects_containers())
+                        .then(|| array_key(&pd.name));
                     while positional_idx < args.len() {
-                        let val = unwrap_varref_value(args[positional_idx].clone());
+                        let raw_arg = &args[positional_idx];
+                        let val = unwrap_varref_value(raw_arg.clone());
                         if let ValueView::Slip(slipped) = val.view() {
                             // A Slip slips into the list even here: `**@`
                             // keeps each other argument whole, but a Slip is
@@ -2398,17 +2393,36 @@ impl Interpreter {
                             // its surroundings (`f((1, 2).Slip, 3)` binds
                             // `[1, 2, 3]`).
                             items.extend(slipped.iter().cloned());
+                        } else if let Some(key) = &raw_key
+                            && !val.is_string_pair_value()
+                        {
+                            // `**@a is raw` aliases a caller's scalar, as
+                            // `+@a is raw` does.
+                            let source = arg_sources
+                                .as_ref()
+                                .and_then(|names| names.get(positional_idx))
+                                .and_then(|name| name.as_ref());
+                            let slot = Self::arg_source_slot(
+                                raw_arg,
+                                source.map(String::as_str),
+                                &arg_source_slots,
+                            );
+                            let at = items.len();
+                            items.push(self.capture_positional_container(
+                                raw_arg,
+                                crate::runtime::types::CaptureSource { name: source, slot },
+                                Some(key),
+                                at,
+                                &mut rw_bindings,
+                                param_defs,
+                            ));
                         } else if !val.is_string_pair_value() {
                             items.push(val);
                         }
                         positional_idx += 1;
                     }
                     if !pd.name.is_empty() {
-                        let key = if pd.name.starts_with('@') {
-                            pd.name.clone()
-                        } else {
-                            format!("@{}", pd.name)
-                        };
+                        let key = array_key(&pd.name);
                         // A sigiled `**@` slurpy is an Array in Raku. Keep the
                         // real Array kind here, while preserving the raw
                         // binding through the common parameter bookkeeping.
@@ -2484,11 +2498,7 @@ impl Interpreter {
                     // distributes back to each source at return.
                     let is_alias_slurpy =
                         pd.traits.iter().any(|t| t == "raw" || t == "rw") && !pd.name.is_empty();
-                    let slurpy_key = if pd.name.starts_with('@') {
-                        pd.name.clone()
-                    } else {
-                        format!("@{}", pd.name)
-                    };
+                    let slurpy_key = array_key(&pd.name);
                     // Single lazy source to a `*@` slurpy: bind the slurpy
                     // directly to the lazy list (kept lazy — `.is-lazy` True,
                     // reify-on-index) rather than flattening it, which would hang
@@ -2793,11 +2803,7 @@ impl Interpreter {
                         Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())
                     };
                     if !pd.name.is_empty() {
-                        let key = if pd.name.starts_with('@') {
-                            pd.name.clone()
-                        } else {
-                            format!("@{}", pd.name)
-                        };
+                        let key = array_key(&pd.name);
                         let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                         self.bind_param_value(&key, assigned);
                         self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
@@ -3087,10 +3093,14 @@ impl Interpreter {
                                 )
                                 .with_parameter_object(pd, Some(&*self)));
                         }
-                        if bound_value.is_hash_entry_ref_value()
-                            && !pd.binds_caller_container()
-                        {
-                            bound_value = bound_value.hash_entry_read();
+                        if bound_value.is_hash_entry_ref_value() {
+                            bound_value = if pd.binds_caller_container() {
+                                // An element that does not exist yet: the first
+                                // write creates it.
+                                bound_value.into_container_ref()
+                            } else {
+                                bound_value.hash_entry_read()
+                            };
                         }
                         // Named `is copy` container param: own a distinct
                         // container, exactly like the positional arm — and give
@@ -3244,7 +3254,7 @@ impl Interpreter {
                                     &param_display_name(pd),
                                     &bound_value,
                                 ));
-                            } else if named_is_raw {
+                            } else if named_is_raw && !bound_value.is_proxy_value() {
                                 // A raw named parameter receiving a literal is
                                 // bound directly to that value, not to a fresh
                                 // Scalar container. Keep the binding kind so
@@ -5498,4 +5508,14 @@ fn named_alias_type_check_param(pd: &ParamDef) -> std::borrow::Cow<'_, ParamDef>
         return std::borrow::Cow::Owned(checked);
     }
     std::borrow::Cow::Borrowed(pd)
+}
+
+/// The key of the array parameter `name`, which may be written without its sigil.
+// Cost: O(|name|).
+fn array_key(name: &str) -> String {
+    if name.starts_with('@') {
+        name.to_string()
+    } else {
+        format!("@{name}")
+    }
 }

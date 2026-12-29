@@ -147,6 +147,11 @@ impl Interpreter {
             return Ok(if is_prefix { new } else { current });
         }
         if let ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) = operand.view() {
+            // An attribute bound to a Proxy (`$!y := $proxy`, then `$o.y++`).
+            let held = operand.deref_container();
+            if held.is_proxy_value() {
+                return self.builtin_incdec_operand(&[Value::str(label), held]);
+            }
             // An undefined old value is the zero the step starts from, as for
             // a variable operand (`my $a; $a++` is 0): `(BEGIN { $x })++`
             // hands out the static container, which holds `Any` (#20856).

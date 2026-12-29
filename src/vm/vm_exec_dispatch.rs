@@ -1745,13 +1745,8 @@ impl Interpreter {
                     // `$!attr := $var` seats the variable's own container, so
                     // the attribute stays a writable one (`nqp::isrwcont`)
                     // even though the stack carries only its value.
-                    if is_bind_ctx
-                        && name.starts_with('!')
-                        && bind_source
-                            .as_deref()
-                            .is_some_and(|n| !self.name_is_readonly_binding(n))
-                    {
-                        self.note_bound_private_attr_container(&name);
+                    if is_bind_ctx && name.starts_with('!') {
+                        self.note_bound_private_attr_source(&name, bind_source.as_deref());
                     }
                 }
                 // SetGlobal is also used for an attribute assignment inside a

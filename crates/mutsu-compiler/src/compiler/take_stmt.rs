@@ -56,6 +56,21 @@ impl Compiler {
         }
     }
 
+    /// Whether `expr`, the operand of `take-rw`, is an attribute, an accessor
+    /// (`$o.x`), a conditional or a block, whose container is compiled as an
+    /// `is rw` routine's last value is.
+    // Cost: O(a), a = arms of the conditional.
+    fn answers_container_by_shape(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Var(name) => {
+                Self::rw_tail_attribute_name(name).is_some() || Self::is_dot_twigil_scalar(name)
+            }
+            Expr::MethodCall { .. } => Self::is_accessor_shaped_arg(expr),
+            Expr::Try { .. } | Expr::DoBlock { label: None, .. } => true,
+            _ => self.is_container_choice(expr),
+        }
+    }
+
     /// Compile a [`Stmt::Take`]; with `value` the taken value stays on the
     /// stack (`take` answers it, so a block that ends in one has it).
     // Cost: as compiling the operand.
@@ -82,7 +97,17 @@ impl Compiler {
             }
             return;
         }
-        if is_rw {
+        // `take-rw ($v)` is `take-rw $v`.
+        let expr = if is_rw { expr.peel_parens() } else { expr };
+        if is_rw && self.answers_container_by_shape(expr) {
+            // The tail of the `gather` block has narrower rules, which are not
+            // `take-rw`'s.
+            let block = std::mem::replace(&mut self.rw_tail_block, false);
+            let elems = std::mem::replace(&mut self.rw_tail_elems_only, false);
+            self.compile_block_topic(expr);
+            self.rw_tail_block = block;
+            self.rw_tail_elems_only = elems;
+        } else if is_rw {
             // `take-rw <lvalue>`: capture the source container (a shared
             // `ContainerRef` cell), not a snapshot, so the gathered value
             // keeps container identity with the original (`=:=`). Compile

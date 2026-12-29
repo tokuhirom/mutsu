@@ -1169,9 +1169,10 @@ impl Compiler {
         // the same named-callee producer a `g(@a[1])` call uses. Not under a
         // meta-operator (`R` swaps the operands at run time, so the syntactic
         // position is not the parameter's).
+        let has_location =
+            |e: &Expr| matches!(e, Expr::Index { .. }) || Self::is_accessor_shaped_arg(e);
         let infix_callee = (modifier.is_none()
-            && (matches!(left, Expr::Index { .. })
-                || right.iter().any(|r| matches!(r, Expr::Index { .. }))))
+            && (has_location(left) || right.iter().any(has_location)))
         .then(|| format!("infix:<{name}>"));
         // A closure literal operand (`{ $n++ } xxx 3`) is handed to the
         // operator's routine exactly as a call argument is, so it is an
@@ -1185,6 +1186,10 @@ impl Compiler {
             left,
             Self::is_closure_literal_arg(left),
         );
+        // `$o.x foo 9`: the accessor hands out the attribute's container.
+        if let Some(callee) = infix_callee.as_deref() {
+            self.mark_arg_as_rw_container_candidate(callee, 0, left);
+        }
         for (i, r) in right.iter().enumerate() {
             // ADR-0021 I2/I3: a trailing colonpair adverb (`1 / 3 :round`,
             // appended into `right` by `attach_trailing_adverbs`) is a
@@ -1204,6 +1209,9 @@ impl Compiler {
                 r,
                 Self::is_closure_literal_arg(r),
             );
+            if let Some(callee) = infix_callee.as_deref() {
+                self.mark_arg_as_rw_container_candidate(callee, i as u32 + 1, r);
+            }
         }
         let operands: Vec<&Expr> = std::iter::once(left).chain(right).collect();
         self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
