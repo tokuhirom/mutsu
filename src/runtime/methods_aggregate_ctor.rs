@@ -61,6 +61,27 @@ impl Interpreter {
                 _ => None,
             });
             let has_data_arg = data.is_some();
+            // `my @t[4] = $proxy` stores the elements of what the
+            // Proxy fetches.
+            let data = match data {
+                Some(data) => {
+                    let data = self.auto_fetch_proxy(&data)?.into_deref();
+                    let data = match data.view() {
+                        ValueView::Mixin(inner, _) if inner.is_array_view_value() => {
+                            inner.as_ref().clone()
+                        }
+                        _ => data,
+                    };
+                    // An object of an `is Array` class, or one with its own
+                    // `iterator`, stands for its elements, out of a `$` too.
+                    let data = data.with_instance_itemized(false);
+                    Some(match self.array_assign_decomposed_instance(&data)? {
+                        Some(elements) => elements,
+                        None => data,
+                    })
+                }
+                None => None,
+            };
             // If no :data, collect positional (non-Pair) args as data
             let data = if data.is_none() {
                 let positional: Vec<Value> = args

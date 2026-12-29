@@ -16,6 +16,7 @@ pub fn parse_production(rule: &str, text: &str) -> Result<Option<(usize, Item)>,
     // The node is read from the parse (`.AST`'s shapes), so the parse keeps the
     // term origins that reading wants.
     let _origins_wanted = crate::parser::term_origins::Wanted::enter();
+    let _refuse_later = crate::parser::RefuseLater::enter();
     if rule == "signature" {
         return signature_production(text);
     }

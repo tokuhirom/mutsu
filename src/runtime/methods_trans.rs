@@ -40,21 +40,34 @@ enum TransRule {
 }
 
 impl TransRule {
-    /// Keeps the last of several equal keys, or the first with `:squash`: that
-    /// one's replacement counts in the list form, and with `:delete` in every
-    /// form.
+    /// Whether every key of the rule is one character with a fixed replacement.
+    /// Rakudo looks such keys up in a table; one longer key (or a regex, or a
+    /// closure) anywhere in the call makes it split the text instead.
     // Cost: O(k), k = keys.
-    fn settle_repeated_keys(&mut self, delete: bool, squash: bool) {
+    fn looks_up_characters(&self) -> bool {
+        match self {
+            TransRule::CharMap { .. } => true,
+            TransRule::TokenMap { from_tokens, .. } => from_tokens
+                .iter()
+                .all(|token| token.chars().nth(1).is_none()),
+            _ => false,
+        }
+    }
+
+    /// Keeps the last of several equal keys, or the `first`: that one's
+    /// replacement counts in the list form, and with `:delete` in every form.
+    // Cost: O(k), k = keys.
+    fn settle_repeated_keys(&mut self, delete: bool, first: bool) {
         match self {
             TransRule::CharMap {
                 from_chars,
                 to_chars,
                 cycle,
-            } if delete || !*cycle => keep_one_of_each(from_chars, to_chars, delete, squash),
+            } if delete || !*cycle => keep_one_of_each(from_chars, to_chars, delete, first),
             TransRule::TokenMap {
                 from_tokens,
                 to_tokens,
-            } => keep_one_of_each(from_tokens, to_tokens, delete, squash),
+            } => keep_one_of_each(from_tokens, to_tokens, delete, first),
             _ => {}
         }
     }
@@ -561,13 +574,15 @@ impl Interpreter {
             return Ok(Value::str(text));
         }
 
+        // The table keeps the last of equal keys, the split finds the first.
+        let first = squash || !rules.iter().all(TransRule::looks_up_characters);
         if !complement {
             for rule in &mut rules {
-                rule.settle_repeated_keys(delete, squash);
+                rule.settle_repeated_keys(delete, first);
             }
         }
 
-        let result = self.apply_trans_rules(&text, &rules, squash, delete, complement)?;
+        let result = self.apply_trans_rules(&text, &rules, squash, delete, complement, first)?;
         Ok(Value::str(result))
     }
 }

@@ -11,6 +11,9 @@ pub(crate) struct RoutineImportContext<'a> {
     pub(crate) declared_unit_package: Option<Symbol>,
     pub(crate) unit_global_subs: &'a rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<String>>,
     pub(crate) bare_file_module: bool,
+    /// The importing unit has imported a routine of the name before: the
+    /// candidates of two modules' `multi`s are one family.
+    pub(crate) imported_before: bool,
 }
 
 impl Interpreter {
@@ -34,6 +37,7 @@ impl Interpreter {
             declared_unit_package,
             unit_global_subs,
             bare_file_module,
+            imported_before,
         } = *ctx;
         let mut monkey_see_no_eval_def: Option<Arc<FunctionDef>> = None;
         let source_single_sym = crate::qualified::qualified_text(module, name);
@@ -373,7 +377,9 @@ impl Interpreter {
                 .filter_map(|k| self.types.routines().proto_functions.get(&k).cloned())
                 .map(|v| (Symbol::intern(&target_single), v))
                 .collect();
+        let extends_import = imported_before && !imported_real_proto && !imports_only_sub;
         if !family_bound_lexically
+            && !extends_import
             && (((imported_proto || imports_only_sub)
                 && !self.module.import_scope_stack.is_empty())
                 || global_family_present)

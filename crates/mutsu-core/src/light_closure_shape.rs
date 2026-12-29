@@ -984,9 +984,7 @@ impl LightClosureShape {
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_)
                 // Subscripts of a stack value (`$A[4]`, `@s[$j]` once the
-                // upvalue is on the stack). `Index` in an rw-return context
-                // reads a container by name; the light call refuses that
-                // context per call.
+                // upvalue is on the stack).
                 | OpCode::Index { .. }
                 // The element-cell producer (`|$A[1..3]` before `MakeSlip`,
                 // `$A[0].method`) reads only the container and key on the

@@ -2100,11 +2100,6 @@ pub struct Interpreter {
     block_scope_depth: usize,
     /// When true, rw routine calls should not auto-FETCH Proxy return values.
     pub(crate) in_lvalue_assignment: bool,
-    /// When true, a bare block is evaluating the tail of an `is rw` routine
-    /// and scalar reads must retain their storage container. This is set only
-    /// around the indirect block call; ordinary block calls still
-    /// decontainerize as usual.
-    pub(crate) rw_return_context: bool,
     /// Recursion guards for `.raku`/`.gist` renders of self-referencing
     /// structures (the `guards` subsystem, ADR-10779).
     pub(crate) raku_cycle_guards: raku_cycle_guards::RakuCycleGuards,

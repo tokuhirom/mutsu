@@ -4,7 +4,7 @@
 use super::redeclared::{Declared, RoutineKind};
 use super::redeclared_type::DeclaredType;
 use super::{Ctx, ScopeDiagnostic};
-use crate::ast::{PackageKind, Stmt};
+use crate::ast::{Expr, PackageKind, Stmt};
 use crate::parser::InstalledName;
 
 /// A name a `use` has put in a scope.
@@ -14,7 +14,7 @@ pub(super) struct Imported {
     role: bool,
     /// A `multi` or a `proto`.
     family: bool,
-    /// A constant set to a name.
+    /// A constant that another module can set to the very same object.
     alias: bool,
     module: String,
 }
@@ -23,6 +23,17 @@ pub(super) struct Imported {
 // Cost: O(1).
 fn has_sigil(name: &str) -> bool {
     name.starts_with(['$', '@', '%', '&'])
+}
+
+/// The tags that a `use` or an `import` with the written `tags` asks for: one
+/// with arguments and no tag (`use M ()`, `use M "x"`) imports nothing by
+/// default.
+// Cost: O(t), t = tags.
+fn asked_tags(tags: &[String], arg: &Option<Expr>) -> Vec<String> {
+    match arg {
+        Some(_) if tags.is_empty() => vec!["MANDATORY".to_string()],
+        _ => tags.to_vec(),
+    }
 }
 
 impl Ctx {
@@ -55,18 +66,25 @@ impl Ctx {
             Stmt::Use {
                 module,
                 tags,
+                arg,
                 condition: None,
                 ..
-            } => (module, crate::parser::installed_by(module, Some(tags))),
+            } => {
+                let tags = asked_tags(tags, arg);
+                (module, crate::parser::installed_by(module, Some(&tags)))
+            }
             Stmt::Need { module } => (module, crate::parser::installed_by(module, None)),
-            Stmt::Import { module, tags, .. } => match self.own_exports.get(module) {
-                Some(names) => (module, crate::parser::exported_under(names, tags)),
-                None => {
-                    let mut names = crate::parser::installed_by(module, Some(tags));
-                    names.retain(|name| !name.global);
-                    (module, names)
+            Stmt::Import { module, tags, arg } => {
+                let tags = asked_tags(tags, arg);
+                match self.own_exports.get(module) {
+                    Some(names) => (module, crate::parser::exported_under(names, &tags)),
+                    None => {
+                        let mut names = crate::parser::installed_by(module, Some(&tags));
+                        names.retain(|name| !name.global);
+                        (module, names)
+                    }
                 }
-            },
+            }
             _ => return None,
         })
     }

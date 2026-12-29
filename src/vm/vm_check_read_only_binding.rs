@@ -149,6 +149,14 @@ impl Interpreter {
                 held.is_container_ref()
                     && self.vardecl_context().get()
                     && code.locals[slot].starts_with('\\')
+                    // The container the term was bound to the last time round
+                    // the loop is none of this declaration's.
+                    && held.with_deref(Value::is_any_type_object)
+                    && !self.stack.last().is_some_and(|new| {
+                        matches!((new.view(), held.view()),
+                            (ValueView::ContainerRef(new), ValueView::ContainerRef(held))
+                                if crate::gc::Gc::ptr_eq(&new, &held))
+                    })
             })
             .cloned()
     }

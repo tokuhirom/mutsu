@@ -19,6 +19,10 @@ impl Interpreter {
         if self.types.core_pin_depth > 0 {
             return None;
         }
+        // A lexical type's storage name (`P::Name\0<id>`) is no other type's.
+        if name.contains('\u{0}') {
+            return None;
+        }
         if !crate::qualified::is_qualified_str(name) {
             if self.types.lexical_package_members.is_empty()
                 || !self.types.lexical_package_members.contains(&Symbol::intern(name))

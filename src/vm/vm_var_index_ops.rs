@@ -4218,9 +4218,22 @@ impl Interpreter {
             // Cost: O(k), k = key length.
             (
                 ValueView::Pair(..) | ValueView::ValuePair(..),
-                ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Bool(_),
+                ValueView::Int(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::Bool(_)
+                | ValueView::Mixin(..)
+                | ValueView::Instance { .. },
             ) if !is_positional => {
-                let key = index.to_string_value();
+                // `eq` reads the string that a `Str` with a role mixed in, or
+                // of a subclass, is; any other object answers its `.Str`.
+                let key = if matches!(index.view(), ValueView::Instance { .. })
+                    && !index.isa_check("Str")
+                {
+                    self.stringify_value(index.clone())?
+                } else {
+                    index.to_string_value()
+                };
                 match target.view() {
                     ValueView::Pair(held, value) if *held == key => value.clone(),
                     ValueView::ValuePair(held, value) if held.to_string_value() == key => {

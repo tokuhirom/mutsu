@@ -117,7 +117,6 @@ impl Interpreter {
             threads: thread_sharing::ThreadSharing::root(),
             lexicals: lexical_state::LexicalState::new(),
             in_lvalue_assignment: false,
-            rw_return_context: false,
             raku_cycle_guards: Default::default(),
 
             // Merged VM execution registers (CP-3 collapse) — same defaults the

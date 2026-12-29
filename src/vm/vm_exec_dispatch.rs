@@ -1516,7 +1516,7 @@ impl Interpreter {
                     } {
                         elements
                     } else if let Some(decomposed) =
-                        self.array_assign_decomposed_instance(&raw_val)?
+                        self.decomposed_instance_for(&name, &raw_val)?
                     {
                         // An assignment written where its RESULT is consumed
                         // (`say (my @b = @a).raku`) compiles to this store
@@ -5701,9 +5701,7 @@ impl Interpreter {
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                if self.rw_return_context {
-                    self.exec_index_autovivify_lazy_op(true, *is_positional)?;
-                } else if !self.read_element_to_modify(code, *ip, *is_positional)? {
+                if !self.read_element_to_modify(code, *ip, *is_positional)? {
                     self.with_key_site(code, *ip, 0, |vm| {
                         vm.exec_index_op_with_positional(*is_positional)
                     })?;

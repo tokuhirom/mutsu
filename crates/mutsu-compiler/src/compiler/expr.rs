@@ -644,7 +644,8 @@ impl Compiler {
                 // A lexical type shadowing an enclosing constant (#11517): the
                 // type's own `MY::` binding, read by name so a nested closure
                 // captures it. `GetBareWord` would find the constant's term key.
-                if self.lexical_type_shadows.contains(name.as_str())
+                if (self.lexical_type_shadows.contains(name.as_str())
+                    || self.type_outlives_constant(name))
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
                     && !self.names_package_type(name)
