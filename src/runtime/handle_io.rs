@@ -224,8 +224,12 @@ impl Interpreter {
     }
 }
 
+/// The capacity an `:out-buffer` value asks for; a plain `:out-buffer` is
+/// `True` and stands for 8 KiB. `None` for a value that names no size.
+// Cost: O(1).
 pub(crate) fn parse_out_buffer_size(value: &Value) -> Option<usize> {
     match value.view() {
+        ValueView::Bool(on) => Some(if on { 8192 } else { 0 }),
         ValueView::Int(i) if i >= 0 => Some(i as usize),
         ValueView::BigInt(i) if i.sign() != num_bigint::Sign::Minus => i.to_usize(),
         _ => None,

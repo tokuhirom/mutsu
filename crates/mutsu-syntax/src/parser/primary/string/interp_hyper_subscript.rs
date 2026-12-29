@@ -42,6 +42,17 @@ pub(super) fn try_parse_interp_hyper_subscript<'a>(
     let end = end?;
     let inner = &after_hyper[open.len_utf8()..end];
     let after = &after_hyper[end + close.len_utf8()..];
+    // `"@a>>[]"`: the hyper zen slice it is outside a string.
+    if open == '[' && inner.trim().is_empty() {
+        let zen = Expr::HyperMethodCall {
+            target: Box::new(target.clone()),
+            name: crate::symbol::Symbol::intern("__mutsu_hyper_zen"),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+        };
+        return Some((zen, after));
+    }
     let index = if open == '<' {
         let words: Vec<Expr> = crate::parser::helpers::split_angle_words(inner)
             .into_iter()

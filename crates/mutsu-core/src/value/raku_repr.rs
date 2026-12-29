@@ -355,11 +355,13 @@ fn element_needs_trailing_comma(v: &Value) -> bool {
         // A Slip held as an element (`my $x = slip(1, 2); my @a = $x`): `[slip(1, 2),]`.
         | ValueView::Slip(_)
         | ValueView::Hash(_) => true,
+        // `Array[Int]` is as Iterable as `Array`.
         ValueView::Package(name) => matches!(
-            name.as_str(),
+            name.as_str().split('[').next().unwrap_or_default(),
             "Iterable"
                 | "List"
                 | "Array"
+                | "array"
                 | "Slip"
                 | "Seq"
                 | "HyperSeq"
@@ -833,9 +835,9 @@ pub fn hash_cycle_exit(ptr: usize) -> bool {
 // Cost: O(n), n = length of the WHICH text and class name.
 pub fn objat_raku(class_name: &str, which: Option<String>) -> String {
     format!(
-        "{}.new(\"{}\")",
+        "{}.new({})",
         crate::value::user_facing_type_name(class_name),
-        which.unwrap_or_default()
+        raku_value_node(&Value::str(which.unwrap_or_default()))
     )
 }
 

@@ -15,7 +15,7 @@
 //! reaches.
 use super::super::*;
 use super::regex_cursor::CURSOR_FAIL_POS;
-use super::regex_helpers::{is_word_char, matches_named_builtin, ws_rule_end};
+use super::regex_helpers::{follows_word_char, is_word_char, matches_named_builtin, ws_rule_end};
 
 /// Where built-in rule `name` ends when matched at `pos` of `chars`. The outer
 /// `None` means `name` is not a built-in rule; `Some(None)` means it is one and
@@ -24,7 +24,7 @@ use super::regex_helpers::{is_word_char, matches_named_builtin, ws_rule_end};
 // Cost: O(k), k = the chars the rule consumes (O(1) for the zero-width and
 // single-char rules).
 pub(crate) fn builtin_rule_end(name: &str, chars: &[char], pos: usize) -> Option<Option<usize>> {
-    let before_is_word = || pos > 0 && is_word_char(chars[pos - 1]);
+    let before_is_word = || follows_word_char(chars, pos);
     let after_is_word = || pos < chars.len() && is_word_char(chars[pos]);
     Some(match name {
         "ws" => ws_rule_end(chars, pos),

@@ -29,13 +29,21 @@ pub fn grapheme_end(chars: &[char], pos: usize) -> usize {
     if pos < chars.len() && chars[pos] == '\r' && pos + 1 < chars.len() && chars[pos + 1] == '\n' {
         return pos + 2;
     }
+    if pos >= chars.len() {
+        return pos + 1;
+    }
     // UAX #29 GB4: nothing extends a control character, so its cluster is
     // itself even when a combining mark follows (`"\t\x[0300]"` is two
     // graphemes, and `/\t/` matches its first).
-    if pos < chars.len() && is_grapheme_control(chars[pos]) {
+    if is_grapheme_control(chars[pos]) {
         return pos + 1;
     }
     let mut end = pos + 1;
+    // Two regional indicators are one flag (GB12, GB13). `pos` starts a
+    // cluster, so the pairs count from here.
+    if pairs_as_flag(chars[pos], chars.get(end).copied()) {
+        end += 1;
+    }
     let mut saw_linker = false;
     let mut saw_spacing_mark = false;
     while end < chars.len() && is_grapheme_extend(chars[end]) {
@@ -61,6 +69,19 @@ pub fn grapheme_end(chars: &[char], pos: usize) -> usize {
         return uax29_grapheme_end(chars, pos);
     }
     end
+}
+
+/// True for one half of a flag (`Regional_Indicator`, U+1F1E6..U+1F1FF).
+// Cost: O(1).
+pub fn is_regional_indicator(c: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
+}
+
+/// Whether `c` at the start of a cluster takes `next` in as the second half of
+/// its flag.
+// Cost: O(1).
+pub fn pairs_as_flag(c: char, next: Option<char>) -> bool {
+    is_regional_indicator(c) && next.is_some_and(is_regional_indicator)
 }
 
 /// True for a General_Category `Mc` codepoint.

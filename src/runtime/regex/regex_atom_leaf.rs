@@ -10,6 +10,7 @@ use super::super::unicode::check_unicode_property;
 use super::super::*;
 use super::regex_alias_var_call::InterpCallCase;
 use super::regex_helpers::{
+    follows_word_char,
     LTM_DECLARATIVE_MODE, NamedRegexLookupSpec, is_word_char,
 };
 use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
@@ -292,7 +293,7 @@ impl Interpreter {
             return None;
         }
         if spec.lookup_name == "wb" && !spec.token_lookup {
-            let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+            let before_is_word = follows_word_char(chars, pos);
             let after_is_word = pos < chars.len() && is_word_char(chars[pos]);
             let at_boundary = before_is_word != after_is_word
                 || (pos == 0 && after_is_word)
@@ -303,7 +304,7 @@ impl Interpreter {
             return Some((pos, RegexCaptures::default()));
         }
         if spec.lookup_name == "ww" && !spec.token_lookup {
-            let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+            let before_is_word = follows_word_char(chars, pos);
             let after_is_word = pos < chars.len() && is_word_char(chars[pos]);
             if !(before_is_word && after_is_word) {
                 return None;
@@ -315,7 +316,7 @@ impl Interpreter {
             while end < chars.len() && crate::builtins::cclass::is_space(chars[end]) {
                 end += 1;
             }
-            let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+            let before_is_word = follows_word_char(chars, pos);
             let after_is_word = end < chars.len() && is_word_char(chars[end]);
             if before_is_word && after_is_word && end == pos {
                 return None;

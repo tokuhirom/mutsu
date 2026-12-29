@@ -104,6 +104,56 @@ impl Interpreter {
         true
     }
 
+    /// The `SetLocal` store that binds a call's result to the temporary
+    /// `$o.a[1] += 1` and `f()<k>++` change it through
+    /// (`ast::call_result::is_result_temporary`), when the result is an array,
+    /// a hash or a container cell.
+    ///
+    /// No source names the temporary, so nothing can assign to it, capture it
+    /// or have left a marker on its name: the bind seats the container in the
+    /// slot. The env binding follows, because the general element store finds
+    /// a temporary by its name.
+    ///
+    /// Declines (`false`, nothing consumed) for any other value.
+    // Cost: O(1) expected.
+    pub(super) fn exec_set_local_bind_result_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> bool {
+        let idx = idx as usize;
+        if !code.is_result_temporary_slot(idx)
+            || !self.mark_ctx.only_scalar_bind_declaration_marks()
+            || self.array_share_source_pending()
+        {
+            return false;
+        }
+        let Some(v) = self.stack.last() else {
+            return false;
+        };
+        let bindable = match v.view() {
+            ValueView::ContainerRef(_) => {
+                !v.container_ref_is_itemized() && Self::binding_cell_of(v).is_none()
+            }
+            ValueView::Array(_, kind) => kind.is_real_array() && !kind.is_itemized(),
+            ValueView::Hash(_) => !v.hash_is_itemized(),
+            _ => false,
+        };
+        let (Some(sym), true, true) = (
+            code.locals_sym.get(idx).copied(),
+            bindable,
+            idx < self.locals.len(),
+        ) else {
+            return false;
+        };
+        // -- committed: from here the store cannot fall back --
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        self.mark_ctx.consume_for_store();
+        self.env_mut().insert_sym(sym, v.clone());
+        self.locals[idx] = v;
+        true
+    }
+
     /// Clear the name-keyed binding metadata a fresh `my $x := ...` drops,
     /// as the general declaration store does: a sigilless-readonly marker
     /// and a forward `:=` alias key of the name visible from this frame

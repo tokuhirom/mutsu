@@ -448,7 +448,8 @@ fn cluster_extends(chars: &[char], pos: usize) -> bool {
         // `grapheme_end` stops at once before a character that does not
         // extend a cluster; asking that first skips its other checks.
         Some(&next) => {
-            crate::regex_syntax::grapheme::is_grapheme_extend(next)
+            (crate::regex_syntax::grapheme::is_grapheme_extend(next)
+                || crate::regex_syntax::grapheme::pairs_as_flag(chars[pos], Some(next)))
                 && super::regex_helpers::grapheme_end(chars, pos) > pos + 1
         }
     }

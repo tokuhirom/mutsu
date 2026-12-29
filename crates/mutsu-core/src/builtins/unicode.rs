@@ -44,8 +44,8 @@ pub fn tclc_str(s: &str) -> String {
         return String::new();
     };
     let mut result = case_convert_grapheme(first, CaseOp::Title);
-    // Letter by letter: Rakudo's `.tclc` knows no final sigma.
-    result.extend(s[first.len()..].chars().flat_map(char::to_lowercase));
+    // The rest is lowercased by itself: its first letter follows none.
+    result.push_str(&lowercase_text(&s[first.len()..]));
     crate::builtins::nfc(result)
 }
 
@@ -73,15 +73,45 @@ pub fn grapheme_uppercase(s: &str) -> String {
     result.nfc().collect()
 }
 
+/// `s` in lowercase, not normalized. A `Σ` is a final `ς` as MoarVM decides
+/// it: right after a letter, and right before a character that is none.
+// Cost: O(n), n = bytes of `s`.
+fn lowercase_text(s: &str) -> String {
+    use crate::grapheme_break::UnicodeSegmentation;
+    use crate::ucd::gc::GeneralCategory as Gc;
+
+    if !s.contains('Σ') {
+        return s.to_lowercase();
+    }
+    let is_letter = |g: &str| {
+        g.chars().next().is_some_and(|c| {
+            matches!(
+                crate::ucd::gc::general_category(c),
+                Gc::Lu | Gc::Ll | Gc::Lt | Gc::Lm | Gc::Lo
+            )
+        })
+    };
+    let mut out = String::with_capacity(s.len());
+    let mut after_letter = false;
+    let mut graphemes = s.graphemes(true).peekable();
+    while let Some(g) = graphemes.next() {
+        if g == "Σ" && after_letter && !graphemes.peek().is_some_and(|next| is_letter(next)) {
+            out.push('ς');
+        } else {
+            out.extend(g.chars().flat_map(char::to_lowercase));
+        }
+        after_letter = is_letter(g);
+    }
+    out
+}
+
 /// Lowercase conversion with NFC normalization.
-/// Lowercase rarely expands characters, and Rust's str::to_lowercase()
-/// correctly handles context-sensitive rules like Greek final sigma.
 pub fn grapheme_lowercase(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     if s.is_ascii() {
         return s.to_ascii_lowercase();
     }
-    s.to_lowercase().nfc().collect()
+    lowercase_text(s).nfc().collect()
 }
 
 /// Unicode case folding for `.fc` and `fc()`.
