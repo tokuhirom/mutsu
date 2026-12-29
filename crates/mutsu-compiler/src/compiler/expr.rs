@@ -2119,6 +2119,17 @@ impl Compiler {
                 is_positional,
                 spelling,
             } => {
+                // `::<Dir>` is `::('Dir')`.
+                if matches!(target.as_ref(), Expr::PseudoStash(stash) if stash == "::") {
+                    if self.emit_looked_up_type(index) {
+                        return;
+                    }
+                    if self.names_type_over_term(index) {
+                        self.compile_expr(index);
+                        self.emit_indirect_type_lookup();
+                        return;
+                    }
+                }
                 let names_type = *spelling != crate::ast::IndexSpelling::DottedBareword;
                 let read_to_modify = std::mem::take(&mut self.compound_element_read)
                     || Self::is_compound_index(index);
@@ -2779,6 +2790,9 @@ impl Compiler {
                 self.compile_expr_multidim_index_assign(target, dimensions, value, *is_positional);
             }
             Expr::IndirectTypeLookup(inner) => {
+                if self.emit_looked_up_type(inner) {
+                    return;
+                }
                 self.note_eval_site_chain();
                 self.compile_expr(inner);
                 self.emit_indirect_type_lookup();

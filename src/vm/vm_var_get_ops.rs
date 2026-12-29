@@ -542,6 +542,17 @@ impl Interpreter {
                     return Ok(());
                 }
             }
+            // The enum of an exited block (`constant T = do { my enum E <a b>; E }`)
+            // is no longer bound by its own name, so its member is read here.
+            if let Some((enum_type, key)) = crate::qualified::split_qualified(Symbol::intern(&real))
+                && !self.env().contains_key(&real)
+                && let Some(member) = self
+                    .types
+                    .enum_variant_value(enum_type.as_str(), key.as_str())
+            {
+                self.stack.push(member);
+                return Ok(());
+            }
             return self.push_bare_word_value_in(
                 Symbol::intern(&real),
                 compiled_fns,
