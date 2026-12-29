@@ -43,7 +43,7 @@ const fn clone_row(
         name: "clone",
         arity: 0,
         handler: Handler::Interp(handler),
-        flags: RowFlags::ANY_NAMED,
+        flags: RowFlags::ANY_NAMED.or(RowFlags::DEFINITE),
         named: &[],
     }
 }

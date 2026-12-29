@@ -401,7 +401,12 @@ impl Interpreter {
             if self.types.registry().roles.contains_key(&name) {
                 Ok(Value::int(0))
             } else {
-                self.numify_type_object(&name, method, Value::int(0))
+                // A `Duration` is its own `Real`.
+                let zero = match (name.as_str(), method) {
+                    ("Duration", "Real") => Self::type_object_numeric_zero(&name),
+                    _ => Value::int(0),
+                };
+                self.numify_type_object(&name, method, zero)
             }
         } else if matches!(method, "Numeric" | "Int" | "Real")
             && let ValueView::Slip(items) = target.view()

@@ -55,6 +55,10 @@ impl Interpreter {
         };
         let is_duration = matches!(target.view(), ValueView::Instance { class_name, .. }
             if class_name.as_str() == "Duration");
+        // Without a divisor the only element is the `Instant` itself.
+        if !is_duration && args.is_empty() {
+            return Ok(Value::seq(vec![target.clone()]));
+        }
         self.method_polymod(&seconds, args)
             .map(|res| polymod_temporal_types(res, is_duration))
     }

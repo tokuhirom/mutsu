@@ -1299,6 +1299,13 @@ impl Interpreter {
         // `clone` on a class, but reject named overrides for the inherited native
         // type-object candidate as Rakudo does.
         if method == "clone"
+            && let ValueView::Package(name) = target.view()
+            && crate::sym_in!(name, "Date" | "DateTime")
+        {
+            let name = name.as_str();
+            return Err(super::undefined_numeric::wants_defined(name, name, method));
+        }
+        if method == "clone"
             && args.iter().any(Value::is_string_pair_value)
             && matches!(
                 target.view(),

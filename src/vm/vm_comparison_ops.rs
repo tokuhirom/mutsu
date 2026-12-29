@@ -50,6 +50,14 @@ impl Interpreter {
             ValueView::Package(name) if self.names_a_real_type(name) => Some(name),
             _ => None,
         };
+        // A `Date` and a `DateTime` are no `Real`s: the general candidate takes
+        // them, which asks the type object for its number.
+        let is_number = |v: &Value| {
+            is_number(v)
+                && (!crate::builtins::arith::is_temporal_operand(v)
+                    || crate::builtins::arith::is_duration(v)
+                    || crate::builtins::arith::instance_instant_value(v).is_some())
+        };
         let (of_left, of_right) = (undefined(left), undefined(right));
         let refused = match (of_left, of_right) {
             (Some(name), other) if other.is_some() || is_number(right) => name,

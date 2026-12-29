@@ -26,7 +26,7 @@ const fn row(owner: &'static str) -> MethodRow {
 pub(super) static ROWS: &[MethodRow] = &[row("Date"), row("DateTime")];
 
 /// `.IO`: the path named by the rendering of the date.
-// Cost: O(n), n = chars of the rendering.
+// Cost: O(n), n = chars of the rendering, plus its formatter.
 fn io(
     interp: &mut Interpreter,
     target: &Value,
@@ -38,7 +38,12 @@ fn io(
     if let crate::value::ValueView::Package(name) = target.view() {
         return crate::runtime::utils::dateish_io_concreteness_error(name.as_str()).map(Err);
     }
-    let path = target.to_string_value();
+    // A formatter has its say.
+    let text = interp.call_method_with_values(target.clone(), "Str", Vec::new());
+    let path = match text {
+        Ok(text) => text.to_string_value(),
+        Err(err) => return Some(Err(err)),
+    };
     if path.contains('\0') {
         return Some(Err(crate::runtime::null_in_path()));
     }

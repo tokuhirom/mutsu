@@ -138,8 +138,10 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 // coercing to 0 (roast .../multi-no-match.t).
                 for comp in positional.iter().take(3) {
                     if matches!(comp.view(), ValueView::Package(_)) {
-                        return Err(RuntimeError::new(
-                            "Date.new: year, month and day must be defined Int values",
+                        return Err(super::methods_signature_errors::builtin_method_no_match(
+                            &Value::package(crate::sym!("Date")),
+                            "new",
+                            args,
                         ));
                     }
                 }
@@ -325,7 +327,9 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         refuse_named_beside_epoch(v, args)?;
         // A Date is taken by name (`:date`), never by position.
         if is_code(v)
-            || matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
+            || v.is_package_value()
+            || matches!(v.view(), ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Date" | "DateTime"))
         {
             return Err(super::methods_signature_errors::builtin_method_no_match(
                 &Value::package(crate::sym!("DateTime")),
