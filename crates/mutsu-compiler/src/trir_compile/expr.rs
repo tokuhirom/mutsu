@@ -98,6 +98,7 @@ impl TrirCompiler<'_> {
                 if self.declines_returning_redispatch(name) {
                     return None;
                 }
+                let mut written = None;
                 match self.bareword_term.map(|term| term(name)) {
                     Some(super::BarewordTerm::Known(v)) => return self.compile_known_term(&v),
                     Some(super::BarewordTerm::Binding) => {
@@ -105,12 +106,14 @@ impl TrirCompiler<'_> {
                         self.note_decline(|| format!("enclosing term {n}"));
                         return None;
                     }
+                    Some(super::BarewordTerm::Written(registered)) => written = Some(registered),
                     Some(super::BarewordTerm::ByName) | None => {}
                 }
                 let site = crate::opcode_sites::ClassOperandSite::term(
                     crate::symbol::Symbol::intern(name),
                 )
-                .in_scope(self.class_operand_scope());
+                .in_scope(self.class_operand_scope())
+                .naming(written);
                 self.ops.push(TrOp::ClassOperand(Box::new(site)));
                 Some(TrKind::Obj)
             }

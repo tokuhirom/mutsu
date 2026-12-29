@@ -201,11 +201,31 @@ impl Compiler {
             .then(|| crate::value::RuntimeError::poisoned_enum_alias(name, last))
     }
 
-    /// The full name (`E\0<id>::a`) of the key of a `my enum` of a scope around
-    /// this frame that the bare word `name` names here; `None` for any other
-    /// word, and where the enum's registered name is not known.
+    /// The full name (`E::a`, or `E\0<id>::a` for a `my enum`) of the enum key
+    /// of a scope around this frame that the bare word `name` names here;
+    /// `None` for any other word, and where the enum's registered name is not known.
     // Cost: O(s), s = scope frames.
     pub(super) fn written_enum_key(&self, name: &str) -> Option<String> {
+        // A key this frame declares is bound in it when the word is read.
+        self.enum_key_around(name, &[])
+    }
+
+    /// [`Self::written_enum_key`] for the signature of a routine that this
+    /// frame declares: a key of the frame is around it, too.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn param_enum_key(&self, name: &str) -> Option<String> {
+        self.enum_key_around(name, &self.local_scopes)
+    }
+
+    /// The full name of the enum key `name` of the scopes `own` of this frame,
+    /// or of the scopes around it. A scope of the frame that is not among
+    /// `own` and declares `name` answers `None`.
+    // Cost: O(s), s = scope frames.
+    fn enum_key_around(
+        &self,
+        name: &str,
+        own: &[std::rc::Rc<super::lex_scope::ScopeFrame>],
+    ) -> Option<String> {
         if self.in_role_body || crate::qualified::is_qualified_str(name) {
             return None;
         }
@@ -239,30 +259,28 @@ impl Compiler {
                 return declared
                     .registered
                     .clone()
-                    .filter(|full| full.contains('\u{0}'));
+                    .filter(|full| crate::qualified::is_qualified_str(full));
             }
         }
-        // A key this frame declares is bound in it when the word is read.
-        if self
-            .local_scopes
-            .iter()
-            .any(|frame| frame.enum_key(name).is_some() || hides(frame))
+        if own.is_empty()
+            && self
+                .local_scopes
+                .iter()
+                .any(|frame| frame.enum_key(name).is_some() || hides(frame))
         {
             return None;
         }
-        for frame in self
-            .enclosing_scopes
+        for frame in own
             .iter()
             .rev()
+            .chain(self.enclosing_scopes.iter().rev())
             .chain(self.declaring_scopes.iter().rev())
         {
             if let Some(full) = frame.enum_key(name) {
                 // No enum's for a key that two enums of the scope share.
                 let (ty, key) = full.rsplit_once("::")?;
                 let registered = frame.type_in_scope(ty).flatten()?;
-                return registered
-                    .contains('\u{0}')
-                    .then(|| format!("{registered}::{key}"));
+                return Some(format!("{registered}::{key}"));
             }
             if hides(frame) {
                 return None;

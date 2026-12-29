@@ -323,7 +323,7 @@ impl Interpreter {
                         .zip(arg_values.iter().filter(|a| !a.is_string_pair_value()))
                         .all(|(pd, arg)| match pd.type_constraint.as_deref() {
                             Some(c) if self.type_only_enum_value_shadows_alias(pd, c) => {
-                                self.type_only_param_value_matches(c, arg)
+                                self.type_only_param_value_matches(pd, c, arg)
                             }
                             _ => true,
                         })

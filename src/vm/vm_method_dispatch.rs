@@ -1893,12 +1893,12 @@ impl Interpreter {
                     if native_err.is_none()
                         && ((skip_constraint_recheck
                             && self.types.constraint_is_user_subset(&resolved_constraint))
-                            || if pd.is_some_and(|pd| pd.is_type_only())
+                            || if let Some(pd) = pd.filter(|pd| pd.is_type_only())
                                 && !resolved_constraint.as_bytes().starts_with(b"::")
                                 && !self.is_resolvable_type(&resolved_constraint)
                             {
                                 // A bare enum value / constant (`method m(Store)`).
-                                self.type_only_param_value_matches(&resolved_constraint, &val)
+                                self.type_only_param_value_matches(pd, &resolved_constraint, &val)
                             } else {
                                 // A subset's `where` that throws raises its
                                 // exception instead of a type-check failure.

@@ -164,6 +164,9 @@ pub enum BarewordTerm {
     /// A binding of an enclosing scope with no compile-time value. A TRIR
     /// body has no read of it, so it declines.
     Binding,
+    /// A type or an enum key a scope around the routine declares, under the
+    /// name the registry has it by (`CompiledCode::written_type_words`).
+    Written(Symbol),
     /// Nothing the scope declares: resolved by name at run time.
     ByName,
 }
