@@ -134,6 +134,25 @@ impl Env {
         }
     }
 
+    /// Which of `keys` the innermost scope binds: each tier of the chain,
+    /// followed by the capture of the closure its frame runs. In a tier that
+    /// binds several, the last of them. `None` when no tier binds any.
+    // Cost: O(t * k) probes, t = tiers up to the one that answers, k = keys.
+    pub fn innermost_bound_of(&self, keys: &[Symbol]) -> Option<Symbol> {
+        let mut cur = self;
+        loop {
+            let own = keys.iter().rfind(|key| cur.inner.contains_key(key));
+            let bound = own.or_else(|| {
+                let capture = cur.fallback.as_deref()?;
+                keys.iter().rfind(|key| capture.get(key).is_some())
+            });
+            if bound.is_some() {
+                return bound.copied();
+            }
+            cur = cur.parent.as_deref()?;
+        }
+    }
+
     /// `key`'s binding in a tier above the running call frame: skip the
     /// frame's own tiers (down to and including its frame root), then search
     /// every tier of the callers' chain, as [`Self::get_sym_in_tiers`] does.

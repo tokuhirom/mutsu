@@ -230,14 +230,15 @@ impl Interpreter {
 
     /// The splitters of a range or a `Seq` as a list; any other splitter as it
     /// is, and so is an endless one.
-    // Cost: O(e), e = elements.
+    // Cost: O(e), e = elements; O(1) for an array until threads exist.
     pub(super) fn splitter_elements(&mut self, splitter: &Value) -> Result<Value, RuntimeError> {
         let splitter = splitter.deref_container();
         let listed = splitter.descalarize();
         let lists = listed.is_range()
             || matches!(listed.view(), ValueView::Seq(_) | ValueView::LazyList(_));
         if !lists || crate::builtins::methods_0arg::is_lazy_count_source(listed) {
-            return Ok(splitter);
+            // An array other threads restructure is read from a copy.
+            return Ok(crate::value::container_read::read_operand(splitter));
         }
         self.call_method_with_values(listed.clone(), "List", vec![])
     }
