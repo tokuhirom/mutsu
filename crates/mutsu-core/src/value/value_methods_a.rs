@@ -436,7 +436,7 @@ impl Value {
         }
     }
     pub fn rakuast(node: Box<crate::rakuast::RakuAstNode>) -> Self {
-        Value::RakuAst(node)
+        Value::RakuAst(Arc::from(node))
     }
 
     /// The in-place child appenders of the RakuAST model:

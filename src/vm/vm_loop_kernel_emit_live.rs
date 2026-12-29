@@ -44,6 +44,19 @@ impl Em<'_, '_> {
         self.b.ins().stack_load(self.ptr, types::I64, out, 0)
     }
 
+    /// `@a[index]++` / `--` (pre or post: the value is sunk) on the stored
+    /// array in `slot`.
+    pub(super) fn elem_incdec(&mut self, op: &crate::opcode::OpCode, slot: u32, index: ClValue) {
+        use crate::opcode::OpCode;
+        let increment = matches!(
+            op,
+            OpCode::PreIncrementIndex(..) | OpCode::PostIncrementIndex(..)
+        );
+        let up = self.b.ins().iconst(types::I64, i64::from(increment));
+        let f = super::vm_kernel_elem_step::kernel_elem_step_int as *const () as usize;
+        self.table_call(self.elem.store_int, f, slot, &[index, up]);
+    }
+
     /// Call the helper `f(table, undo log, key, args..)` on the run's store
     /// table (`LoopCtx::elem_stores`); a decline bails.
     pub(super) fn table_call(&mut self, sig: SigRef, f: usize, key: u32, args: &[ClValue]) {

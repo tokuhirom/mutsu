@@ -2196,15 +2196,7 @@ impl Interpreter {
                 .get_or_insert_with(|| crate::opcode::ArgSourceNames::shared(Vec::new()));
             std::sync::Arc::make_mut(sources).tell_natives(natives);
         }
-        let rw_callable = self.in_lvalue_assignment
-            && matches!(
-                target.view(),
-                ValueView::Sub(data) if data.returns_container()
-            );
-        let saved_rw_context = self.rw_return_context;
-        self.rw_return_context |= rw_callable;
         let result = self.vm_call_on_value_at(target, args, Some(compiled_fns), site);
-        self.rw_return_context = saved_rw_context;
         self.dispatch.set_pending_call_arg_sources(None);
         let result = result?;
         let result = loan_env!(self, maybe_fetch_rw_proxy(result, sub_is_rw))?;
@@ -2500,13 +2492,6 @@ impl Interpreter {
             };
             self.dispatch
                 .set_pending_call_arg_sources_shared(arg_sources);
-            // The candidates of a dispatcher are routines, whose own returns
-            // keep the container; their `where` clauses read values.
-            let rw_callable = self.in_lvalue_assignment
-                && !container_dispatcher
-                && matches!(target.view(), ValueView::Sub(data) if data.returns_container());
-            let saved_rw_context = self.rw_return_context;
-            self.rw_return_context |= rw_callable;
             let names_routine = code.lexsub_refs.contains(&name_sym);
             let result = match self.activation_routine_of(&target, names_routine) {
                 // A block-declared routine's code object (#13049).
@@ -2519,7 +2504,6 @@ impl Interpreter {
                 ),
                 None => self.vm_call_on_value_at(target, args, Some(compiled_fns), site),
             };
-            self.rw_return_context = saved_rw_context;
             self.dispatch.set_pending_call_arg_sources(None);
             let result = result?;
             // The final fetch below must not undo this one: a routine that
@@ -2672,10 +2656,9 @@ impl Interpreter {
             // call is not resolved again below (#20035).
             let mut multi_def_failed: Option<crate::runtime::fallback_prefailed::NoWinner> = None;
             // A lexical block called from the tail of an `is rw` routine must
-            // retain the container it returns.  Do not let the ordinary
-            // function cache turn that indirect call into a positional-light
-            // routine call before `call_lexical_callable_with_sources` can
-            // establish the rw-return context.
+            // retain the container it returns: the ordinary function cache
+            // must not turn that indirect call into a positional-light
+            // routine call.
             let lexical_rw_callable = self.in_lvalue_assignment
                 && self
                     .lexical_amp_var_callable(Some(code), name)

@@ -344,21 +344,24 @@ impl Interpreter {
                     .keys()
                     .filter_map(|k| k.strip_prefix("__mutsu_role__"))
                     .any(|role_name| {
-                        self.types.registry()
-                            .roles
-                            .get(role_name)
-                            .is_some_and(|role| role.methods.contains_key(method))
+                        self.types
+                            .with_mixin_role_def(mixins, role_name, |role| {
+                                role.methods.contains_key(method)
+                            })
+                            .unwrap_or(false)
                     });
                 let is_public = !has_explicit_method
                     && mixins
                         .keys()
                         .filter_map(|k| k.strip_prefix("__mutsu_role__"))
                         .any(|role_name| {
-                            self.types.registry().roles.get(role_name).is_some_and(|role| {
-                                role.attributes
-                                    .iter()
-                                    .any(|a| a.name == method && a.is_public)
-                            })
+                            self.types
+                                .with_mixin_role_def(mixins, role_name, |role| {
+                                    role.attributes
+                                        .iter()
+                                        .any(|a| a.name == method && a.is_public)
+                                })
+                                .unwrap_or(false)
                         });
                 if is_public {
                     // Role attributes live in the Mixin-owned cell. The
@@ -369,18 +372,15 @@ impl Interpreter {
                     let role_live = mixins
                         .keys()
                         .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-                        .filter_map(|role_name| {
-                            self.types.registry()
-                                .roles
-                                .get(role_name)
-                                .cloned()
-                                .map(|role| (role_name.to_string(), role))
-                        })
-                        .find_map(|(role_name, role)| {
-                            role.attributes
-                                .iter()
-                                .any(|attr| attr.name == method && attr.is_public)
-                                .then(|| mixins.role_attribute(&role_name, method))
+                        .find_map(|role_name| {
+                            self.types
+                                .with_mixin_role_def(mixins, role_name, |role| {
+                                    role.attributes
+                                        .iter()
+                                        .any(|attr| attr.name == method && attr.is_public)
+                                })
+                                .unwrap_or(false)
+                                .then(|| mixins.role_attribute(role_name, method))
                                 .flatten()
                         });
                     if let Some(live) = role_live {

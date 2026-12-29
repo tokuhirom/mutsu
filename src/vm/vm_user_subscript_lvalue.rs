@@ -70,9 +70,7 @@ impl Interpreter {
         // Without a user `proto`, CORE's assignment candidates win over any
         // user candidate that would delegate this way (#21815): the store is
         // CORE's, or a plain assignment form's.
-        if !self.has_assign_form_postcircumfix(op_name)
-            || self.core_subscript_candidates_compete(op_name)
-        {
+        if !self.user_operator_takes_stores(op_name) {
             return Ok(());
         }
         let Some(target) = target_slot
@@ -151,6 +149,25 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+
+    /// Whether a user `postcircumfix` family of the name `op_name` stands in
+    /// CORE's place for a store: it has a `proto` of its own and a candidate
+    /// that takes the assigned value.
+    // Cost: O(1) with an unchanged function table without such a candidate;
+    // else one proto lookup, and O(f) once per table version, f = routines.
+    fn user_operator_takes_stores(&mut self, op_name: &str) -> bool {
+        self.has_assign_form_postcircumfix(op_name)
+            && !self.core_subscript_candidates_compete(op_name)
+    }
+
+    /// Whether a user `postcircumfix:<[ ]>` may decide which elements a store
+    /// into a slice addresses.
+    // Cost: as `user_operator_takes_stores`.
+    pub(super) fn user_operator_decides_slices(&mut self) -> bool {
+        let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(true);
+        self.user_subscript_candidate_possible(op_name, true)
+            && self.user_operator_takes_stores(op_name)
     }
 
     /// Whether any user `postcircumfix` routine named `op_name` could answer a

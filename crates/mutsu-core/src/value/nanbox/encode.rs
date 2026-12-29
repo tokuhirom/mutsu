@@ -255,7 +255,7 @@ impl NanBox {
                 }),
             ),
             ValueRepr::Uni(u) => pack_gc(Kind::Uni, u),
-            ValueRepr::RakuAst(n) => pack_arc(Kind::RakuAst, Arc::new(*n)),
+            ValueRepr::RakuAst(n) => pack_arc(Kind::RakuAst, n),
             ValueRepr::Proxy {
                 fetcher,
                 storer,

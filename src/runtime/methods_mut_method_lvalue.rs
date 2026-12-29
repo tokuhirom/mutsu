@@ -1788,10 +1788,12 @@ impl Interpreter {
         // Mirrors `try_rw_method_container_lvalue`, the type-object-invocant
         // half of the same lvalue return, which already does this.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
-        let method_result = self.call_method_with_values(target.clone(), method, method_args);
+        let method_result =
+            self.call_method_with_values(target.clone(), method, method_args.clone());
         self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let method_result = method_result?;
+        self.check_assigned_method_proxy(&method_result, target, method, &method_args)?;
         if matches!(method_result.view(), ValueView::Proxy { .. })
             && let ValueView::Instance {
                 class_name,

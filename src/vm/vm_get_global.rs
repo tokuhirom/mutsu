@@ -71,14 +71,6 @@ impl Interpreter {
             *ip += 1;
             return Ok(());
         }
-        if self.rw_return_context
-            && !name.starts_with(['@', '%', '&', '*', '!', '?'])
-            && !crate::qualified::is_qualified(code.const_sym(name_idx))
-        {
-            self.exec_get_scalar_container_op(code, name_idx, None);
-            *ip += 1;
-            return Ok(());
-        }
         if name == "?CALLER::LINE" {
             let line = self.get_caller_line(1).unwrap_or(Value::NIL);
             self.stack.push(line);
@@ -334,7 +326,7 @@ impl Interpreter {
     // Cost: O(d), d = env tiers walked.
     #[inline]
     pub(super) fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
-        if self.rw_return_context || !self.topic_lives_in_env(code) {
+        if !self.topic_lives_in_env(code) {
             return None;
         }
         match self.env().get_sym(crate::symbol::wk::topic()) {
@@ -353,7 +345,7 @@ impl Interpreter {
     // Cost: O(d), d = env tiers walked.
     #[inline]
     fn topic_cell_read(&self, code: &CompiledCode) -> Option<Value> {
-        if self.rw_return_context || !self.topic_lives_in_env(code) {
+        if !self.topic_lives_in_env(code) {
             return None;
         }
         let held = self.env().get_sym(crate::symbol::wk::topic())?;

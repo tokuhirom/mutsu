@@ -14,6 +14,7 @@ impl Interpreter {
         squash: bool,
         delete: bool,
         complement: bool,
+        first: bool,
     ) -> Result<String, RuntimeError> {
         if complement {
             return self.apply_trans_complement(text, rules, squash, delete);
@@ -48,7 +49,7 @@ impl Interpreter {
                     } => {
                         if grapheme_len == 1
                             && let Some(pos) = from_chars.iter().position(|&fc| fc == chars[i])
-                            && 1 >= best_len
+                            && (1 > best_len || (!first && 1 == best_len))
                         {
                             best_len = 1;
                             best_end_byte = grapheme_end_byte;
@@ -125,7 +126,7 @@ impl Interpreter {
                     } => {
                         if grapheme_len == 1
                             && from_chars.iter().any(|&fc| fc == chars[i])
-                            && 1 >= best_len
+                            && (1 > best_len || (!first && 1 == best_len))
                         {
                             best_len = 1;
                             best_end_byte = grapheme_end_byte;

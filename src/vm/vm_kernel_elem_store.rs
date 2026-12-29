@@ -31,6 +31,7 @@
 //! run release it ([`StoreTable::release`]).
 
 use super::vm_element_cell::array_node_served;
+use super::vm_element_type::ElementType;
 use super::vm_kernel_elem::{ELEM_VIEWS, KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
 use super::vm_kernel_elem_node::{ArrayLane, array_lane};
 use super::vm_loop_kernel_undo::UndoLog;
@@ -57,10 +58,12 @@ pub(super) fn named_key(name_idx: u32) -> u32 {
 /// An array one kernel run writes, or reads while other threads exist: its
 /// key (a local slot, or a [`named_key`]), its node, and the binding cell it
 /// was reached through with the word the cell held.
-struct Held {
+pub(super) struct Held {
     key: u32,
-    items: Gc<ArrayData>,
+    pub(super) items: Gc<ArrayData>,
     kind: ArrayKind,
+    /// What a store may put into it; `None` = the run only reads it.
+    element: Option<ElementType>,
     bound: Option<(Gc<ContainerCell>, Value)>,
 }
 
@@ -70,8 +73,16 @@ impl Held {
             key,
             items: lane.items.clone(),
             kind: lane.kind,
+            element: ElementType::of(&lane.items),
             bound: lane.bound.clone(),
         }
+    }
+
+    /// Whether storing `value` is a plain slot write for the element type.
+    // Cost: O(1).
+    #[inline(always)]
+    pub(super) fn takes(&self, value: &Value) -> bool {
+        self.element.is_some_and(|element| element.takes(value))
     }
 
     /// Exclude every other thread from the array, still the one the entry
@@ -98,7 +109,8 @@ impl Held {
             Some((cell, word)) => LaneGuard::cell_holding(cell, word)?,
             None => LaneGuard::node(Gc::as_ptr(&self.items) as usize)?,
         };
-        array_node_served(&self.items).then_some(guard)
+        (array_node_served(&self.items) && ElementType::of(&self.items) == self.element)
+            .then_some(guard)
     }
 }
 
@@ -130,7 +142,12 @@ impl StoreTable {
             *free.next()? = Some(Held::of(slot, array_lane(interp, slot)?));
         }
         for (name_idx, word) in named {
-            *free.next()? = Some(Held::of(named_key(name_idx), ArrayLane::of_word(word)?));
+            let held = Held::of(named_key(name_idx), ArrayLane::of_word(word)?);
+            // The shared in-range store asks no element type.
+            if held.element != Some(ElementType::Any) {
+                return None;
+            }
+            *free.next()? = Some(held);
         }
         Some(table)
     }
@@ -157,7 +174,7 @@ impl StoreTable {
     /// `None` when the array is not in the table or its guard declines.
     // Cost: O(v) plus `f`, v <= ELEM_VIEWS = entries scanned.
     #[inline(always)]
-    fn with<R>(&mut self, key: u32, f: impl FnOnce(&Held) -> R) -> Option<R> {
+    pub(super) fn with<R>(&mut self, key: u32, f: impl FnOnce(&Held) -> R) -> Option<R> {
         let held = self.holds.iter().flatten().find(|h| h.key == key)?;
         if self.stretch.is_some() {
             return Some(f(held));
@@ -218,6 +235,9 @@ unsafe fn store_element(table: *mut StoreTable, slot: u32, index: i64, value: Va
     let table = unsafe { &mut *table };
     let displaced = table.with(slot, |held| {
         let items = &held.items;
+        if !held.takes(&value) {
+            return None;
+        }
         if !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(items, i) {
             return None;
         }
@@ -256,7 +276,11 @@ unsafe fn push_element(table: *mut StoreTable, undo: *mut UndoLog, slot: u32, va
     }
     let pushed = table.with(slot, |held| {
         let items = &held.items;
-        if held.kind != ArrayKind::Array || items.row_view || items.bound_slice {
+        if held.kind != ArrayKind::Array
+            || items.row_view
+            || items.bound_slice
+            || !held.takes(&value)
+        {
             return None;
         }
         // SAFETY: as in `store_element`; the append the lean push makes.

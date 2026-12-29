@@ -19,7 +19,7 @@
 //! So the first read of an activation resolves the cell, and later reads of
 //! the same site in the same activation read through it while the
 //! generation holds and the guards that can change mid-call
-//! (`lexsub_free_cache_guards_hold`: an rw-return context, an atomic
+//! (`lexsub_free_cache_guards_hold`: an atomic
 //! variable, an escaping `our`, a running `for`
 //! parameter of the name) still decline.
 //!

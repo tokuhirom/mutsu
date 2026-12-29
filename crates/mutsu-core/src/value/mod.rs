@@ -640,6 +640,7 @@ mod error_construct;
 mod error_typed;
 mod host_value_ext;
 pub mod missing_param;
+mod short_type_name;
 pub mod value_arg_role_display;
 pub use host_value_ext::install_codec as install_host_value_codec;
 pub use host_value_ext::{install_host_factory, make_scalar_cell};
@@ -909,6 +910,7 @@ pub use error::expected_type_object;
 pub use error::{
     CatchInlinePayload, CatchInlineVerdict, Control, ReturnOrigin, RuntimeError, RuntimeErrorCode,
 };
+pub use short_type_name::short_type_name;
 pub use type_rename_display::{note_type_rename, type_rename_display};
 // SubData is re-exported so callers can destructure Value::Sub(data)
 
@@ -2634,14 +2636,12 @@ impl SubData {
     /// answers exactly; one with no compiled body (the forwarding sub an
     /// `is export` method installs) answers from its own declaration instead
     /// of the "unknown means container" default, which made every call of
-    /// such a dispatcher run its callee under `rw_return_context` (#15094).
+    /// such a dispatcher look container-returning (#15094).
     //
     // A method's callable (a `Method` object's candidate, as a primed
     // `.assuming` dispatcher lists them) is a routine whose body is compiled as
     // a method, not as a `Routine` body: the block shapes below would call it
-    // container-returning, and the caller then ran the whole call, every nested
-    // call included, under `rw_return_context` (a bare type name read inside
-    // it answered its env cell). Its own `is rw` / `is raw` / `return-rw` decide.
+    // container-returning, which it is not. Its own `is rw` / `is raw` / `return-rw` decide.
     // Cost: O(1) for a compiled routine or a declared-rw / raw method; otherwise
     // as [`Self::declares_container_return`] (a method: O(b), b = body AST nodes).
     pub fn candidate_returns_container(&self) -> bool {
@@ -3448,8 +3448,8 @@ pub(in crate::value) enum ValueRepr {
     /// a Uni is a mutable codepoint array, so clones share it.
     Uni(crate::gc::Gc<UniData>),
     /// A RakuAST node — a user-facing AST node (ADR-0011). Immutable tree of
-    /// child `Value`s. Boxed to keep `Value` small.
-    RakuAst(Box<crate::rakuast::RakuAstNode>),
+    /// child `Value`s. Shared: its address is the node's identity.
+    RakuAst(Arc<crate::rakuast::RakuAstNode>),
     /// A Proxy container with FETCH and STORE callbacks.
     Proxy {
         fetcher: Box<Value>,
@@ -3761,7 +3761,7 @@ impl Value {
         Value::from_repr(ValueRepr::Uni(data))
     }
     #[inline]
-    pub(in crate::value) fn RakuAst(data: Box<crate::rakuast::RakuAstNode>) -> Value {
+    pub(in crate::value) fn RakuAst(data: Arc<crate::rakuast::RakuAstNode>) -> Value {
         Value::from_repr(ValueRepr::RakuAst(data))
     }
     #[inline]

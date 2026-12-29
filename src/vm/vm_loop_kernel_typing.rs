@@ -493,6 +493,16 @@ impl Walk<'_> {
                         _ => return None,
                     }
                 }
+                // `@a[$i]++` and kin on a stored array: the value is only sunk.
+                OpCode::PreIncrementIndex(_, Some(slot), true)
+                | OpCode::PreDecrementIndex(_, Some(slot), true)
+                | OpCode::PostIncrementIndex(_, Some(slot), true)
+                | OpCode::PostDecrementIndex(_, Some(slot), true)
+                    if self.elem_stores.contains(&(*slot, false)) =>
+                {
+                    (stack.pop()? == K::Int).then_some(())?;
+                    stack.push(K::Sunk);
+                }
                 // `@a.push(v)`: the array it leaves is only ever sunk.
                 OpCode::ArrayPush {
                     target_slot: Some(slot),

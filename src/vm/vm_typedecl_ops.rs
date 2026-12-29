@@ -407,7 +407,7 @@ impl Interpreter {
             } else {
                 name.resolve()
             };
-            let current_package_sym = self.current_package_sym();
+            let current_package_sym = self.declaring_package_sym();
             let current_package = current_package_sym.as_str();
             let resolved_sym = Symbol::intern(&resolved_name);
             let qualified_name = if let Some(stripped) = resolved_name.strip_prefix("GLOBAL::") {
@@ -1893,8 +1893,8 @@ impl Interpreter {
             let name_str = name.resolve();
             let name_sym = *name;
             let name_is_qualified = crate::qualified::is_qualified(name_sym);
-            let current_package = self.current_package();
-            let current_package_sym = self.current_package_sym();
+            let current_package_sym = self.declaring_package_sym();
+            let current_package = current_package_sym.resolve();
             let qualified_name = if let Some(stripped) = name_str.strip_prefix("GLOBAL::") {
                 stripped.to_string()
             } else if current_package_sym == crate::symbol::wk::global_package()

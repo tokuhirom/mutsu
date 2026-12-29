@@ -42,6 +42,7 @@
 
 use super::vm_container_lane::LeanLane;
 use super::vm_element_cell::{hash_entry_takes_store, lean_element_cell};
+use super::vm_element_type::{ElementType, declares_array_of};
 pub(super) use super::vm_lean_store_value::{
     lean_store_value_is_aggregate, lean_store_value_is_object, lean_store_value_is_plain,
     stores_itself,
@@ -461,7 +462,7 @@ impl Interpreter {
     // Cost: O(1) expected (a few symbol-keyed probes, one intern of the
     // constraint text for a typed variable).
     #[inline(always)]
-    fn lean_store_variable_constraint(
+    pub(super) fn lean_store_variable_constraint(
         &self,
         code: &CompiledCode,
         slot: usize,
@@ -652,8 +653,8 @@ pub(super) fn lean_hash_commit(
 /// the lane store `value` (ADR-22584 slice 3): an untyped variable needs a
 /// container with no type meta; a typed one needs a container whose only
 /// type meta is that same element type, and a value that plainly is one --
-/// an `Int`/`Str`/`Num` value for that builtin, or an instance of exactly
-/// that class. Anything else (a subclass, a role, a subset, a smiley, a
+/// a value the builtin or native type takes unchanged ([`ElementType`]), or
+/// an instance of exactly that class. Anything else (a subclass, a role, a subset, a smiley, a
 /// coercion) is left to the general store, which stays the authority.
 // Cost: O(t), t = the constraint text's length.
 #[inline(always)]
@@ -667,14 +668,12 @@ fn lean_container_type_agrees(
     let Some(constraint) = constraint else {
         return value_type.is_none() && !has_key_type && declared_type.is_none();
     };
-    if has_key_type || declared_type.is_some() || value_type != Some(constraint.as_str()) {
+    let name = constraint.as_str();
+    if has_key_type || value_type != Some(name) || !declares_array_of(declared_type, name) {
         return false;
     }
-    match (constraint.as_str(), value.view()) {
-        ("Int", ValueView::Int(_) | ValueView::BigInt(_))
-        | ("Str", ValueView::Str(_))
-        | ("Num", ValueView::Num(_)) => true,
-        (_, ValueView::Instance { class_name, .. }) => class_name == constraint,
-        _ => false,
+    match value.view() {
+        ValueView::Instance { class_name, .. } => class_name == constraint,
+        _ => ElementType::named(name).is_some_and(|element| element.takes(value)),
     }
 }

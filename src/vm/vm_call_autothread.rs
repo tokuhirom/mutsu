@@ -376,6 +376,8 @@ impl Interpreter {
                 | "THREAD"
                 | "raku"
                 | "return"
+                // `.assuming(|args)` keeps a junction for the call it primes.
+                | "assuming"
                 // Methods that accept matchers/code blocks where junctions are used as values
                 | "grep"
                 | "first"

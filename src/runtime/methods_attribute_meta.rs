@@ -229,13 +229,14 @@ impl crate::runtime::type_state::TypeState {
         Value::package(crate::sym!("Mu"))
     }
 
-    /// `Attribute.get_value($obj)`: the attribute's value in `$obj`.
+    /// `Attribute.get_value($obj)`: the attribute's value in `$obj`, and
+    /// whether this read made the slot a container.
     // Cost: O(1), a few hash probes.
     pub(crate) fn attribute_meta_get_value(
         &self,
         meta: &InstanceAttrs,
         obj: &Value,
-    ) -> Result<Value, RuntimeError> {
+    ) -> Result<(Value, bool), RuntimeError> {
         // The object may arrive wrapped in a Scalar container
         // (a `$`-bound alias of the instance); read through it.
         let obj = obj.clone().deref_container();
@@ -248,7 +249,7 @@ impl crate::runtime::type_state::TypeState {
             let owner = meta_str_of(&owner_value);
             let bare = attr_name.trim_start_matches(['$', '@', '%', '&', '!', '.']);
             if let Some(v) = mixins.role_attribute(&owner, bare) {
-                return Ok(v.deref_container());
+                return Ok((v.deref_container(), false));
             }
         }
         // A `$obj but Role` mixin keeps the object's attributes
@@ -260,7 +261,7 @@ impl crate::runtime::type_state::TypeState {
         // A RakuAST node keeps its attributes as the node's fields (Red reads a
         // capture's `$!colonpairs` this way).
         if let ValueView::RakuAst(node) = obj.view() {
-            return Ok((crate::rakuast::attribute_value(node, &attr_name)).to_value());
+            return Ok((crate::rakuast::attribute_value(node, &attr_name).to_value(), false));
         }
         if let ValueView::Instance {
             attributes: obj_attrs,
@@ -272,12 +273,13 @@ impl crate::runtime::type_state::TypeState {
             // initializer (`set_attribute_value`'s race rule), and answers
             // `Nil` rather than a container the slot does not have yet.
             let value = obj_attrs.get_attribute_value(key);
+            let held = obj_attrs.as_map().get(key).cloned();
             // A scalar attribute's value is its Scalar container (Rakudo's
             // `get_value` hands that out, so `nqp::iscont` holds and a store
             // through it is the attribute's own); a Proxy bound there, or a
             // list/hash slot, is already its own container.
             if !attr_name.starts_with(['@', '%', '&'])
-                && obj_attrs.as_map().get(key).is_some()
+                && let Some(held) = held
                 && !matches!(
                     value.view(),
                     ValueView::Array(..)
@@ -286,9 +288,10 @@ impl crate::runtime::type_state::TypeState {
                         | ValueView::Proxy { .. }
                 )
             {
-                return Ok(obj_attrs.promote_attr_to_container(key));
+                let new_cell = !held.is_container_ref();
+                return Ok((obj_attrs.promote_attr_to_container(key), new_cell));
             }
-            return Ok(value);
+            return Ok((value, false));
         }
         // An attribute has no value on a type object.
         if let ValueView::Package(name) = obj.view()
@@ -299,6 +302,6 @@ impl crate::runtime::type_state::TypeState {
                 name.resolve()
             )));
         }
-        Ok(Value::NIL)
+        Ok((Value::NIL, false))
     }
 }

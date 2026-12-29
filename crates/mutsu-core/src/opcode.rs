@@ -8606,6 +8606,15 @@ pub struct CompiledProtoDeclPlan {
     pub site: crate::ast::parsed::RoutineSite,
 }
 
+impl CompiledProtoDeclPlan {
+    /// Whether this is the full registration of an `is export` `proto` sub,
+    /// which a module's load publishes when the enclosing routine is installed.
+    // Cost: O(1).
+    pub fn is_nested_export(&self) -> bool {
+        self.is_export && !self.is_method && !self.pass.hoisted
+    }
+}
+
 /// A `token`/`rule` declaration plan (ADR-0019 F7). Unlike `CompiledSubDeclPlan`, a
 /// token/rule body is never bytecode-compiled — that stays interpreter-executed by
 /// design (ADR-0009's regex/grammar execution model) — so `raw_body` is kept as an
@@ -19669,6 +19678,11 @@ impl CompiledFunction {
             .sub_decl_plans
             .iter()
             .any(|plan| plan.is_export && plan.name_chunk.is_none() && !plan.pass.hoisted)
+            || self
+                .code
+                .proto_decl_plans
+                .iter()
+                .any(CompiledProtoDeclPlan::is_nested_export)
     }
 
     /// Stamp a compiled routine and its nested named-subs with their enclosing

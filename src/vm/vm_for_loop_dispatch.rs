@@ -380,7 +380,11 @@ impl Interpreter {
             tailed_array = Some(std::mem::replace(&mut iterable, view));
         }
         // A bare instance with its own lazy `iterator` is pulled per iteration.
-        if let Some(lazy) = self.lazy_for_source_of_instance(&iterable)? {
+        // One held in a `$` (what a routine returned out of its variable) is
+        // one item.
+        if !iterable.instance_is_itemized()
+            && let Some(lazy) = self.lazy_for_source_of_instance(&iterable)?
+        {
             iterable = lazy;
         }
         // For gather-based, sequence-spec, or lazy map/grep pipeline LazyList
@@ -556,6 +560,9 @@ impl Interpreter {
             // Cost: O(n), n = elements.
             let list = self.try_compiled_method_or_interpret(iterable.clone(), "list", vec![])?;
             crate::runtime::utils::value_to_list(&list)
+        } else if iterable.instance_is_itemized() {
+            // What a routine returned out of a `$` is one item.
+            vec![iterable.clone()]
         } else if let Some(items) = self.try_iterable_instance_items(&iterable)? {
             items
         } else if let Some(items) = self.try_user_iterator_items(&iterable)? {
@@ -752,7 +759,10 @@ impl Interpreter {
             let live = slot
                 .map(|s| self.locals[s].clone())
                 .or_else(|| self.env().get(&format!("@{name}")).cloned())
-                .or_else(|| self.env().get(name).cloned());
+                .or_else(|| self.env().get(name).cloned())
+                // An array that a closure or a named routine shares sits
+                // behind a cell.
+                .map(|array| array.deref_container());
             let grown = match live.as_ref().map(Value::view) {
                 Some(ValueView::Array(arc, _)) if arc.len() > all_items.len() => {
                     arc.as_slice().to_vec()
@@ -855,6 +865,25 @@ impl Interpreter {
         false
     }
 
+    /// [`Self::array_assign_decomposed_instance`] for a store into `name`: the
+    /// staging array of a destructuring takes an object apart that comes out
+    /// of a `$` too (`my ($a, $b) = $list-object`).
+    // Cost: as `array_assign_decomposed_instance`.
+    pub(crate) fn decomposed_instance_for(
+        &mut self,
+        name: &str,
+        raw: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
+            let bare = raw
+                .clone()
+                .into_descalarized()
+                .with_instance_itemized(false);
+            return self.array_assign_decomposed_instance(&bare);
+        }
+        self.array_assign_decomposed_instance(raw)
+    }
+
     /// The array an `@`-assignment of `raw` produces when `raw` is an instance
     /// that DECOMPOSES, or `None` when it is not one.
     ///
@@ -873,6 +902,10 @@ impl Interpreter {
         &mut self,
         raw: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        // What a routine returned out of a `$` is still one item.
+        if raw.instance_is_itemized() {
+            return Ok(None);
+        }
         // A Range with an endpoint object doing `Real` lists through the
         // object's `.Bridge` (`my @a = ^$obj`, #20925).
         if Self::is_object_endpoint_range(raw)
