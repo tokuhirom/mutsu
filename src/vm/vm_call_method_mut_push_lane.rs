@@ -36,15 +36,7 @@ impl Interpreter {
     /// declined, stack untouched.
     // Cost: O(1) amortized (an in-place append) plus five process latches.
     pub(super) fn try_stack_receiver_array_push(&mut self, target: Symbol) -> bool {
-        // A declared element type is not always on the node: a typed `@a`
-        // whose `my Int @a` has not run yet (an `EVAL` hoisted above it)
-        // keeps it only in the by-name constraint record. Its latch is a bit
-        // test; a set bit sends the push the general way.
-        if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
-            || crate::local_read_names::any() && target.with_str(crate::local_read_names::possible)
-            || target.as_str().as_bytes().get(1) == Some(&b'*') && self.threads.shared_vars_active
-            || self.types.has_any_wrap_chains()
-        {
+        if !self.array_push_lane_admits_name(target) {
             return false;
         }
         let len = self.stack.len();
@@ -65,13 +57,7 @@ impl Interpreter {
         let Some(guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&items) as usize) else {
             return false;
         };
-        if items.has_type_meta()
-            || items.has_native_backing()
-            || items.default.is_some()
-            || items.shape.is_some()
-            || items.row_view
-            || items.bound_slice
-        {
+        if !super::vm_array_grow_lane::is_ordinary_node(&items) {
             return false;
         }
         // ---- commit ----
@@ -87,5 +73,19 @@ impl Interpreter {
         data.push(Self::itemize_value(val));
         drop(guard);
         true
+    }
+
+    /// Whether nothing recorded under the name `target` changes what a push
+    /// onto its array does.
+    // Cost: O(1), five process latches.
+    pub(super) fn array_push_lane_admits_name(&self, target: Symbol) -> bool {
+        // A declared element type is not always on the node: a typed `@a`
+        // whose `my Int @a` has not run yet (an `EVAL` hoisted above it)
+        // keeps it only in the by-name constraint record. Its latch is a bit
+        // test; a set bit sends the push the general way.
+        !(crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
+            || crate::local_read_names::any() && target.with_str(crate::local_read_names::possible)
+            || target.as_str().as_bytes().get(1) == Some(&b'*') && self.threads.shared_vars_active
+            || self.types.has_any_wrap_chains())
     }
 }

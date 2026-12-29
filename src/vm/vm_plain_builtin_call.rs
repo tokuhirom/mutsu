@@ -38,14 +38,18 @@ impl Interpreter {
         arity: u32,
         site: &CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
-        if site.arg_kinds.named
-            || site.arg_kinds.slip
-            || !self.site_is_plain_builtin(code, name_idx)
-        {
+        if site.arg_kinds.named || !self.site_is_plain_builtin(code, name_idx) {
             return None;
         }
         let start = self.stack.len().checked_sub(arity as usize)?;
         let name = code.const_sym(name_idx);
+        if site.arg_kinds.slip {
+            let args = spread_args(code, &self.stack[start..], site.arg_sources_idx)?;
+            let answer = plain_builtin_answer(name, &args)?;
+            self.stack.truncate(start);
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callfunc", "plain-builtin");
+            return Some(answer);
+        }
         // `sort(@a)`, `reverse(@a)`: the argument is the `Seq` of the element
         // containers, which has to be held here alone (`vm_held_cells_lane`).
         if arity == 1 && self.stack[start].is_seq_value() {
@@ -198,6 +202,29 @@ impl Interpreter {
 // Cost: O(1).
 fn bare_arg(arg: &Value) -> Value {
     arg.unwrap_varref().clone().into_deref()
+}
+
+/// `args` with each `|EXPR` one replaced by its items, or `None` when there is
+/// nothing to pass or a slip is not a plain list.
+// Cost: O(a + s), a = arguments, s = items of the slips.
+fn spread_args(
+    code: &CompiledCode,
+    args: &[Value],
+    arg_sources_idx: Option<u32>,
+) -> Option<Vec<Value>> {
+    let descriptor = code.constants[arg_sources_idx? as usize].as_array_data()?;
+    let mut spread = Vec::with_capacity(args.len());
+    for (i, arg) in args.iter().enumerate() {
+        let slips = descriptor
+            .get(i)
+            .is_some_and(crate::opcode::arg_descriptor::arg_source_entry_is_slip);
+        match arg.view() {
+            ValueView::Slip(items) if slips => spread.extend(items.iter().map(bare_arg)),
+            _ if slips => return None,
+            _ => spread.push(bare_arg(arg)),
+        }
+    }
+    (!spread.is_empty()).then_some(spread)
 }
 
 /// Whether every one of `args` is a defined plain scalar and a candidate of

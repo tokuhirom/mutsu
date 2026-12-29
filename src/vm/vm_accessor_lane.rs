@@ -51,6 +51,13 @@ pub(super) fn accessor_lane_slot_index(entry: u32) -> usize {
     (entry & LANE_SLOT_MASK) as usize
 }
 
+/// Whether the accessor of a lane entry is `is rw`.
+// Cost: O(1).
+#[inline]
+pub(super) fn accessor_lane_is_rw(entry: u32) -> bool {
+    entry & LANE_RW != 0
+}
+
 impl Interpreter {
     /// The attribute value a lane hit answers for the receiver on top of the
     /// stack, or `None` to run the full dispatch.

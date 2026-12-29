@@ -6,6 +6,7 @@
 //! parameters have a step here. Each step uses the general binder's own
 //! functions, so the value, the check and the error are the general ones.
 
+use super::vm_accessor_lane::accessor_lane_is_rw;
 use super::vm_call_light::arg_binding_value;
 use super::*;
 use crate::opcode::positional_prologue::PositionalPrologue;
@@ -115,6 +116,10 @@ impl Interpreter {
                 Some(value) => Ok(value),
                 None => self.eval_param_default_scoped(pd, default_expr),
             },
+            Some(DefaultRun::Accessor) => match self.read_accessor_default(pd) {
+                Some(value) => Ok(value),
+                None => self.eval_param_default_scoped(pd, default_expr),
+            },
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
         }
     }
@@ -128,6 +133,33 @@ impl Interpreter {
         let chunk = pd.code.chunks()?.default_chunk.as_ref()?;
         self.read_self_attr_cell_slot(&chunk.code, 0)
             .filter(|value| !value.is_proxy_value())
+    }
+
+    /// The value of `pd`'s default when it is `$.x` or `self.x`
+    /// ([`DefaultRun::Accessor`]) and the invocant's class answers `x` with a
+    /// generated accessor that nothing wraps. An `is rw` accessor gives an
+    /// `is raw` parameter its container, and a `Proxy` is fetched: those run
+    /// the call.
+    // Cost: O(1).
+    fn read_accessor_default(&mut self, pd: &crate::ast::ParamDef) -> Option<Value> {
+        let code = &pd.code.chunks()?.default_chunk.as_ref()?.code;
+        let (method, itemized) = crate::param_code::accessor_call(code)?;
+        let invocant = self.attr_access_self(code)?;
+        let class = invocant.as_instance()?.class_name;
+        let (layout, entry) = self.accessor_lane_entry_of(method, &invocant)?;
+        if (pd.binds_caller_container() && accessor_lane_is_rw(entry))
+            || self.types.method_wrapped_on(class, method)
+        {
+            return None;
+        }
+        let value = self
+            .accessor_lane_read(&invocant, layout, entry)
+            .filter(|value| !value.is_proxy_value())?;
+        Some(if itemized {
+            Self::itemize_value(value)
+        } else {
+            value
+        })
     }
 
     /// The value of `pd`'s default when it only combines constants and
