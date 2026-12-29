@@ -495,6 +495,7 @@ impl Interpreter {
             | OpCode::KeepLocalCell(..)
             | OpCode::LocalHasElementContainers(..)
             | OpCode::LocalHoldsContainer(..)
+            | OpCode::StepNestedElement { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::PublishHidingConstant { .. }

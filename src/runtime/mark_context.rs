@@ -185,6 +185,17 @@ impl MarkContextState {
         pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
     }
 
+    /// [`Self::only_scalar_bind_declaration_marks`] for the temporary a call's
+    /// result is bound to, whose bind also asks for the container itself
+    /// (`MarkBindContext`).
+    // Cost: O(1).
+    pub(crate) fn only_result_bind_marks(&self) -> bool {
+        const REQUIRED: u16 = bit::VARDECL | bit::SCALAR_BIND;
+        const ALLOWED: u16 = REQUIRED | bit::DECL_TYPECHECKED | bit::BIND;
+        let pending = self.flags.get() & Self::CONSUMED_BY_STORE;
+        pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
+    }
+
     /// Whether the marks a store would consume are exactly a statement-level
     /// scalar rebind's (`MarkScalarBindContext; MarkRebindContext`), the
     /// shape `BindLocalValue`'s slot path serves (ADR-9291 D3).

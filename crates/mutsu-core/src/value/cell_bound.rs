@@ -93,3 +93,22 @@ mod tests {
         assert_eq!(cell.bound_holds(&Value::Int(1)), None);
     }
 }
+
+impl ContainerCell {
+    /// Whether the cell's `of`-constraint was recorded for the attribute
+    /// `$!attr` (`register_container_constraint_named` with that name), so what
+    /// the attribute declares is on the cell already.
+    // Cost: O(l), l = the name's length; one lock when the cell has a side box.
+    pub fn is_described_as_attr(&self, attr: &str) -> bool {
+        self.extras().is_some_and(|extras| {
+            extras
+                .constraint
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+                .and_then(|c| c.assign_to.as_deref())
+                .and_then(|name| name.strip_prefix("$!"))
+                == Some(attr)
+        })
+    }
+}
