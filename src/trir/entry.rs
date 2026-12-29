@@ -509,7 +509,7 @@ impl Interpreter {
                 }
                 if let Some(check) = &p.check {
                     if let Some(want) = check.defined
-                        && crate::runtime::types::value_is_defined(val) != want
+                        && crate::runtime::types::value_is_concrete(val) != want
                     {
                         return None;
                     }

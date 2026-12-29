@@ -18793,18 +18793,28 @@ pub enum FastParamType {
     /// Core's `Real` role: as [`Self::Numeric`], except that a `Complex` is
     /// not one.
     Real,
+    /// `Any:D` or `Mu:D`. A plain built-in object is answered inline; every
+    /// other shape -- a type object, a junction, an instance -- goes to the
+    /// full type matcher under the full spelling, smiley included.
+    AnyDefinite,
+    /// `Any:U` or `Mu:U`: as [`Self::AnyDefinite`], for a type object.
+    AnyUndefined,
 }
 
 impl FastParamType {
     /// Whether a value of this kind can need the interpreter's type matcher:
-    /// a subset (`UInt`) or a role (`Numeric`, `Real`) that a value outside
+    /// a subset (`UInt`), a role (`Numeric`, `Real`) or a top type with a
+    /// smiley (`Any:U`) that a value outside
     /// the built-in number shapes can still satisfy. Such a kind is checked
     /// by `Interpreter::light_assisted_check` at every bind site that has the
     /// interpreter, and refused by the pure tagged check otherwise.
     // Cost: O(1).
     #[inline]
     pub fn interp_assisted(self) -> bool {
-        matches!(self, Self::UInt | Self::Numeric | Self::Real)
+        matches!(
+            self,
+            Self::UInt | Self::Numeric | Self::Real | Self::AnyDefinite | Self::AnyUndefined
+        )
     }
 
     /// Whether this is a native type (`int`, `uint8`, `str`, `num`), whose
@@ -18839,6 +18849,16 @@ impl FastParamType {
             "Real" => Self::Real,
             n if crate::native_types::is_native_int_type(n) => Self::NativeIntSized,
             _ => return None,
+        })
+    }
+
+    /// The kind of `base` with `smiley` when `base` is `Any` or `Mu`. Its
+    /// check goes by the full spelling, so it carries no smiley of its own.
+    // Cost: O(1).
+    pub fn of_top_type(base: &str, smiley: TypeSmiley) -> Option<Self> {
+        matches!(base, "Any" | "Mu").then_some(match smiley {
+            TypeSmiley::Definite => Self::AnyDefinite,
+            TypeSmiley::Undefined => Self::AnyUndefined,
         })
     }
 }
@@ -18903,8 +18923,9 @@ impl TypeSmiley {
     /// object (`:U`) or a defined object (`:D`) by its shape alone, and the
     /// interpreter-assisted `UInt`/`Numeric`/`Real`, whose admitted values are
     /// built-in numbers, type objects and objects, each as plainly one or the
-    /// other. `Any`/`Mu` (any value at all) and the native kinds (no type
-    /// objects) keep the general binder.
+    /// other. `Any`/`Mu` (any value at all) have kinds of their own that hold
+    /// the smiley ([`FastParamType::of_top_type`]), and the native kinds (no
+    /// type objects) keep the general binder.
     // Cost: O(1).
     pub fn param_kind_admits(kind: FastParamType) -> bool {
         matches!(
@@ -18947,6 +18968,13 @@ impl FastParamCheck {
         if let Some(tc) = pd.type_constraint.as_deref()
             && let (base, Some(smiley)) = TypeSmiley::split(tc)
         {
+            if let Some(kind) = FastParamType::of_top_type(base, smiley) {
+                return Some(Self::Fast {
+                    kind,
+                    name_sym: Symbol::intern(tc),
+                    smiley: None,
+                });
+            }
             return FastParamType::of(base)
                 .filter(|&kind| TypeSmiley::param_kind_admits(kind))
                 .map(|kind| Self::Fast {

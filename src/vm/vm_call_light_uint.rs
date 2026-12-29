@@ -95,6 +95,9 @@ impl Interpreter {
         // A `:D`/`:U` constraint (`is_fast_type_name` admits one on a boxed
         // concrete base): the base, then the smiley.
         if let (base, Some(smiley)) = crate::opcode::TypeSmiley::split(type_name) {
+            if let Some(kind) = crate::opcode::FastParamType::of_top_type(base, smiley) {
+                return self.light_assisted_check(val, kind, Symbol::intern(type_name));
+            }
             return self.light_type_check_by_name(val, base)
                 && crate::vm::vm_call_light::light_param_smiley_admits(val, smiley);
         }
