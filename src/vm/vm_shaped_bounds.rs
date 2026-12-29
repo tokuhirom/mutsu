@@ -130,6 +130,12 @@ fn range_indices(dim: &Value, len: i64) -> Option<Vec<Value>> {
     Some((from..=to).map(Value::int).collect())
 }
 
+/// Whether every dimension of the array `value` has a set length.
+// Cost: O(1) for a value without a shape, else O(d), d = dimensions.
+fn is_shaped(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(..)) && crate::runtime::utils::is_shaped_array(value)
+}
+
 impl Interpreter {
     /// `dims` with every index that is computed from the length (`*-1`)
     /// resolved against its dimension of the shaped array `target`, refused
@@ -194,20 +200,51 @@ impl Interpreter {
         name_idx: u32,
         slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        let Some(index) = self.stack.last().cloned() else {
+            return Ok(());
+        };
+        self.refuse_outside_shape_of(code, name_idx, slot, &index)
+    }
+
+    /// Refuse the subscript `index` when it leaves the shaped array in the
+    /// named variable.
+    // Cost: as `refuse_step_outside_shape`.
+    pub(super) fn refuse_outside_shape_of(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        index: &Value,
+    ) -> Result<(), RuntimeError> {
         let root = match slot {
             Some(slot) => self.locals.get(slot as usize),
             None => self
                 .env()
                 .get(super::vm_value_helpers::const_str(code, name_idx)),
         };
-        let Some(array) = root.map(Value::deref_container) else {
+        let Some(array) = root
+            .filter(|root| root.with_deref(is_shaped))
+            .map(Value::deref_container)
+        else {
             return Ok(());
         };
-        if crate::runtime::utils::is_shaped_array(&array)
-            && let Some(index) = self.stack.last().cloned()
-        {
-            self.shaped_subscript(&array, &[index])?;
+        self.shaped_subscript(&array, std::slice::from_ref(index))?;
+        Ok(())
+    }
+
+    /// Refuse a subscript that is about to hand out the element's container
+    /// when the shaped array below it on the stack has no such element.
+    // Cost: as `refuse_step_outside_shape`.
+    pub(super) fn refuse_container_outside_shape(&mut self) -> Result<(), RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(2) else {
+            return Ok(());
+        };
+        if !self.stack[at].with_deref(|array| is_shaped(array.descalarize())) {
+            return Ok(());
         }
+        let array = self.stack[at].deref_container().descalarize().clone();
+        let index = self.stack[at + 1].clone();
+        self.shaped_subscript(&array, &[index])?;
         Ok(())
     }
 

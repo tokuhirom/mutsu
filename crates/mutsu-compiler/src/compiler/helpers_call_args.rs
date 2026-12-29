@@ -1559,6 +1559,31 @@ impl Compiler {
             );
             return;
         }
+        // The ordinary read first, so it is the compile that consumes the
+        // one-shot argument flags `compile_call_arg_with_escape` reads.
+        self.compile_nested_element_arg(mark, arg, |c| {
+            c.compile_call_arg_with_escape(arg, escaping)
+        });
+    }
+
+    /// The two-way compile of a nested subscript argument: `ordinary`, or the
+    /// container-mode chain when the callee of `mark` binds the argument to
+    /// the caller's container.
+    // Cost: O(n), n = nodes of `arg`.
+    fn compile_nested_element_arg(
+        &mut self,
+        mark: crate::opcode::RwArgCalleeMark,
+        arg: &Expr,
+        ordinary: impl FnOnce(&mut Self),
+    ) {
+        // The gate finds a callee on the stack below the argument's own slot.
+        let placeholder = matches!(
+            mark.callee,
+            crate::opcode::RwArgCallee::Code | crate::opcode::RwArgCallee::Method { .. }
+        );
+        if placeholder {
+            self.code.emit(OpCode::LoadNil);
+        }
         self.code
             .emit(OpCode::RwArgCalleeBindsContainer(Box::new(mark)));
         // `JumpIfTrue` only PEEKS its condition (it is `||`'s short-circuit),
@@ -1567,11 +1592,15 @@ impl Compiler {
         // and branch on the popping `JumpIfFalse` instead.
         self.code.emit(OpCode::Not);
         let to_container = self.code.emit(OpCode::JumpIfFalse(0));
-        // The ordinary read first, so it is the compile that consumes the
-        // one-shot argument flags `compile_call_arg_with_escape` reads.
-        self.compile_call_arg_with_escape(arg, escaping);
+        if placeholder {
+            self.code.emit(OpCode::Pop);
+        }
+        ordinary(self);
         let to_end = self.code.emit(OpCode::Jump(0));
         self.code.patch_jump(to_container);
+        if placeholder {
+            self.code.emit(OpCode::Pop);
+        }
         // An immutable `List`'s element is handed over raw, as a `return-rw`
         // operand's is: the parameter's writability then follows the element
         // (a `List` of values is not a set of containers), and the `List`
@@ -1581,6 +1610,35 @@ impl Compiler {
         self.compile_rw_chain_index_arg(arg);
         self.raw_list_elem_terminal = saved_raw_list_elem;
         self.code.patch_jump(to_end);
+    }
+
+    /// [`Self::compile_nested_element_arg`] of an argument of a call through a
+    /// code value (`$f(%h<a><b>)`, `&g(@a[0][1])`); `false`, with nothing
+    /// compiled, for any other argument.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn compile_nested_code_arg(
+        &mut self,
+        callee: &crate::opcode::RwArgCallee,
+        positional: Option<u32>,
+        stack_offset: u32,
+        arg: &Expr,
+    ) -> bool {
+        let element = Self::peel_assign_parens(arg);
+        let (Some(positional), Expr::Index { target, .. }) = (positional, element) else {
+            return false;
+        };
+        if !matches!(target.as_ref(), Expr::Index { .. })
+            || Self::index_arg_is_whatever_slice(element)
+        {
+            return false;
+        }
+        let mark = crate::opcode::RwArgCalleeMark {
+            positional,
+            stack_offset,
+            callee: callee.clone(),
+        };
+        self.compile_nested_element_arg(mark, element, |c| c.compile_arg_expr(element));
+        true
     }
 
     /// The signature-positional index of each syntactic argument, or `None`
