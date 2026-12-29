@@ -253,6 +253,9 @@ impl Interpreter {
             attribute_owner(&base, owner_sym, owner_is_role, method_def);
         self.types
             .push_method_class_sym(attr_owner, Some(attr_owner_is_role));
+        if attr_owner_is_role {
+            self.register_mixed_in_attr_defaults(attr_owner);
+        }
         // Keep the method name and invocant available to native deferral
         // fallbacks when this body can invoke a dispatcher builtin. The outer
         // call path owns the method dispatch frame, including an empty boundary
@@ -592,8 +595,9 @@ impl Interpreter {
                     (owner_has_defaults, receiver_has_defaults),
                     attr_name,
                 );
-                if let Some(def) = default_val {
-                    self.types.set_attr_var_defaults(attr_name, def);
+                if let Some((class, def)) = default_val {
+                    self.types
+                        .set_attr_var_defaults(Symbol::intern(class), attr_name, def);
                 }
             }
         }
@@ -1123,29 +1127,28 @@ impl Interpreter {
         })
     }
 
-    /// `attr_name`'s `is default(...)` for a method call: the owner class's,
-    /// else the receiver class's. `has_defaults` is
+    /// `attr_name`'s `is default(...)` for a method call, with the class it
+    /// comes from: the owner class's, else the receiver class's.
+    /// `has_defaults` is
     /// [`crate::runtime::type_state::TypeState::attr_default_classes`] for the same pair, so a class with no
     /// defaults at all is not asked per attribute.
     // Cost: O(1) expected, plus evaluating a deferred role default expression.
-    pub(super) fn attr_default_for_call(
+    pub(super) fn attr_default_for_call<'a>(
         &mut self,
-        owner_class: &str,
-        receiver_class: &str,
+        owner_class: &'a str,
+        receiver_class: &'a str,
         has_defaults: (bool, bool),
         attr_name: &str,
-    ) -> Option<Value> {
-        let from_owner = if has_defaults.0 {
-            self.class_attribute_default_with_role_fallback(owner_class, attr_name)
-        } else {
-            None
-        };
-        from_owner.or_else(|| {
-            if has_defaults.1 {
-                self.class_attribute_default_with_role_fallback(receiver_class, attr_name)
-            } else {
-                None
-            }
+    ) -> Option<(&'a str, Value)> {
+        [
+            (owner_class, has_defaults.0),
+            (receiver_class, has_defaults.1),
+        ]
+        .into_iter()
+        .filter(|(_, has)| *has)
+        .find_map(|(class, _)| {
+            let default = self.class_attribute_default_with_role_fallback(class, attr_name)?;
+            Some((class, default))
         })
     }
 
@@ -1528,6 +1531,9 @@ impl Interpreter {
         };
         self.types
             .push_method_class_sym(attr_owner, Some(attr_owner_is_role));
+        if attr_owner_is_role {
+            self.register_mixed_in_attr_defaults(attr_owner);
+        }
         // See the matching comment in `call_compiled_method`.
         if cc.uses_dispatcher {
             self.push_method_samewith_context(

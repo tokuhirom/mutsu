@@ -36,7 +36,7 @@ impl Interpreter {
             return None;
         };
         // A composed Array/Hash is cloned as the aggregate it is (ADR-20967).
-        if let Some(cloned) = crate::runtime::aggregate_composition::clone_composed_aggregate(target) {
+        if let Some(cloned) = crate::runtime::aggregate_composition::clone_composed_aggregate(target, args) {
             return Some(Ok(cloned));
         }
         // `.clone` on a role mixin. A punned role's `__mutsu_attr__*` entries are
