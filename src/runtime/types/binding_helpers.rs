@@ -143,6 +143,9 @@ impl Interpreter {
                 }
             }
         }
+        if value.as_ref().is_ok_and(|value| self.topic_is_cell(value)) {
+            return value;
+        }
         if let Some(t) = saved_topic {
             self.env.insert_sym(topic, t);
         } else {

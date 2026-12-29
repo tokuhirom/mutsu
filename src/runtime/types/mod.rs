@@ -1396,6 +1396,21 @@ impl Interpreter {
         pd: &ParamDef,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        // The container a raw parameter binds is checked by what it holds; a
+        // coercion binds the value it gives.
+        if is_default_container(&value) && pd.binds_default_container() {
+            let held = if value.is_hash_entry_ref_value() {
+                value.hash_entry_read()
+            } else {
+                value.deref_container()
+            };
+            let held = self.checked_default_param_value(pd, held)?;
+            let coerces = pd
+                .type_constraint
+                .as_deref()
+                .is_some_and(is_coercion_constraint);
+            return Ok(if coerces { held } else { value });
+        }
         let value = self.materialize_default_parametric_role(value)?;
         // A Seq default binds an `@` parameter through `.cache`, exactly as a
         // supplied Seq does (`sub f(:@of is raw = @a.Seq)` sees a List that
@@ -1961,6 +1976,14 @@ impl crate::runtime::lexical_state::LexicalState {
             }
         }
     }
+}
+
+/// Whether `value`, the default of a raw parameter, is a container the
+/// parameter can write to: a variable's or an element's, a missing element
+/// that the first write makes, or a `Proxy`.
+// Cost: O(1).
+pub(crate) fn is_default_container(value: &Value) -> bool {
+    value.is_container_ref() || value.is_hash_entry_ref_value() || value.is_proxy_value()
 }
 
 #[cfg(test)]

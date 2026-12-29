@@ -230,6 +230,7 @@ impl Interpreter {
             || pd.slurpy
             || pd.named
             || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+            || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
         {
             return None;
         }
