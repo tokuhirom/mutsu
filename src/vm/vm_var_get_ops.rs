@@ -1243,6 +1243,14 @@ impl Interpreter {
         } else if let Some((pkg_sym, last_sym)) = name_split {
             let (pkg, sym) = (pkg_sym.as_str(), last_sym.as_str());
             let (pkg_prefix, last_seg) = (pkg, sym);
+            // `Color::green` of a `my enum Color` in an `EVAL`: the name carries
+            // the enum's own key, and the frame holds no binding of the value.
+            if pkg.contains('\u{0}')
+                && let Some(value) = self.types.enum_variant_value(pkg, sym)
+            {
+                self.stack.push(value);
+                return Ok(());
+            }
             // Check if this is an access to a non-existent enum variant
             // (a lexical class named like an enum is not that enum).
             if self.types.has_enum_type(pkg)
@@ -1251,7 +1259,8 @@ impl Interpreter {
             {
                 return Err(RuntimeError::new(format!(
                     "Could not find symbol '&{}' in '{}'",
-                    sym, pkg,
+                    sym,
+                    crate::runtime::lexical_package_keys::written_package_name(pkg),
                 )));
             }
             // A package term stored through its stash from another frame
