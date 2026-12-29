@@ -17,7 +17,6 @@ use super::vm_spec_loop_source::{loop_item, plain_array_source};
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
 use super::vm_spec_stack::SpecStack;
-use super::vm_spec_sub::SubEntry;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
