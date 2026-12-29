@@ -72,17 +72,24 @@ fn code_may_name(code: &CompiledCode, sym: Symbol) -> bool {
             return true;
         }
         // A string constant names a code variable (`GetCodeVar`, a call by
-        // name: `&helper`, `&infix:<cmp>`), a sigilless term or a type-shaped
-        // bareword. A `$`/`@`/`%` variable is read by name only as a free
-        // variable, so a method name (`.key`) is not a read of a block's
-        // `$key`.
-        let spelled = match name.strip_prefix(['&', crate::term_names::TERM_PREFIX]) {
+        // name: `&helper`, `&infix:<cmp>`), a sigilless term, an enum key or a
+        // type-shaped bareword, and so does the code in a regex. A
+        // `$`/`@`/`%` variable is read by name only as a free variable, so a
+        // method name (`.key`) is not a read of a block's `$key`.
+        let spelled = match name
+            .strip_prefix(['&', crate::term_names::TERM_PREFIX])
+            .or_else(|| name.strip_prefix(crate::meta_ns::ENUM_BARE_PREFIX))
+        {
             Some(bare) => bare,
             None if name.starts_with(|c: char| c.is_ascii_uppercase()) => name,
             None => return false,
         };
-        code.constants
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Str(s) if s.as_str() == spelled))
+        let names_in_code = |pattern: &str| pattern.contains('{') && pattern.contains(spelled);
+        code.constants.iter().any(|v| match v.view() {
+            ValueView::Str(s) => s.as_str() == spelled,
+            ValueView::Regex(pattern) => names_in_code(&pattern),
+            ValueView::RegexWithAdverbs(regex) => names_in_code(&regex.pattern),
+            _ => false,
+        })
     })
 }

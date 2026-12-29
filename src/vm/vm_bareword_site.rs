@@ -275,12 +275,25 @@ impl Interpreter {
     /// the scope that called this code is not the one meant (#24597).
     // Cost: O(w), w = such words of the chunk, plus hashed probes.
     fn type_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Symbol> {
-        let own = code.written_type_word(name_idx)?;
+        self.type_of_written_name(code.const_sym(name_idx), code.written_type_word(name_idx)?)
+    }
+
+    /// What the bare word `name` of a routine without a frame names, `own`
+    /// being the name the compiler recorded for it where it is written.
+    // Cost: O(v), v = an enum's keys, plus hashed probes.
+    pub(crate) fn value_of_written_name(&self, name: Symbol, own: &str) -> Option<Value> {
+        self.written_enum_key_value(own)
+            .or_else(|| self.type_of_written_name(name, own).map(Value::package))
+    }
+
+    /// The type `own` that the bare word `name` names where it is written; see
+    /// [`Self::type_of_written_word`].
+    // Cost: hashed probes.
+    fn type_of_written_name(&self, name: Symbol, own: &str) -> Option<Symbol> {
         let (base, smiley) = crate::runtime::types::strip_type_smiley(own);
         if !self.has_type_direct(base) {
             return None;
         }
-        let name = code.const_sym(name_idx);
         // `C:D` is that of whatever `C` means here.
         let word = match smiley {
             Some(_) => Symbol::intern(crate::runtime::types::strip_type_smiley(name.as_str()).0),
@@ -300,9 +313,10 @@ impl Interpreter {
             .then(|| Symbol::intern(own))
     }
 
-    /// The key of a `my enum` that the bare word of `name_idx` names where it is
-    /// written (`E\0<id>::a` in `CompiledCode::written_type_words`), as
-    /// [`Self::type_of_written_word`] for a type.
+    /// The enum key that the bare word of `name_idx` names where it is written
+    /// (`E::a`, or `E\0<id>::a` of a `my enum`, in
+    /// `CompiledCode::written_type_words`), as [`Self::type_of_written_word`]
+    /// for a type.
     // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
     // hashed probes.
     pub(super) fn enum_key_of_written_word(
@@ -310,13 +324,23 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
-        let own = code.written_type_word(name_idx)?;
+        self.written_enum_key_value(code.written_type_word(name_idx)?)
+    }
+
+    /// The enum key the full name `own` (`E::a`) is that of.
+    // Cost: O(v), v = the enum's keys, plus hashed probes.
+    pub(crate) fn written_enum_key_value(&self, own: &str) -> Option<Value> {
         let (ty, key) = crate::qualified::split_qualified(Symbol::intern(own))
-            .map(|(ty, key)| (ty.as_str(), key.as_str()))
-            .filter(|(ty, _)| ty.contains('\u{0}'))?;
+            .map(|(ty, key)| (ty.as_str(), key.as_str()))?;
         // The compiler saw every nearer term of the spelling: one the env has
         // is of a scope further out, or of the caller.
-        self.types.enum_variant_value(ty, key)
+        let value = self.types.enum_variant_value(ty, key)?;
+        // The key's own binding holds what `key does R` made of it.
+        let bound = self.enum_bare_value(key).filter(|bound| {
+            matches!(bound.view(), ValueView::Mixin(..))
+                && *crate::value::peel_mixins(bound).0 == value
+        });
+        Some(bound.unwrap_or(value))
     }
 
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base

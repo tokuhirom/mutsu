@@ -906,7 +906,7 @@ impl Interpreter {
                         // An enum key's bare spelling lives in the enum-key namespace
                         // (#7914), so ask that first: the plain `env` key is a
                         // same-named `$`-scalar's storage and never the enum value.
-                        if !self.type_only_param_value_matches(&resolved_constraint, arg) {
+                        if !self.type_only_param_value_matches(pd, &resolved_constraint, arg) {
                             return Ok(false);
                         }
                     } else if pd.name.starts_with('&') {
@@ -1813,7 +1813,8 @@ impl Interpreter {
         constraint: &str,
     ) -> bool {
         pd.is_type_only()
-            && self.enum_bare_value(constraint).is_some()
+            && (self.written_param_enum_value(pd).is_some()
+                || self.enum_bare_value(constraint).is_some())
             && !self.has_type_direct(constraint)
     }
 
@@ -1823,10 +1824,14 @@ impl Interpreter {
     // Cost: O(1) lookups plus one value comparison.
     pub(crate) fn type_only_param_value_matches(
         &mut self,
+        pd: &ParamDef,
         resolved_constraint: &str,
         arg: &Value,
     ) -> bool {
-        if let Some(expected_val) = self.enum_bare_value(resolved_constraint) {
+        if let Some(expected_val) = self
+            .written_param_enum_value(pd)
+            .or_else(|| self.enum_bare_value(resolved_constraint))
+        {
             if *arg != expected_val {
                 return false;
             }

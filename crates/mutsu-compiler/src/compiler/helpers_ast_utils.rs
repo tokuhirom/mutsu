@@ -859,15 +859,18 @@ impl Compiler {
                     }
                 }
             }
-            if let Stmt::EnumDecl { name, variants, .. } = stmt
-                && !name.as_str().is_empty()
-            {
+            if let Stmt::EnumDecl { name, variants, .. } = stmt {
                 let frame = match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame,
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
                 };
                 for (key, _) in variants {
-                    frame.note_enum_key(key, format!("{name}::{key}"));
+                    // The key of an anonymous enum hides one further out.
+                    let full = match name.as_str() {
+                        "" => key.clone(),
+                        name => format!("{name}::{key}"),
+                    };
+                    frame.note_enum_key(key, full);
                 }
             }
             // A term `\v` under its own key: it declares no `$v`.

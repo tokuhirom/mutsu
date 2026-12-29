@@ -67,14 +67,19 @@ impl Compiler {
         self.attach_param_chunks_with(param_defs, &sigilless, &scope);
     }
 
-    /// Record the type each constraint of `param_defs` names in this scope,
-    /// the one that declares the routine: a block that calls the routine may
+    /// Record the type, or for a type-only parameter the enum key, each
+    /// constraint of `param_defs` names in this scope, the one that declares
+    /// the routine: a block that calls the routine may
     /// declare a type of the same spelling (#23111).
     // Cost: O(p * s), p = parameters at every depth, s = scope frames.
     fn note_written_param_types(&self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
             if let Some(constraint) = &pd.type_constraint {
-                if let Some(registered) = self.written_param_type(constraint) {
+                if pd.is_type_only()
+                    && let Some(key) = self.param_enum_key(constraint)
+                {
+                    pd.code.set_written_type(&key);
+                } else if let Some(registered) = self.written_param_type(constraint) {
                     pd.code.set_written_type(registered);
                 } else if let Some(qualified) = self.written_qualified_type(
                     crate::value::missing_param::strip_type_smiley(constraint).0,
