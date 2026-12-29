@@ -75,6 +75,7 @@ pub(super) use phasers::has_begin_value;
 mod decl_regex;
 mod decls;
 mod detached;
+mod enum_values;
 mod default_argument;
 mod lazy_vivify;
 mod mentions;
