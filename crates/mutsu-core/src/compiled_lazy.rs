@@ -169,7 +169,7 @@ impl LazyFn {
 /// `@_`/`%_`, empty-signature and rw/raw flags), so the installed bytecode takes its
 /// signature-derived data from the def and re-precomputes everything keyed on it.
 /// The parameter vectors are shared with the def and, when unchanged, its plan.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AdaptInputs {
     pub params: Arc<Vec<String>>,
     pub param_defs: Arc<Vec<crate::ast::ParamDef>>,
@@ -247,6 +247,9 @@ pub struct RoutineBody {
     /// `None` installs the compiled body as it is (a proto's `{*}` body).
     adapt: Option<AdaptInputs>,
     adapted: OnceLock<Arc<CompiledFunction>>,
+    /// The body the unit compiled where the routine is written, once that is
+    /// known, for a routine registered ahead of it ([`Self::settle`]).
+    in_place: OnceLock<Box<RoutineBody>>,
 }
 
 impl RoutineBody {
@@ -257,6 +260,7 @@ impl RoutineBody {
             source,
             adapt: None,
             adapted: OnceLock::new(),
+            in_place: OnceLock::new(),
         }
     }
 
@@ -267,19 +271,42 @@ impl RoutineBody {
             source,
             adapt: Some(inputs),
             adapted: OnceLock::new(),
+            in_place: OnceLock::new(),
         }
+    }
+
+    /// Run `source`, the routine as the unit compiled it in its own scopes,
+    /// from now on. A package's routines are registered before the unit is
+    /// compiled, by a body that knows none of the scopes around it; every
+    /// copy of the def shares this body. The first `source` stays.
+    // Cost: O(1) plus the clone of the adapt inputs.
+    pub fn settle(&self, source: &Arc<LazyFn>) {
+        if self.in_place.get().is_some() || Arc::ptr_eq(&self.source, source) {
+            return;
+        }
+        let _ = self.in_place.set(Box::new(Self {
+            source: source.clone(),
+            adapt: self.adapt.clone(),
+            adapted: OnceLock::new(),
+            in_place: OnceLock::new(),
+        }));
     }
 
     /// The compiled routine this body adapts: one per declaration, shared by
     /// every registration of it.
     // Cost: O(1).
     pub fn source(&self) -> &Arc<LazyFn> {
-        &self.source
+        self.in_place
+            .get()
+            .map_or(&self.source, |body| &body.source)
     }
 
     /// The adapted body, producing it on the first call.
     // Cost: O(n) on the first call, n = size of the body's metadata; O(1) after.
     pub fn get(&self) -> &Arc<CompiledFunction> {
+        if let Some(body) = self.in_place.get() {
+            return body.get();
+        }
         match &self.adapt {
             None => self.source.get(),
             Some(inputs) => self.adapted.get_or_init(|| inputs.adapt(self.source.get())),
