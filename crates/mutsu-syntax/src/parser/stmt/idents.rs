@@ -204,6 +204,7 @@ pub fn lexical_var_name(input: &str) -> PResult<'_, String> {
     {
         return Err(error);
     }
+    crate::parser::primary::var::refuse_dynamic_in_package(input)?;
     let (rest, name) = var_name(input)?;
     if input.starts_with('$') && name == "self" {
         return Ok((rest, crate::env_key_names::LEX_SELF.to_string()));

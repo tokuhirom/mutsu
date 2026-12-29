@@ -24,10 +24,12 @@ mod sigil_vars;
 pub use adverb::{parse_adverb_value_pub, parse_anon_adverb_value};
 pub(in crate::parser) use compile_time::folded;
 pub(crate) use compile_time::unit_constant;
-pub(in crate::parser) use ident::parse_qualified_ident_prefix_with_hyphens;
 pub use ident::{
     is_identifier_spelling, is_pseudo_package, parse_ident_with_hyphens,
     parse_qualified_ident_with_hyphens,
+};
+pub(in crate::parser) use ident::{
+    parse_qualified_ident_prefix_with_hyphens, refuse_dynamic_in_package, refuse_dynamic_parameter,
 };
 pub use perl5::{brace_deref_text, is_brace_contextualizer};
 pub use perl5::{perl5_var_error, perl5_var_in_string};

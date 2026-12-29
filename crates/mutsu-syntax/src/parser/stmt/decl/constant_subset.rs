@@ -1,7 +1,7 @@
 use super::super::super::expr::expression_no_word_logical;
 use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult, opt_char};
-use super::super::{ident, keyword, qualified_ident};
+use super::super::{ident, keyword};
 use super::helpers::{
     parse_export_trait_tags, parse_sigilless_decl_name, register_term_symbol_from_decl_name,
 };
@@ -121,7 +121,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let (r2, _) = ws1(after_is)?;
         let (r2, trait_name) = ident(r2)?;
         if trait_name != "export" {
-            let (after, argument) = user_trait_argument(r2);
+            let (after, argument) = user_trait_argument(r2)?;
             custom_traits.push((
                 crate::ast::escape_user_trait(&trait_name).into_owned(),
                 argument,
@@ -432,13 +432,30 @@ fn refuse_native_base(base: &str, at: &str) -> Result<(), PError> {
 }
 
 pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> {
+    let (rest, mut declaration) = subset_declaration(input, is_my)?;
+    let (mut rest, _) = ws(rest)?;
+    // A loose operator applies to the subset declaration's type object;
+    // tighter operators and grouping remain inside the predicate.
+    if crate::parser::expr::starts_with_loose_word_logical(rest) {
+        let seed = crate::ast::inline_subset_term::expand(declaration);
+        let (r, expr) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
+        rest = r;
+        declaration = Stmt::Expr(expr);
+    }
+    let (rest, _) = opt_char(rest, ';');
+    Ok((rest, declaration))
+}
+
+/// The declaration of a named subset, up to its last clause.
+// Cost: O(n), n = length of the declaration.
+pub(super) fn subset_declaration(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let rest = keyword("subset", input).ok_or_else(|| PError::expected("subset declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
     let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
     let is_my = is_my || super::super::simple::hides_used_type(&name);
-    let mut spans = crate::ast::parsed::TypeDeclSpans {
+    let spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()
     };
@@ -447,6 +464,17 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     // (`~~ S/.../.../` is valid, so the bareword `S` after `~~` is otherwise taken
     // as a substitution — subtypes.t 68). Classes/roles/grammars already do this.
     super::super::simple::register_user_type(&name);
+    subset_clauses(rest, &name, spans, is_my)
+}
+
+/// The clauses behind the name of a subset, and the declaration they complete.
+// Cost: O(n), n = length of the clauses.
+fn subset_clauses<'a>(
+    rest: &'a str,
+    name: &str,
+    mut spans: crate::ast::parsed::TypeDeclSpans,
+    is_my: bool,
+) -> PResult<'a, Stmt> {
     // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`subset
     // S:ver<1> of Int`, #22962); they are read and dropped.
     let (rest, _) = crate::parser::stmt::class::parse_declarator_traits(rest)?;
@@ -525,7 +553,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
             } else {
                 // Any other trait is a user `trait_mod:<is>` candidate,
                 // optionally with an argument: `is foo`, `is foo(1)`.
-                let (r, argument) = user_trait_argument(r);
+                let (r, argument) = user_trait_argument(r)?;
                 custom_traits.push((trait_name, argument));
                 clauses = clauses.saturating_add(1);
                 let (r, _) = ws(r)?;
@@ -554,9 +582,9 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     } else {
         (rest, None)
     };
-    let mut declaration = Stmt::SubsetDecl {
+    let declaration = Stmt::SubsetDecl {
         spans: Some(Box::new(spans)),
-        name: Symbol::intern(&name),
+        name: Symbol::intern(name),
         base,
         base_is_explicit,
         predicate,
@@ -567,39 +595,28 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
         is_my,
         decl_id: crate::ast::next_class_decl_id(),
     };
-    let (mut rest, _) = ws(rest)?;
-    // A loose operator applies to the subset declaration's type object;
-    // tighter operators and grouping remain inside the predicate.
-    if crate::parser::expr::starts_with_loose_word_logical(rest) {
-        let seed = crate::ast::inline_subset_term::expand(declaration);
-        let (r, expr) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
-        rest = r;
-        declaration = Stmt::Expr(expr);
-    }
-    let (rest, _) = opt_char(rest, ';');
     Ok((rest, declaration))
 }
 
 /// The argument written after `is NAME` of a subset or an enum, if any, and
-/// the input after it. An argument that does not parse is dropped.
+/// the input after it. An argument that breaks off is refused, any other that
+/// does not parse is dropped.
 // Cost: O(n), n = length of the argument.
-pub(super) fn user_trait_argument(input: &str) -> (&str, Option<Expr>) {
+pub(super) fn user_trait_argument(input: &str) -> PResult<'_, Option<Expr>> {
     if input.starts_with('<')
         && let Ok((after, words)) = crate::parser::helpers::parse_trait_angle_arg(input)
     {
-        return (
-            after,
-            Some(crate::parser::helpers::trait_angle_arg_expr(&words)),
-        );
+        let words = crate::parser::helpers::trait_angle_arg_expr(&words);
+        return Ok((after, Some(words)));
     }
-    let (after, parsed) = super::super::class::trait_argument(input);
+    let (after, parsed) = super::super::class::trait_argument(input)?;
     let argument = match parsed {
         Ok(Some(crate::ast::routine_trait::TraitArgument::Parentheses(expr))) if !matches!(&expr, Expr::ArrayLiteral(items) if items.is_empty()) => {
             Some(expr)
         }
         _ => None,
     };
-    (after, argument)
+    Ok((after, argument))
 }
 
 /// Monotonic counter naming each anonymous inline subset uniquely.
@@ -624,8 +641,7 @@ pub fn mint_anon_subset_name() -> String {
 /// Lowered to `do { subset <name> …; <name> }`, reusing the ordinary subset
 /// declaration machinery — mutsu already evaluates a subset name in term
 /// position to its type object. `::` is the anonymous package name and gets a
-/// unique synthesized name. Requires a following `of`/`where` (a bare `subset`
-/// term is meaningless) so a stray `subset` bareword still falls through.
+/// unique synthesized name.
 pub(in crate::parser) fn inline_subset_term(input: &str) -> PResult<'_, Expr> {
     inline_subset_term_scoped(input, false)
 }
@@ -649,69 +665,24 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
     {
         (r, mint_anon_subset_name())
     } else {
-        qualified_ident(rest)?
+        crate::parser::stmt::sub::declared_or_known_name(rest)?
     };
-    let mut spans = crate::ast::parsed::TypeDeclSpans {
+    let spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()
     };
-    let (rest, _) = ws(rest)?;
-    // Require `of` and/or `where` so a bare `subset` word is not misread as a term.
-    if keyword("of", rest).is_none() && keyword("where", rest).is_none() {
-        return Err(PError::expected("inline subset term"));
-    }
-    let name = if anon {
-        if !name.starts_with(ANON_SUBSET_PREFIX) {
-            format!("{name}\u{0}{}", crate::ast::next_class_decl_id())
-        } else {
-            name
-        }
-    } else {
+    let name = if !anon {
         super::super::simple::register_user_type(&name);
         name
-    };
-    let mut rest = rest;
-    let mut base: Option<String> = None;
-    if let Some(r) = keyword("of", rest) {
-        let of_start = rest;
-        let (r, _) = ws1(r)?;
-        let type_start = r;
-        let (r, b) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
-        crate::parser::stmt::sub_param::check_invalid_type_smiley(&b, type_start)?;
-        refuse_native_base(&b, type_start)?;
-        let type_end = &type_start[type_start[..type_start.len() - r.len()].trim_end().len()..];
-        spans.of = crate::ast::parsed::TraitSpans {
-            whole: crate::parser::primary::source_span(of_start, type_end),
-            name: crate::parser::primary::source_span(type_start, type_end),
-        };
-        let (r, _) = ws(r)?;
-        base = Some(b);
-        rest = r;
-    }
-    let base_is_explicit = base.is_some();
-    let base = base.unwrap_or_else(|| "Any".to_string());
-    let (rest, predicate) = if let Some(r) = keyword("where", rest) {
-        let (r, _) = ws(r)?;
-        let (r, pred) = expression_no_word_logical(r)?;
-        crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
-        (r, Some(pred))
+    } else if name.starts_with(ANON_SUBSET_PREFIX) {
+        name
     } else {
-        (rest, None)
+        format!("{name}\u{0}{}", crate::ast::next_class_decl_id())
     };
-    let decl = Stmt::SubsetDecl {
-        spans: Some(Box::new(spans)),
-        name: Symbol::intern(&name),
-        base,
-        base_is_explicit,
-        predicate,
-        version: super::super::simple::current_language_version(),
-        is_export: false,
-        export_tags: Vec::new(),
-        custom_traits: Vec::new(),
-        is_my: false,
-        decl_id: crate::ast::next_class_decl_id(),
-    };
-    Ok((rest, crate::ast::inline_subset_term::expand(decl)))
+    let (rest, declaration) = subset_clauses(rest, &name, spans, false)?;
+    // The space behind the last clause belongs to what follows the term.
+    let rest = &input[input[..input.len() - rest.len()].trim_end().len()..];
+    Ok((rest, crate::ast::inline_subset_term::expand(declaration)))
 }
 
 /// The initializer `expr` of the term constant `name`, computed now when the

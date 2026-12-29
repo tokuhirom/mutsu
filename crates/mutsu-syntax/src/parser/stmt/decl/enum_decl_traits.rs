@@ -62,7 +62,7 @@ pub(super) fn parse_enum_trait_clauses<'a>(
                 continue;
             }
             // Any other trait is a user `trait_mod:<is>` candidate.
-            let (r, argument) = super::constant_subset::user_trait_argument(r);
+            let (r, argument) = super::constant_subset::user_trait_argument(r)?;
             custom_traits.push((trait_name, argument));
             let (r, _) = ws(r)?;
             rest = r;

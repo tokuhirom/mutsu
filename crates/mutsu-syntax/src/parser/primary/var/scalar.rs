@@ -201,6 +201,7 @@ pub fn parse_var_name_from_str(input: &str) -> (&str, String) {
 
 /// Parse a $variable reference.
 pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
+    super::ident::refuse_dynamic_in_package(input)?;
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
     if let Some(err) = perl5_var_error('$', input) {

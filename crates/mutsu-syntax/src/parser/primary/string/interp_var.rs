@@ -141,6 +141,19 @@ pub fn try_interpolate_var<'a>(
     parts: &mut Vec<Expr>,
     current: &mut String,
 ) -> Option<&'a str> {
+    let after = interpolated_var(rest, parts, current)?;
+    // `"$*A::B"`
+    if let Err(error) = crate::parser::primary::var::refuse_dynamic_in_package(rest) {
+        super::interp_error::refuse(error);
+    }
+    Some(after)
+}
+
+fn interpolated_var<'a>(
+    rest: &'a str,
+    parts: &mut Vec<Expr>,
+    current: &mut String,
+) -> Option<&'a str> {
     use index::parse_postcircumfix_index;
     if rest.starts_with('$') && rest.len() > 1 {
         let next = rest[1..].chars().next()?;
