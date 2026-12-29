@@ -37,6 +37,8 @@ use std::sync::Arc;
 /// The consuming frame's bindings an inline loop displaced, put back by
 /// [`Interpreter::leave_inline_loop_env`].
 pub(crate) struct SavedLoopBindings {
+    /// The return-target record of the consuming frame.
+    block_return: Option<(u64, u64)>,
     bindings: Vec<(Symbol, PriorInlineBinding)>,
     fixtures_mark: Option<usize>,
     /// The readonly scope of the loop (`LexicalState::exit_readonly_frame`),
@@ -594,7 +596,15 @@ impl Interpreter {
                 .reconcile_captured_names(record, &plan.code, false);
             mark
         });
+        // The body leaves the routine it was written in, not the one it runs in.
+        let block_return = self.env.block_return();
+        if let Some(running) = self.env.callable_id()
+            && let Some(target) = crate::runtime::return_target::return_target_in_env(&data.env)
+        {
+            self.env.set_block_return(running as u64, target);
+        }
         SavedLoopBindings {
+            block_return,
             block_frame: plan.has_block_frame.then(|| self.enter_loop_block_frame()),
             bindings: saved,
             readonly_mark,
@@ -618,6 +628,7 @@ impl Interpreter {
         saved: SavedLoopBindings,
         written: Option<(&CompiledCode, &[String])>,
     ) {
+        self.env.restore_block_return(saved.block_return);
         self.leave_loop_block_frame(saved.block_frame);
         if let Some(mark) = saved.readonly_mark {
             self.lexicals.exit_readonly_frame(mark);

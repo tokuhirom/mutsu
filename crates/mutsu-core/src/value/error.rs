@@ -484,6 +484,14 @@ impl RuntimeError {
     pub fn take_refused_element(&mut self) -> Option<Value> {
         self.cold.as_mut().and_then(|c| c.refused_element.take())
     }
+    /// Let a `CATCH` see this `fail` though a routine encloses it.
+    // Cost: O(1).
+    pub fn clear_fail_in_routine_body(&mut self) {
+        if let Some(cold) = self.cold.as_mut() {
+            cold.fail_in_routine_body = false;
+        }
+    }
+    // Cost: O(1).
     pub fn set_fail_in_routine_body(&mut self) {
         self.cold_mut().fail_in_routine_body = true;
     }

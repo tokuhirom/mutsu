@@ -42,8 +42,12 @@ impl Interpreter {
         // WRITTEN in for the duration of this (possibly resumed) pull.
         let gather_scope = self.enter_gather_scope(list);
         // A method call, as in `force_lazy_list_vm` (#10746).
-        let r =
+        let mut r =
             self.in_method_call(|this| this.force_lazy_list_vm_window_inner(list, from, needed));
+        // A `return` or `fail` in the body leaves the routine that wrote it.
+        if let Err(e) = &mut r {
+            crate::runtime::return_target::stamp_exit_target(e, &list.env);
+        }
         self.leave_gather_scope(gather_scope);
         if let Some(unit) = saved_unit {
             self.current_unit = unit;
