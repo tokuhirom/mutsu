@@ -400,6 +400,11 @@ impl Compiler {
             {
                 continue;
             }
+            if !(list_item_capture || pair_value_capture || attribute_value_capture)
+                && self.compile_nested_method_arg(&mname, positional_indices[i], i as u32, arg)
+            {
+                continue;
+            }
             // Only the closure literal itself is escaping (see
             // `is_closure_literal_arg`); the legacy `then`/`tap`/`act`/`start`
             // names keep marking every argument, as they always did.
@@ -438,7 +443,7 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
-                    positional_indices[i],
+                    Self::asked_positional(positional_indices[i], arg),
                     i as u32,
                     arg,
                 );
@@ -1178,6 +1183,9 @@ impl Compiler {
             if self.compile_method_choice_arg(&mname, positional_indices[i], i as u32, arg) {
                 continue;
             }
+            if self.compile_nested_method_arg(&mname, positional_indices[i], i as u32, arg) {
+                continue;
+            }
             // See the sibling loop in `compile_expr_method_call`.
             let arg_esc = esc
                 && (Self::is_closure_literal_arg(Self::unwrap_named_arg_value(arg))
@@ -1224,7 +1232,7 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
-                    positional_indices[i],
+                    Self::asked_positional(positional_indices[i], arg),
                     i as u32,
                     arg,
                 );
@@ -1443,8 +1451,9 @@ impl Compiler {
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
         let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
-        for arg in args {
-            self.compile_method_arg(arg);
+        let positional_indices = Self::arg_positional_indices(args);
+        for (i, arg) in args.iter().enumerate() {
+            self.compile_dynamic_method_arg(positional_indices[i], i as u32, arg);
         }
         self.reread_late_written_args(None, args, &[]);
         let modifier_idx =

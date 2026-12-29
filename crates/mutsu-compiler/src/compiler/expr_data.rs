@@ -1514,6 +1514,22 @@ impl Compiler {
             };
             return true;
         }
+        // `$!x<a>`: the container of an attribute that holds nothing yet.
+        if let Expr::Var(name) = target
+            && Self::rw_tail_attribute_name(name).is_some()
+        {
+            let read_at = self.code.ops.len();
+            self.compile_expr(target);
+            if self.code.ops.len() == read_at + 1 {
+                match self.code.ops[read_at] {
+                    OpCode::GetLocal(slot) => {
+                        self.code.ops[read_at] = OpCode::GetLocalDeferred(slot);
+                    }
+                    _ => self.defer_read_by_name(read_at),
+                }
+            }
+            return true;
+        }
         // `$_[0]` is `$_` itself when it holds one item (#24232). A topic read
         // from a slot is one whose container nothing can observe.
         if matches!(target, Expr::Var(name) if name == "_") {

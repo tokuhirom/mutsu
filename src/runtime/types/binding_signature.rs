@@ -3215,13 +3215,17 @@ impl Interpreter {
                                 // the caller's container (#11196).
                                 crate::value::name_container_cell(&bound_value, &descriptor);
                                 bound_value = Self::bound_container(bound_value);
-                            } else if matches!(
-                                bound_value.view(),
-                                ValueView::ContainerRef(cell) if !(named_is_rw && cell.is_readonly())
-                            ) {
+                            } else if match bound_value.view() {
+                                ValueView::ContainerRef(cell) => {
+                                    !(named_is_rw && cell.is_readonly())
+                                }
+                                ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => true,
+                                _ => false,
+                            } {
                                 // A bare cell IS a writable lvalue (mirrors the
                                 // positional arm's deepmap/hyper case), unless
-                                // it is read-only (#20137).
+                                // it is read-only (#20137). So is an element
+                                // that the first write creates, or a `Proxy`.
                             } else if named_is_rw {
                                 // The nominal type is checked before the
                                 // container requirement (`Str:D $k is rw` given
