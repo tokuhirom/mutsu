@@ -18,6 +18,10 @@
 //! the block and the closures created there. A unit-level routine's call of
 //! the name then finds the unit's routine through the registry.
 //!
+//! A nested block of a routine body (a loop body, an `if` branch) is treated the
+//! same way: ADR-0113's own pass covers only the body's direct statements, and
+//! the registry path registered the routine again on every pass of the loop.
+//!
 //! The block shares its chunk with the rest of the mainline, so a chunk-wide
 //! entry in [`CompiledCode::lexical_routines`] would also capture the
 //! mainline's calls of the unit's `h` outside the block. The block's own call
@@ -100,13 +104,15 @@ impl Compiler {
     // Cost: O(n), n = size of `stmts`' AST, plus O(F) to note the compiled
     // routine bodies (F of them) when a candidate passes.
     pub(super) fn begin_block_lexical_routines(&mut self, stmts: &[Stmt]) {
-        if self.in_lexical_scope {
+        // A routine's nested blocks count too; a closure body's do not.
+        if self.in_lexical_scope && !self.is_routine {
             return;
         }
         let level = self.hoist_level();
-        // The unit's own top level is not a block; nor is a frame already
+        // The unit's own top level is not a block, nor is a routine's body
+        // (`frame_lexical_routines.rs` has that one); nor is a frame already
         // marked.
-        if level <= self.unit_root_scope + 1
+        if level <= self.unit_root_scope + 1 + self.routine_body_extra_scopes
             || self.decl_transparent_levels.last() == Some(&level)
             || self
                 .block_lex_marks

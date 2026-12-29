@@ -146,7 +146,13 @@ impl NamedFast {
                 // `of_param_in` never plans one; refuse in the safe direction.
                 FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. } => false,
                 FastParamCheck::Fast { kind, smiley, .. } => {
-                    smiley.is_none() && !matches!(kind, FastParamType::UInt)
+                    smiley.is_none()
+                        && !matches!(
+                            kind,
+                            FastParamType::UInt
+                                | FastParamType::AnyDefinite
+                                | FastParamType::AnyUndefined
+                        )
                 }
             }
     }

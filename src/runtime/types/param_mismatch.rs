@@ -26,7 +26,7 @@ impl Interpreter {
         }
         let should_be_concrete = smiley == Some(":D");
         if (should_be_concrete || smiley == Some(":U"))
-            && crate::runtime::types::value_is_defined(value) != should_be_concrete
+            && crate::runtime::types::value_is_concrete(value) != should_be_concrete
             && self.type_matches_value(base_type, value)
         {
             let got_type = if let ValueView::Package(pkg) = value.view() {
