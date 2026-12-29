@@ -5,9 +5,11 @@
 
 use super::exception_message::{
     attr_str, attr_str_or, defined_attr, format_exception_message, type_check_detail,
+    type_check_detail_or_itself, type_check_sides,
 };
+use crate::value::error_typed::{OMITTED_OPTIONAL_NOTE, invalid_concreteness_message};
 use crate::value::types::what_type_name;
-use crate::value::{AttrMap, Value, ValueView};
+use crate::value::{ArrayKind, AttrMap, Value, ValueView};
 use crate::word_wrap::naive_word_wrap;
 
 /// Each message whose text only fills attributes in: the class, whether
@@ -204,7 +206,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "X::Does::TypeObject",
         false,
-        "Cannot use 'does' operator on a type object {type:type|Mu}.",
+        "Cannot use 'does' operator on a type object {type:type|Mu}.[[nameds|\nAdditional named parameters: {nameds:raku}.]]",
     ),
     (
         "X::Dynamic::NotFound",
@@ -390,7 +392,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "X::Import::MissingSymbols",
         false,
-        "Trying to import from '{from}', but the following symbols are missing: {missing}",
+        "Trying to import from '{from}', but the following symbols are missing: {missing:commas}",
     ),
     (
         "X::Import::NoSuchTag",
@@ -442,6 +444,11 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "X::Item",
         false,
         "Cannot index {aggregate:type} with {index}",
+    ),
+    (
+        "X::Language::IncompatRevisions",
+        false,
+        "Type object {type-a:type} of {lang-rev-a|6.c} is not compatible with {type-b:type} of {lang-rev-b|6.c}",
     ),
     (
         "X::Language::ModRequired",
@@ -600,6 +607,11 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "Attempt to divide[[numerator| {numerator}]] by zero[[using| using {using}]][[details| {details}]]",
     ),
     ("X::Numeric::Overflow", false, "Numeric overflow"),
+    (
+        "X::Numeric::Real",
+        false,
+        "Cannot convert {source} to {target:name}[[reason|: {reason}]]",
+    ),
     ("X::Numeric::Underflow", false, "Numeric underflow"),
     (
         "X::Numeric::Uninitialized",
@@ -852,11 +864,6 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "in Str.match, got invalid value of type {got:type} for :x, must be Int or Range",
     ),
     (
-        "X::Str::Sprintf::Directives::BadType",
-        false,
-        "Directive %{directive} expected a {expected} value, not a {type}[[value| ({value})]] in format '{format}'",
-    ),
-    (
         "X::Str::Sprintf::Directives::Unsupported",
         false,
         "Directive {directive} is not valid in sprintf format '{sequence}'",
@@ -880,6 +887,11 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "X::Subscript::Negative",
         false,
         "Calculated index ({index}) is negative, but {type:type} allows only 0-based indexing",
+    ),
+    (
+        "X::Supply::Combinator",
+        false,
+        "Can only use {combinator} to combine defined Supply objects",
     ),
     (
         "X::Supply::Migrate::Needs",
@@ -1029,19 +1041,14 @@ pub(super) fn fill(template: &str, attrs: &AttrMap) -> String {
 /// The attribute value `value` as the `how` of a template slot asks: `type`
 /// its type's name, `gist` and `raku` those methods' text, `name` a type
 /// object's name or a value's string, `quoted` a list's elements in quotes,
-/// `lines` one element a line and `indented` a text's further lines under its
+/// `lines` one element a line, `commas` them separated by commas and `indented` a text's further lines under its
 /// first. An unset one is `default`, or `Any`.
 // Cost: O(n), n = length of the result.
-fn render(value: Option<&Value>, how: &str, default: &str) -> String {
-    let set = value.filter(|v| match v.view() {
-        ValueView::Nil => false,
-        // The type object an unset attribute is declared with.
-        ValueView::Package(name) => !(name == crate::symbol::wk::any() || name.resolve() == "Mu"),
-        _ => true,
-    });
+pub(super) fn render(value: Option<&Value>, how: &str, default: &str) -> String {
+    let set = value.filter(|v| !v.is_nil() && !is_unset(v));
     let Some(value) = set else {
         return match (how, default) {
-            ("quoted" | "lines" | "indented", _) => String::new(),
+            ("quoted" | "lines" | "commas" | "indented", _) => String::new(),
             ("gist", "") => "(Any)".to_string(),
             (_, "") => "Any".to_string(),
             _ => default.to_string(),
@@ -1057,17 +1064,26 @@ fn render(value: Option<&Value>, how: &str, default: &str) -> String {
         },
         "quoted" => quoted(&strings(value)),
         "lines" => strings(value).join("\n    "),
+        "commas" => strings(value).join(", "),
         _ => value.to_string_value().replace('\n', "\n    "),
     }
 }
 
 /// The name of `value`'s type, a type object's own.
 // Cost: O(n), n = length of the name.
-fn type_name(value: &Value) -> String {
+pub(super) fn type_name(value: &Value) -> String {
     match value.view() {
         ValueView::Package(name) => name.resolve().to_string(),
+        ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList) => "List".to_string(),
         _ => what_type_name(value),
     }
+}
+
+/// Whether `value` is the type object an unset attribute is declared with.
+// Cost: O(1).
+fn is_unset(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Package(name)
+        if name == crate::symbol::wk::any() || name.resolve() == "Mu")
 }
 
 /// The elements of a list-valued attribute as strings; a lone value is one.
@@ -1186,6 +1202,20 @@ fn indented(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Whether `template` names no attribute.
+// Cost: O(n), n = length of `template`.
+pub(super) fn has_no_slot(template: &str) -> bool {
+    !template.contains('{') && !template.contains("[[")
+}
+
+/// Whether [`TEMPLATES`] holds a text for `class_name` that names no attribute.
+// Cost: O(log t + n), t = the templates, n = length of the text.
+pub(super) fn is_fixed_text(class_name: &str) -> bool {
+    TEMPLATES
+        .binary_search_by(|(name, ..)| (*name).cmp(class_name))
+        .is_ok_and(|at| has_no_slot(TEMPLATES[at].2))
+}
+
 /// The message of a core exception class whose text no other table holds, or
 /// `None` for a class with none here.
 // Cost: O(log t + n), t = the templates, n = length of the message.
@@ -1201,8 +1231,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             let unexpected = attr_strings(attrs, "unexpected");
             let mut parts = Vec::new();
             if !unexpected.is_empty() {
-                let s = if unexpected.len() > 1 { "s" } else { "" };
-                parts.push(format!("unexpected adverb{s} {}", quoted(&unexpected)));
+                parts.push(match unexpected.as_slice() {
+                    [one] => format!("unexpected adverb '{one}'"),
+                    many => format!("{} unexpected adverbs ({})", many.len(), quoted(many)),
+                });
             }
             if !nogo.is_empty() {
                 parts.push(format!(
@@ -1370,19 +1402,102 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             type_check_detail(attrs)
         ),
         "X::TypeCheck::Attribute::Default" => {
-            let got = attrs.get("got").cloned().unwrap_or(Value::NIL);
+            let (expected, got) = type_check_sides(attrs);
             format!(
-                "{} default value {} ({}) to attribute '{}', it expects: {}",
+                "{} default value {got} to attribute '{}', it expects: {expected}",
                 fill("Can never {operation}", attrs),
-                type_name(&got),
-                crate::value::raku_repr::raku_value(&got),
                 attr_str(attrs, "name"),
-                render(attrs.get("expected"), "type", "Nil")
+            )
+        }
+        // Rakudo's `message` names `$!symbol`; with none it dies, so there is
+        // no text to build.
+        "X::TypeCheck::Assignment" => {
+            let symbol = defined_attr(attrs, "symbol")?.to_string_value();
+            let to = match symbol.as_str() {
+                "" => String::new(),
+                symbol => format!(" to {symbol}"),
+            };
+            let hint = " (perhaps Nil was assigned to a :D which had no default?)";
+            format!(
+                "Type check failed in assignment{to}; {}",
+                type_check_detail_or_itself(attrs, "type", hint)
+            )
+        }
+        "X::TypeCheck::Argument" => {
+            let proto = defined_attr(attrs, "protoguilt").is_some_and(Value::truthy);
+            format!(
+                "Calling {}({}) will never work with {} {}",
+                attr_str(attrs, "objname"),
+                attr_strings(attrs, "arguments").join(", "),
+                if proto {
+                    "signature of the proto"
+                } else {
+                    "declared signature"
+                },
+                attr_strings(attrs, "signature").concat()
+            )
+        }
+        "X::TypeCheck::Binding::Parameter" => {
+            let truthy = |name| defined_attr(attrs, name).is_some_and(Value::truthy);
+            let what = attr_str_or(
+                attrs,
+                "what",
+                if truthy("constraint") {
+                    "Constraint type"
+                } else {
+                    "Type"
+                },
+            );
+            let to = match attr_str(attrs, "symbol").as_str() {
+                "" => "anonymous parameter".to_string(),
+                symbol => format!("parameter '{symbol}'"),
+            };
+            let detail = type_check_detail_or_itself(attrs, "type", "");
+            let note = if truthy("omitted") {
+                format!("\n{OMITTED_OPTIONAL_NOTE}")
+            } else {
+                String::new()
+            };
+            format!("{what} check failed in binding to {to}; {detail}{note}")
+        }
+        "X::Parameter::InvalidConcreteness" => {
+            let truthy = |name| defined_attr(attrs, name).is_some_and(Value::truthy);
+            let named = |name: &str| match attr_str(attrs, name) {
+                text if text.is_empty() => "<anon>".to_string(),
+                text => text,
+            };
+            invalid_concreteness_message(
+                &attr_str(attrs, "expected"),
+                &attr_str(attrs, "got"),
+                &named("routine"),
+                &named("param"),
+                truthy("should-be-concrete"),
+                truthy("param-is-invocant"),
+            )
+        }
+        "X::Str::Sprintf::Directives::BadType" => {
+            let head = match attr_str(attrs, "expected").as_str() {
+                "" => "Directive %{directive} not applicable for value of type {type}",
+                _ => "Directive %{directive} expected a {expected} value, not a {type}",
+            };
+            fill(
+                &format!("{head}[[value| ({{value}})]] in format '{{format}}'"),
+                attrs,
             )
         }
         "X::Hash::Store::OddNumber" => {
-            let last = defined_attr(attrs, "last").map(crate::value::raku_repr::raku_value);
             let found = attr_str(attrs, "found");
+            let last = attrs
+                .get("last")
+                .filter(|last| {
+                    // An unset one is `Mu`; `Any` was given.
+                    !last.is_nil()
+                        && !matches!(last.view(), ValueView::Package(name) if name.resolve() == "Mu")
+                })
+                .map(|last| match last.view() {
+                    ValueView::Package(name) => format!("type object '{}'", name.resolve()),
+                    _ => crate::value::raku_repr::raku_value(last),
+                });
             let detail = match last {
                 Some(last) if found == "1" => format!("Only saw: {last}"),
                 Some(last) => {
@@ -1404,8 +1519,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             }
         }
         "X::IO::Chmod" | "X::IO::Mkdir" => {
-            let ValueView::Int(mode) = defined_attr(attrs, "mode")?.view() else {
-                return None;
+            let mode = match defined_attr(attrs, "mode")?.view() {
+                ValueView::Int(mode) => mode,
+                ValueView::Str(text) => text.trim().parse().ok()?,
+                _ => defined_attr(attrs, "mode")?.to_f64() as i64,
             };
             let path = attr_str(attrs, "path");
             let error = attr_str(attrs, "os-error");
@@ -1649,7 +1766,7 @@ fn wrapped(text: &str) -> String {
 
 /// Raku's `.tc`.
 // Cost: O(n), n = length of `text`.
-fn capitalized(text: &str) -> String {
+pub(super) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

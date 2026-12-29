@@ -2,9 +2,9 @@
 //! itself (`X::Syntax::Missing.new(what => 'block').message`): a thrown one
 //! mostly carries the text its throw site made.
 
-use super::exception_message::{attr_str, defined_attr};
-use super::exception_message_core::fill;
-use crate::value::{AttrMap, Value};
+use super::exception_message::{attr_str, attr_str_or, defined_attr};
+use super::exception_message_core::{capitalized, fill, has_no_slot, type_name};
+use crate::value::{AttrMap, Value, ValueView};
 
 /// Each message whose text only fills attributes in: the class below
 /// `X::Syntax::`, whether rakudo word-wraps the text, and the text. `{name}`
@@ -81,7 +81,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "Doc::Declarator::MissingDeclarand",
         false,
-        "Missing declarand for trailing declarator doc",
+        "Missing declarand for {position|trailing} declarator doc",
     ),
     (
         "Extension::Category",
@@ -151,7 +151,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "Pod::BeginWithDirective",
         false,
-        "=begin may not be followed by directive '{directive}'",
+        "={for|begin} may not be followed by directive '{directive}'",
     ),
     (
         "Pod::BeginWithoutIdentifier",
@@ -198,7 +198,6 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         true,
         "Null regex not allowed. Please use .comb if you wanted to produce a sequence of characters from a string.",
     ),
-    ("Regex::QuantifierValue", false, "Invalid quantifier value"),
     (
         "Regex::SolitaryBacktrackControl",
         false,
@@ -257,6 +256,21 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "\"unless\" does not take \"{keyword}\", please rewrite using \"if\"",
     ),
     (
+        "Regex::UnrecognizedBoundary",
+        false,
+        "Unrecognized regex boundary '<|{boundary}>'. The known boundaries are '<|w>' (word) and '<|c>' (codepoint).",
+    ),
+    (
+        "Variable::BadType",
+        true,
+        "Class '{type:type|Mu}' is insufficiently type-like to qualify a variable. Did you mean 'class'?",
+    ),
+    (
+        "Variable::ConflictingTypes",
+        false,
+        "{inner:type} not allowed here; variable list already declared with type {outer:type}",
+    ),
+    (
         "Variable::IndirectDeclaration",
         false,
         "Cannot declare a variable by indirect name (use a hash instead?)",
@@ -275,7 +289,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "Variable::Twigil",
         false,
-        "Cannot use a '{twigil}' twigil on a '{scope} {name}' {what|variable}.",
+        "Cannot use a '{twigil}' twigil on a '{scope} {name}' {what|variable}{additional}.",
     ),
     (
         "Variable::SignatureAssignment",
@@ -293,6 +307,16 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
         "\"without\" does not take \"{keyword}\", please rewrite using \"with\"",
     ),
 ];
+
+/// Whether [`TEMPLATES`] holds a text for `class_name` that names no attribute.
+// Cost: O(t + n), t = the templates, n = length of the text.
+pub(super) fn is_fixed_text(class_name: &str) -> bool {
+    class_name.strip_prefix("X::Syntax::").is_some_and(|class| {
+        TEMPLATES
+            .iter()
+            .any(|(name, _, template)| *name == class && has_no_slot(template))
+    })
+}
 
 /// The message of an `X::Syntax::...` exception, or `None` for a class with
 /// no text of its own here.
@@ -361,6 +385,23 @@ pub(super) fn syntax_message(class_name: &str, attrs: &AttrMap) -> Option<String
                 attrs.get("branch").is_some_and(|branch| branch.truthy()),
             )
         }
+        "Regex::QuantifierValue" => {
+            let set = |name| defined_attr(attrs, name).is_some_and(Value::truthy);
+            let text = if set("inf") {
+                "Minimum quantity to match for quantifier cannot be Inf. Did you mean to use + or \
+                 * quantifiers instead of **?"
+            } else if set("non-numeric") {
+                "Cannot use non-Numeric or NaN value as quantifier"
+            } else if set("non-numeric-range") {
+                "Cannot use Range with non-Numeric or NaN end points as quantifier"
+            } else if set("empty-range") {
+                "Cannot use empty Range as quantifier"
+            } else {
+                "Invalid quantifier value"
+            };
+            text.to_string()
+        }
+        "Number::LiteralType" => literal_type_message(attrs),
         "Regex::Unspace" => {
             let text = attr_str(attrs, "char");
             let code = u32::from(text.chars().next()?);
@@ -374,13 +415,18 @@ pub(super) fn syntax_message(class_name: &str, attrs: &AttrMap) -> Option<String
                 "" => String::new(),
                 implicit => format!(" (implicit {implicit})"),
             };
-            let maybe = match attr_str(attrs, "maybe").as_str() {
-                "" => String::new(),
-                maybe => format!("{maybe} "),
+            let needs = match defined_attr(attrs, "maybe").is_some_and(Value::truthy) {
+                true => "may need",
+                false => "needs",
+            };
+            let what = attr_str(attrs, "what");
+            let required = match what.as_str() {
+                "attribute" => "marked as required or ",
+                _ => "",
             };
             format!(
-                "{} definition of type {}{implicit} needs to be {maybe}given an initializer",
-                attr_str(attrs, "what"),
+                "{} definition of type {}{implicit} {needs} to be {required}given an initializer",
+                capitalized(&what),
                 attr_str(attrs, "type")
             )
         }
@@ -394,6 +440,82 @@ pub(super) fn syntax_message(class_name: &str, attrs: &AttrMap) -> Option<String
             )
         }
         _ => return None,
+    })
+}
+
+/// `X::Syntax::Number::LiteralType`: `value` cannot go into the variable
+/// `varname` of type `vartype`.
+// Cost: O(n), n = length of the message.
+fn literal_type_message(attrs: &AttrMap) -> String {
+    let value = attrs.get("value").cloned().unwrap_or(Value::NIL);
+    let raku = crate::value::raku_repr::raku_value(&value);
+    let vartype = attrs.get("vartype").map(type_name).unwrap_or_default();
+    let (native, boxed) = match vartype.as_str() {
+        "num" => (true, "Num"),
+        "int" => (true, "Int"),
+        "str" => (true, "Str"),
+        other => (false, other),
+    };
+    let native = native || defined_attr(attrs, "native").is_some_and(Value::truthy);
+    let shown = match native {
+        true => boxed.to_lowercase(),
+        false => boxed.to_string(),
+    };
+    let valuetype = attr_str_or(attrs, "valuetype", &type_name(&value));
+    let common = common_numeric_type(&valuetype, boxed);
+    let suggestion = attr_str_or(attrs, "suggestiontype", common);
+    let respelled = match native {
+        true => None,
+        false => respelled_number(&value, boxed),
+    };
+    wrapped(&format!(
+        "Cannot assign a literal of type {valuetype} ({raku}) to a {}variable ({}) of type \
+         {shown}. You can declare the variable to be of type {suggestion}, or try to coerce the \
+         value with {raku}.{boxed} or {boxed}({raku}){}.",
+        if native { "native " } else { "" },
+        attr_str(attrs, "varname"),
+        respelled.map_or(String::new(), |text| format!(
+            ", or just write the value as {text}"
+        )),
+    ))
+}
+
+/// The type that holds values of both types `a` and `b`.
+// Cost: O(1).
+fn common_numeric_type<'a>(a: &'a str, b: &str) -> &'a str {
+    let real = |name: &str| matches!(name, "Int" | "Num" | "Rat" | "FatRat");
+    match () {
+        _ if a == b => a,
+        _ if real(a) && real(b) => "Real",
+        _ if (real(a) || a == "Complex") && (real(b) || b == "Complex") => "Numeric",
+        _ => "Cool",
+    }
+}
+
+/// How a number of type `wanted` with the value of `value` is written, for the
+/// types whose spelling the message offers.
+// Cost: O(d), d = digits.
+fn respelled_number(value: &Value, wanted: &str) -> Option<String> {
+    if let (ValueView::Complex(..), "Complex") = (value.view(), wanted) {
+        return Some(crate::value::raku_repr::raku_value(value));
+    }
+    let number = match value.view() {
+        ValueView::Complex(re, 0.0) => re,
+        ValueView::Complex(..) => return None,
+        ValueView::Str(text) => text.trim().parse().ok()?,
+        _ => value.to_f64(),
+    };
+    let number = match wanted {
+        "Int" if number.is_finite() => Value::int(number as i64),
+        "Num" => Value::num(number),
+        "Complex" => Value::complex(number, 0.0),
+        "Rat" if number.fract() == 0.0 => return Some(format!("{number:.1}")),
+        "Rat" => Value::str(number.to_string()),
+        _ => return None,
+    };
+    Some(match number.view() {
+        ValueView::Str(text) => text.to_string(),
+        _ => crate::value::raku_repr::raku_value(&number),
     })
 }
 

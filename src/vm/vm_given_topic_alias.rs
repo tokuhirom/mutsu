@@ -288,8 +288,14 @@ impl Interpreter {
     /// The declared type of the container `$_` is bound to.
     // Cost: O(1).
     pub(super) fn topic_cell_type(&self) -> Option<String> {
-        let topic = self.env().get("_")?;
-        let ValueView::ContainerRef(cell) = topic.view() else {
+        Self::held_cell_type(self.env().get("_")?)
+    }
+
+    /// The declared type of the container that `held`, what a slot or an env
+    /// entry holds, is: what a `Nil` assigned through an alias resets to.
+    // Cost: O(1).
+    pub(super) fn held_cell_type(held: &Value) -> Option<String> {
+        let ValueView::ContainerRef(cell) = held.view() else {
             return None;
         };
         crate::value::lookup_cell_constraint_unless_trivial(&cell).map(|c| c.ty.to_string())
