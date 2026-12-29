@@ -776,7 +776,7 @@ impl Compiler {
                 "6.c",
             ),
             has_rw_positional_param: false,
-            has_sigilless_positional_param: false,
+            has_raw_positional_param: false,
             has_copy_positional_param: false,
             aggregate_positional_params: 0,
             is_cached,

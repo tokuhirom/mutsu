@@ -42,8 +42,7 @@ impl Interpreter {
             // It runs in the composition scope its code object keeps.
             || cf.code.declared_in_role
             || cf.has_rw_positional_param
-            || cf.has_sigilless_positional_param
-            || cf.param_defs.iter().any(|pd| pd.traits.iter().any(|t| t == "raw"))
+            || cf.has_raw_positional_param
             || super::vm_frame_needs::routine_frame_needs(&cf).any_of(FrameNeeds::NAME_LOOKUP)
             || crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
             || crate::vm::vm_light_closure_frame::light_body_needs_own_frame(&cf)
