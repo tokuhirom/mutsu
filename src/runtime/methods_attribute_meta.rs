@@ -297,10 +297,7 @@ impl crate::runtime::type_state::TypeState {
         if let ValueView::Package(name) = obj.view()
             && self.registry().classes.contains_key(name.as_str())
         {
-            return Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                name.resolve()
-            )));
+            return Err(RuntimeError::attributes_of_type_object(name.as_str()));
         }
         Ok((Value::NIL, false))
     }

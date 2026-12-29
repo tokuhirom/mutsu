@@ -36,11 +36,32 @@ fn candidate_signature(params: &[ParamDef], interp: &Interpreter) -> String {
 }
 
 impl Interpreter {
+    /// Whether every candidate of the role `base` has a type parameter that
+    /// must be given: the bare `R` cannot make a class to call a method on.
+    // Cost: O(c * p), c = candidates, p = their parameters.
+    pub(crate) fn role_needs_arguments(&self, base: &str) -> bool {
+        self.types
+            .registry()
+            .role_candidates
+            .get(base)
+            .is_some_and(|candidates| {
+                !candidates.is_empty()
+                    && candidates.iter().all(|candidate| {
+                        candidate.type_param_defs.iter().any(|param| {
+                            !param.named
+                                && !param.is_variadic()
+                                && !param.optional_marker
+                                && param.default.is_none()
+                        })
+                    })
+            })
+    }
+
     /// The error of applying the role `base` to `args`, which no candidate
     /// takes. The composing type is the parameterized role itself, as for
     /// `R["a"]` in an expression; [`composed_into`] names a class instead.
     // Cost: O(c * p + a), c = candidates, p = their parameters, a = arguments.
-    pub(super) fn no_role_candidate(&mut self, base: &str, args: &[Value]) -> RuntimeError {
+    pub(crate) fn no_role_candidate(&mut self, base: &str, args: &[Value]) -> RuntimeError {
         let candidates = self
             .types
             .registry()
@@ -55,7 +76,7 @@ impl Interpreter {
         let shown = if args.is_empty() {
             crate::value::user_facing_type_name(base).into_owned()
         } else {
-            crate::value::parametric_role_display_name(base, args)
+            format!("{}:U", crate::value::parametric_role_display_name(base, args))
         };
         let types = if super::call_value_profile::signatures_have_where(&signatures) {
             self.call_values_profile(args)

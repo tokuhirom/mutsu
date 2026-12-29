@@ -339,9 +339,7 @@ fn cannot_unbox_num() -> RuntimeError {
 
 // Cost: O(n), n = length of the name.
 pub(crate) fn no_attributes(type_name: &str) -> RuntimeError {
-    RuntimeError::new(format!(
-        "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
-    ))
+    RuntimeError::attributes_of_type_object(&type_name)
 }
 
 /// Whether `method` is one of the conversions [`conversion_refusal`] judges.

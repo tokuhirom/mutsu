@@ -191,7 +191,11 @@ impl Interpreter {
         right: Value,
     ) -> Result<Value, RuntimeError> {
         let (left, right) = if Self::is_buf_value(&left) || Self::is_buf_value(&right) {
-            (left, right)
+            // A type object beside the buffer is the empty string.
+            (
+                self.stringy_unless_defined(left)?,
+                self.stringy_unless_defined(right)?,
+            )
         } else {
             let left = self.coerce_stringy_operand(left)?;
             (left, self.coerce_stringy_operand(right)?)
@@ -201,6 +205,15 @@ impl Interpreter {
             "~|" => Self::str_bitwise_op(&left, &right, |a, b| a | b, true),
             _ => Self::str_bitwise_op(&left, &right, |a, b| a ^ b, true),
         }
+    }
+
+    /// `value`, or what a type object is as a string (with its warning).
+    // Cost: O(1) for a defined value.
+    fn stringy_unless_defined(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.is_package_value() {
+            return self.coerce_stringy_operand(value);
+        }
+        Ok(value)
     }
 
     /// String bitwise AND (~&): AND corresponding codepoints of two strings.

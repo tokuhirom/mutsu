@@ -112,9 +112,7 @@ impl Interpreter {
             );
         }
         if matches!(target.view(), ValueView::Package(_)) {
-            return Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {class_name} type object. Did you forget a '.new'?"
-            )));
+            return Err(RuntimeError::attributes_of_type_object(class_name.as_str()));
         }
         let subject = match &cursor_position {
             Some((orig, _, _)) => Value::str(orig.clone()),

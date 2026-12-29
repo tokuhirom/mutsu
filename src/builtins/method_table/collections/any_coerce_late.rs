@@ -222,9 +222,7 @@ fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
             name.as_str(),
             "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash" | "Pair"
         ) {
-            return Some(Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {name} type object. Did you forget a '.new'?"
-            ))));
+            return Some(Err(RuntimeError::attributes_of_type_object(&name)));
         }
         return Some(Err(crate::builtins::map_hash_coerce::odd_number_error(
             1,
