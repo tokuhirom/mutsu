@@ -81,8 +81,9 @@ impl Compiler {
     }
 
     /// The items of `rhs` when it is a comma list of `count` items that give
-    /// one value each: the list itself is then never built. `None` where the
-    /// program declares a comma operator of its own.
+    /// one value each: the list itself is then never built. `None` where a
+    /// `my &infix:<,>` is visible. (A comma routine lists the targets too, so
+    /// one that only reorders its operands changes nothing here.)
     // Cost: O(n), n = items.
     fn value_items<'e>(&self, rhs: &'e Expr, count: usize) -> Option<&'e [Expr]> {
         let Expr::ArrayLiteral(items) = rhs.peel_parens() else {
@@ -90,7 +91,7 @@ impl Compiler {
         };
         (items.len() == count
             && items.iter().all(gives_one_value)
-            && !self.code_name_is_routine("&infix:<,>"))
+            && self.lexical_infix_named(",").is_none())
         .then_some(items)
     }
 }
@@ -107,8 +108,8 @@ pub(super) fn plain_scalars(targets: &[Expr]) -> Option<Vec<&str>> {
         .collect()
 }
 
-/// Whether `item` gives one value, never a `Slip` the list would flatten: an
-/// operand, or an infix of two.
+/// Whether `item` is an operand, or an infix of two. Such an item gives one
+/// value; a variable that holds a `Slip` is seen to at run time.
 // Cost: O(1).
 fn gives_one_value(item: &Expr) -> bool {
     match item {

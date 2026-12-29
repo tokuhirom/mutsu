@@ -3,7 +3,7 @@ use Test;
 # `($a, $b) = LIST` where every target takes one value: the values are read
 # before any target is written, and nothing else of the list is (#25478).
 
-plan 45;
+plan 47;
 
 {
     my ($p, $q) = 1, 2;
@@ -72,6 +72,8 @@ plan 45;
     my $s = slip(1, 2);
     ($a, $b) = |(6, 7);
     is-deeply ($a, $b), (6, 7), 'a slip';
+    ($a, $b) = $s, 3;
+    is-deeply ($a, $b), (1, 2), 'a slip in a variable';
     my $u;
     ($a, $b) = ($u andthen 1), 2;
     is-deeply ($a, $b), (2, Any), 'an empty slip among the items';
@@ -148,4 +150,11 @@ plan 45;
     }
     is-deeply depth(4), [4, 3], 'a recursive call among the values';
     is EVAL('my ($a, $b) = 1, 2; ($a, $b) = ($b, $a); "$a$b"'), '21', 'in an EVAL';
+    is EVAL(q:to/CODE/), '12', "a comma operator of the program's own";
+        sub infix:<,>(*@v) { @v.reverse.List }
+        my $a = 1;
+        my $b = 2;
+        ($a, $b) = $a, $b;
+        "$a$b"
+        CODE
 }

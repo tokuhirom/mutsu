@@ -71,12 +71,27 @@ impl Interpreter {
     // one element read per value.
     fn leading_values(&mut self, list: Value, count: usize) -> Result<Vec<Value>, RuntimeError> {
         let list = list.into_deref();
-        if let Some(values) = plain_leading_values(&list, count) {
+        let own_comma = !self.dispatch.user_declared_infix_ops.is_empty()
+            && self
+                .dispatch
+                .user_declared_infix_ops
+                .contains_key("infix:<,>");
+        if !own_comma && let Some(values) = plain_leading_values(&list, count) {
             return Ok(values);
         }
-        let keys = (0..count as i64).map(Value::int).collect();
         self.stack.push(list);
-        self.stack.push(Value::array(keys));
+        let keys = (0..count as i64).map(Value::int);
+        if own_comma {
+            // The program's own comma operator lists the targets as well.
+            self.stack.extend(keys);
+            if !self.try_comma_overload(count as u32)? {
+                let from = self.stack.len().saturating_sub(count);
+                let keys = self.stack.split_off(from);
+                self.stack.push(Value::array(keys));
+            }
+        } else {
+            self.stack.push(Value::array(keys.collect()));
+        }
         self.exec_index_op_with_positional(true)?;
         self.decont_native_pos_ref_on_top()?;
         self.exec_decont_list_elems_op()?;
@@ -93,7 +108,9 @@ impl Interpreter {
     }
 
     /// [`ListAssignStep::Settle`].
-    // Cost: O(count), plus the FETCH of each Proxy.
+    /// A Slip among them gives its elements, as in the list they were written
+    /// as.
+    // Cost: O(count + s), s = elements of Slips, plus the FETCH of each Proxy.
     fn settle_values(&mut self, count: usize) -> Result<(), RuntimeError> {
         let from = self.stack.len().saturating_sub(count);
         let mut values = self.stack.split_off(from);
@@ -106,6 +123,19 @@ impl Interpreter {
             } else {
                 plain
             };
+        }
+        if values
+            .iter()
+            .any(|value| matches!(value.view(), ValueView::Slip(_)))
+        {
+            let mut items = Vec::with_capacity(count);
+            for value in values {
+                match value.view() {
+                    ValueView::Slip(slipped) => items.extend(slipped.iter().cloned()),
+                    _ => items.push(value),
+                }
+            }
+            values = self.leading_values(Value::array(items), count)?;
         }
         self.stack.extend(values.into_iter().rev());
         Ok(())
