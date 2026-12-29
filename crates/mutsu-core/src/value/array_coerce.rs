@@ -279,12 +279,8 @@ fn coerce_to_array_inner(value: Value) -> Value {
         // per-holder Hash itemization flag rather than the old `Scalar(Hash)`
         // wrapper, so it must be handled here too (the `Scalar(inner)` arm below
         // covers the Set/Bag/Mix itemized forms, which still use the wrapper).
-        ValueView::Hash(map) if !value.hash_is_itemized() => {
-            let pairs: Vec<Value> = map
-                .iter()
-                .map(|(k, v)| map.typed_pair(k, v.clone()))
-                .collect();
-            Value::real_array(pairs)
+        ValueView::Hash(_) if !value.hash_is_itemized() => {
+            Value::real_array(value.hash_pairs().unwrap_or_default())
         }
         ValueView::Hash(_) => Value::real_array(vec![value.clone()]),
         // A scalar holding a Hash/Set/Bag/Mix (itemized by `ItemizeVar` as

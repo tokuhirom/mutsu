@@ -66,15 +66,8 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
         // An itemized hash (`item %h` / `$(%h)`) is a single list element and does
         // NOT flatten to its pairs (mirrors the itemized-Array arm above).
         ValueView::Hash(_) if val.hash_is_itemized() => vec![val.clone()],
-        // `typed_pair` decontainerizes element cells so the pair value matches a
-        // `%h<k>` read / `.values` (see t/bind-hash-value-pairs.t).
-        ValueView::Hash(items) => {
-            let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, val);
-            items
-                .iter()
-                .map(|(k, v)| items.typed_pair(k, v.clone()))
-                .collect()
-        }
+        // Its Pairs, each holding the element's own container.
+        ValueView::Hash(_) => val.hash_pairs().unwrap_or_default(),
         ValueView::Range(a, b) => {
             let end = b.min(a + MAX_RANGE_EXPAND);
             (a..=end).map(Value::int).collect()
