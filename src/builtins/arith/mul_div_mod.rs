@@ -409,6 +409,9 @@ pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError
     if (l_is_rat || r_is_rat)
         && let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
     {
+        if ad.is_zero() || bn.is_zero() && bd.is_zero() {
+            return Err(RuntimeError::rational_method_divide_by_zero("floor"));
+        }
         if bn.is_zero() {
             return Err(RuntimeError::numeric_divide_by_zero());
         }

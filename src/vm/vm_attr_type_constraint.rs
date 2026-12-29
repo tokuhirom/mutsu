@@ -24,8 +24,35 @@ pub(crate) struct AttrTypeConstraintCache {
 
 impl Interpreter {
     /// The class of the current `self` (the instance under a mixin).
-    pub(super) fn self_instance_class(&self) -> Option<Symbol> {
+    pub(crate) fn self_instance_class(&self) -> Option<Symbol> {
         instance_class_of(&self.get_env_self()?)
+    }
+
+    /// The class whose declaration of the attribute spelled `attr_name` the
+    /// running method means, `class` being the class of `self`: a private
+    /// `$!x` is the one of the class the method was written in, which may be a
+    /// parent of `class` with an attribute of the same name.
+    // Cost: O(1) when the method is one of `class`; otherwise O(a), a =
+    // attributes the method's class declares.
+    pub(crate) fn attr_declaring_class(&self, class: Symbol, attr_name: &str) -> Symbol {
+        let Some(bare) = attr_name.strip_prefix('!') else {
+            return class;
+        };
+        let Some(owner) = self.types.method_class_stack.last() else {
+            return class;
+        };
+        if owner.name != class
+            && self
+                .types
+                .registry()
+                .classes
+                .get(owner.name.as_str())
+                .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
+        {
+            owner.name
+        } else {
+            class
+        }
     }
 
     /// Look up the declared type constraint of an attribute of the current
@@ -45,7 +72,7 @@ impl Interpreter {
         attr_sym: Symbol,
     ) -> Option<String> {
         let self_val = self.get_env_self()?;
-        let class = self.attr_declaring_start(&self_val)?;
+        let class = self.attr_declaring_class(self.attr_declaring_start(&self_val)?, attr_name);
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
     }
 
@@ -58,7 +85,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let class = self.attr_declaring_start(self_val)?;
+        let class = self.attr_declaring_class(self.attr_declaring_start(self_val)?, attr_name);
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
     }
 

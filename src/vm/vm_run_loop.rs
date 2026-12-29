@@ -20,6 +20,12 @@ impl Interpreter {
         ATTR_WHERE_CONSTRAINT_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Whether any class attribute was declared with a `where` constraint.
+    // Cost: O(1).
+    pub(crate) fn attr_where_constraint_seen() -> bool {
+        ATTR_WHERE_CONSTRAINT_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The declared `where` constraint (if any) of the scalar attribute that a
     /// local/env name refers to (`!x` / `.x` inside a method), mirroring
     /// `self_attr_type_constraint`'s MRO walk. Construction already enforces

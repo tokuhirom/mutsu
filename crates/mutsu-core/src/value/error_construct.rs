@@ -831,7 +831,7 @@ impl RuntimeError {
         let message = format!(
             "Type check failed in {operation}; expected {expected} but got {} ({})",
             crate::value::types::what_type_name(&got),
-            crate::value::gist::gist_value(&got)
+            crate::value::raku_repr::raku_value(&got)
         );
         let mut attrs = HashMap::new();
         attrs.insert("operation".to_string(), Value::str(operation.to_string()));
