@@ -334,6 +334,24 @@ impl Interpreter {
         }
     }
 
+    /// The normalization form (`NFC`, `NFD`, `NFKC`, `NFKD`) the class `name`
+    /// is or inherits its constructor from: only a string makes one.
+    // Cost: O(1) for a built-in type, else O(m), m = the class's MRO.
+    fn normalization_form(&mut self, name: &str) -> Option<&'static str> {
+        const FORMS: [&str; 4] = ["NFC", "NFD", "NFKC", "NFKD"];
+        if let Some(form) = FORMS.into_iter().find(|form| *form == name) {
+            return Some(form);
+        }
+        if !self.types.has_class(name) {
+            return None;
+        }
+        let mro = self.types.class_mro(name);
+        let form = FORMS
+            .into_iter()
+            .find(|form| mro.iter().any(|class| class.as_str() == *form))?;
+        (!self.has_user_method(name, "new")).then_some(form)
+    }
+
     /// [`Self::dispatch_new`] without the REPR storage step.
     fn dispatch_new_unallocated(
         &mut self,
@@ -356,6 +374,11 @@ impl Interpreter {
         {
             return Err(constructor_positional_error(name.as_str()));
         }
+        if let ValueView::Package(name) = target.view()
+            && let Some(form) = self.normalization_form(name.as_str())
+        {
+            return Err(RuntimeError::new(format!("Cannot create an {form} directly")));
+        }
         // A new `Capture` takes nothing from the one it is asked of.
         if matches!(target.view(), ValueView::Capture { .. }) {
             let capture = Value::package(crate::sym!("Capture"));
@@ -374,6 +397,12 @@ impl Interpreter {
             && let Some(punned) = self.default_parametric_role_pun(&target)?
         {
             return self.dispatch_new(punned, args);
+        }
+        if let ValueView::Package(name) = target.view()
+            && self.types.is_role(name.as_str())
+            && self.role_needs_arguments(name.as_str())
+        {
+            return Err(self.no_role_candidate(name.as_str(), &[]));
         }
         // A positional base supplies the constructor and the backing store.
         // Keep the composed pun class as the instance's class so subsequent

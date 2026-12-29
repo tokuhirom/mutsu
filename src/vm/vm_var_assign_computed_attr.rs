@@ -335,9 +335,9 @@ impl Interpreter {
             _ => None,
         });
         match class {
-            Some(class) => Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {class} type object. Did you forget a '.new'?",
-            ))),
+            Some(class) => Err(RuntimeError::attributes_of_type_object(
+                &crate::value::user_facing_type_name(class.as_str()),
+            )),
             None => Ok(()),
         }
     }

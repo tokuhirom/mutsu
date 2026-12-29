@@ -600,7 +600,7 @@ fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
         ValueView::Package(_) => crate::value::types::what_type_name(rolish),
         _ => rolish.to_string_value(),
     };
-    let into_type = crate::runtime::utils::value_type_name(target);
+    let into_type = crate::value::types::what_type_name(target);
     let msg = format!(
         "Cannot mix in non-composable type {} into object of type {}",
         mixin_type, into_type

@@ -345,9 +345,9 @@ fn by_value(
             } else {
                 shift_buf_elem(&attributes)
             };
-            element
+            Ok(element
                 .flatten()
-                .ok_or_else(|| Interpreter::buf_empty_error(op.name()))
+                .unwrap_or_else(|| Interpreter::buf_empty_failure(op.name())))
         }
         BufOp::Reallocate if !blob => {
             let elems = args.first().map_or(0, crate::runtime::to_int) as usize;
@@ -359,7 +359,7 @@ fn by_value(
             let at = if op == BufOp::Pop { last } else { Some(0) };
             match at.and_then(|at| buf_elem_at(&attributes, at)) {
                 Some(element) => Ok(element),
-                None => Err(Interpreter::buf_empty_error(op.name())),
+                None => Ok(Interpreter::buf_empty_failure(op.name())),
             }
         }
         BufOp::Reallocate => {
@@ -375,9 +375,12 @@ fn by_value(
         // an accessor's `Buf`): the removed elements are the answer, and a mutable
         // `Buf` loses them through its shared storage, as `append` above does. A
         // `Blob` is immutable and has no `splice`.
-        BufOp::Splice if !blob => interp
-            .splice_buf_storage(target, class_name, &attributes, args)
-            .map(|removed| make_buf(class_name, removed)),
+        BufOp::Splice if !blob => {
+            let removed = interp
+                .splice_buf_storage(target, class_name, &attributes, args)
+                .map(|removed| make_buf(class_name, removed));
+            interp.removed_or_failure(removed)
+        }
         BufOp::Splice | BufOp::Push | BufOp::Append | BufOp::Unshift | BufOp::Prepend => {
             return None;
         }

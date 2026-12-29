@@ -669,9 +669,7 @@ impl Interpreter {
                  not a type object of type '{shown}'. Did you forget a '.new'?"
             )))
         } else if is("Array") {
-            Some(RuntimeError::new(format!(
-                "Cannot look up attributes in a {shown} type object. Did you forget a '.new'?"
-            )))
+            Some(RuntimeError::attributes_of_type_object(&shown))
         } else {
             None
         }
@@ -1792,10 +1790,7 @@ impl Interpreter {
                         attributes.as_map().get(attr_key).cloned()
                     } else if entry.len() > source.len() && entry[source.len()..].starts_with(":type:")
                     {
-                        return Err(RuntimeError::new(format!(
-                            "Cannot look up attributes in a {class_name} type object. \
-                             Did you forget a '.new'?"
-                        )));
+                        return Err(RuntimeError::attributes_of_type_object(class_name.as_str()));
                     } else {
                         None
                     };
@@ -1861,10 +1856,7 @@ impl Interpreter {
                     ValueView::Package(name)
                         if self.types.has_public_accessor(name.as_str(), "name") =>
                     {
-                        Err(RuntimeError::new(format!(
-                            "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                            name.resolve()
-                        )))
+                        Err(RuntimeError::attributes_of_type_object(name.as_str()))
                     }
                     // `Nil` swallows every method call.
                     ValueView::Nil => Ok(Value::NIL),
@@ -1904,10 +1896,7 @@ impl Interpreter {
                                 | "Macro"
                         ) =>
                     {
-                        Err(RuntimeError::new(format!(
-                            "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                            name.resolve()
-                        )))
+                        Err(RuntimeError::attributes_of_type_object(name.as_str()))
                     }
                     // Only `Code` and the container descriptors declare
                     // `name` (`.^name` is the type-name introspection): an
@@ -2115,10 +2104,7 @@ impl Interpreter {
                             },
                         );
                     }
-                    return Err(RuntimeError::new(format!(
-                        "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                        name.resolve()
-                    )));
+                    return Err(RuntimeError::attributes_of_type_object(name.as_str()));
                 }
                 if let Some(answer) = self.any_store_method(&target, method, &args) {
                     return answer;

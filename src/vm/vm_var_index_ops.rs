@@ -3986,6 +3986,15 @@ impl Interpreter {
                             Value::NIL
                         }
                     }
+                    Some(i)
+                        if crate::runtime::utils::is_native_elems_class(class_name.as_str()) =>
+                    {
+                        RuntimeError::out_of_range_failure(
+                            "Effective index",
+                            Value::int(i),
+                            &format!("0..{}", len - 1),
+                        )
+                    }
                     _ => Value::NIL,
                 }
             }
