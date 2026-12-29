@@ -1256,10 +1256,7 @@ impl Interpreter {
                 ValueView::Package(sym) => sym.to_string(),
                 _ => crate::value::what_type_name(&self_val),
             };
-            return Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                class_name
-            )));
+            return Err(RuntimeError::attributes_of_type_object(&class_name));
         }
         // The compiler's own resolution of a `:=` bind source (see
         // `bind_source_is_own_frame_lexical`), kept before the wrapper is

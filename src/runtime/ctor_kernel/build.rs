@@ -56,11 +56,11 @@ impl Interpreter {
                 .as_deref()
                 .filter(|_| attr.sigil == '$')
                 .and_then(NativeKind::of);
-            // A `%` attribute of a plain nominal element type
+            // An `@`/`%` attribute of a plain nominal element type
             // (`has Node %.children`): the general path's typed-container
             // finalization runs per call (`finalize_typed_container_attr`).
             let elem_typed =
-                attr.sigil == '%' && plan.attr_constraints[i].as_deref().is_some_and(plain_elem_type);
+                matches!(attr.sigil, '@' | '%') && plan.attr_constraints[i].as_deref().is_some_and(plain_elem_type);
             let typed = match plan.attr_constraints[i].as_deref() {
                 Some(_) if native.is_some() || elem_typed => false,
                 None => false,
@@ -138,18 +138,29 @@ impl Interpreter {
                 return None;
             }
             match &attr.default {
-                None if attr.sigil == '%'
-                    && plan.attr_constraints[i]
-                        .as_deref()
-                        .is_some_and(plain_elem_type) =>
+                default
+                    if matches!(attr.sigil, '@' | '%')
+                        || (attr.sigil == '$'
+                            && !attr.default_is_seed
+                            && plan.attr_constraints[i].is_none()
+                            && default.as_ref().is_some_and(is_constant_container)) =>
                 {
-                    fresh_typed.push((i as u32, kernel_slot(plan, sym)));
-                }
-                None if attr.sigil == '@' || attr.sigil == '%' => {
-                    if plan.attr_constraints[i].is_some() {
-                        return None;
+                    let contents = match default {
+                        Some(arg) => Some(self.constant_attr_container(class_name, attr, arg)?),
+                        None => None,
+                    };
+                    let own = FreshAttr {
+                        attr_idx: i as u32,
+                        sym,
+                        sigil: attr.sigil,
+                        slot: kernel_slot(plan, sym),
+                        contents,
+                    };
+                    match plan.attr_constraints[i].as_deref() {
+                        None => fresh.push(own),
+                        Some(tc) if plain_elem_type(tc) => fresh_typed.push(own),
+                        Some(_) => return None,
                     }
-                    fresh.push((i as u32, sym, attr.sigil, kernel_slot(plan, sym)));
                 }
                 None => {
                     let seed = match plan.attr_seeds[i] {
@@ -214,8 +225,11 @@ impl Interpreter {
                 continue;
             }
             if let Some(want) = definite_of(attr) {
+                if attr.sigil != '$' {
+                    return None;
+                }
                 let seed = template.get(sym)?;
-                if attr.sigil != '$' || crate::runtime::types::value_is_defined(seed) != want {
+                if crate::runtime::types::value_is_defined(seed) != want {
                     return None;
                 }
             }
@@ -243,7 +257,13 @@ fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
         .and_then(|slot| u32::try_from(slot).ok())
 }
 
-/// Whether a `%` attribute's element type is a plain nominal name the kernel
+/// Whether the default `arg` builds a container of constants.
+// Cost: O(n), n = ops of the default.
+fn is_constant_container(arg: &crate::opcode::DeclTraitArg) -> bool {
+    matches!(arg, crate::opcode::DeclTraitArg::Compiled(chunk) if chunk.builds_constant_container())
+}
+
+/// Whether an `@`/`%` attribute's element type is a plain nominal name the kernel
 /// leaves to `finalize_typed_container_attr`: no parameterization, coercion,
 /// object-hash key type, smiley or native type.
 // Cost: O(|tc|).

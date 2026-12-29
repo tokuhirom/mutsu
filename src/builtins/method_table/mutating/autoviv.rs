@@ -334,7 +334,11 @@ pub(crate) fn containerless_type_object(
     // (`Hash.ASSIGN-KEY(...)`) is its own spelling and names no binding. A `$`
     // scalar arrives without its sigil, so neither test can mistake it.
     let term = name.strip_prefix(crate::term_names::TERM_PREFIX);
-    let bare_type_word = term.unwrap_or(name) == type_name && interp.env().get(name).is_none();
+    // A lexical class's internal name is not its spelling.
+    let bare_type_word = crate::qualified::ends_with_segments(
+        crate::value::user_facing_type_name(&type_name).as_ref(),
+        term.unwrap_or(name),
+    ) && interp.env().get(name).is_none();
     ((term.is_some() && !interp.var_has_container(name))
         || bare_type_word
         || interp

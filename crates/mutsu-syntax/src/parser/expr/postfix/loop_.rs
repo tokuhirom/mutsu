@@ -85,6 +85,15 @@ fn starts_adverb(r: &str) -> bool {
     r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":(")
 }
 
+/// Whether `r` starts with a number behind a colon that is no colonpair (`:1`,
+/// `:2<101>`; `:1st` is one).
+// Cost: O(n), n = digits of the number.
+fn starts_radix_number(r: &str) -> bool {
+    let digits = r.strip_prefix(':').unwrap_or("");
+    let after = digits.trim_start_matches(|c: char| c.is_ascii_digit());
+    after.len() < digits.len() && !after.starts_with(|c: char| c.is_alphabetic() || c == '_')
+}
+
 /// Whether `r`, what follows a method's name, starts with a colon that brings
 /// arguments (`.m: 1`, `.m :key`), and not `::` or a bind (`$o.m := 3`, which
 /// names no container). A signature (`.m:(3)`) is an adverb, which no call takes.
@@ -1688,6 +1697,9 @@ fn postfix_expr_loop_from<'a>(
                 let has_space_before_colon =
                     r.starts_with(' ') || r.starts_with('\t') || r.starts_with('\n');
                 let (r2, _) = ws(r)?;
+                if has_space_before_colon && starts_radix_number(r2) {
+                    return Err(PError::fatal_at("Confused".to_string(), r));
+                }
                 if starts_colon_args(r2) {
                     // A sequence operator (`...`/`…`) is looser than comma, so a
                     // colon-arg list `.m: a, b ... limit` is ONE sequence argument

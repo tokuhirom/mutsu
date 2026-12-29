@@ -294,9 +294,11 @@ fn options_fit(candidate: &FunctionDef, parsed: &ParsedMainArgs) -> bool {
     for pd in candidate.param_defs.iter() {
         // A `|capture` or `*%rest` collects the options nobody else takes.
         // Neither is flagged `named`, so they are told by their shape.
-        takes_any |= pd.double_slurpy
-            || (pd.slurpy
-                && (pd.named || pd.name.starts_with('%') || !pd.name.starts_with(['$', '@', '*'])));
+        // `+a` and `**@a` collect arguments.
+        takes_any |= !pd.onearg
+            && !pd.name.starts_with('@')
+            && (pd.double_slurpy
+                || pd.slurpy && (pd.named || pd.name.starts_with('%') || !pd.name.starts_with(['$', '@', '*'])));
         if pd.named && !pd.slurpy {
             let own = param_all_names(pd);
             if pd.required

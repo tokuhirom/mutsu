@@ -182,6 +182,33 @@ fn is_code(value: &Value) -> bool {
     super::refused_argument::is_code(value) || Interpreter::is_regex_like_value(value)
 }
 
+/// The seconds of an epoch given as a `Bool`, an enum's member, a `Complex` or
+/// a `Duration`. `None` for every other value.
+// Cost: O(1).
+fn epoch_seconds(value: &Value) -> Result<Option<Value>, RuntimeError> {
+    Ok(match value.view() {
+        ValueView::Bool(b) => Some(Value::int(i64::from(b))),
+        ValueView::Enum {
+            value: crate::value::EnumValue::Int(n),
+            ..
+        } => Some(Value::int(*n)),
+        ValueView::Complex(re, im) if im != 0.0 => {
+            return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                re, im, "Int", value,
+            ));
+        }
+        ValueView::Complex(re, _) => Some(Value::num(re)),
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if class_name == crate::sym!("Duration") => {
+            attributes.as_map().get(crate::sym!("value")).cloned()
+        }
+        _ => None,
+    })
+}
+
 /// A year, a month or a day as the `Int` it stands for.
 // Cost: O(1), plus reading a string.
 fn date_part(value: &Value) -> Result<i64, RuntimeError> {
@@ -325,6 +352,8 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         has_named = true;
     } else if let Some(v) = positional.first() {
         refuse_named_beside_epoch(v, args)?;
+        let seconds = epoch_seconds(v)?;
+        let v = seconds.as_ref().unwrap_or(v);
         // A Date is taken by name (`:date`), never by position.
         if is_code(v)
             || v.is_package_value()
@@ -417,14 +446,23 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                     temporal::tai_nanos_to_datetime(nanos, timezone);
                 has_named = true;
             }
-            // An allomorph (`<1.5>`) is its number.
+            ValueView::Rat(_, 0) | ValueView::FatRat(_, 0) => {
+                return Err(RuntimeError::rational_method_divide_by_zero("floor"));
+            }
+            // Any other real number is its seconds, an allomorph (`<1.5>`) too.
             _ if v.is_numeric() || matches!(v.view(), ValueView::Mixin(..)) => {
                 let epoch = temporal::second_of(v).value().clone();
                 (year, month, day, hour, minute, second, _) =
                     temporal::posix_to_datetime(epoch, timezone);
                 has_named = true;
             }
-            _ => {}
+            _ => {
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    &Value::package(crate::sym!("DateTime")),
+                    "new",
+                    args,
+                ));
+            }
         }
     }
     if !has_named {

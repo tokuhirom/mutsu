@@ -57,17 +57,9 @@ pub(crate) fn build_native_uni_value(args: &[Value]) -> Result<Value, RuntimeErr
     for a in &flat_args {
         let a = &a.deref_container();
         let cp = match a.view() {
-            ValueView::Int(i) => i,
-            ValueView::Num(f) => f as i64,
-            ValueView::Bool(b) => i64::from(b),
             // An `IntStr` is its number.
             ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Int(_)) => to_int(a),
-            _ => {
-                return Err(RuntimeError::new(format!(
-                    "This type cannot unbox to a native integer: P6opaque, {}",
-                    crate::runtime::value_type_name(a)
-                )));
-            }
+            _ => to_int(&crate::runtime::nqp_native_operand::nqp_native_int_operand(a)?),
         };
         text.push(crate::builtins::str_prim::codepoint::uni_char(cp)?);
     }

@@ -81,7 +81,21 @@ impl Interpreter {
         }
     }
 
-    /// Answer `self.bless(named...)` at the top of `CallMethodMut` when the
+    /// Whether `self.Mu::new(named...)` on the type object of `class_sym` may
+    /// run `Mu.bless` right here. A qualified `Mu::new` never meets the
+    /// probes `bless_lane` certifies: its dispatch goes on to `bless` by name,
+    /// for a user class that is `try_native_bless` (asked by the caller).
+    /// `Mu` has to be the core one, and no wrapper may sit on its `new`.
+    // Cost: O(1) probes, one lookup of a name in the env.
+    fn mu_new_lane_applies(&mut self, class_sym: Symbol) -> bool {
+        self.plain_method_lane_class_eligible(class_sym)
+            && !self
+                .types
+                .method_wrapped_on(class_sym, crate::symbol::wk::new_method())
+            && self.lexical_env_remap_name("Mu") == "Mu"
+    }
+
+    /// Answer `self.bless(named...)` or `self.Mu::new(named...)` at the top of `CallMethodMut` when the
     /// bless lane holds the receiver's class (see the module doc). `None`,
     /// with the stack untouched, on a miss.
     // Cost: O(a), a = arguments (the spread and the key check); the
@@ -95,8 +109,10 @@ impl Interpreter {
         quoted: bool,
         arg_sources_idx: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
-        if self.caches.bless_lane.is_empty()
-            || method_sym != crate::symbol::wk::bless_method()
+        let mu_new = method_sym == crate::sym!("Mu::new");
+        if !(mu_new
+            || (method_sym == crate::symbol::wk::bless_method()
+                && !self.caches.bless_lane.is_empty()))
             || modifier_idx.is_some()
             || quoted
             || self.accessor_ref().get()
@@ -107,9 +123,16 @@ impl Interpreter {
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
-        if !self.bless_lane_hit(class_sym)
+        let answers = if mu_new {
+            self.mu_new_lane_applies(class_sym)
+        } else {
+            self.bless_lane_hit(class_sym)
+        };
+        if !answers
             || self.types.find_method_on(class_sym)
-            || self.types.method_wrapped_on(class_sym, method_sym)
+            || self
+                .types
+                .method_wrapped_on(class_sym, crate::symbol::wk::bless_method())
         {
             return None;
         }
@@ -157,8 +180,8 @@ impl Interpreter {
         // one on its way to `bless` either. The env a BUILD/TWEAK body or an
         // attribute default runs over is the caller's frame env, scoped or not,
         // exactly as there (`run_plain_method_lane` has the argument).
-        let installed = self.caches.bless_lane.get(&class_sym)?;
-        let runs_submethods = installed.has_build || installed.has_tweak;
+        let plan = self.native_ctor_plan(class_sym);
+        let runs_submethods = plan.has_build || plan.has_tweak;
         // Committed: the call's own arguments leave the stack.
         let raw_args = self.stack.split_off(target_idx + 1);
         let target = self.stack.pop()?;
@@ -174,7 +197,11 @@ impl Interpreter {
         {
             return Some(Err(e));
         }
-        let result = loan_env!(self, dispatch_bless(&target, args));
+        let mut result = loan_env!(self, dispatch_bless(&target, args));
+        if mu_new {
+            // As the by-name dispatch of `Mu::new` answers it.
+            result = self.materialize_exception_message_in_result(result);
+        }
         // As the chain's tail leaves it (`try_compiled_method_mut_or_interpret_sym`).
         self.dispatch.method_dispatch_pure = !runs_submethods;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
@@ -239,7 +266,7 @@ pub(super) fn bless_lane_key(
 
 /// Every argument a string-keyed `Pair` whose value is not a `Junction`.
 // Cost: O(a), a = arguments.
-pub(super) fn bless_lane_args_ok(args: &[Value]) -> bool {
+pub(crate) fn bless_lane_args_ok(args: &[Value]) -> bool {
     args.iter().all(|a| {
         a.is_string_pair_value()
             && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())

@@ -43,6 +43,7 @@ fn computed_repr(input: &str) -> Result<Option<(&str, Option<String>)>, PError> 
         return Ok(None);
     }
     let Ok((after, value)) = crate::parser::expr::expression(argument) else {
+        crate::parser::stmt::sub::refuse_broken_argument(argument)?;
         return Ok(None);
     };
     let value = ungrouped(value);

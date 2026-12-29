@@ -70,6 +70,9 @@ impl Interpreter {
             None if !matches!(method_name, "new" | "CALL-ME") => {
                 match self.ensure_plain_role_pun_class(name)? {
                     Some(pun) => Value::package(Symbol::intern(&pun)),
+                    None if self.role_needs_arguments(name) => {
+                        return Err(self.no_role_candidate(name, &[]));
+                    }
                     None => return Ok(None),
                 }
             }

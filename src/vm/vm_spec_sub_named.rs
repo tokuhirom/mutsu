@@ -15,6 +15,7 @@ use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::{SpecResume, SpecStores};
 use super::*;
 use crate::ast::ParamDef;
+use crate::opcode::inline_param_admission::identity_coercion_base;
 use crate::opcode::{LightParamBind, NamedArgsSpec, NamedCallPlan, NamedParamBind};
 use crate::runtime::MethodDef;
 use crate::runtime::StaticCallSite;
@@ -32,8 +33,8 @@ fn body_name<'a>(pd: &'a ParamDef, npb: &'a NamedParamBind) -> Option<&'a str> {
 }
 
 /// The signature of `cf`, bound through `plan`, with every parameter a
-/// positional one under its body name; `None` when a parameter converts its
-/// argument or takes more than one.
+/// positional one under its body name; `None` when a parameter is of a user
+/// type or takes more than one argument.
 // Cost: O(p), p = parameters.
 pub(super) fn positional_twin_def(
     cf: &CompiledFunction,
@@ -51,12 +52,17 @@ pub(super) fn positional_twin_def(
         let twin = match pb {
             LightParamBind::Positional(_) => pd.clone(),
             LightParamBind::Named(npb) => {
-                if npb.coerces
-                    || pd.where_constraint.is_some()
-                    || super::vm_call_light_nominal::is_nominal_param(cf, i)
+                if pd.where_constraint.is_some()
+                    || (!npb.coerces && super::vm_call_light_nominal::is_nominal_param(cf, i))
                 {
                     return None;
                 }
+                // The light gate admits only a value a coercion hands back
+                // unchanged, so the body sees a parameter of the target type.
+                let type_constraint = match pd.type_constraint.as_deref() {
+                    Some(tc) if npb.coerces => Some(identity_coercion_base(tc)?.to_string()),
+                    _ => pd.type_constraint.clone(),
+                };
                 let name = body_name(pd, npb)?.to_string();
                 // A body that stores into an `is copy` scalar stops there,
                 // and the frame, which binds it so, goes on.
@@ -68,7 +74,7 @@ pub(super) fn positional_twin_def(
                         .filter(|t| !(copied_scalar && *t == "copy"))
                         .cloned()
                         .collect(),
-                    type_constraint: pd.type_constraint.clone(),
+                    type_constraint,
                     name,
                     slurpy: false,
                     multi_invocant: pd.multi_invocant,
@@ -155,11 +161,15 @@ fn in_param_order(
         }
         out[i] = Some(match (&npb.fill, npb.fill_from_slot) {
             (Some(fill), _) => fill.clone(),
-            // The value of an earlier positional parameter, by its slot.
+            // The value of an earlier parameter, by its slot.
             (None, Some(from)) => plan
                 .params
                 .iter()
-                .position(|pb| matches!(pb, LightParamBind::Positional(p) if p.slot == Some(from)))
+                .position(|pb| match pb {
+                    LightParamBind::Positional(p) => p.slot == Some(from),
+                    LightParamBind::Named(n) => n.slot == Some(from),
+                    _ => false,
+                })
                 .and_then(|j| out.get(j)?.clone())?,
             (None, None) if body_name(&cf.param_defs[i], npb)?.starts_with(['@', '%']) => {
                 return None;

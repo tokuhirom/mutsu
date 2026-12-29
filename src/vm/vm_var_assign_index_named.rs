@@ -255,6 +255,34 @@ impl Interpreter {
             self.stack.splice(at..at, [returned, index]);
             return self.exec_index_assign_generic_op(code, is_positional);
         }
+        // The name of a type (`Int<a> = 5`) has no container to vivify: the
+        // type object takes the store itself or refuses it.
+        if let Some(type_object) = self.type_object_of_term(&var_name, var_sym)
+            && self.find_local_slot(code, &var_name).is_none()
+        {
+            let ValueView::Package(type_name) = type_object.view() else {
+                return Ok(());
+            };
+            if !self.subscript_store_is_its_own(type_name.as_str(), is_positional) {
+                return Err(RuntimeError::assignment_ro_type_object(type_name.as_str()));
+            }
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let store = if is_positional {
+                "ASSIGN-POS"
+            } else {
+                "ASSIGN-KEY"
+            };
+            if self.has_user_method(type_name.as_str(), store) {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let args = vec![index, value.clone()];
+                self.try_compiled_method_or_interpret(type_object, store, args)?;
+                self.stack.push(value);
+                return Ok(());
+            }
+            let at = self.stack.len().saturating_sub(1);
+            self.stack.splice(at..at, [type_object, index]);
+            return self.exec_index_assign_generic_op(code, is_positional);
+        }
         // An element assignment of a QuantHash evaluates to what it stored, not
         // to the assigned value (`$sh<k> = 2` is `Bool::True`, `$bh<k> = "3"`
         // is 3); set in the store arms and applied at the final result push.

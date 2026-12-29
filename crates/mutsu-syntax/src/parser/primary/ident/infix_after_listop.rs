@@ -152,8 +152,17 @@ fn gobbled_block(before: &str, text: &str) -> Option<PError> {
     };
     let (rest, _) = crate::parser::stmt::block(block).ok()?;
     let next = rest.trim_start();
-    let has_own_block = next.starts_with(['{', ',']) || next.starts_with("->");
+    let has_own_block = next.starts_with(['{', ',', '.'])
+        || next.starts_with("->")
+        || super::predicates::is_infix_word_op(leading_word(next));
     (!has_own_block).then(|| missing_block_error(Some(Gobbler::Undeclared(name.to_string())), rest))
+}
+
+/// The word at the start of `text`.
+// Cost: O(w), w = length of the word.
+fn leading_word(text: &str) -> &str {
+    let end = text.find(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+    &text[..end.unwrap_or(text.len())]
 }
 
 /// Where the argument that starts at byte `at` of `source`, behind an undeclared

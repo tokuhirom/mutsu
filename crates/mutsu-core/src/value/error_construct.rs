@@ -526,9 +526,21 @@ impl RuntimeError {
 
     /// X::AdHoc - a definiteness-constrained type object has no instances of
     /// its own; construction must target its unconstrained base type.
+    // Cost: O(n), n = length of the name.
     pub fn constrained_type_instantiation(type_name: &str) -> Self {
+        let shown = crate::value::user_facing_type_name(type_name);
         Self::new(format!(
-            "You cannot create an instance of this type ({type_name})"
+            "You cannot create an instance of this type ({shown})"
+        ))
+    }
+
+    /// X::AdHoc - an attribute is read or written on a type object, which has
+    /// none. `type_name` may be the internal name of a lexical class.
+    // Cost: O(n), n = length of the name.
+    pub fn attributes_of_type_object(type_name: &str) -> Self {
+        let shown = crate::value::user_facing_type_name(type_name);
+        Self::new(format!(
+            "Cannot look up attributes in a {shown} type object. Did you forget a '.new'?"
         ))
     }
 
@@ -612,7 +624,10 @@ impl RuntimeError {
         let message = if matches!(value.view(), super::ValueView::Nil) {
             "Cannot modify an immutable Nil value".to_string()
         } else if let super::ValueView::Package(class) = held.view() {
-            format!("Cannot modify an immutable '{class}' type object")
+            format!(
+                "Cannot modify an immutable '{}' type object",
+                crate::value::user_facing_type_name(class.as_str())
+            )
         } else {
             format!(
                 "Cannot modify an immutable {} ({})",
@@ -675,7 +690,9 @@ impl RuntimeError {
     }
 
     /// X::Assignment::RO with typename - Cannot modify an immutable value of a given type
+    // Cost: O(n), n = length of the texts.
     pub fn assignment_ro_typename(typename: &str, repr: &str) -> Self {
+        let typename = &*crate::value::user_facing_type_name(typename);
         let msg = format!("Cannot modify an immutable {} ({})", typename, repr);
         let mut attrs = ValueMap::default();
         attrs.insert("typename".to_string(), Value::str(typename.to_string()));
@@ -687,7 +704,10 @@ impl RuntimeError {
     /// {}; Foo = 5`). Rakudo's own wording names the type, not a value repr
     /// ("Cannot modify an immutable 'Int' type object", no `(...)`), so this
     /// does not reuse `assignment_ro_typename`'s "TYPE (VALUE)" shape.
+    // Cost: O(n), n = length of the name.
     pub fn assignment_ro_type_object(name: &str) -> Self {
+        // A lexical class is known here by its internal name.
+        let name = &*crate::value::user_facing_type_name(name);
         let msg = format!("Cannot modify an immutable '{}' type object", name);
         let mut attrs = ValueMap::default();
         attrs.insert("typename".to_string(), Value::str(name.to_string()));

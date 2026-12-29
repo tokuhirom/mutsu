@@ -212,10 +212,27 @@ pub(crate) fn core_arity_refusal(
     arity_refusal(facts.signature, args)
 }
 
-/// The error of `method` on the type object `List` or `Array`, whose own
-/// method reads the elements although `Any`'s takes a type object.
+/// The error of `method` on the type object `List`, `Array` or a buffer type,
+/// whose own method reads the elements although `Any`'s takes a type object.
 // Cost: O(1), then the message's length.
 pub(crate) fn undefined_list_refusal(type_name: &str, method: Symbol) -> Option<RuntimeError> {
+    if crate::value::buf_class_names::is_buf_or_blob_class(type_name) {
+        let shown = if type_name.starts_with("utf") {
+            type_name.to_string()
+        } else {
+            crate::runtime::utils::normalize_buf_type_name(type_name)
+        };
+        return crate::sym_in!(method, "join" | "reverse").then(|| {
+            RuntimeError::parameter_invalid_concreteness(
+                &shown,
+                &shown,
+                method.as_str(),
+                "self",
+                true,
+                true,
+            )
+        });
+    }
     if !matches!(type_name, "List" | "Array") {
         return None;
     }

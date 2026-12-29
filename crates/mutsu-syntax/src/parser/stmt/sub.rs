@@ -41,7 +41,8 @@ pub use param_validate::{
     placeholder_overrides_signature_error, placeholder_signature_exception,
 };
 pub(super) use param_validate::{
-    literal_value_from_expr, param_trait_argument, typed_slurpy_error, validate_param_trait_pub,
+    literal_value_from_expr, param_trait_argument, refuse_broken_argument, typed_slurpy_error,
+    validate_param_trait_pub,
 };
 pub use param_validate::{validate_pointy_params, validate_signature_params};
 pub use routine_spans::{

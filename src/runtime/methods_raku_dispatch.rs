@@ -300,7 +300,12 @@ impl Interpreter {
                 // A type-object key renders by its name in parens (`(P) => 7`)
                 // even when its class declares `raku`/`perl`, as in rakudo; the
                 // pure renderer adds the parens (`object_hash_key_repr`).
-                let k = if matches!(k.view(), ValueView::Package(_)) {
+                // A `Str` with a role mixed in is the string in that position
+                // (`"k" but R => 1` is `:k(1)`).
+                let is_name = matches!(k.view(), ValueView::Mixin(inner, _)
+                    if matches!(inner.view(), ValueView::Str(name)
+                        if crate::value::raku_repr::is_adverbial_pair_key(&name)));
+                let k = if is_name || matches!(k.view(), ValueView::Package(_)) {
                     k
                 } else {
                     self.expand_raku_leaves(&k, active, depth + 1)?

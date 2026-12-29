@@ -53,6 +53,7 @@ mod role_initial_value;
 pub(crate) use role_initial_value::mixed_in_constraint;
 pub(crate) mod running_package;
 mod signature;
+pub(in crate::runtime) use signature::where_constraint_matches;
 pub(crate) mod slurpy_lazy;
 mod subset_predicate_call;
 mod topic_compare;

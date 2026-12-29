@@ -335,7 +335,7 @@ fn subbuf_in(
 
 /// Whether `error` is an `X::OutOfRange`.
 // Cost: O(1).
-fn is_out_of_range(error: &RuntimeError) -> bool {
+pub(crate) fn is_out_of_range(error: &RuntimeError) -> bool {
     matches!(error.exception.as_deref().map(Value::view),
         Some(ValueView::Instance { class_name, .. })
             if class_name == crate::sym!("X::OutOfRange"))

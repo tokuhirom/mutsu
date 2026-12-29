@@ -482,7 +482,7 @@ pub(in crate::runtime) fn extract_named_from_unpack_target(
 /// Evaluate a subsignature parameter's `where` constraint against a candidate
 /// value during multi dispatch.  Mirrors the top-level positional `where`
 /// handling in `args_match_param_types`.
-fn where_constraint_matches(
+pub(in crate::runtime) fn where_constraint_matches(
     interpreter: &mut Interpreter,
     where_expr: &Expr,
     pd: &ParamDef,
