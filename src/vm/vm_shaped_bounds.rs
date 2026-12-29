@@ -70,9 +70,24 @@ pub(crate) fn is_past_list(target: &Value, index: &Value) -> bool {
     })
 }
 
+/// The error of a store at the integer `index` of `array`, a row of `dim` - 1
+/// dimensions above it, when `array` has a set size and no such element.
+// Cost: O(1) for an array without a shape, else O(d), d = its dimensions.
+fn outside_fixed(array: &Value, index: &Value, dim: usize) -> Option<RuntimeError> {
+    let at = index.as_int()?;
+    let ValueView::Array(items, _) = array.view() else {
+        return None;
+    };
+    let len = items.len();
+    (usize::try_from(at).is_ok_and(|at| at >= len)
+        && crate::value::shaped_array::has_fixed_size(array))
+    .then(|| out_of_range(at, dim, len))
+}
+
 /// Refuse the chained store at `indices` (outermost container first) when one
 /// of its steps, the last one aside, names an element that a `List` does not
-/// have: nothing can be created there.
+/// have, or any of them one outside an array of a set size: nothing can be
+/// created there.
 // Cost: O(d), d = subscripts, one probe each.
 pub(crate) fn refuse_store_past_list(
     root: &Value,
@@ -81,7 +96,16 @@ pub(crate) fn refuse_store_past_list(
 ) -> Result<(), RuntimeError> {
     let mut held = root.deref_container();
     let steps = indices.len().saturating_sub(1);
-    for (index, positional) in indices.iter().zip(positional).take(steps) {
+    let mut dim = 0;
+    for (step, (index, positional)) in indices.iter().zip(positional).enumerate() {
+        let is_row = dim > 0 && crate::value::shaped_array::is_row_view(held.descalarize());
+        dim = if is_row { dim + 1 } else { 1 };
+        if *positional && let Some(refusal) = outside_fixed(held.descalarize(), index, dim) {
+            return Err(refusal);
+        }
+        if step == steps {
+            break;
+        }
         if *positional && is_past_list(&held, index) {
             return Err(RuntimeError::assignment_ro_value(Value::NIL));
         }
@@ -295,6 +319,11 @@ impl Interpreter {
         let Some(at) = self.stack.len().checked_sub(2) else {
             return Ok(());
         };
+        let refusal = self.stack[at]
+            .with_deref(|array| outside_fixed(array.descalarize(), &self.stack[at + 1], 1));
+        if let Some(refusal) = refusal {
+            return Err(refusal);
+        }
         if !self.stack[at].with_deref(|array| is_shaped(array.descalarize())) {
             return Ok(());
         }

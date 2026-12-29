@@ -517,7 +517,7 @@ impl Interpreter {
         // through a shared cell (`vm_call_light_sigilless.rs`). Like the `is rw`
         // pre-pass above, a promotion indexes the CALLER's locals, so it runs
         // before the frame push below.
-        let sigilless_bits = if cf.has_sigilless_positional_param {
+        let sigilless_bits = if cf.has_raw_positional_param {
             match self.bind_light_sigilless_args(
                 cf,
                 args_base,
@@ -1160,7 +1160,7 @@ impl Interpreter {
             }
             // A sigilless parameter's mutability lives in its env marks, as
             // the general binder records it, not in the readonly-name set.
-            if cf.has_sigilless_positional_param && cf.param_defs[param_idx].sigilless {
+            if cf.has_raw_positional_param && cf.param_defs[param_idx].sigilless {
                 let storage_sym = match cf.param_name_syms.get(param_idx) {
                     Some(&sym) => sym,
                     None => Symbol::intern(&cf.param_defs[param_idx].storage_name()),
@@ -1177,6 +1177,16 @@ impl Interpreter {
                     continue;
                 }
                 self.mark_light_sigilless_param(storage_sym, writable);
+                continue;
+            }
+            if cf.has_raw_positional_param && cf.param_defs[param_idx].is_raw_scalar() {
+                let sym = match cf.param_name_syms.get(param_idx) {
+                    Some(&sym) => sym,
+                    None => Symbol::intern(&cf.param_defs[param_idx].name),
+                };
+                let writable =
+                    param_idx < actual_count && sigilless_writable & (1 << param_idx) != 0;
+                self.mark_light_raw_param(sym, writable);
                 continue;
             }
             let writable = is_rw_param

@@ -901,6 +901,21 @@ impl ParamDef {
                 || self.traits.iter().any(|t| t == "rw" || t == "raw"))
     }
 
+    /// A `$x is raw` with no other trait: it binds the argument's container
+    /// when there is one, and the value itself otherwise.
+    // Cost: O(1).
+    pub fn is_raw_scalar(&self) -> bool {
+        !self.sigilless
+            && self.traits.len() == 1
+            && self.traits[0] == "raw"
+            && self
+                .name
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && self.name != "_"
+    }
+
     /// A positional `$x` or `$x is copy`, which binds the argument's value and
     /// never its container.
     // Cost: O(t), t = traits.

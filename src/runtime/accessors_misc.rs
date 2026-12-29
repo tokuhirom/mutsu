@@ -422,6 +422,11 @@ impl Interpreter {
             Some((reference, _)) if reference.is_proxy_value() => {
                 let _ = self.store_proxy_lvalue(&reference, save.value);
             }
+            // An item of a List, or a missing element that a method answered,
+            // was saved through its container.
+            Some((item, _)) if item.is_container_ref() || item.is_hash_entry_ref_value() => {
+                let _ = self.assign_through_rw_result(item, save.value);
+            }
             Some((container, key)) => {
                 let container = crate::vm::vm_storage_backed_instance::backing_container(&container)
                     .unwrap_or(container);

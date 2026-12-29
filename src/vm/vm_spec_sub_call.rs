@@ -238,10 +238,14 @@ impl Interpreter {
         let fns = run.fns.unwrap_or(&no_fns);
         if let Some(OpCode::CallFuncNamed { name_idx, .. }) = run.body.ops.get(usize::from(at)) {
             let cf = self.named_light_callee(run.body.const_sym(*name_idx), fns)?;
-            return cf.param_defs.iter().all(|pd| !pd.sigilless).then_some(());
+            return (!cf
+                .param_defs
+                .iter()
+                .any(|pd| pd.sigilless || pd.is_raw_scalar()))
+            .then_some(());
         }
         let (cf, ..) = self.spec_sub_callee(run, at, fns)?;
-        (!cf.has_rw_positional_param && !cf.has_sigilless_positional_param).then_some(())
+        (!cf.has_rw_positional_param && !cf.has_raw_positional_param).then_some(())
     }
 
     /// The constant `name_idx` of `body` names a `pure_builtin` that no
@@ -356,7 +360,7 @@ impl Interpreter {
         let args = stack.top(n)?;
         if cf.param_defs.is_empty()
             || cf.has_rw_positional_param
-            || cf.has_sigilless_positional_param
+            || cf.has_raw_positional_param
             || args.iter().any(|a| {
                 a.is_any_pair_value()
                     || a.passes_junction()

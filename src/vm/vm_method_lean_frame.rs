@@ -205,6 +205,9 @@ pub(crate) fn lean_frame_eligible_with(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
                     ) && (lean_type_ok(tc)
+                        // The element type of an `int @x`, compared with the
+                        // argument's own per call.
+                        || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
                         // A coercion an argument of the target type passes
                         // unchanged, asked per call (`lean_args_ok`).
                         || (named_ok

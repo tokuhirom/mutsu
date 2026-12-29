@@ -30,7 +30,7 @@ pub(super) fn admit_signature(cf: &CompiledFunction) -> Option<Vec<usize>> {
         || cf.has_inner_subs
         || cf.declares_inner_routines
         || cf.has_rw_positional_param
-        || cf.has_sigilless_positional_param
+        || cf.has_raw_positional_param
         || cf.has_copy_positional_param
         || cf.aggregate_positional_params != 0
         || cf.return_smiley.is_some()

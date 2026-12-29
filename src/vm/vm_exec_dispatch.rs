@@ -3777,18 +3777,29 @@ impl Interpreter {
                 // source has been evaluated. At this WrapVarRef the topic
                 // still needs its element cell, even though the mark has not
                 // executed yet (#19738).
-                let scalar_bind_source = matches!(
+                let declares_scalar_bind = matches!(
                     code.ops.get(next..next + 3),
                     Some([
                         OpCode::MarkBindContext,
                         OpCode::MarkVarDeclContext,
                         OpCode::MarkScalarBindContext
                     ])
-                ) || matches!(
-                    code.ops.get(next),
-                    // `my \y := $_`, `my \y := $($_)` (#24488).
-                    Some(OpCode::MarkSigillessBindSource | OpCode::ItemizeContainer)
                 );
+                let binds_scalar = declares_scalar_bind
+                    || matches!(
+                        code.ops.get(next..next + 2),
+                        Some([OpCode::MarkVarDeclContext, OpCode::MarkScalarBindContext])
+                    );
+                if binds_scalar && self.hand_on_term_aggregate(code, *name_idx, *slot) {
+                    *ip += 1;
+                    return Ok(());
+                }
+                let scalar_bind_source = declares_scalar_bind
+                    || matches!(
+                        code.ops.get(next),
+                        // `my \y := $_`, `my \y := $($_)` (#24488).
+                        Some(OpCode::MarkSigillessBindSource | OpCode::ItemizeContainer)
+                    );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
                     (*name_idx, *slot, *upvalue),

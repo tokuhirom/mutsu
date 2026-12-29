@@ -19161,11 +19161,24 @@ impl FastParamCheck {
     /// narrower type included, is the general binder's.
     // Cost: O(t), t = the constraint's length.
     pub fn typed_aggregate(pd: &ParamDef) -> Option<(char, &str)> {
+        Self::element_typed_aggregate(pd).filter(|_| !pd.named)
+    }
+
+    /// [`Self::typed_aggregate`] of a named `Int :@x` or `Int :%x`, required
+    /// or not, with no alias and no default.
+    // Cost: O(t), t = the constraint's length.
+    pub fn typed_named_aggregate(pd: &ParamDef) -> Option<(char, &str)> {
+        Self::element_typed_aggregate(pd).filter(|_| pd.named && !pd.named_alias)
+    }
+
+    /// The sigil and the element type of an `Int @x` or `Int %x`, named or
+    /// not, as [`Self::typed_aggregate`] describes it.
+    // Cost: O(t), t = the constraint's length.
+    pub fn element_typed_aggregate(pd: &ParamDef) -> Option<(char, &str)> {
         use crate::param_code::ParamCode;
         let element = pd.type_constraint.as_deref()?;
         let sigil = Self::sigil_of_plain_shape(pd).filter(|sigil| *sigil != '&')?;
-        (!pd.named
-            && pd.default.is_none()
+        (pd.default.is_none()
             && pd.no_traits()
             && (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
                 || crate::native_types::is_native_int_type(element))
@@ -19527,11 +19540,11 @@ pub struct CompiledFunction {
     /// scan for one. Computed once in `precompute_param_name_syms`.
     pub has_rw_positional_param: bool,
     /// True when at least one positional `param_defs` entry is sigilless
-    /// (`\x`). Gates the positional-light bind's per-call argument
+    /// (`\x`) or a `$x is raw`, which bind their argument's container. Gates the positional-light bind's per-call argument
     /// classification and cell promotion (`vm_call_light_sigilless.rs`), so a
     /// routine with none pays one bool test. Computed once in
     /// `precompute_param_name_syms`.
-    pub has_sigilless_positional_param: bool,
+    pub has_raw_positional_param: bool,
     /// True when at least one positional `param_defs` entry carries exactly
     /// the `copy` trait on a plain `$` scalar. The positional-light bind then
     /// leaves that parameter writable, as the general binder does for
@@ -20337,8 +20350,10 @@ impl CompiledFunction {
             .param_defs
             .iter()
             .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"));
-        self.has_sigilless_positional_param =
-            self.param_defs.iter().any(|pd| !pd.named && pd.sigilless);
+        self.has_raw_positional_param = self
+            .param_defs
+            .iter()
+            .any(|pd| !pd.named && (pd.sigilless || pd.is_raw_scalar()));
         self.has_copy_positional_param = self
             .param_defs
             .iter()
@@ -20480,7 +20495,7 @@ mod compiled_fns_identity {
             uses_return_rw: false,
             keeps_returned_proxy: false,
             has_rw_positional_param: false,
-            has_sigilless_positional_param: false,
+            has_raw_positional_param: false,
             has_copy_positional_param: false,
             aggregate_positional_params: 0,
             param_local_slots: None,
