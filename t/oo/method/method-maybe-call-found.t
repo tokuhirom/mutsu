@@ -3,7 +3,7 @@ use Test;
 # `$o.?name`: the call of `name` where the class has it, `Nil` where it does
 # not. Each form runs several times, on receivers of several classes at one
 # call site: a later call may take a shorter way than the first.
-plan 32;
+plan 34;
 
 sub thrice(&code) { (^3).map({ code() }).List }
 
@@ -73,6 +73,14 @@ class W { method m { 'plain' } }
 sub ask($o) { $o.?m }
 W.^find_method('m').wrap(method () { 'wrapped ' ~ callsame });
 is-deeply thrice({ ask(W.new) }), ('wrapped plain' xx 3).List, 'after a wrap';
+
+# The method's own `X::Method::NotFound` is no miss, however often the same place calls it.
+class Own { method m { die X::Method::NotFound.new(:method<m>, :typename<Own>, :invocant(self)) } }
+my @raised;
+for ^12 { my $r = (try Own.new.?m); @raised.push($!.^name); $! = Nil }
+is-deeply @raised.unique.List, ('X::Method::NotFound',), 'the exception of the method itself';
+sub own-again() { my @in; for ^12 { my $o = Own.new; try $o.?m; @in.push($!.^name); $! = Nil }; @in }
+is-deeply own-again().unique.List, ('X::Method::NotFound',), '... on a variable in a sub';
 
 # The other modifiers ask every class.
 is-deeply Q.new.+m(3), ('Q3', 3), '.+';

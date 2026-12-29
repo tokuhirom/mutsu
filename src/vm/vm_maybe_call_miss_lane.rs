@@ -48,12 +48,10 @@ impl Interpreter {
         modifier_idx
     }
 
-    /// Whether the receiver below the `arity` arguments on the stack is an
-    /// object, or type object, whose class has a method or public accessor
-    /// `method`.
+    /// [`Self::class_answers_call`] for the receiver below the `arity`
+    /// arguments on the stack.
     // Cost: as `maybe_call_as_plain`.
     fn maybe_call_is_answered(&mut self, method: Symbol, arity: usize) -> bool {
-        use crate::runtime::UserMethodOrAccessor;
         let Some(receiver_idx) = self.stack.len().checked_sub(arity + 1) else {
             return false;
         };
@@ -62,9 +60,18 @@ impl Interpreter {
         else {
             return false;
         };
-        !self.types.find_method_on(class_name)
+        self.class_answers_call(class_name, method)
+    }
+
+    /// Whether `.?method` on an object or type object of `class` is the call
+    /// `.method`: the class has a method or public accessor of that name, and
+    /// no `^find_method` of its own.
+    // Cost: O(1) amortized, as `maybe_call_as_plain`.
+    pub(super) fn class_answers_call(&mut self, class: Symbol, method: Symbol) -> bool {
+        use crate::runtime::UserMethodOrAccessor;
+        !self.types.find_method_on(class)
             && matches!(
-                self.resolve_user_method_or_accessor_memo(class_name, method),
+                self.resolve_user_method_or_accessor_memo(class, method),
                 Some(UserMethodOrAccessor::Method | UserMethodOrAccessor::Accessor)
             )
     }
