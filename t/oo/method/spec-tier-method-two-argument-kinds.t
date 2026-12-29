@@ -3,7 +3,7 @@
 # the types alternate, and a third set still works.
 use Test;
 
-plan 33;
+plan 36;
 
 class Acc {
     has $.total is rw = 0;
@@ -109,3 +109,14 @@ class Num2 { has $.v; method Numeric { $!v } }
 is $o.twice(Num2.new(v => 5)), 10, 'an object with a Numeric method';
 is thrice(Num2.new(v => 5)), 15, 'in a sub';
 is-deeply (^6).map({ $o.twice($_ %% 2 ?? $_ !! .Num) }).List, (0, 2e0, 4, 6e0, 8, 10e0), 'types alternate from call to call';
+
+# A second body checks a native integer's range as the first one does.
+class Narrow {
+    method decl($k) { my int $x = $k; $x }
+    method keep($k) { my int $x = 1; $x = $k; $x }
+}
+my $narrow = Narrow.new;
+$narrow.decl(3), $narrow.keep(3) for ^300;
+dies-ok { $narrow.decl(2 ** 70) }, 'my int $x = an Int past 64 bits';
+dies-ok { $narrow.keep(2 ** 70) }, 'and a later store of one';
+is $narrow.decl(4) + $narrow.keep(5), 9, 'and good values after them';

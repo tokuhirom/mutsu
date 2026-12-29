@@ -134,6 +134,9 @@ impl Interpreter {
                 return storage.to_string();
             }
         }
+        if let Some(own) = self.bound_lexical_type_storage(&name) {
+            return own.resolve();
+        }
         if !name.contains([':', '[', '(', '{', ' '])
             && let Some(term) = self.imported_type_term(&name)
             && let ValueView::Package(sym) = term.view()

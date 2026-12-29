@@ -54,20 +54,28 @@ pub(crate) fn protocol_method_key(method: &str, key: Value) -> Value {
     positional_index_as_int(key)
 }
 
-/// A range of strings used as a positional subscript selects by the strings it
-/// iterates (`@a["1".."3"]` is `@a["1", "2", "3"]`); every other subscript
-/// passes unchanged.
-// Cost: O(1), or O(n) for a range of n strings.
+/// A range of strings or of dates used as a positional subscript selects by
+/// what it iterates (`@a["1".."3"]` is `@a["1", "2", "3"]`); every other
+/// subscript passes unchanged.
+// Cost: O(1), or O(n) for a range of n strings or dates.
 pub(crate) fn string_range_subscript(index: Value) -> Value {
-    let is_string_range = matches!(
+    let is_stepped_range = matches!(
         index.view(),
-        ValueView::GenericRange { start, end, .. } if is_str(start) && is_str(end)
+        ValueView::GenericRange { start, end, .. }
+            if is_str(start) && is_str(end) || is_date(start) && is_date(end)
     );
-    if is_string_range {
+    if is_stepped_range {
         Value::array(crate::runtime::utils::value_to_list(&index))
     } else {
         index
     }
+}
+
+/// Whether `v` is a `Date`, whose number is its day count.
+// Cost: O(1).
+pub(crate) fn is_date(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Instance { attributes, .. }
+        if crate::value::temporal_core::is_date(&attributes.as_map()))
 }
 
 fn is_str(v: &Value) -> bool {

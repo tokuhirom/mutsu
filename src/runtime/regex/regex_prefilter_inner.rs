@@ -299,8 +299,14 @@ fn atom_span_and_candidates(atom: &RegexAtom, depth: u32) -> Option<(Span, Vec<C
         | RegexAtom::Any
         | RegexAtom::Newline
         | RegexAtom::NotNewline
-        | RegexAtom::UnicodeProp { .. }
-        | RegexAtom::CompositeClass { .. } => Span { min: 1, max: None },
+        | RegexAtom::UnicodeProp { .. } => Span { min: 1, max: None },
+        // An unknown rule in it dies at the end of the text too.
+        RegexAtom::CompositeClass { positive, negative } => Span {
+            min: usize::from(!super::regex_prefilter_composite::names_unknown_rule(
+                positive, negative,
+            )),
+            max: None,
+        },
         // Zero-width assertions constrain the position without consuming it.
         RegexAtom::ZeroWidth
         | RegexAtom::CaptureStartMarker

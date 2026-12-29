@@ -101,8 +101,23 @@ impl Interpreter {
         match chunks.map(|chunks| chunks.default_run) {
             Some(DefaultRun::Operator) => self.eval_operator_default(pd),
             Some(DefaultRun::Simple) => self.eval_param_simple_default(pd),
+            Some(DefaultRun::Attribute) => match self.read_attribute_default(pd) {
+                Some(value) => Ok(value),
+                None => self.eval_param_default_scoped(pd, default_expr),
+            },
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
         }
+    }
+
+    /// The value of `pd`'s default when it is `$!x`
+    /// ([`DefaultRun::Attribute`]) and the frame's invocant holds that
+    /// attribute; a type object, a CStruct or a `Pair` leaves it to the
+    /// general read. So does a `Proxy`, which is fetched there.
+    // Cost: O(1) for a plain instance, O(m) with m mixin layers.
+    fn read_attribute_default(&self, pd: &crate::ast::ParamDef) -> Option<Value> {
+        let chunk = pd.code.chunks()?.default_chunk.as_ref()?;
+        self.read_self_attr_cell_slot(&chunk.code, 0)
+            .filter(|value| !value.is_proxy_value())
     }
 
     /// The value of `pd`'s default when it only combines constants and

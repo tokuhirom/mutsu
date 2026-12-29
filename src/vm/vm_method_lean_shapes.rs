@@ -82,11 +82,15 @@ pub(super) fn plain_class_name(tc: &str) -> bool {
 /// With `fills`, an optional parameter whose omitted value is a constant
 /// (`$k = 2`, `$k?`) is admitted: the plan supplies that value
 /// (`MethodCallPlan::fills`).
+///
+/// With `deferred`, so is one whose default the frame's prologue runs
+/// (`MethodDef::default_prologue`).
 // Cost: O(1).
 pub(super) fn lean_param_ok_where(
     pd: &crate::ast::ParamDef,
     where_trusted: bool,
     fills: bool,
+    deferred: bool,
 ) -> bool {
     if pd.is_invocant {
         return pd.implicit_invocant
@@ -101,7 +105,11 @@ pub(super) fn lean_param_ok_where(
     }
     // A plain `@x`/`%x` binds the caller's container, admitted per call by
     // `lean_args_ok` (`light_aggregate_arg_admitted`).
-    if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some() {
+    if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+        || (deferred
+            && (crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
+                || crate::opcode::FastParamCheck::is_defaulted_code(pd)))
+    {
         return true;
     }
     // `@x is copy`: an Array of the frame's own (`copied_array_value`).
@@ -121,7 +129,8 @@ pub(super) fn lean_param_ok_where(
         && !pd.does_target
         && !pd.block_param
         && ((!pd.optional_marker && pd.default.is_none())
-            || (fills && CompiledFunction::const_fill_for_param(pd).is_some()))
+            || (fills && CompiledFunction::const_fill_for_param(pd).is_some())
+            || (deferred && pd.default.is_some()))
         && pd.type_constraint.as_deref().is_none_or(|tc| {
             lean_type_ok(tc)
                 || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc))
@@ -179,12 +188,14 @@ pub(crate) fn lean_attributive_named_ok(
 /// through the fast binders' shared named arm (`bind_named_param_fast`).
 /// Untyped and default-less, or with a precomputed plan
 /// (`MethodDef::named_fast`) whose constant default (if any) is already
-/// checked; a computed default keeps the general binder, which runs it.
+/// checked; a computed default keeps the general binder, which runs it,
+/// unless the frame's own prologue does (`deferred`).
 // Cost: O(1) after the def's named plans are built.
 pub(super) fn lean_plain_named_ok(
     def: &crate::runtime::MethodDef,
     idx: usize,
     pd: &crate::ast::ParamDef,
+    deferred: bool,
 ) -> bool {
     // A plain `:@x`/`:%x`: bound to the supplied container itself when the
     // per-call check admits it (`named_param_fast_eligible`). A required one
@@ -192,11 +203,11 @@ pub(super) fn lean_plain_named_ok(
     // and the general binder raises the error for one that does not.
     // A plain `:&x` likewise.
     if crate::opcode::FastParamCheck::plain_named_sigil(pd) == Some('&') {
-        return pd.default.is_none();
+        return pd.default.is_none() || deferred;
     }
     if crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).is_some() {
         return !pd.is_invocant
-            && pd.default.is_none()
+            && (pd.default.is_none() || deferred)
             && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
@@ -240,10 +251,11 @@ pub(super) fn lean_plain_named_ok(
         && match def.named_fast(idx) {
             Some(plan) => {
                 pd.default.is_none()
+                    || deferred
                     || plan.fill.is_some()
                     || super::vm_type_default_param::type_default_site(def, idx).is_some()
             }
-            None => pd.default.is_none() && pd.type_constraint.is_none(),
+            None => (pd.default.is_none() || deferred) && pd.type_constraint.is_none(),
         }
 }
 

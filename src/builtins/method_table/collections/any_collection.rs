@@ -177,6 +177,9 @@ pub(crate) fn end(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
     }
     let range = crate::builtins::native_base::range_payload(target);
     let range = range.as_ref().unwrap_or(target);
+    if crate::value::flat::is_range_from_nan(range) {
+        return last(0);
+    }
     if range.is_range() {
         return super::range::elems(range, &[]).map(|elems| {
             elems.map(|elems| match elems.as_int() {

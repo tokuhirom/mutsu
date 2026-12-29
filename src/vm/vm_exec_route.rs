@@ -269,6 +269,7 @@ impl Interpreter {
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)
             | OpCode::MakeRealArrayOfVar { .. }
+            | OpCode::MakeSplicedList { .. }
             | OpCode::Note(..)
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)

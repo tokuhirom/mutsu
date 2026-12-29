@@ -1088,6 +1088,7 @@ impl Interpreter {
                     .into_iter()
                     .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
                     .collect();
+                let tai = self.duration_seconds(tai)?;
                 return crate::runtime::methods_object_native_ctors_temporal::build_native_duration_value(&tai);
             }
             if cn_resolved != "Instant"
@@ -2492,7 +2493,18 @@ impl Interpreter {
                         if resolved == "UInt" || self.types.is_subset_type_name(&resolved) {
                             // `Mu.new` is found first, and refuses a positional.
                             let base = self.types.resolve_subset_base_type(&resolved);
-                            let default_new = matches!(base.as_str(), "Any" | "Mu")
+                            // The role is punned, and a `Junction` built, as
+                            // without the subset.
+                            if base == "Junction" || self.types.is_role_type_name(&base) {
+                                return self.dispatch_new(Value::package(Symbol::intern(&base)), args);
+                            }
+                            if base == "Bool" || self.types.registry().enum_types.contains_key(base.as_str()) {
+                                if base != "Bool" {
+                                    super::methods_dispatch_new::refuse_enum_positionals(&args)?;
+                                }
+                                return Err(crate::runtime::utils::not_instantiable_error("Subset", &resolved));
+                            }
+                            let default_new = matches!(base.as_str(), "Any" | "Mu" | "Str" | "Cool")
                                 || (self.types.has_class(&base)
                                     && !crate::core_type_names::contains(&base)
                                     && !self.types.class_declares_user_new(&base));

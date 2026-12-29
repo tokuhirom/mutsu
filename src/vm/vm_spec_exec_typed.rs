@@ -64,7 +64,13 @@ impl Interpreter {
                         {
                             return None;
                         }
-                        let ok = self.type_matches_value(text, &v);
+                        // An `int` takes the 64-bit integers only, which an
+                        // `Int` past them does not tell by its type.
+                        let native = crate::runtime::native_types::is_native_int_type(
+                            text.split(':').next()?,
+                        );
+                        let ok =
+                            !(native && v.as_int().is_none()) && self.type_matches_value(text, &v);
                         remember(memo, kind, ok);
                         ok
                     }
