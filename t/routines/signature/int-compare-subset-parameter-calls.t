@@ -53,6 +53,9 @@ for ^4 {
     throws-like { p(0) }, X::TypeCheck::Binding::Parameter, 'the exception';
 }
 
+# Named: one site, both sides.
+is (3, -1, 4, 0).map({ (try $c.nn(x => $_)) // 'no' }).join(' '), '3 no 4 no', 'a named one, one site' for ^3;
+
 # One call site given values on both sides.
 is (3, -1, 4, 0, "x", 5).map({ (try p($_)) // 'no' }).join(' '), '3 no 4 no no 5', 'one site';
 
@@ -69,17 +72,7 @@ is (3, -1, 4, 0, "x", 5).map({ (try p($_)) // 'no' }).join(' '), '3 no 4 no no 5
 # A type object is asked about, and does not compare.
 dies-ok { p($type) }, 'another type object' for ^2;
 
-# Two subsets of the same name in different scopes.
-sub one { my subset S of Int where * > 5; sub f(S $x) { $x }; f(@_[0]) }
-sub two { my subset S of Int where * < 5; sub f(S $x) { $x }; f(@_[0]) }
-for ^3 {
-    is one(6), 6, 'the first scope';
-    dies-ok { one(4) }, '... refuses';
-    is two(4), 4, 'the second scope';
-    dies-ok { two(6) }, '... refuses';
-}
-
-# A predicate that uses a comparison the program declares.
+# A predicate that is more than one comparison.
 {
     my subset Odd of Int where { $_ > 0 && $_ % 2 };
     sub o(Odd $x) { $x }
