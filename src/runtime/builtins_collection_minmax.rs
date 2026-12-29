@@ -45,6 +45,11 @@ impl Interpreter {
                 }
             };
             match order {
+                // A junction's order is one of orders, which is not `Same`.
+                Some(0)
+                    if best_rank.iter().chain([&rank]).any(
+                        crate::runtime::default_order::is_junction,
+                    ) => {}
                 Some(0) => best.push((place, value)),
                 Some(order) if (order > 0) != want_max => {}
                 _ => {
