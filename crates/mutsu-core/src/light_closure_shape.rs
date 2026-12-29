@@ -9,10 +9,11 @@ use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
     light_method_site, topic_read_after_method,
 };
+use crate::light_closure_topic::{TopicArg, topic_call_args, topic_read_after_effect};
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_HASH, ENV_FREE_DECL_LEAN_TERM,
-    ENV_FREE_DECL_OK, FrameLexicalRef, OpCode, RwArgCallee,
+    ENV_FREE_DECL_OK, FrameLexicalRef, OpCode, RwArgCallee, STASH_KEY_SLOT,
 };
 use crate::symbol::Symbol;
 use crate::value::ValueView;
@@ -75,6 +76,11 @@ pub struct LightClosureShape {
     pub captured_receivers: Box<[Symbol]>,
     /// The body is a block's whose topic is read after a method call.
     pub topic_read_after_method: bool,
+    /// The calls a block hands its topic to (`topic_call_args`).
+    pub topic_args: Box<[TopicArg]>,
+    /// The body is a block's whose topic is read after something that may have
+    /// written the variable it is (`topic_read_after_effect`).
+    pub topic_read_after_effect: bool,
     /// The leading local slots, one per parameter. The slots after them are
     /// the `my` variables the body declares and its loops' own.
     pub params: u32,
@@ -537,6 +543,24 @@ impl LightClosureShape {
                                 | OpCode::CheckReadOnly(_)
                         )
                     ) => {}
+                // The key of `%h{$k} = $v`, kept for the read after the store.
+                OpCode::SetLocal(slot)
+                    if cc
+                        .locals
+                        .get(*slot as usize)
+                        .is_some_and(|name| name.starts_with(STASH_KEY_SLOT)) =>
+                {
+                    declared |= 1u64 << slot;
+                }
+                // The topic as the body's value: the argument's own container,
+                // which a topic held in a slot is not.
+                OpCode::WrapVarRef { name_idx, .. }
+                    if topic_param
+                        && cc.const_sym(*name_idx) == crate::symbol::wk::topic()
+                        && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) =>
+                {
+                    return None;
+                }
                 // A declared scalar as the body's value: its container is
                 // handed out.
                 OpCode::WrapVarRef { name_idx, slot, .. }
@@ -917,6 +941,12 @@ impl LightClosureShape {
             needs_names,
             captured_receivers: captured_receivers.into_boxed_slice(),
             topic_read_after_method: topic_param && topic_read_after_method(cc),
+            topic_read_after_effect: topic_param && topic_read_after_effect(cc),
+            topic_args: if topic_param {
+                topic_call_args(cc)?
+            } else {
+                Box::default()
+            },
             params,
             topic_param,
             first_param: if topic_param {
