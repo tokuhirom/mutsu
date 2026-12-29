@@ -32,6 +32,7 @@
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
+use super::vm_method_user_named::LeanArgTypes;
 use super::*;
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -184,7 +185,10 @@ pub(crate) fn lean_frame_eligible_with(
                 || (named_ok && crate::opcode::FastParamCheck::is_plain_code(pd))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
-                && pd.type_constraint.as_deref().is_none_or(|tc| {
+                // A user type the method's own type cache resolves and
+                // answers for, per call (`method_user_named_ok`).
+                && ((named_ok && def.user_typed(idx) && cc.param_types_capture_free)
+                    || pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
                     // that nothing in scope renames, with or without `:D`. A
@@ -205,7 +209,7 @@ pub(crate) fn lean_frame_eligible_with(
                         || interp.types.is_lean_nominal_class(class)
                         || (shapes != LeanShapes::PhaseStep
                             && interp.int_compare_subset(class).is_some()))
-                })
+                }))
         })
 }
 
@@ -284,7 +288,12 @@ impl Interpreter {
     /// The only per-call check a lean frame makes; a refusal sends the call
     /// to the general binder, which raises the error.
     // Cost: O(a), a = arguments.
-    pub(super) fn lean_args_ok(&mut self, def: &crate::runtime::MethodDef, args: &[Value]) -> bool {
+    pub(super) fn lean_args_ok(
+        &mut self,
+        def: &crate::runtime::MethodDef,
+        types: LeanArgTypes,
+        args: &[Value],
+    ) -> bool {
         // A plain named parameter (`lean_plain_named_ok`) is checked as the
         // fast binder's gate checks it: a supplied value against its
         // precomputed plan, an omitted one by its constant default.
@@ -296,6 +305,11 @@ impl Interpreter {
                 && crate::vm::vm_named_param_keys::plain_named_admits(pd, plan, args) == Some(true)
             {
                 return true;
+            }
+            if let LeanArgTypes::Method { owner, .. } = types
+                && def.user_typed(idx)
+            {
+                return self.method_user_named_ok(def, owner, idx, args);
             }
             crate::value::attr_twigil_base(&pd.name).is_some()
                 || crate::vm::vm_call_eligibility::named_param_fast_eligible(
@@ -315,7 +329,7 @@ impl Interpreter {
         if !named_ok {
             return false;
         }
-        let mut params = def.param_defs.iter().filter(|pd| {
+        let mut params = def.param_defs.iter().enumerate().filter(|(_, pd)| {
             !pd.is_invocant
                 && !pd.named
                 && (!pd.slurpy || crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd))
@@ -331,7 +345,7 @@ impl Interpreter {
                     _ => false,
                 };
             }
-            let Some(pd) = params.next() else {
+            let Some((idx, pd)) = params.next() else {
                 return false;
             };
             if a.is_proxy_value() {
@@ -375,18 +389,30 @@ impl Interpreter {
                 // With `:D` only the instance does. A plain `Int` is no
                 // instance: the constraint is then a subset of one integer
                 // comparison, checked here, or a class it fails.
-                // Anything else -- a subclass instance, a junction -- goes to
-                // the general binder, which decides it in full.
-                Some(tc) => match a.as_instance() {
-                    Some(instance) => {
-                        instance.class_name.as_str() == tc.strip_suffix(":D").unwrap_or(tc)
-                    }
-                    None => match a.view() {
-                        ValueView::Package(p) => p.as_str() == tc,
-                        ValueView::Int(_) => self.type_matches_value(tc, a),
-                        _ => false,
-                    },
-                },
+                // A subclass instance, an enum value, an object that does a
+                // role: the method's type cache may know it. Anything else
+                // goes to the general binder, which decides it in full.
+                Some(tc) => {
+                    let spelled = match types {
+                        LeanArgTypes::Sub => true,
+                        LeanArgTypes::Method { spelled, .. } => spelled,
+                    };
+                    let by_name = spelled
+                        && match a.as_instance() {
+                            Some(instance) => {
+                                instance.class_name.as_str() == tc.strip_suffix(":D").unwrap_or(tc)
+                            }
+                            None => match a.view() {
+                                ValueView::Package(p) => p.as_str() == tc,
+                                ValueView::Int(_) => self.type_matches_value(tc, a),
+                                _ => false,
+                            },
+                        };
+                    by_name
+                        || matches!(types, LeanArgTypes::Method { owner, .. }
+                            if def.user_typed(idx)
+                                && self.method_user_arg_ok(def, owner, idx, a))
+                }
             }
         })
     }

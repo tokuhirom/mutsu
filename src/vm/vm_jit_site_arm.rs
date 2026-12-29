@@ -281,7 +281,7 @@ impl Interpreter {
             return None;
         }
         target.as_instance()?;
-        if !args.is_empty() && !self.lean_args_ok(&plan.def, args) {
+        if !args.is_empty() && !self.lean_args_ok(&plan.def, plan.arg_types(), args) {
             return None;
         }
         self.try_method_kernel_folded(kernel, body, target, args)

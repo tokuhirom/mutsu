@@ -564,6 +564,7 @@ mod vm_jit_verify;
 #[cfg(feature = "jit")]
 mod vm_jit_while_driver;
 mod vm_junction_operands;
+mod vm_junction_threading;
 pub(crate) mod vm_kernel;
 #[cfg(feature = "jit")]
 mod vm_kernel_admit;
@@ -750,6 +751,7 @@ mod vm_method_site_ic_proxy;
 pub(crate) mod vm_method_slot_frame;
 pub(crate) mod vm_method_slot_replay;
 mod vm_method_straight;
+mod vm_method_user_named;
 pub(crate) mod vm_misc_assign;
 pub(crate) mod vm_misc_block;
 pub(crate) mod vm_misc_codevar;

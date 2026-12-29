@@ -32,6 +32,8 @@ pub(crate) struct MethodDefSyms {
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
     /// Memo of [`super::MethodDef::plain_named_fast`].
     plain_named: OnceLock<Box<[bool]>>,
+    /// Memo of [`super::MethodDef::user_typed`].
+    user_typed: OnceLock<Box<[bool]>>,
     /// Memo of [`super::MethodDef::attributive_fill`].
     attributive_fills: OnceLock<Box<[Option<AttributiveFill>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
@@ -316,6 +318,32 @@ impl super::MethodDef {
                 .collect()
         });
         plain.get(i).copied().unwrap_or(false).then_some(plan)
+    }
+
+    /// Whether `param_defs[i]` is a plain scalar typed with a user type (`K $x`,
+    /// `K :$x`), which the method's type cache answers for
+    /// (`Interpreter::method_user_named_ok`, `method_user_arg_ok`); a named one
+    /// only when [`named_fast`](Self::named_fast) has no plan for it.
+    // Cost: O(1) after the first call; O(p) once, p = number of parameters.
+    #[inline]
+    pub(crate) fn user_typed(&self, i: usize) -> bool {
+        self.syms
+            .user_typed
+            .get_or_init(|| {
+                self.param_defs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, pd)| {
+                        use crate::opcode::FastParamCheck;
+                        FastParamCheck::nominal_of_param(pd).is_some()
+                            || (FastParamCheck::nominal_of_named_param(pd).is_some()
+                                && self.named_fast(i).is_none())
+                    })
+                    .collect()
+            })
+            .get(i)
+            .copied()
+            .unwrap_or(false)
     }
 
     /// What the attributive `param_defs[i]` stores when omitted, when its

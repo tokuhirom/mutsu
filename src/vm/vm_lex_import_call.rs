@@ -453,35 +453,12 @@ impl Interpreter {
             let wrapped = self.sub_value_from_function_def(def.clone());
             return self.vm_call_sub_value(wrapped, args);
         }
-        let junction_indices: Vec<usize> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| Self::extract_junction_from_arg(v).is_some())
-            .map(|(i, _)| i)
-            .collect();
-        if !junction_indices.is_empty() {
-            let indices =
-                self.autothread_indices_for_params(&args, &junction_indices, &def.param_defs);
-            if !indices.is_empty() {
-                let idx = self.pick_autothread_junction_index(&args, &indices);
-                if let Some((kind, values, pair_key)) = Self::extract_junction_from_arg(&args[idx])
-                {
-                    let mut results = Vec::with_capacity(values.len());
-                    for eigenstate in values.iter() {
-                        let mut threaded = args.clone();
-                        threaded[idx] = match &pair_key {
-                            Some(key) => Value::pair(key.clone(), eigenstate.clone()),
-                            None => eigenstate.clone(),
-                        };
-                        results.push(self.call_lexical_import_routine(
-                            def,
-                            threaded,
-                            compiled_fns,
-                        )?);
-                    }
-                    return Ok(Value::junction(kind, results));
-                }
-            }
+        if let Some(threaded) =
+            self.thread_over_junction(&def.param_defs, &args, &mut |me, args, _| {
+                me.call_lexical_import_routine(def, args, compiled_fns)
+            })?
+        {
+            return Ok(threaded);
         }
         self.compile_and_call_unmatched_qualified_def(def, args, compiled_fns)
     }
