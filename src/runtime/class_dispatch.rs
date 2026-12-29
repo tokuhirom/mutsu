@@ -481,9 +481,17 @@ impl Interpreter {
         args: Vec<Value>,
         invocant: Option<Value>,
     ) -> Result<(Value, AttrMap), RuntimeError> {
-        let cell = invocant
-            .as_ref()
-            .and_then(|value| self.method_attr_cell(value, owner_class));
+        let owner_sym = crate::symbol::Symbol::intern(owner_class);
+        let cell = invocant.as_ref().and_then(|value| {
+            let is_role = self.types.is_role(owner_class);
+            let (attr_owner, _) = crate::vm::vm_method_body_package::attribute_owner(
+                value,
+                owner_sym,
+                is_role,
+                &method_def,
+            );
+            self.method_attr_cell(value, attr_owner.as_str())
+        });
         // Non-instance invocant (no live cell): keep the entry snapshot as the
         // unadjusted fallback map, mirroring the pre-Option return contract.
         let fallback = if cell.is_none() {
@@ -493,7 +501,7 @@ impl Interpreter {
         };
         let (v, reconciled) = self.run_resolved_method_celled(
             receiver_class_name,
-            crate::symbol::Symbol::intern(owner_class),
+            owner_sym,
             crate::symbol::Symbol::intern(method_name),
             &method_def,
             &attributes,
