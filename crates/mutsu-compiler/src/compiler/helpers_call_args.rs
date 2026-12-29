@@ -277,7 +277,7 @@ impl Compiler {
                 // What `$o.a = 4` stored into (`assigned_scalar_source`).
                 || crate::ast::call_result::is_call_result_name(name)
                 // A Block's bare `{ $_ }` tail hands back the topic's container.
-                || (name == "_" && self.rw_tail_block))
+                || (name == "_" && (self.rw_tail_block || self.raw_default_tail)))
         {
             return Some(name.to_string());
         }

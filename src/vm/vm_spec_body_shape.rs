@@ -114,6 +114,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::NumCmp(_)
         | SOp::StrCmp(_)
         | SOp::Index
+        | SOp::Slice { .. }
         | SOp::IndexKey
         | SOp::IndexRecv(_)
         | SOp::ExistsKey(_) => (2, 1),

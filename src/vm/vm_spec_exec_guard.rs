@@ -66,15 +66,27 @@ impl Interpreter {
         Some(())
     }
 
-    /// `^$n`, `$a .. $b`, `$a ..^ $b` of plain `Int`s. `None` leaves any
+    /// `^$n`, `$a .. $b`, `$a ..^ $b` of plain `Int`s, and `$a .. *`. `None` leaves any
     /// other operand (a number of another type, an allomorph, a container)
     /// to the frame.
     // Cost: O(1).
-    pub(super) fn spec_int_range(stack: &mut SpecStack, upto: bool, excl: bool) -> Option<()> {
+    pub(super) fn spec_int_range(
+        &mut self,
+        stack: &mut SpecStack,
+        upto: bool,
+        excl: bool,
+    ) -> Option<()> {
         let int = |v: &Value| match v.view() {
             ValueView::Int(i) if v.as_mixed_in_number().is_none() => Some(i),
             _ => None,
         };
+        if !upto && matches!(stack.peek(0)?.view(), ValueView::Whatever) {
+            int(stack.peek(1)?)?;
+            let (from, to) = (stack.peek(1)?.clone(), stack.peek(0)?.clone());
+            let range = self.range_between(from, to, false, excl).ok()?;
+            stack.pop()?;
+            return stack.set_top(range);
+        }
         let to = int(stack.peek(0)?)?;
         let from = if upto { 0 } else { int(stack.peek(1)?)? };
         if !upto {
@@ -218,6 +230,7 @@ impl Interpreter {
             || pd.slurpy
             || pd.named
             || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+            || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
         {
             return None;
         }

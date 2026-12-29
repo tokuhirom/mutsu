@@ -550,6 +550,7 @@ impl OpCode {
             | OpCode::Die { .. }
             | OpCode::Fail(..)
             | OpCode::NormalizeReturnSlip
+            | OpCode::CheckBlockReturn(..)
             | OpCode::ReturnFromNonRoutine(..)
             | OpCode::RegisterDecl(..)
             | OpCode::ThrowUndeclaredRoutine(..)

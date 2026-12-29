@@ -23,7 +23,7 @@ pub fn parsed_block<'a>(
         BlockParams::List(defs) => defs,
         BlockParams::Topic { def, .. } => def.as_deref().map_or(&[], std::slice::from_ref),
     };
-    let (rest, body) = block_with_pointy_params(input, scope_params)?;
+    let (rest, mut body) = block_with_pointy_params(input, scope_params)?;
     if !matches!(params, BlockParams::None)
         && let Some(err) = sub::placeholder_overrides_pointy_error(&body, scope_params)
     {
@@ -31,6 +31,7 @@ pub fn parsed_block<'a>(
     }
     crate::parser::decl_doc::attach_pointy_block(start, input, rest);
     let spans = block_spans(start, input, rest, &body);
+    crate::ast::block_return::attach(&mut body, written_return_type(start, input));
     Ok((
         rest,
         ParsedBlock {
@@ -41,6 +42,18 @@ pub fn parsed_block<'a>(
             body,
         },
     ))
+}
+
+/// The return type written between the `->` at `start` and the `{` at `brace`.
+/// The header parsed, so its last `-->` is the block's own unless something is
+/// left after the type (`-> &f (Int --> Str) {`).
+// Cost: O(h), h = length of the header.
+pub fn written_return_type(start: &str, brace: &str) -> Option<String> {
+    let header = crate::parser::expr::consumed_span(start, brace)?;
+    let arrow = header.rfind("-->")?;
+    let (rest, spec) = super::super::parse_return_type_annotation_pub(&start[arrow + 3..]).ok()?;
+    let (rest, _) = ws(rest).ok()?;
+    std::ptr::eq(rest.as_ptr(), brace.as_ptr()).then_some(spec)
 }
 
 /// Where a block whose `{` is at `brace` and whose source ends at `rest` was

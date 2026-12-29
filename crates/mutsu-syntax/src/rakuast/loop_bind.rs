@@ -178,16 +178,22 @@ fn next_call_arg() -> usize {
 }
 
 /// `body` as a pointy block with `defs`, called with `args`: a control block
-/// whose signature has more than the one parameter the statement binds.
-// Cost: O(p), p = parameters (the parts are moved).
-pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Expr>) -> Vec<Stmt> {
+/// whose signature has more than the one parameter the statement binds. A
+/// declared return type stays with the statement, which knows if it is sunk.
+// Cost: O(p + n), p = parameters, n = statements (the parts are moved).
+pub(super) fn call_pointy(
+    mut defs: Vec<ParamDef>,
+    mut body: Vec<Stmt>,
+    args: Vec<Expr>,
+) -> Vec<Stmt> {
+    let returns = crate::ast::block_return::take(&mut body);
     // The parameters are written ones, not the `@_` of a block without a
     // signature.
     for def in &mut defs {
         def.block_param = false;
     }
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut defs, &body);
-    vec![Stmt::Expr(Expr::CallOn {
+    let call = Stmt::Expr(Expr::CallOn {
         target: Box::new(Expr::AnonSubParams {
             params: defs.iter().map(|p| p.name.clone()).collect(),
             param_defs: defs,
@@ -200,7 +206,8 @@ pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Ex
             declarator: crate::ast::RoutineDeclarator::PointyBlock,
         }),
         args,
-    })]
+    });
+    returns.into_iter().chain([call]).collect()
 }
 
 fn expand_loop(

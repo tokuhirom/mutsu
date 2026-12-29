@@ -359,10 +359,8 @@ impl Interpreter {
             if pd.slurpy {
                 return a.as_array().is_some();
             }
-            if let Some(sigil) = crate::opcode::FastParamCheck::shared_aggregate_sigil(pd) {
-                return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
-                    sigil, a,
-                );
+            if crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some() {
+                return crate::vm::vm_light_aggregate_params::aggregate_arg_admitted_for(pd, a);
             }
             // A `&x` takes a code object; what else is `Callable`, and what
             // is not, the general binder tells.

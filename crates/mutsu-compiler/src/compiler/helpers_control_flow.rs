@@ -926,8 +926,21 @@ impl Compiler {
             return;
         }
         self.with_branch_routine_scope(stmts, |c| {
-            c.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body))
+            c.with_value_let_frame(stmts, |c| {
+                c.with_succeed_barrier(stmts, true, body);
+                c.emit_block_return_check(crate::ast::block_return::of_branch(stmts));
+            })
         });
+    }
+
+    /// Hold the value on the stack, that of a block compiled in line, to the
+    /// return type the block declares, if it declares one.
+    // Cost: O(l), l = length of the type.
+    pub(super) fn emit_block_return_check(&mut self, spec: Option<&str>) {
+        if let Some(spec) = spec {
+            let spec = self.code.add_constant(Value::str_from(spec));
+            self.code.emit(OpCode::CheckBlockReturn(spec));
+        }
     }
 
     /// Open the scope that ends the routines the block `body` declares. A
@@ -1117,7 +1130,8 @@ impl Compiler {
                 // loop body above (`compile_body_with_implicit_try_inner`).
                 c.hoist_typed_var_decls(stmts);
                 c.hoist_require_stubs(stmts);
-                c.compile_stmts_value(stmts)
+                c.compile_stmts_value(stmts);
+                c.emit_block_return_check(crate::ast::block_return::declared(stmts));
             })
         });
         self.in_real_loop_body = saved;

@@ -233,7 +233,7 @@ impl Compiler {
         Expr::AnonSubParams {
             params,
             param_defs,
-            return_type: None,
+            return_type: crate::ast::block_return::declared(parts.body).map(str::to_string),
             body: parts.body.to_vec(),
             is_rw: parts.rw_block,
             is_raw: false,
