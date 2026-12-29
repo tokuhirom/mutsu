@@ -6,6 +6,42 @@ use crate::ast::compile_error::CompileError;
 use crate::value::ValueMap;
 use std::collections::HashMap;
 
+/// What rakudo adds when the implicit default of an omitted optional parameter
+/// fails the parameter's constraint.
+pub(super) const OMITTED_OPTIONAL_NOTE: &str = "The parameter is optional and was not passed an argument, so its\n\
+    implicit default value was checked against the constraint. Give the\n\
+    parameter a default value that satisfies the constraint, mark it as\n\
+    required, or make the constraint accept the implicit default.";
+
+/// The text of `X::Parameter::InvalidConcreteness`: a `:D` parameter (or
+/// invocant) was given a type object, or a `:U` one an object. Rakudo wraps it
+/// at 72 columns, so where the line breaks depends on the names.
+// Cost: O(n), n = length of the message.
+pub(super) fn invalid_concreteness_message(
+    expected: &str,
+    got: &str,
+    routine: &str,
+    param: &str,
+    should_be_concrete: bool,
+    param_is_invocant: bool,
+) -> String {
+    let (kind, actual_kind, hint) = if should_be_concrete {
+        ("an object instance", "a type object", ".new")
+    } else {
+        ("a type object", "an object instance", "multi")
+    };
+    let who = if param_is_invocant {
+        format!("Invocant of method '{routine}'")
+    } else {
+        format!("Parameter '{param}' of routine '{routine}'")
+    };
+    let text = format!(
+        "{who} must be {kind} of type '{expected}', not {actual_kind} of type '{got}'. Did you \
+         forget a '{hint}'?"
+    );
+    crate::word_wrap::naive_word_wrap(&text, 72)
+}
+
 impl RuntimeError {
     /// `X::PoisonedAlias` for the bare key `name` of several enums of a scope,
     /// the last of which is `enum_name`.
@@ -453,11 +489,6 @@ impl RuntimeError {
         should_be_concrete: bool,
         param_is_invocant: bool,
     ) -> Self {
-        let (kind, actual_kind, hint) = if should_be_concrete {
-            ("an object instance", "a type object", ".new")
-        } else {
-            ("a type object", "an object instance", "multi")
-        };
         let display_param = if crate::value::signature::is_anonymous_param_name(param) {
             "<anon>".to_string()
         } else if let Some(sigilless) = param.strip_prefix('\\') {
@@ -467,20 +498,14 @@ impl RuntimeError {
         } else {
             format!("${}", param)
         };
-        // Rakudo renders both forms through `naive-word-wrapper` (72 columns),
-        // so where the line breaks depends on the names.
-        let text = if param_is_invocant {
-            format!(
-                "Invocant of method '{routine}' must be {kind} of type '{expected}', not \
-                 {actual_kind} of type '{got}'. Did you forget a '{hint}'?"
-            )
-        } else {
-            format!(
-                "Parameter '{display_param}' of routine '{routine}' must be {kind} of type \
-                 '{expected}', not {actual_kind} of type '{got}'. Did you forget a '{hint}'?"
-            )
-        };
-        let msg = crate::word_wrap::naive_word_wrap(&text, 72);
+        let msg = invalid_concreteness_message(
+            expected,
+            got,
+            routine,
+            &display_param,
+            should_be_concrete,
+            param_is_invocant,
+        );
         let mut attrs = ValueMap::default();
         attrs.insert("expected".to_string(), Value::str(expected.to_string()));
         attrs.insert("got".to_string(), Value::str(got.to_string()));
@@ -713,11 +738,7 @@ impl RuntimeError {
     /// optional parameter (`sub f(Int $x? where * > 0) {}; f()`), whose
     /// implicit default -- not a caller's argument -- was what got rejected.
     pub fn with_omitted_optional_note(mut self) -> Self {
-        const NOTE: &str = "The parameter is optional and was not passed an argument, so its\n\
-            implicit default value was checked against the constraint. Give the\n\
-            parameter a default value that satisfies the constraint, mark it as\n\
-            required, or make the constraint accept the implicit default.";
-        let message = format!("{}\n{NOTE}", self.message);
+        let message = format!("{}\n{OMITTED_OPTIONAL_NOTE}", self.message);
         if let Some(ValueView::Instance { attributes, .. }) =
             self.exception.as_deref().map(Value::view)
         {

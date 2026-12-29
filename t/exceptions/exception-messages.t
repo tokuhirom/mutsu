@@ -56,7 +56,7 @@ plan 15;
 # X::Immutable (without method)
 {
     try { die X::Immutable.new(typename => "List") };
-    is $!.message, "Cannot modify an immutable List",
+    is $!.message, "Cannot call '' on an immutable 'List'",
         "X::Immutable .message without method";
 }
 
