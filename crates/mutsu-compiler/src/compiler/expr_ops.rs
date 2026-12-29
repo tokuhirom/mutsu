@@ -1058,6 +1058,13 @@ impl Compiler {
             return;
         }
         if modifier.is_none()
+            && let [operand] = right
+            && let Some(call) = self.new_infix_call(name, left, operand)
+        {
+            self.compile_expr(&call);
+            return;
+        }
+        if modifier.is_none()
             && matches!(name, "any" | "all" | "one" | "none")
             && right.len() == 1
             && let Expr::BareWord(mop_name) = left

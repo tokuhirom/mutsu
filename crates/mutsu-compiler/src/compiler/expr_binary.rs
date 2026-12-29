@@ -920,6 +920,10 @@ impl Compiler {
                 right_arity: 1,
                 modifier_idx: None,
             });
+        } else if let TokenKind::Ident(name) = op
+            && let Some(call) = self.new_infix_call(name, left, right)
+        {
+            self.compile_expr(&call);
         } else {
             self.expect_late_writes(&[left, right]);
             self.compile_expr(left);

@@ -32,14 +32,19 @@ impl Compiler {
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     ///
     /// A callee named through its package (`M::f("a")`) is looked up at run
-    /// time, so nothing refuses that call before its bind does.
+    /// time, so nothing refuses that call before its bind does. Neither does
+    /// anything refuse the use of an operator (`"a" op 2`, a call of
+    /// `infix:<op>`: `new_infix_call`); the call written out is refused before
+    /// the program runs.
     // Cost: O(n), n = arguments.
     pub(super) fn static_arg_types(
         &mut self,
         callee: Symbol,
         args: &[Expr],
     ) -> crate::opcode::StaticArgTypes {
-        let types = if crate::qualified::is_qualified(callee) {
+        let types = if crate::qualified::is_qualified(callee)
+            || callee.with_str(|name| name.starts_with("infix:<"))
+        {
             crate::opcode::StaticArgTypes::NONE
         } else {
             self.static_types_of_args(args)

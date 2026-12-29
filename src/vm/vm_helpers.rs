@@ -346,7 +346,7 @@ impl Interpreter {
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
         let val = match terminal.element_constraint() {
             Some((ty, owner)) => {
-                crate::value::register_element_constraint(&cell, &ty, owner);
+                crate::value::register_element_constraint(&cell, &ty, &owner);
                 self.coerce_container_cell_store(&cell, val)?
             }
             None => val,
