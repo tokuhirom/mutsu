@@ -57,6 +57,26 @@ fn has_nominal_params(cf: &CompiledFunction) -> bool {
         .any(|check| matches!(check, crate::opcode::FastParamCheck::Nominal { .. }))
 }
 
+/// Whether the parameter in slot `from`, whose value is the default of
+/// parameter `i`, is a coercing one of the same type: what it holds then needs
+/// no conversion for parameter `i` either.
+// Cost: O(p), p = parameters.
+fn fills_from_twin(
+    cf: &CompiledFunction,
+    plan: &crate::opcode::NamedCallPlan,
+    i: usize,
+    from: usize,
+) -> bool {
+    use crate::opcode::LightParamBind;
+    plan.params
+        .iter()
+        .zip(&cf.param_defs[..])
+        .any(|(bind, pd)| {
+            matches!(bind, LightParamBind::Named(npb) if npb.coerces && npb.slot == Some(from))
+                && pd.type_constraint == cf.param_defs[i].type_constraint
+        })
+}
+
 impl Interpreter {
     /// After the general binder bound a call of `cf`, fill the routine's
     /// parameter type cache if it is not current, in the scope the binder
@@ -345,16 +365,21 @@ impl Interpreter {
             key_of(i).is_some_and(|key| self.light_nominal_arg_admitted(key, arg))
         }) && (!nominal
             || plan.params.iter().enumerate().all(|(i, bind)| match bind {
-                // An omitted user-typed one binds its type object, or runs
-                // its default (checked then). An earlier parameter's value
-                // (`K :$q = $p`) is the general binder's to check.
+                // An omitted one binds its constant default (verified against
+                // the type when the plan was made) or its type object, or
+                // runs its default (checked then). An earlier parameter's
+                // value (`K :$q = $p`) is the general binder's to check,
+                // unless that parameter's type is this one's.
                 LightParamBind::Named(npb) if is_nominal_param(cf, i) => {
                     i < 64
                         && (given.get() & (1 << i) != 0
                             || npb.required
                             || npb.deferred
-                            || (npb.fill_from_slot.is_none()
-                                && key_of(i).is_some_and(|key| key.omitted.is_some())))
+                            || npb.fill.is_some()
+                            || match npb.fill_from_slot {
+                                Some(from) => npb.coerces && fills_from_twin(cf, plan, i, from),
+                                None => key_of(i).is_some_and(|key| key.omitted.is_some()),
+                            })
                 }
                 _ => true,
             }))
