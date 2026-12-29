@@ -154,8 +154,8 @@ impl Interpreter {
         stack.set_top(v)
     }
 
-    /// `k => v` of a hash declaration's list: the Pair of a string key and a
-    /// plain value or a plain Array, which the hash then holds.
+    /// `k => v` of a hash declaration's list, or as a body's value: the Pair of
+    /// a string or `Int` key and a plain value or a plain Array.
     // Cost: O(c), c = the chain's import sets.
     pub(super) fn spec_list_pair(
         &self,
@@ -172,7 +172,7 @@ impl Interpreter {
             || matches!(right.view(), ValueView::Array(items, ArrayKind::Array)
                 if !items.is_lazy()))
             && !right.is_nil();
-        if !plain || !matches!(left.view(), ValueView::Str(_)) {
+        if !plain || !matches!(left.view(), ValueView::Str(_) | ValueView::Int(_)) {
             return None;
         }
         let right = stack.pop()?;
@@ -189,11 +189,36 @@ impl Interpreter {
         stack: &mut SpecStack,
         (k, n): (u8, u8),
     ) -> Option<Value> {
-        let name = self.spec_hash_decl_name(run, k)?;
         let pairs = stack.top(usize::from(n))?.to_vec();
+        let hash = self.spec_hash_of_pairs(run, k, pairs)?;
+        stack.truncate(stack.len.checked_sub(usize::from(n))?);
+        Some(hash)
+    }
+
+    /// The Hash of `pairs`, which `spec_list_pair` made, for the body's `my`
+    /// `k`.
+    // Cost: O(n), n = `pairs`.
+    pub(super) fn spec_hash_of_pairs(
+        &self,
+        run: &SpecRun<'_>,
+        k: u8,
+        mut pairs: Vec<Value>,
+    ) -> Option<Value> {
+        let name = self.spec_hash_decl_name(run, k)?;
+        // A Hash keeps the text of a key.
+        for pair in &mut pairs {
+            let text = match pair.view() {
+                ValueView::ValuePair(key, value) => key
+                    .as_int()
+                    .map(|i| Value::value_pair(Value::str(i.to_string()), value.clone())),
+                _ => return None,
+            };
+            if let Some(text) = text {
+                *pair = text;
+            }
+        }
         let mut hash = crate::runtime::utils::coerce_to_hash(Value::array(pairs));
         hash.stamp_descriptor_name(name);
-        stack.truncate(stack.len.checked_sub(usize::from(n))?);
         Some(hash)
     }
 

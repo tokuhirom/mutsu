@@ -48,6 +48,16 @@ pub(super) fn topic_element_twin<'c>(
         .as_ref()
 }
 
+/// The twin of `own`, a block that ends in a Pair (`{ $_ => 1 }`), for a reader
+/// that copies the Pair's value and drops the Pair. Not kept: the caller is a
+/// compiled body, which holds on to it.
+// Cost: O(n), n = the block's ops and AST nodes.
+pub(super) fn topic_pair_twin(body: &[Stmt], own: &CompiledCode) -> Option<Arc<CompiledCode>> {
+    crate::compiler::for_topic_alias::copied_pair_topic_unobservable(body)
+        .then(|| own.derive_topic_element_code())
+        .flatten()
+}
+
 /// [`topic_twin`] for a block that puts its topic in a list literal
 /// (`{ ($_, $k) }`), whose shape says so (`LightClosureShape::lists_topic`).
 // Cost: as `topic_twin`.

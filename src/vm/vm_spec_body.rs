@@ -431,7 +431,7 @@ impl SpecBody {
                     if let Some((map, w)) = super::vm_spec_map_decl::map_decl_shape(
                         body,
                         i,
-                        (&declared, &arrays),
+                        (&declared, &arrays, &hashes),
                         (&plan, inv_offset),
                     ) =>
                 {

@@ -148,6 +148,20 @@ fn list_pair(body: &CompiledCode, at: usize) -> Option<(SOp, usize)> {
     }
 }
 
+/// Whether the Pair body op `at` makes is the body's value.
+// Cost: O(1).
+fn pair_is_value(body: &CompiledCode, at: usize) -> bool {
+    let pair = at
+        + usize::from(matches!(
+            body.ops.get(at),
+            Some(OpCode::LexImportInfix { .. })
+        ));
+    matches!(
+        body.ops.get(pair..),
+        Some([OpCode::MakePair] | [OpCode::MakePair, OpCode::ContainerizePair])
+    )
+}
+
 /// The compiled op of body op `at` and the number of body ops it covers,
 /// for the ops this module adds; `None` for any other op.
 // Cost: O(d), d = ops up to a declaration's store; else O(1).
@@ -178,7 +192,8 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             (s, w + 1)
         }
         OpCode::MakePair | OpCode::LexImportInfix { .. }
-            if pair_list_decl(body, at).is_some_and(|(h, _)| sc.hashes.contains(&h)) =>
+            if pair_is_value(body, at)
+                || pair_list_decl(body, at).is_some_and(|(h, _)| sc.hashes.contains(&h)) =>
         {
             list_pair(body, at)?
         }
