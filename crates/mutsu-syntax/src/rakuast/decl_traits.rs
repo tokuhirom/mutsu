@@ -365,9 +365,10 @@ pub(super) fn lower_with_of(
             of_type = Some(super::type_lower::type_constraint(names, t, type_node)?);
             continue;
         }
-        // `will complain { … }`; `var_will::split` took the phasers.
+        // `will complain { … }` or one for a `trait_mod:<will>`;
+        // `var_will::split` took the phasers.
         if t.class == RakuAstClass::TraitWill {
-            traits.push(super::will_trait::lower_complain(names, t)?);
+            traits.push(super::will_trait::lower_entry(names, t)?);
             continue;
         }
         if t.class != RakuAstClass::TraitIs {

@@ -4531,8 +4531,10 @@ impl Compiler {
             Stmt::Phaser {
                 kind: PhaserKind::Check,
                 body,
+                bare,
                 ..
             } => {
+                let body = &*Self::phaser_scoped_body(body, *bare);
                 // CHECK phasers run at compile time. If an error occurs inside
                 // a CHECK phaser, Raku wraps it in X::Comp::BeginTime.
                 self.compile_check_phaser(body, false, 0);

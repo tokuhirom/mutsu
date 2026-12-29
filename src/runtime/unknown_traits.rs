@@ -444,7 +444,11 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
             }
             Stmt::VarDecl { custom_traits, .. } => {
                 for (name, _) in custom_traits {
-                    if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
+                    if let Some(phase) = crate::ast::routine_trait::will_phase(name) {
+                        if phase != crate::ast::will_complain::COMPLAIN && !self.takes_will(phase) {
+                            self.report(unknown_trait_error("will", phase, " variable"));
+                        }
+                    } else if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, " variable"));
                     }
                 }
@@ -548,6 +552,12 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
         for name in &param.traits {
+            if let Some(phase) = crate::ast::routine_trait::will_phase(name) {
+                if phase != crate::ast::will_complain::COMPLAIN && !self.takes_will(phase) {
+                    self.report(unknown_trait_error("will", phase, "a parameter"));
+                }
+                continue;
+            }
             // `encoded` is NativeCall's.
             let core = crate::parser::is_builtin_param_trait(name) && name != "encoded";
             if !core && self.is_unknown(name) {

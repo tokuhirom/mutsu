@@ -24,15 +24,21 @@ impl Interpreter {
                 if crate::parser::is_builtin_param_trait(trait_name) {
                     continue;
                 }
+                // `$x will NAME BLOCK`: `trait_mod:<will>(Parameter, BLOCK, :NAME)`.
+                let will_phase = crate::ast::routine_trait::will_phase(trait_name);
+                let (kind, handler) = match will_phase {
+                    Some(_) => ("will", "trait_mod:<will>"),
+                    None => ("is", "trait_mod:<is>"),
+                };
                 let unknown = || {
                     crate::runtime::unknown_traits::unknown_trait_error(
-                        "is",
-                        trait_name,
+                        kind,
+                        will_phase.unwrap_or(trait_name),
                         "a parameter",
                     )
                 };
                 let does = crate::ast::routine_trait::does_type(trait_name).is_some();
-                if !does && !self.has_trait_mod_handler("trait_mod:<is>") {
+                if !does && !self.has_trait_mod_handler(handler) {
                     return Err(unknown());
                 }
                 // Hand the candidate a real Parameter, the way raku does. A
@@ -66,11 +72,18 @@ impl Interpreter {
                     p.trait_meta().set(param_val);
                     continue;
                 }
-                let named_arg = Value::pair(trait_name.clone(), arg_value);
-                let call_result = loan_env!(
-                    self,
-                    call_trait_mod("trait_mod:<is>", vec![param_val.clone(), named_arg])
-                );
+                let args = match will_phase {
+                    Some(phase) => vec![
+                        param_val.clone(),
+                        arg_value,
+                        Value::pair(phase.to_string(), Value::TRUE),
+                    ],
+                    None => vec![
+                        param_val.clone(),
+                        Value::pair(trait_name.clone(), arg_value),
+                    ],
+                };
+                let call_result = loan_env!(self, call_trait_mod(handler, args));
                 // Discriminate "no candidate accepted this trait" (raku's
                 // unknown-trait error) from a real error a matched candidate's
                 // own body raised, the same way the sub-level custom-trait
@@ -79,7 +92,7 @@ impl Interpreter {
                 // hid genuine bugs in a trait handler's body behind a
                 // misleading "Can't use unknown trait" message.
                 if let Err(e) = call_result {
-                    if Self::is_trait_mod_no_candidate(&e) {
+                    if Self::is_no_candidate_of(&e, handler) {
                         return Err(unknown());
                     }
                     return Err(e);

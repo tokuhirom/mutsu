@@ -94,12 +94,14 @@ pub(super) fn split(
     let mut first_will = 0;
     for item in items {
         match rakuast_node_of(item) {
-            Some(t) if t.class == RakuAstClass::TraitWill && !super::will_trait::is_complain(t) => {
+            Some(t)
+                if t.class == RakuAstClass::TraitWill
+                    && let Some(kind) =
+                        crate::ast::var_will::phase_kind(&leaf_str(t, "phase")?) =>
+            {
                 if phasers.is_empty() {
                     first_will = kept.len();
                 }
-                let kind = crate::ast::var_will::phase_kind(&leaf_str(t, "phase")?)
-                    .ok_or_else(|| super::lower::unsupported(t))?;
                 phasers.push((kind, lower_block(names, named_child(t, "block")?)?));
             }
             _ => kept.push(item.clone()),
