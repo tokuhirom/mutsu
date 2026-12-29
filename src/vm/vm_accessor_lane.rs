@@ -35,13 +35,17 @@
 use super::*;
 
 /// `accessor_lane` entry layout: the low bits are the layout slot, the top
-/// two are what the full path would decide for an Array/Hash value.
-const LANE_SLOT_MASK: u32 = (1 << 29) - 1;
+/// two are what the full path would decide for an Array/Hash value, and the
+/// next one what it would record on a scalar's cell.
+const LANE_SLOT_MASK: u32 = (1 << 28) - 1;
 /// The accessor is `is rw`: an aggregate is returned as stored.
 const LANE_RW: u32 = 1 << 30;
 /// The attribute declares an element type, so an aggregate that does not carry
 /// it yet takes the full path (which tags it).
 const LANE_NEEDS_META: u32 = 1 << 29;
+/// The attribute is a `$` one that declares no type, `where` clause or
+/// `is default`: its cell carries nothing (`rw_accessor_container`).
+const LANE_BARE_SCALAR: u32 = 1 << 28;
 
 /// The layout slot a lane entry reads. The flag bits only matter for an
 /// Array/Hash value, which a caller that wants a scalar refuses itself.
@@ -199,8 +203,8 @@ impl Interpreter {
 
     /// The value of the accessor `method` of the receiver on top of the stack,
     /// when the lane knows it and that value is the container the accessor has
-    /// to give: any value of one that is not `is rw`, an array or a hash of one
-    /// that is.
+    /// to give: any value of one that is not `is rw`; an array, a hash or the
+    /// attribute's own cell of one that is.
     // Cost: O(1).
     fn ref_accessor_value(&mut self, method: crate::symbol::Symbol) -> Option<Value> {
         let class = self.stack.last()?.as_instance()?.class_name;
@@ -209,14 +213,22 @@ impl Interpreter {
         }
         let (layout_id, entry) = self.accessor_lane_entry(method)?;
         // An `is rw` accessor hands out the attribute's container: an
-        // aggregate is that itself, a scalar needs its cell.
+        // aggregate is that itself, a scalar its cell. The first call makes the
+        // cell and records on it what the attribute declares.
         if entry & LANE_RW != 0 {
             let instance = self.stack.last()?.as_instance()?;
             let map = instance.attributes.as_map();
-            if !map
-                .slot((entry & LANE_SLOT_MASK) as usize)
-                .is_some_and(crate::vm::vm_rw_attr_container::is_its_own_container)
-            {
+            if map.has_undeclared() || map.layout()?.id() != layout_id {
+                return None;
+            }
+            let held = map.slot((entry & LANE_SLOT_MASK) as usize)?;
+            if let ValueView::ContainerRef(cell) = held.view() {
+                let described = !held.container_ref_is_itemized()
+                    && (entry & LANE_BARE_SCALAR != 0
+                        || cell.is_described_as_attr(method.as_str()));
+                return described.then(|| held.clone());
+            }
+            if !crate::vm::vm_rw_attr_container::is_its_own_container(held) {
                 return None;
             }
         }
@@ -226,8 +238,8 @@ impl Interpreter {
     }
 
     /// [`Self::note_accessor_lane`] for an answer given while a container was
-    /// asked for: an accessor that is not `is rw`, or whose attribute holds an
-    /// array or a hash (`answer`), read its plain value.
+    /// asked for: an accessor that is not `is rw` read its plain value, and one
+    /// that is answered (`answer`) the array, the hash or the cell in its slot.
     // Cost: O(1) amortized (`rw_accessor_type_constraint`), then as
     // `note_accessor_lane`.
     pub(super) fn note_ref_accessor_lane(
@@ -238,7 +250,8 @@ impl Interpreter {
     ) {
         if let Some(instance) = target.as_instance()
             && let class = instance.class_name
-            && (crate::vm::vm_rw_attr_container::is_its_own_container(answer)
+            && (answer.is_container_ref()
+                || crate::vm::vm_rw_attr_container::is_its_own_container(answer)
                 || self
                     .rw_accessor_type_constraint(class.as_str(), method_sym.as_str())
                     .is_none())
@@ -318,6 +331,12 @@ impl Interpreter {
         }
         if needs_meta {
             entry |= LANE_NEEDS_META;
+        }
+        if is_rw
+            && shape.as_ref().is_some_and(|a| a.sigil == '$')
+            && self.attr_cell_carries_nothing(&cn, method)
+        {
+            entry |= LANE_BARE_SCALAR;
         }
         self.refresh_method_caches_for_generation();
         self.caches

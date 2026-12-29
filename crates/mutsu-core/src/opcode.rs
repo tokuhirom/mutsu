@@ -4913,6 +4913,19 @@ pub enum OpCode {
     /// container, which `(@a[0] = v)` answers. A native array has none: the
     /// assignment answers `v`. Stack: `[] → [Bool]`.
     LocalHasElementContainers(u32),
+    /// `@a[$i][$j]++` and the like, asked before the general form (read, step a
+    /// temporary, store): step the `Int` at the end of `depth` subscripts in
+    /// place, when every row on the way is an ordinary array or hash that
+    /// exists. Bit `i` of `positional` is set when subscript `i` is `[ ]`. The
+    /// answer is the new value (`return_new`) or the old one. Declining changes
+    /// nothing. Stack: `[root, key 0, .., key depth-1] → [answer, True]` or
+    /// `[Nil, False]`.
+    StepNestedElement {
+        depth: u8,
+        positional: u8,
+        increment: bool,
+        return_new: bool,
+    },
     /// `++`/`--` on what a call returned: step the container the local `slot`
     /// was bound to. `label_idx` is the operator (`postfix:<++>`), which a
     /// value that is no container is refused with. Stack: `[] → [answer]`.

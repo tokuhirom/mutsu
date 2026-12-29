@@ -510,6 +510,7 @@ impl Interpreter {
             | OpCode::ShareLaterDecl { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::StepNestedElement { .. }
             | OpCode::StepThroughLocal { .. }
             | OpCode::VarTraitCtl { .. }
             | OpCode::WheneverScope { .. }

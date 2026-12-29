@@ -495,6 +495,7 @@ impl OpCode {
             | OpCode::AssignThroughLocal(..)
             | OpCode::LocalHoldsContainer(..)
             | OpCode::LocalHasElementContainers(..)
+            | OpCode::StepNestedElement { .. }
             | OpCode::StepThroughLocal { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::MarkSigillessBind { .. }
