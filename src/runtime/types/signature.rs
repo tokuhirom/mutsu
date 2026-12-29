@@ -64,7 +64,7 @@ fn destructures_associative_by_name(value: &Value, sub_params: &[ParamDef]) -> b
         value.unwrap_varref().deref_container().descalarize().view(),
         ValueView::Hash(_)
     ) && !sub_params.is_empty()
-        && sub_params.iter().all(|p| p.named || p.slurpy)
+        && sub_params.iter().all(|p| p.named || p.is_variadic())
 }
 
 /// Every entry of an `Associative` unpack target is a NAMED part of its
@@ -77,7 +77,7 @@ fn destructures_associative_by_name(value: &Value, sub_params: &[ParamDef]) -> b
 fn associative_entries_all_named(value: &Value, sub_params: &[ParamDef]) -> bool {
     if sub_params
         .iter()
-        .any(|p| p.slurpy && (p.named || p.name.starts_with('%')))
+        .any(|p| p.is_variadic() && (p.named || p.name.starts_with('%')))
     {
         return true;
     }
@@ -377,6 +377,15 @@ fn list_item_content(item: &Value) -> Value {
     item.unwrap_varref().deref_container().into_descalarized()
 }
 
+/// Whether the list item `item` is a named part of the list's Capture.
+// Cost: O(1).
+pub(in crate::runtime) fn is_pair_item(item: &Value) -> bool {
+    matches!(
+        list_item_content(item).view(),
+        ValueView::Pair(..) | ValueView::ValuePair(..)
+    )
+}
+
 /// Collect the `Pair`/`ValuePair` elements of a list into a named map. Used
 /// when a list of pairs is destructured by named sub-signature params.
 fn pairs_in_list_to_named(items: &[Value]) -> ValueMap {
@@ -566,7 +575,7 @@ pub(in crate::runtime) fn bind_sub_signature_names_for_dispatch(
     let positional = positional_values_from_unpack_target(value);
     let mut positional_idx = 0usize;
     for pd in sub_params {
-        if pd.slurpy {
+        if pd.is_variadic() {
             continue;
         }
         let candidate = if pd.named {
@@ -623,15 +632,9 @@ fn unpack_target_capture(
             interpreter.pulling_for_binding(|vm| vm.pull_argument_seq(&value, true))?;
             interpreter.reify_unread_lists(&value)?;
             let items = positional_values_from_unpack_target(&value);
-            let is_pair = |v: &Value| {
-                matches!(
-                    list_item_content(v).view(),
-                    ValueView::Pair(..) | ValueView::ValuePair(..)
-                )
-            };
-            if items.iter().any(is_pair) {
+            if items.iter().any(is_pair_item) {
                 let named = pairs_in_list_to_named(&items);
-                let positional = items.into_iter().filter(|v| !is_pair(v)).collect();
+                let positional = items.into_iter().filter(|v| !is_pair_item(v)).collect();
                 return Ok(Value::capture(positional, named));
             }
         }
@@ -680,7 +683,7 @@ fn sub_signature_matches_value_unbound(
     let positional = positional_values_from_unpack_target(value);
     let mut positional_idx = 0usize;
     for pd in sub_params {
-        if pd.slurpy {
+        if pd.is_variadic() {
             continue;
         }
         let candidate = if pd.named {
@@ -722,7 +725,7 @@ fn sub_signature_matches_value_unbound(
         // Sigil-based type constraints: an `@`-param requires a Positional
         // argument and a `%`-param requires an Associative one.  Without this a
         // scalar would wrongly bind to `@x`/`%h` during multi dispatch.
-        if !pd.slurpy {
+        if !pd.is_variadic() {
             if pd.name.starts_with('@')
                 && !candidate.is_nil()
                 && !interpreter.binds_to_positional_param(&candidate)
@@ -746,7 +749,7 @@ fn sub_signature_matches_value_unbound(
             && !pd.name.starts_with('@')
             && !pd.name.starts_with('%')
             && !pd.name.starts_with('&')
-            && !pd.slurpy
+            && !pd.is_variadic()
             && !pd.is_implicit_invocant()
             && !interpreter.type_matches_value("Any", &candidate)
         {
@@ -801,7 +804,7 @@ fn sub_signature_matches_value_unbound(
     // named map held the wrapper's magic keys.
     if let ValueView::Capture { named, .. } = value.unwrap_varref().view() {
         let has_named_slurpy = sub_params.iter().any(|p| {
-            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
+            p.is_variadic() && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
         });
         if !has_named_slurpy {
             for key in named.keys() {
@@ -945,7 +948,7 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         }
     };
     for sub_pd in sub_params {
-        if sub_pd.slurpy {
+        if sub_pd.is_variadic() {
             continue;
         }
         let bind_name = &sub_pd.name;
@@ -1142,7 +1145,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     // the named arguments NOT bound to a named parameter.
     let consumed_named_keys: std::collections::HashSet<String> = sub_params
         .iter()
-        .filter(|p| p.named && !p.slurpy)
+        .filter(|p| p.named && !p.is_variadic())
         .flat_map(|p| {
             let strip = |n: &str| {
                 n.trim_start_matches(|c: char| "$@%&:".contains(c))
@@ -1153,7 +1156,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 keys.extend(
                     alias_params
                         .iter()
-                        .filter(|a| a.named && !a.slurpy)
+                        .filter(|a| a.named && !a.is_variadic())
                         .map(|a| strip(&a.name)),
                 );
             }
@@ -1161,7 +1164,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
         })
         .collect();
     for sub_pd in sub_params {
-        if sub_pd.slurpy {
+        if sub_pd.is_variadic() {
             if sub_pd.name.starts_with('%') {
                 let mut named = named_values_from_unpack_target(value);
                 named.retain(|k, _| !consumed_named_keys.contains(k));
@@ -1196,14 +1199,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     }
                     continue;
                 }
-                // A destructured slurpy is an Array in Raku, not the List
-                // representation used for ordinary listified values.
-                // The sigilless `+rest` is that List.
-                let remaining_value = if sub_pd.sigilless {
-                    Value::array(remaining)
-                } else {
-                    Value::real_array(remaining)
-                };
+                let remaining_value = slurpy_part(sub_pd, remaining);
                 if !sub_pd.name.is_empty() {
                     bind_sub_param_name(interpreter, &sub_pd.storage_name(), remaining_value.clone());
                 }
@@ -1226,7 +1222,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 && let Some(alias_params) = &sub_pd.sub_signature
             {
                 let named = named_values_from_unpack_target(value);
-                for apd in alias_params.iter().filter(|a| a.named && !a.slurpy) {
+                for apd in alias_params.iter().filter(|a| a.named && !a.is_variadic()) {
                     let key = apd.name.trim_start_matches(|ch: char| "$@%&:".contains(ch));
                     if let Some(v) = named.get(key) {
                         c = Some(v.clone());
@@ -1566,7 +1562,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     // "does some param address this key" from scratch) keeps the alias case
     // correct for free.
     let has_named_slurpy = sub_params.iter().any(|p| {
-        p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
+        p.is_variadic() && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
     });
     if !has_named_slurpy {
         let unwrapped = value.unwrap_varref();
@@ -1613,13 +1609,45 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     Ok(())
 }
 
+/// What the positional slurpy `pd` of a sub-signature binds for the elements
+/// `rest`: an Array, or for a raw one the List of their containers. `*@rest`
+/// takes a List among them apart, `+@rest` a lone one.
+// Cost: O(n), n = the elements, those of flattened Lists included.
+fn slurpy_part(pd: &ParamDef, rest: Vec<Value>) -> Value {
+    let flattens = !pd.double_slurpy && (!pd.onearg || rest.len() == 1);
+    let items = if flattens {
+        let mut items = Vec::with_capacity(rest.len());
+        for item in &rest {
+            match item.view() {
+                ValueView::Array(row, kind)
+                    if kind.is_real_array() && !kind.is_itemized() && pd.collects_containers() =>
+                {
+                    items.extend(
+                        (0..row.len()).filter_map(|at| item.array_slot_ref(at, true)),
+                    );
+                }
+                ValueView::ContainerRef(_) => items.push(item.clone()),
+                _ => flatten_into_slurpy(std::slice::from_ref(item), &mut items),
+            }
+        }
+        items
+    } else {
+        rest
+    };
+    if pd.collects_containers() {
+        Value::array(items)
+    } else {
+        Value::real_array(items)
+    }
+}
+
 /// Whether a slurpy of `sub_params` takes the positional elements no other
 /// parameter took; a `*%rest` does not.
 // Cost: O(p), p = the sub-signature's parameters.
 fn takes_remaining_positionals(sub_params: &[ParamDef]) -> bool {
     sub_params
         .iter()
-        .any(|p| p.slurpy && !p.named && !p.name.starts_with('%'))
+        .any(|p| p.is_variadic() && !p.named && !p.name.starts_with('%'))
 }
 
 /// How rakudo ends the message of a value a sub-signature cannot take.
@@ -1784,11 +1812,11 @@ fn leaf_type_error(
 // Cost: O(p), p = the parameters.
 fn sub_signature_arity_error(sub_params: &[ParamDef], got: usize) -> RuntimeError {
     use super::arity_message::{too_few_positionals, too_many_positionals};
-    let positionals = || sub_params.iter().filter(|p| !p.named && !p.slurpy);
+    let positionals = || sub_params.iter().filter(|p| !p.named && !p.is_variadic());
     let min = positionals()
         .filter(|p| !p.optional_marker && p.default.is_none())
         .count();
-    let slurpy = sub_params.iter().any(|p| p.slurpy && !p.name.starts_with('%'));
+    let slurpy = sub_params.iter().any(|p| p.is_variadic() && !p.name.starts_with('%'));
     let max = (!slurpy).then(|| positionals().count());
     let message = match max {
         Some(max) if got > max => too_many_positionals(min, max, got),

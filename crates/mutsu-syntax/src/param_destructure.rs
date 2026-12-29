@@ -314,7 +314,7 @@ fn unpack_binds(
                     bind_stmts.push(decl_stmt(sub.name.clone(), method_result));
                 }
             }
-        } else if sub.slurpy && sub.sigilless {
+        } else if sub.slurpy && sub.sigilless && !sub.onearg {
             // |rest capture parameter: the remaining positional elements and the
             // named part not taken by a named sub-param, as a Capture.
             // Generates: rest = \(|target.Capture.list[positional_index..*], |%named)
@@ -412,7 +412,7 @@ fn unpack_binds(
                     sugar: false,
                 }));
             }
-        } else if sub.is_variadic() && sub.name.starts_with('@') {
+        } else if sub.is_variadic() && (sub.name.starts_with('@') || sub.sigilless) {
             // `*@rest`: every positional element from here on, not just the
             // one at this index.
             let rest_slice = Expr::Index {
@@ -428,7 +428,26 @@ fn unpack_binds(
                 is_positional: true,
                 spelling: Default::default(),
             };
-            bind_stmts.push(decl_stmt(sub.name.clone(), rest_slice));
+            // `*@rest` takes a List among them apart; an item stays whole.
+            let rest = if sub.double_slurpy || sub.onearg {
+                rest_slice
+            } else {
+                Expr::Call {
+                    name: Symbol::intern("flat"),
+                    args: vec![rest_slice],
+                    listop: false,
+                }
+            };
+            bind_stmts.push(if sub.sigilless {
+                bound_term_decl(sub.name.clone(), rest)
+            } else if sub.collects_containers() {
+                crate::ast::var_marks::bound_decl_group(decl_stmt(
+                    sub.name.clone(),
+                    list_contextualized(rest),
+                ))
+            } else {
+                decl_stmt(sub.name.clone(), rest)
+            });
         } else {
             let element_expr = Expr::Index {
                 target: Box::new(Expr::Var(target_name.to_string())),
