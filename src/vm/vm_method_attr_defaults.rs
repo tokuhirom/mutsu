@@ -147,7 +147,7 @@ fn mixed_in_default<'a>(value: &Value, registered: &'a [(Symbol, Value)]) -> Opt
             mixins.contains_key(crate::meta_ns::MetaNs::Role.str_key_for_str(role.as_str()))
         })
         .map(|(_, default)| default)
-        .or_else(|| mixed_in_default(&inner, registered))
+        .or_else(|| mixed_in_default(inner, registered))
 }
 
 impl crate::runtime::type_state::TypeState {

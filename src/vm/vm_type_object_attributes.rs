@@ -6,12 +6,19 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// Marks the composition of roles mixed into an attribute's *container*
+/// (`$attribute.container.VAR does R`), which is kept around the value the
+/// container holds: a type object there is only the content, and the roles
+/// answer as on any object.
+pub(super) const CONTAINER_ROLES: &str = "__mutsu_container_roles";
+
 /// Whether `value` is a type object with roles mixed in.
 // Cost: O(m), m = mixin layers.
 pub(crate) fn is_mixed_in_type_object(value: &Value) -> bool {
     match value.view() {
-        ValueView::Mixin(inner, _) => {
-            matches!(inner.view(), ValueView::Package(_)) || is_mixed_in_type_object(&inner)
+        ValueView::Mixin(inner, mixins) => {
+            (matches!(inner.view(), ValueView::Package(_)) || is_mixed_in_type_object(inner))
+                && !mixins.contains_key(CONTAINER_ROLES)
         }
         _ => false,
     }
