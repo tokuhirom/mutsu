@@ -27,6 +27,7 @@
 
 use super::vm_method_kernel_value::NumCmp;
 use super::vm_operator_values::StrCmp;
+use super::vm_spec_attr_step::stores_attribute;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
@@ -35,7 +36,7 @@ use super::vm_spec_body_loop::{
     loop_param_local_ok, stored_before_read, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
-    SpecTopic, destructure, destructure_temp, item_of_container, lone_list_element, native_arith,
+    SpecTopic, destructure, destructure_temp, handed_out_variable, item_of_container, native_arith,
     nested_op, steps_stay_in_type, sunk_step, topic_region,
 };
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
@@ -47,11 +48,12 @@ use super::vm_spec_body_shape::{
 use super::vm_spec_body_typed::{
     TypedScope, deopt_join, local_decl, scalar_type_of, transparent_block, typed_op,
 };
+pub(crate) use super::vm_spec_cell::SpecCell;
+pub(crate) use super::vm_spec_ops::SpecBody;
 use super::vm_spec_ops::{DivOp, MAX_SPEC_OPS};
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
 };
-pub(crate) use super::vm_spec_ops::{SpecBody, SpecCell};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
@@ -825,7 +827,10 @@ impl SpecBody {
                 {
                     s
                 }
-                OpCode::SlipPositionals | OpCode::MakeListSlip(0)
+                OpCode::SlipPositionals
+                | OpCode::MakeListSlip(0)
+                | OpCode::LexImportBuiltinOp { .. }
+                | OpCode::Reduction(_)
                     if let Some((s, w)) = super::vm_spec_reduce::reduce_shape(body, i)
                         && !at_target.iter().any(|(t, _)| *t > i && *t < i + w) =>
                 {
@@ -881,37 +886,51 @@ impl SpecBody {
                     i += 1;
                     SOp::LocalSet(local_index(&declared, *idx)?)
                 }
-                OpCode::CheckReadOnly(_) => match body.ops.get(i + 1) {
-                    Some(OpCode::SetLocal(idx))
-                        if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
-                            && cc.local_sym(*idx as usize).is_some()
-                            && body
-                                .locals
-                                .get(*idx as usize)
-                                .is_some_and(|name| !crate::local_read_names::possible(name))
-                            && !stored.contains(idx)
-                            && stored.len() < MAX_SPEC_STORES =>
-                    {
-                        stored.push(*idx);
-                        i += 1;
-                        SOp::AttrStore(*idx)
+                OpCode::PostIncrement(_, Some(slot))
+                | OpCode::PostDecrement(_, Some(slot))
+                | OpCode::PreIncrement(_, Some(slot))
+                | OpCode::PreDecrement(_, Some(slot))
+                    if stores_attribute(cc, body, *slot)
+                        && !stored.contains(slot)
+                        && stored.len() < MAX_SPEC_STORES =>
+                {
+                    stored.push(*slot);
+                    SOp::AttrStep {
+                        slot: *slot,
+                        up: matches!(op, OpCode::PostIncrement(..) | OpCode::PreIncrement(..)),
+                        post: matches!(op, OpCode::PostIncrement(..) | OpCode::PostDecrement(..)),
                     }
-                    // `%!h = e` (`vm_spec_exec_attr_hash`).
-                    Some(OpCode::SetGlobal(name_idx, _)) => {
-                        i += 1;
-                        // `@!a = e` (`vm_spec_exec_attr_array`).
-                        if let Some(k) =
-                            super::vm_spec_exec_attr_array::attr_array_name(body, *name_idx)
+                }
+                OpCode::CheckReadOnly(_) | OpCode::CheckReadOnlyModify(_) => {
+                    match body.ops.get(i + 1) {
+                        Some(OpCode::SetLocal(idx))
+                            if stores_attribute(cc, body, *idx)
+                                && !stored.contains(idx)
+                                && stored.len() < MAX_SPEC_STORES =>
                         {
-                            SOp::AttrArrayAssign(k)
-                        } else {
-                            SOp::AttrHashAssign(super::vm_spec_exec_attr_hash::attr_hash_name(
-                                body, *name_idx,
-                            )?)
+                            stored.push(*idx);
+                            i += 1;
+                            SOp::AttrStore(*idx)
                         }
+                        // `%!h = e` (`vm_spec_exec_attr_hash`).
+                        Some(OpCode::SetGlobal(name_idx, _))
+                            if matches!(op, OpCode::CheckReadOnly(_)) =>
+                        {
+                            i += 1;
+                            // `@!a = e` (`vm_spec_exec_attr_array`).
+                            if let Some(k) =
+                                super::vm_spec_exec_attr_array::attr_array_name(body, *name_idx)
+                            {
+                                SOp::AttrArrayAssign(k)
+                            } else {
+                                SOp::AttrHashAssign(super::vm_spec_exec_attr_hash::attr_hash_name(
+                                    body, *name_idx,
+                                )?)
+                            }
+                        }
+                        _ => return None,
                     }
-                    _ => return None,
-                },
+                }
                 // A branch's block scope (`if c { my $x; ... }`): its `my`
                 // scalars are the run's own locals like any other, so the
                 // scope has nothing to set up or take back, unless it
@@ -942,6 +961,7 @@ impl SpecBody {
                 OpCode::Div => SOp::Divide(DivOp::Div),
                 OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
                 OpCode::IntMod => SOp::Divide(DivOp::IntMod),
+                OpCode::Mod => SOp::Divide(DivOp::Mod),
                 OpCode::Pow => SOp::Divide(DivOp::Pow),
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
@@ -969,7 +989,10 @@ impl SpecBody {
                     SOp::ReplaceBelow(u8::try_from(*n).ok()?)
                 }
                 OpCode::Not => SOp::Not,
+                OpCode::InfixMin { chained: false } => SOp::MinMax(true),
+                OpCode::InfixMax { chained: false } => SOp::MinMax(false),
                 OpCode::Concat => SOp::Concat,
+                OpCode::StringConcat(n) => SOp::Join(u8::try_from(*n).ok()?),
                 OpCode::GetHashVar(name_idx)
                     if let Some(read) =
                         super::vm_spec_free::hash_var_read(body, *name_idx, &target) =>
@@ -1039,12 +1062,13 @@ impl SpecBody {
                     SOp::LocalStep(k, up)
                 }
                 OpCode::WrapVarRef { .. }
-                    if let Some(slot) = lone_list_element(body, i)
+                    if let Some((slot, w)) = handed_out_variable(body, i)
                         && let Some(k) = local_index(&declared, slot)
                         && !arrays.contains(&slot)
                         && !hashes.contains(&slot)
                         && !loop_params.contains(&slot) =>
                 {
+                    width = w;
                     SOp::VarCell {
                         k,
                         tc: scalar_type_of(body, &typed, slot)?.unwrap_or(u32::MAX),

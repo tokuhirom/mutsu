@@ -1,5 +1,6 @@
-//! `[+] |e` and `[*] |e` in a compiled body (ADR-22989): the fold of a plain
-//! List's or Array's numbers, with no slip and no operand list made.
+//! `[+] e`, `[+] |e` and the same with `[*]` in a compiled body (ADR-22989):
+//! the fold of a plain List's or Array's numbers, with no slip and no operand
+//! list made.
 
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_ops::SOp;
@@ -14,6 +15,7 @@ pub(super) fn reduce_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize
         [OpCode::SlipPositionals, OpCode::MakeListSlip(0), rest @ ..] => (2, rest),
         // `|@!f`: nothing named to put aside.
         [OpCode::MakeListSlip(0), rest @ ..] => (1, rest),
+        rest @ [OpCode::LexImportBuiltinOp { .. } | OpCode::Reduction(_), ..] => (0, rest),
         _ => return None,
     };
     let (import, spec) = match rest {
@@ -26,6 +28,10 @@ pub(super) fn reduce_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize
         _ => return None,
     };
     let spec = body.reduction_spec(*spec);
+    // (`[+] $x` is the number of one item.)
+    if slip == 0 && spec.item_operand {
+        return None;
+    }
     if spec.scan || spec.negate || spec.shortcircuit || spec.reverse {
         return None;
     }
@@ -35,17 +41,25 @@ pub(super) fn reduce_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize
         _ => return None,
     };
     let width = slip + 1 + usize::from(import.is_some());
-    Some((SOp::ReduceSlip { op, import }, width))
+    let slip = slip > 0;
+    Some((SOp::Reduce { op, import, slip }, width))
 }
 
-/// `[op] |list` over plain Ints and Nums. `None` for a list the slip would
+/// `[op] |list`, or `[op] list` without `slip`, over plain Ints and Nums. `None` for a list the slip would
 /// read otherwise, any other element, or a sum that leaves the word.
 // Cost: O(n), n = elements.
-fn reduce(op: u8, list: &Value) -> Option<Value> {
+fn reduce(op: u8, slip: bool, list: &Value) -> Option<Value> {
+    // Without the `|`, what a `$` container holds is one item.
+    if !slip && list.is_container_ref() {
+        return None;
+    }
     let list = list.deref_container();
-    let ValueView::Array(items, _) = list.view() else {
+    let ValueView::Array(items, kind) = list.view() else {
         return None;
     };
+    if !slip && kind.is_itemized() {
+        return None;
+    }
     let items = super::vm_list_assign_contents::private_source(&items);
     if items.is_lazy() || items.composition.is_composed() {
         return None;
@@ -66,13 +80,13 @@ fn reduce(op: u8, list: &Value) -> Option<Value> {
 }
 
 impl Interpreter {
-    /// `SOp::ReduceSlip` on the operand `list`.
+    /// `SOp::Reduce` on the operand `list`.
     // Cost: O(n), n = elements.
     #[inline(never)]
-    pub(super) fn spec_reduce_slip(
+    pub(super) fn spec_reduce(
         &self,
         body: &CompiledCode,
-        (op, import): (u8, Option<u16>),
+        (op, import, slip): (u8, Option<u16>, bool),
         list: &Value,
     ) -> Option<Value> {
         if let Some(at) = import {
@@ -87,7 +101,7 @@ impl Interpreter {
                 return None;
             }
         }
-        reduce(op, list)
+        reduce(op, slip, list)
     }
 }
 

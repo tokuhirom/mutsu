@@ -40,6 +40,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::CArrayNew { .. }
         | SOp::Capture(_)
         | SOp::AttrElems(_)
+        | SOp::AttrStep { .. }
+        | SOp::AttrMeta(..)
         | SOp::LocalMeta(..) => (0, 1),
         SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
@@ -83,7 +85,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::DecontResult
         | SOp::Not
         | SOp::Truthy
-        | SOp::ReduceSlip { .. }
+        | SOp::Reduce { .. }
         | SOp::HyperScalar(_)
         | SOp::PosArg
         | SOp::RoCell(_)
@@ -93,6 +95,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::NoRwBind(_) | SOp::NoAttrRw => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
+        | SOp::ConcatLocal { .. }
         | SOp::TempSet(_)
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
@@ -101,6 +104,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::MinMax(_)
         | SOp::Concat
         | SOp::ListRepeat { .. }
         | SOp::Divide(_)
@@ -138,7 +142,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::ItemOf => (1, 1),
         SOp::OwnElemStore(_) => (2, 1),
         SOp::ArrayRefill { keep, .. } | SOp::OwnPush { keep, .. } => (1, usize::from(keep)),
-        SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
+        SOp::RealArray(n) | SOp::CommaList(n) | SOp::Join(n) => (usize::from(n), 1),
         SOp::VarCell { .. } | SOp::MetaSeed(_) => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),

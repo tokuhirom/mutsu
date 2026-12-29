@@ -370,10 +370,11 @@ pub(super) fn typed_op(
         OpCode::GetLocalMetaAssign { slot, identity }
             if matches!(identity, MetaAssignIdentity::Zero | MetaAssignIdentity::One) =>
         {
-            (
-                SOp::LocalMeta(sc.plain_local(*slot)?, *identity == MetaAssignIdentity::One),
-                1,
-            )
+            let one = *identity == MetaAssignIdentity::One;
+            if super::vm_spec_attr_step::stores_attribute(cc, body, *slot) {
+                return Some((SOp::AttrMeta(*slot, one), 1));
+            }
+            (SOp::LocalMeta(sc.plain_local(*slot)?, one), 1)
         }
         // The same on an element read before it (`%h{$k} += e`).
         OpCode::MetaAssignIdentity(
@@ -404,6 +405,19 @@ pub(super) fn typed_op(
         // Its store: the readonly check of a `my` never fails.
         OpCode::CheckReadOnlyModify(_) => match next {
             Some(OpCode::SetLocal(idx)) => (SOp::LocalSet(sc.plain_local(*idx)?), 2),
+            // `$s ~= e`.
+            Some(OpCode::ConcatAssignLocal(idx, seed)) => {
+                let k = sc.plain_local(*idx)?;
+                (SOp::ConcatLocal { k, seed: *seed }, 2)
+            }
+            // `$x .= name;`: the store of the call's value.
+            Some(OpCode::AssignExprLocal(idx)) => match body.ops.get(at + 2..at + 4)? {
+                [
+                    OpCode::TagContainerRef(_, Some(tagged)),
+                    OpCode::SinkPopAssign,
+                ] if tagged == idx => (SOp::LocalSet(sc.plain_local(*idx)?), 4),
+                _ => return None,
+            },
             _ => return None,
         },
         _ => return None,

@@ -152,39 +152,24 @@ impl Interpreter {
         let settled = cc.jit.spec.settled() || body_code.jit.spec.settled();
         #[cfg(not(feature = "jit"))]
         let settled = false;
-        let spec = match plan.spec.get() {
-            Some(spec) => spec?,
-            None if settled => plan.spec.get_or_compile(|| {
-                let compiled = super::vm_spec_body::SpecBody::compile(
-                    SpecTarget::method(plan),
-                    cc,
-                    body_code,
-                    args,
-                );
-                match &compiled {
-                    Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
-                    None => {
-                        super::vm_spec_tier::record_declined();
-                        if super::vm_spec_tier::spec_tier_why() {
-                            eprintln!("[mutsu spec-tier] declined {}.{method_sym}", plan.owner);
-                        }
-                    }
-                }
-                compiled
-            })?,
-            None => return None,
-        };
-        if spec.disabled.load(Relaxed) {
+        if plan.spec.get().is_none() && !settled {
             return None;
         }
-        if spec.entry_tuple.len() != args.len()
-            || !spec
-                .entry_tuple
-                .iter()
-                .zip(args)
-                .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
-        {
-            super::vm_spec_tier::record_tuple_miss();
+        let spec = plan.spec.body_for(args, || {
+            let target = SpecTarget::method(plan);
+            let compiled = super::vm_spec_body::SpecBody::compile(target, cc, body_code, args);
+            match &compiled {
+                Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
+                None => {
+                    super::vm_spec_tier::record_declined();
+                    if super::vm_spec_tier::spec_tier_why() {
+                        eprintln!("[mutsu spec-tier] declined {}.{method_sym}", plan.owner);
+                    }
+                }
+            }
+            compiled
+        })?;
+        if spec.disabled.load(Relaxed) {
             return None;
         }
         // The process gates every kernel asks (`try_method_kernel`), the slot
@@ -376,9 +361,11 @@ impl Interpreter {
         use super::vm_spec_body::{SpecReturn, kind_fixes_type_check};
         // A sub's frame decides whether a returned container reaches the
         // caller or its value does (ADR-20111).
+        // A block's always reaches it (`closure_keeps_container`).
         if !target.receiver && matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_))
         {
-            return None;
+            let block = target.closure && !cc.is_routine;
+            return (block && matches!(spec.ret, SpecReturn::Plain)).then_some(v);
         }
         match spec.ret {
             SpecReturn::Plain => return Some(v),

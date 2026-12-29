@@ -656,29 +656,43 @@ impl Interpreter {
                 }
             }
             SOp::AttrStore(idx) => {
-                let v = stack.peek(0)?;
-                // A plain object is kept as it is by an untyped attribute;
-                // a typed one refuses it at the store (`accepts`).
-                if !(v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) {
+                self.spec_attr_store(run, idx, stack.peek(0)?, stores, *effected)?;
+                stack.pop()?;
+            }
+            SOp::AttrStep { slot, up, post } => {
+                let v = self.spec_attr_step(run, (slot, up, post), stores, *effected)?;
+                stack.push(v)?;
+            }
+            SOp::AttrMeta(slot, one) => {
+                let v = match stores.get(slot) {
+                    Some(v) => v.clone(),
+                    None => self.spec_attr_read(run, slot as usize)?,
+                };
+                if v.is_proxy_value() {
                     return None;
                 }
-                if *effected {
-                    // Past the first effect a store is made at once.
-                    if !self.spec_store_now(body, run.receiver, idx, v.clone()) {
-                        return None;
-                    }
-                    stack.pop()?;
-                } else if let Some(at) = stores.items[..stores.len]
-                    .iter()
-                    .position(|(s, _)| *s == idx)
-                {
-                    // A store a loop repeats replaces its buffered value.
-                    stores.items[at].1 = stack.pop()?;
-                } else {
-                    let item = stores.items.get_mut(stores.len)?;
-                    *item = (idx, stack.pop()?);
-                    stores.len += 1;
-                }
+                let undefined = super::vm_arith_ops::is_meta_assign_undefined(&v);
+                stack.push(match undefined {
+                    true => Value::int(i64::from(one)),
+                    false => v,
+                })?;
+            }
+            SOp::ConcatLocal { k, seed } => {
+                let right = self.spec_concat_operand(stack.peek(0)?)?;
+                let local = locals.get_mut(usize::from(k))?;
+                super::vm_spec_attr_step::append(local, &right, seed)?;
+                stack.pop()?;
+            }
+            SOp::MinMax(min) => {
+                let r = super::vm_spec_exec_arith::min_max(min, stack.peek(1)?, stack.peek(0)?)?;
+                stack.pop()?;
+                stack.set_top(r)?;
+            }
+            SOp::Join(n) => {
+                let n = usize::from(n);
+                let text = self.spec_join(stack.top(n)?)?;
+                stack.truncate(stack.len - n);
+                stack.push(text)?;
             }
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::LocalSet(k) => {
@@ -760,8 +774,8 @@ impl Interpreter {
                 let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
-            SOp::ReduceSlip { op, import } => {
-                let v = self.spec_reduce_slip(body, (op, import), stack.peek(0)?)?;
+            SOp::Reduce { op, import, slip } => {
+                let v = self.spec_reduce(body, (op, import, slip), stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::TempSet(k) => {

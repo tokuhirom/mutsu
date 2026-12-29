@@ -17,7 +17,6 @@ use super::vm_spec_loop_source::{loop_item, plain_array_source};
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
 use super::vm_spec_stack::SpecStack;
-use super::vm_spec_sub::SubEntry;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -235,46 +234,7 @@ pub(super) fn upvalue_index_op(op: &OpCode, declared: &[u32], params: usize) -> 
     })
 }
 
-/// A block's body for a second set of argument kinds, compiled when the first
-/// one refuses an element: a program that maps `Rat`s once and `Num`s from
-/// then on runs both. A third set is the frame's.
-pub(super) type SecondBody = std::sync::OnceLock<Option<Box<SpecBody>>>;
-
-impl SubEntry {
-    /// The body compiled for the kinds of `args`, compiled now when there is
-    /// room for one more.
-    // Cost: O(p), p = parameters; O(n) the first time for a set of kinds, n =
-    // body ops.
-    fn body_for_kinds(&self, cc: &CompiledCode, args: &[Value]) -> Option<&SpecBody> {
-        let name = crate::sym!("map");
-        let first = self.compiled(cc, args, name)?;
-        if first.takes_kinds(args) {
-            return Some(first);
-        }
-        let second = self
-            .second
-            .get_or_init(|| self.compile_now(cc, args, name).map(Box::new))
-            .as_deref()
-            .filter(|body| body.takes_kinds(args));
-        if second.is_none() {
-            super::vm_spec_tier::record_tuple_miss();
-        }
-        second
-    }
-}
-
 impl SpecBody {
-    /// Whether the body was compiled for the kinds of `args`.
-    // Cost: O(p), p = parameters.
-    fn takes_kinds(&self, args: &[Value]) -> bool {
-        self.entry_tuple.len() == args.len()
-            && self
-                .entry_tuple
-                .iter()
-                .zip(args)
-                .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
-    }
-
     /// Whether the body has nothing to undo and needs no frame of its own.
     // Cost: O(1).
     fn runs_as_map_block(&self) -> bool {
@@ -388,7 +348,7 @@ impl Interpreter {
         for (i, item) in items.iter().enumerate() {
             let pair = pair(i, item)?;
             let args = &pair[skip..];
-            let block = entry.body_for_kinds(cc, args)?;
+            let block = entry.compiled(cc, args, crate::sym!("map"))?;
             if !block.runs_as_map_block() {
                 return None;
             }

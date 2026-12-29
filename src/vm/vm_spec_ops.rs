@@ -128,48 +128,6 @@ pub(crate) struct SpecBody {
     pub(super) topics: Box<[super::vm_spec_body_nested::SpecTopic]>,
 }
 
-/// The specialization slot of one method-call plan: compiled at most once,
-/// when the method's feedback has settled.
-#[derive(Debug, Default)]
-pub(crate) struct SpecCell {
-    body: std::sync::OnceLock<Option<SpecBody>>,
-}
-
-impl SpecCell {
-    /// A light body has been compiled and is not disabled: a call site may
-    /// run it off its operands (`try_method_site_ic_kernel`).
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn leaf_ready(&self) -> bool {
-        self.get().flatten().is_some_and(|b| {
-            b.light_ready() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed)
-        })
-    }
-
-    /// The body may still be a ready leaf: compilation was not tried yet
-    /// (the method's feedback has not settled), or it gave a ready leaf. A
-    /// JIT site arm built before the feedback settles keeps such a plan.
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn may_become_leaf(&self) -> bool {
-        super::vm_spec_tier::spec_tier_enabled() && (self.get().is_none() || self.leaf_ready())
-    }
-
-    /// The compiled body, once compilation was tried: `Some(None)` when it
-    /// was declined.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn get(&self) -> Option<Option<&SpecBody>> {
-        self.body.get().map(Option::as_ref)
-    }
-
-    /// Compile with `f` unless already tried.
-    // Cost: O(1) after the first call; the first runs `f`.
-    pub(super) fn get_or_compile(&self, f: impl FnOnce() -> Option<SpecBody>) -> Option<&SpecBody> {
-        self.body.get_or_init(f).as_ref()
-    }
-}
-
 impl SpecBody {
     /// Whether the body is a leaf (`ops_are_leaf`).
     // Cost: O(1).
@@ -238,6 +196,8 @@ pub(super) enum DivOp {
     Div,
     IntDiv,
     IntMod,
+    /// `%`.
+    Mod,
     Pow,
 }
 
@@ -282,6 +242,22 @@ pub(super) enum SOp {
     /// Pop the top value as the new value of the receiver's private scalar
     /// attribute behind local slot `idx` (buffered).
     AttrStore(u32),
+    /// `$!a++`, `$!a--`, `++$!a` or `--$!a` on the receiver's private scalar
+    /// attribute behind local slot `slot`, a plain `Int`: the store of the
+    /// next value (buffered as `AttrStore`'s), and a push of it or, for a
+    /// postfix (`post`), of the value before.
+    AttrStep { slot: u32, up: bool, post: bool },
+    /// The first half of `$!a OP= e`: the attribute behind local slot `.0`,
+    /// or while it is undefined the operator's identity (1 with `true`, else
+    /// 0).
+    AttrMeta(u32, bool),
+    /// `$s ~= e` on the body's `my` `k`; with `seed`, an undefined one starts
+    /// as the empty string.
+    ConcatLocal { k: u8, seed: bool },
+    /// `min` (`true`) or `max` of two plain numbers.
+    MinMax(bool),
+    /// `"$a-$b"`: the string of the top `n` values.
+    Join(u8),
     /// Push the body's `my` scalar `k` (`Any` until it is stored).
     LocalGet(u8),
     /// Pop a value into the body's `my` scalar `k`.
@@ -293,7 +269,7 @@ pub(super) enum SOp {
     DecontResult,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
-    /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    /// `/`, `div`, `mod`, `%` or `**` on two plain numbers (`vm_spec_exec_arith`).
     Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
@@ -334,7 +310,7 @@ pub(super) enum SOp {
     CommaList(u8),
     /// The top value, read from the body's `my` `k` of type constant `tc`
     /// (`u32::MAX`: untyped), in a container of its own
-    /// (`vm_spec_body_nested::lone_list_element`).
+    /// (`vm_spec_body_nested::handed_out_variable`).
     VarCell { k: u8, tc: u32 },
     /// `@out.push(v)` on the declaring routine's array, which is below the
     /// value and stays: body op `at` is the call.
@@ -601,9 +577,14 @@ pub(super) enum SOp {
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),
-    /// `[op] |e` for the built-in `+` or `*` (`vm_spec_reduce`); `import` is the
-    /// body op that asks whether an import binds the operator.
-    ReduceSlip { op: u8, import: Option<u16> },
+    /// `[op] |e` (`slip`) or `[op] e` for the built-in `+` or `*`
+    /// (`vm_spec_reduce`); `import` is the body op that asks whether an import
+    /// binds the operator.
+    Reduce {
+        op: u8,
+        import: Option<u16>,
+        slip: bool,
+    },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `C[T].new` of the `len` body ops from `at` (`vm_spec_carray`).
