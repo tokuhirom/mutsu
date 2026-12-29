@@ -440,7 +440,15 @@ fn usage_type_name(sp: &SigParam, ty: &ParamType) -> String {
         '@' => "Positional",
         '%' => "Associative",
         '&' => "Callable",
-        _ => return declared.unwrap_or("Any").to_string(),
+        _ => {
+            // (`Str:D $x` has the type `Str` there.)
+            let shown = declared.unwrap_or("Any");
+            return [":D", ":U", ":_"]
+                .iter()
+                .find_map(|smiley| shown.strip_suffix(smiley))
+                .unwrap_or(shown)
+                .to_string();
+        }
     };
     match declared {
         Some(t) => format!("{role}[{t}]"),

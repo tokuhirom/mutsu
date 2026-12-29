@@ -43,6 +43,9 @@ impl Interpreter {
         {
             return Ok(Value::truth(crate::builtins::arith::int_mod_i64(a, b) == 0));
         }
+        if let Some(failure) = self.object_by_zero_failure("%%", &left, &right)? {
+            return Ok(failure);
+        }
         let (left, right) = self.defined_integer_operands("%%", left, right)?;
         crate::vm::vm_arith_ops::throw_if_not_a_number(&left)?;
         crate::vm::vm_arith_ops::throw_if_not_a_number(&right)?;

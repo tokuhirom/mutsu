@@ -50,13 +50,7 @@ fn compare(cmp: TopicIntCompare, value: &Value) -> Option<bool> {
     if crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0 {
         return None;
     }
-    Some(match cmp.op {
-        IntCompareOp::Lt => n < cmp.rhs,
-        IntCompareOp::Le => n <= cmp.rhs,
-        IntCompareOp::Gt => n > cmp.rhs,
-        IntCompareOp::Ge => n >= cmp.rhs,
-        IntCompareOp::Eq => n == cmp.rhs,
-    })
+    Some(cmp.accepts(n))
 }
 
 impl IntCheck {

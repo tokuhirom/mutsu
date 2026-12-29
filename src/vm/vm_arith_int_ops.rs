@@ -249,6 +249,9 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<div>", &l, &r)? {
                 return Ok(result);
             }
+            if let Some(failure) = vm.object_by_zero_failure("div", &l, &r)? {
+                return Ok(failure);
+            }
             let (l, r) = vm.defined_integer_operands("div", l, r)?;
             // Text that is no number divides by a zero first.
             if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&l)

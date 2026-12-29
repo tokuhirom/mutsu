@@ -451,6 +451,13 @@ impl Interpreter {
                     normalize_trans_operand(&key),
                 );
                 let key_norm = self.trans_operand_texts(key_norm)?;
+                // An object to replace with that is no text.
+                let replacement = value.deref_container();
+                if replacement.is_instance_value()
+                    && !self.type_matches_value("Cool", &replacement)
+                {
+                    return Err(self.str_trans_invalid_arg_error(&replacement));
+                }
                 let value_norm = self.trans_operand_texts(normalize_trans_operand(value))?;
                 let key = &key_norm;
                 let value = &value_norm;

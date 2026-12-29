@@ -118,14 +118,27 @@ impl Interpreter {
                 if self.type_matches_value(name, &value) {
                     return Ok(value);
                 }
-                let result = self.call_method_with_values(value, name, vec![]);
+                let result = self.call_method_with_values(value.clone(), name, vec![]);
+                // An object without the method is no value of the type at all.
+                if let Err(err) = &result
+                    && value.is_instance_value()
+                    && (matches!(name, "Rat" | "FatRat" | "Complex")
+                        && err.is_method_not_found_for(name)
+                        || matches!(name, "Real" | "Numeric")
+                            && self.require_instance_number(&value, name).is_err())
+                {
+                    return Err(super::types::coerce_impossible_error(name, &value));
+                }
                 return self.settle_native_warning(result);
             }
             "Str" => {
                 let result = self.call_method_with_values(value, "Str", vec![]);
                 self.settle_native_warning(result)?
             }
-            "Bool" => Value::truth(value.truthy()),
+            "Bool" => match self.truth_by_own_defined(&value) {
+                Some(truth) => Value::truth(truth?),
+                None => Value::truth(self.eval_truthy_result(&value)?),
+            },
             "Uni" => {
                 // `Uni(65, 66)`: one codepoint an argument.
                 let text: String = args

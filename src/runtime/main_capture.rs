@@ -249,7 +249,9 @@ impl Interpreter {
                 None => Value::truth(!option.negated),
                 Some(text) => {
                     let value = self.main_arg_value(text, candidates, &opts)?;
-                    if option.negated {
+                    // rakudo mixes `False` into the text before `val` reads it, so
+                    // a number is a new, plain allomorph.
+                    if option.negated && matches!(value.view(), ValueView::Str(_)) {
                         Self::apply_but_mixin(value, Value::FALSE)?
                     } else {
                         value

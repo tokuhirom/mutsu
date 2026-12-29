@@ -705,6 +705,7 @@ mod vm_builtin_site_call;
 pub(crate) mod vm_caller_scopes;
 mod vm_closed_shape_sort;
 mod vm_compound_head;
+mod vm_core_coercion;
 mod vm_data_push_by_value;
 pub(crate) mod vm_deferred_call_plan;
 pub(crate) mod vm_element_operand_name;

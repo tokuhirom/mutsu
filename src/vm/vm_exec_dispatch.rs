@@ -3367,17 +3367,17 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(e), e = elements of the list taken apart; a bind when a parameter has a condition.
-            OpCode::UnpackCheck { min, max } => {
+            OpCode::UnpackCheck { min, max, rw } => {
                 let sig = self.stack.pop().unwrap_or(Value::NIL);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
-                self.check_unpack(&value, &sig, *min, *max)?;
+                self.check_unpack(&value, &sig, *min, *max, *rw)?;
                 self.stack.push(Value::NIL);
                 *ip += 1;
             }
             // Cost: O(e), e = elements of the list taken apart.
-            OpCode::UnpackFits { min, max } => {
+            OpCode::UnpackFits { min, max, rw } => {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
-                let fits = crate::runtime::unpack_check::unpack_fits(&value, *min, *max);
+                let fits = crate::runtime::unpack_check::unpack_fits(&value, *min, *max, *rw);
                 self.stack.push(Value::truth(fits));
                 *ip += 1;
             }
@@ -8146,6 +8146,7 @@ impl Interpreter {
                 is_bare_block,
                 decont_result,
                 routine_body,
+                asks_result,
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_block_scope_op(
@@ -8163,6 +8164,7 @@ impl Interpreter {
                         is_bare_block: *is_bare_block,
                         decont_result: *decont_result,
                         routine_body: *routine_body,
+                        asks_result: *asks_result,
                     },
                     ip,
                     compiled_fns,

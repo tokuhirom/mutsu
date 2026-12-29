@@ -159,8 +159,8 @@ pub(super) fn never_binds_array(arg: &Value) -> bool {
         | ValueView::Rat(..)
         | ValueView::Str(_)
         | ValueView::Nil => true,
-        ValueView::Package(name) => matches!(name.as_str(), "Int" | "Num" | "Rat" | "Str"),
-        _ => false,
+        ValueView::Package(name) if matches!(name.as_str(), "Int" | "Num" | "Rat" | "Str") => true,
+        _ => super::containers::sigil_argument(arg).is_some_and(|(role, _)| role != "Positional"),
     }
 }
 

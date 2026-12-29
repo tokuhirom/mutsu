@@ -464,6 +464,17 @@ impl Interpreter {
             self.store_into_bound_positional(result, &value)?;
             return Ok(Some(result.clone()));
         }
+        // `my $v = [1, 2]; sub f { $v }; f() = 9`: the routine answered the
+        // value of a Scalar, not the container, so there is nothing to store
+        // into. The Array itself (`sub f { @v }`) is not itemized.
+        let itemized = match result.view() {
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(_) => result.hash_is_itemized(),
+            _ => false,
+        };
+        if itemized {
+            return Err(RuntimeError::readonly_variable());
+        }
         self.store_into_aggregate_lvalue(result, value)
     }
 
