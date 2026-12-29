@@ -1,6 +1,6 @@
 //! `my @x = @a.map(-> $v { ... })`, `my @x = @a.kv.map(-> $k, $v { ... })`,
 //! the same with `.grep` or `.sort`, and either followed by `.sum`, `.elems`, `.max`,
-//! `.min` or `.join(...)`, or under a `[+]`, a `[*]` or a `so`, and the one element
+//! `.min` or `.join(...)`, or by another of these calls, or under a `[+]`, a `[*]` or a `so`, and the one element
 //! of a `.first`, `.max` or `.min` with a block, in the specializing tier (ADR-22989).
 //!
 //! The assignment, or the method that follows, consumes the whole list at
@@ -28,14 +28,24 @@ use super::vm_spec_stack::SpecStack;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
+/// The most calls with a block in one chain.
+const MAX_STAGES: usize = 4;
+
 /// One such statement or expression of a body (`SOp::MapDecl`,
 /// `SOp::MapValue`).
 #[derive(Debug)]
 pub(super) struct SpecMap {
+    /// The calls with a block, each over the results of the one before.
+    stages: Box<[Stage]>,
+    /// What takes the last results.
+    end: MapEnd,
+}
+
+/// One call with a block.
+#[derive(Debug)]
+struct Stage {
     /// The block's code, or its topic twin.
     block: Arc<CompiledCode>,
-    /// What takes the results.
-    end: MapEnd,
     /// `.kv.map(-> $k, $v { ... })`; else `.map(-> $v { ... })`.
     kv: bool,
     /// What the block decides about the elements.
@@ -67,20 +77,48 @@ pub(super) fn map_decl_shape(
     (plan, inv_offset): (&MethodFramePlan, usize),
 ) -> Option<(SpecMap, usize)> {
     let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"));
-    let from = at + usize::from(kv);
-    let block = map_block(body, from, 1 + usize::from(kv))?;
-    let next = after_containerize(body, from + 1);
-    let verb = MapVerb::of(plain_call(body, next, 1)?).filter(|v| !kv || *v == MapVerb::Map)?;
-    let (end, last) = match verb.picks_one() {
-        true => (item_end(body, next + 1)?, next),
-        false => map_end(body, next + 1, (declared, arrays, hashes))?,
+    let mut next = at + usize::from(kv);
+    let mut stages = Vec::new();
+    let (end, last) = loop {
+        let arity = 1 + usize::from(kv && stages.is_empty());
+        let block = map_block(body, next, arity)?;
+        let call = after_containerize(body, next + 1);
+        let verb =
+            MapVerb::of(plain_call(body, call, 1)?).filter(|v| arity == 1 || *v == MapVerb::Map)?;
+        next = call + 1;
+        stages.push(Stage {
+            plain_only: block.is_topic_param_code() || block.is_whatever_code,
+            captures: captures(&block, declared, (plan, inv_offset))?,
+            block,
+            kv: arity == 2,
+            verb,
+        });
+        if verb.picks_one() {
+            break (item_end(body, next)?, call);
+        }
+        if let Some(end) = map_end(body, next, (declared, arrays, hashes)) {
+            // The elements themselves are no Pairs.
+            if matches!(end.0, MapEnd::HashDecl(_)) && verb != MapVerb::Map {
+                return None;
+            }
+            break end;
+        }
+        if stages.len() == MAX_STAGES {
+            return None;
+        }
     };
-    // The elements themselves are no Pairs.
-    if matches!(end, MapEnd::HashDecl(_)) && verb != MapVerb::Map {
-        return None;
-    }
-    let cc = &block;
-    let captures = (0..cc.upvalue_syms.len())
+    let stages = stages.into_boxed_slice();
+    Some((SpecMap { stages, end }, last + 1 - at))
+}
+
+/// Where the running body holds the variables `cc` captures.
+// Cost: O(u * k), u = its captures, k = the body's variables.
+fn captures(
+    cc: &CompiledCode,
+    declared: &[u32],
+    (plan, inv_offset): (&MethodFramePlan, usize),
+) -> Option<Box<[MapCapture]>> {
+    (0..cc.upvalue_syms.len())
         .map(|i| {
             let slot = (*cc.upvalue_parent_slots.get(i)?)?;
             if let Some(k) = local_index(declared, slot) {
@@ -94,16 +132,7 @@ pub(super) fn map_decl_shape(
                 _ => None,
             }
         })
-        .collect::<Option<Box<[MapCapture]>>>()?;
-    let map = SpecMap {
-        plain_only: block.is_topic_param_code() || block.is_whatever_code,
-        block,
-        end,
-        kv,
-        verb,
-        captures,
-    };
-    Some((map, last + 1 - at))
+        .collect()
 }
 
 /// The compiled op of a fused subscript of a captured variable; `params`
@@ -199,7 +228,7 @@ impl Interpreter {
         }
     }
 
-    /// `SOp::MapDecl` and `SOp::MapValue`: the block of `run.spec.maps[m]` over
+    /// `SOp::MapDecl` and `SOp::MapValue`: the blocks of `run.spec.maps[m]` over
     /// the list on top of `stack`, into the declared Array, or folded into a
     /// value that replaces the list. `None`, with nothing changed, when the
     /// frame has to run the statement.
@@ -212,7 +241,6 @@ impl Interpreter {
         locals: &mut [Value; MAX_SPEC_LOCALS],
     ) -> Option<()> {
         let map = run.spec.maps.get(usize::from(m))?;
-        let cc = &map.block;
         let list = stack.peek(0)?;
         if !plain_array_source(list) || !self.list_map_is_builtin(list, map) {
             return None;
@@ -223,14 +251,54 @@ impl Interpreter {
         let ValueView::Array(items, _) = snapshot.as_ref().unwrap_or(list).view() else {
             return None;
         };
+        let name = match map.end {
+            MapEnd::Decl(k) => Some(self.spec_array_decl_name(run, k)?),
+            _ => None,
+        };
+        let (first, rest) = map.stages.split_first()?;
+        let pairs = |after: usize| after == 0 && matches!(map.end, MapEnd::HashDecl(_));
+        let mut out = self.run_map_stage(run, first, items, pairs(rest.len()), locals)?;
+        for (i, stage) in rest.iter().enumerate() {
+            out = self.run_map_stage(run, stage, &out, pairs(rest.len() - 1 - i), locals)?;
+        }
+        if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
+            let mut array = Value::real_array(out);
+            array.stamp_descriptor_name(name);
+            stack.pop()?;
+            *locals.get_mut(usize::from(k))? = array;
+            return Some(());
+        }
+        if let MapEnd::HashDecl(k) = map.end {
+            let hash = self.spec_hash_of_pairs(run, k, out)?;
+            stack.pop()?;
+            *locals.get_mut(usize::from(k))? = hash;
+            return Some(());
+        }
+        let value = map_value(run.body, map.end, out)?;
+        stack.set_top(value)
+    }
+
+    /// What the block of `stage` makes of `items`: Pairs for a hash with
+    /// `pairs`, else plain scalars or some of `items`.
+    // Cost: O(e * n), e = `items`, n = the block's ops.
+    fn run_map_stage(
+        &mut self,
+        run: &SpecRun<'_>,
+        stage: &Stage,
+        items: &[Value],
+        pairs: bool,
+        locals: &[Value; MAX_SPEC_LOCALS],
+    ) -> Option<Vec<Value>> {
+        let cc = &stage.block;
         // The arguments of the block for element `i`.
         let pair = |i: usize, item: &Value| -> Option<[Value; 2]> {
             let v = loop_item(item).filter(|v| !v.is_nil()).filter(|v| {
-                !(map.plain_only || map.verb != MapVerb::Map) || v.is_inert_scalar_store_payload()
+                !(stage.plain_only || stage.verb != MapVerb::Map)
+                    || v.is_inert_scalar_store_payload()
             })?;
             Some([Value::int(i64::try_from(i).ok()?), v])
         };
-        let skip = usize::from(!map.kv);
+        let skip = usize::from(!stage.kv);
         // The `.map` loop runs a small block without the light closure call,
         // so nothing else may have made the block's entry.
         let package = self.current_package_sym();
@@ -239,12 +307,8 @@ impl Interpreter {
         if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
-        let name = match map.end {
-            MapEnd::Decl(k) => Some(self.spec_array_decl_name(run, k)?),
-            _ => None,
-        };
-        let which = map.verb.name();
-        let upvalues = map
+        let which = stage.verb.name();
+        let upvalues = stage
             .captures
             .iter()
             .map(|c| match *c {
@@ -260,7 +324,7 @@ impl Interpreter {
                 }
             })
             .collect::<Option<Vec<Option<Value>>>>()?;
-        let mut out = Vec::with_capacity(match map.verb {
+        let mut out = Vec::with_capacity(match stage.verb {
             MapVerb::First => 1,
             _ => items.len(),
         });
@@ -290,22 +354,22 @@ impl Interpreter {
                     // (A block that returns its parameter returns it in a
                     // Scalar, which the array's element does not keep.)
                     let v = v.into_deref();
-                    if map.verb.has_keys() {
+                    if stage.verb.has_keys() {
                         plain_key(&v).then_some(())?;
                         keys.push(v);
                         out.push(args.first()?.clone());
-                    } else if map.verb != MapVerb::Map {
+                    } else if stage.verb != MapVerb::Map {
                         // (Any other verdict is the loop's to judge.)
                         if v.as_bool()? {
                             out.push(args.first()?.clone());
-                            if map.verb == MapVerb::First {
+                            if stage.verb == MapVerb::First {
                                 break;
                             }
                         }
                     } else {
-                        let fits = match map.end {
-                            MapEnd::HashDecl(_) => matches!(v.view(), ValueView::ValuePair(..)),
-                            _ => v.is_inert_scalar_store_payload() && !v.is_nil(),
+                        let fits = match pairs {
+                            true => matches!(v.view(), ValueView::ValuePair(..)),
+                            false => v.is_inert_scalar_store_payload() && !v.is_nil(),
                         };
                         if !fits {
                             return None;
@@ -326,47 +390,34 @@ impl Interpreter {
             }
             block.bail_streak.store(0, Relaxed);
         }
-        if map.verb.has_keys() {
-            out = by_key(map.verb, keys, out)?;
+        if stage.verb.has_keys() {
+            return by_key(stage.verb, keys, out);
         }
-        if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
-            let mut array = Value::real_array(out);
-            array.stamp_descriptor_name(name);
-            stack.pop()?;
-            *locals.get_mut(usize::from(k))? = array;
-            return Some(());
-        }
-        if let MapEnd::HashDecl(k) = map.end {
-            let hash = self.spec_hash_of_pairs(run, k, out)?;
-            stack.pop()?;
-            *locals.get_mut(usize::from(k))? = hash;
-            return Some(());
-        }
-        let value = map_value(run.body, map.end, out)?;
-        stack.set_top(value)
+        Some(out)
     }
 
     /// Whether the methods that `map` calls on `list`, and on the Seqs made
     /// from it, are the built-in ones.
     // Cost: O(1) expected (memoized per type and method).
     fn list_map_is_builtin(&mut self, list: &Value, map: &SpecMap) -> bool {
-        let name = map.verb.name();
-        let first = match map.kv {
-            true => crate::sym!("kv"),
-            false => name,
-        };
+        let kv = map.stages.first().is_some_and(|stage| stage.kv);
+        let mut names = kv
+            .then(|| crate::sym!("kv"))
+            .into_iter()
+            .chain(map.stages.iter().map(|stage| stage.verb.name()))
+            .chain(map.end.method());
+        let first = names.next();
         if self.types.wrap_chains_may_reach(list)
-            || self.native_lever_a_user_override_sym(list, first)
+            || first.is_none_or(|first| self.native_lever_a_user_override_sym(list, first))
         {
             return false;
         }
-        let end = map.end.method();
-        if !map.kv && end.is_none() {
+        let mut names = names.peekable();
+        if names.peek().is_none() {
             return true;
         }
         let seq = Value::seq(Vec::new());
         !self.types.wrap_chains_may_reach(&seq)
-            && !(map.kv && self.native_lever_a_user_override_sym(&seq, name))
-            && !end.is_some_and(|end| self.native_lever_a_user_override_sym(&seq, end))
+            && !names.any(|name| self.native_lever_a_user_override_sym(&seq, name))
     }
 }

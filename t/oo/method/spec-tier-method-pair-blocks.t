@@ -1,4 +1,5 @@
-# `my %h = @a.map({ $_ => ... })` in a compiled body (ADR-22989): the block
+# `my %h = @a.map({ $_ => ... })`, and calls with a block after another
+# (`.grep({ ... }).map({ ... })`), in a compiled body (ADR-22989): the block
 # makes a Pair per element, and the hash takes them without a closure or a Seq.
 #
 # `use Test` turns the direct sub call of a compiled body off, so this file
@@ -60,6 +61,41 @@ check text($twice.indexed), 'a=2 b=1', 'keeps its last value';
 check text(M.new(l => []).seen), '', 'no elements';
 check text(M.new(l => [1.5, True]).seen), '1.5=1 True=1', 'other keys';
 check text(M.new(l => [1, 'a']).seen), '1=1 a=1', 'mixed keys';
+
+# One call with a block after another.
+class C {
+    has @.l;
+    method kept-sum($k)   { @!l.grep({ $_ > $k }).map({ $_ * 10 }).sum }
+    method kept($k)       { my @r = @!l.grep(* > $k).map(* + $k); @r.join(',') }
+    method three()        { @!l.map({ $_ * 2 }).grep({ $_ %% 4 }).map(-> $v { $v + 1 }).join(',') }
+    method sorted()       { @!l.map({ $_ * 3 }).sort({ -$_ }).join(',') }
+    method after-sort()   { my @r = @!l.sort({ -$_ }).map({ $_ + 1 }); @r.join(',') }
+    method first-big($k)  { @!l.map({ $_ * $k }).first({ $_ > 5 }) }
+    method best()         { @!l.grep({ $_ > 1 }).max({ -$_ }) }
+    method over-index()   { @!l.kv.map(-> $i, $v { $i * $v }).grep({ $_ > 1 }).elems }
+    method into-hash()    { my %h = @!l.grep({ $_ > 1 }).map({ $_ => $_ + 1 }); %h }
+    method any-kept($k)   { so @!l.map({ $_ * 2 }).grep({ $_ > $k }) }
+}
+my $c = C.new(l => [3, 1, 4, 2]);
+for ^60 {
+    $c.kept-sum(1); $c.kept(1); $c.three; $c.sorted; $c.after-sort;
+    $c.first-big(2); $c.best; $c.over-index; $c.into-hash; $c.any-kept(3);
+}
+check $c.kept-sum(1), 90, '.grep.map.sum';
+check $c.kept-sum(9), 0, 'and nothing kept';
+check $c.kept(2), '5,6', '.grep.map into an array';
+check $c.three, '9,5', 'three calls';
+check $c.sorted, '12,9,6,3', '.map.sort.join';
+check $c.after-sort, '5,4,3,2', '.sort.map';
+check $c.first-big(2), 6, '.map.first';
+check $c.first-big(1), Nil, 'and nothing found';
+check $c.best, 2, '.grep.max';
+check $c.over-index, 2, '.kv.map.grep.elems';
+check text($c.into-hash), '2=3 3=4 4=5', '.grep.map into a hash';
+check $c.any-kept(7), True, 'so .map.grep';
+check $c.any-kept(8), False, 'and nothing kept';
+check C.new(l => []).kept-sum(1), 0, 'no elements';
+check C.new(l => [1.5, 2e0]).kept-sum(1), 35e0, 'numbers of other kinds';
 
 say "1..$n";
 exit $failed ?? 1 !! 0;
