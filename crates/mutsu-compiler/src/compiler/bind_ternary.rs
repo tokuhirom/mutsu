@@ -228,7 +228,9 @@ impl Compiler {
                 label: None,
                 origin: crate::ast::DoBlockOrigin::SourceBlock,
             };
-            self.compile_bind_through_block(&block, escaping, false);
+            let saved = std::mem::replace(&mut self.rw_tail_branch, true);
+            self.compile_expr(&block);
+            self.rw_tail_branch = saved;
             self.code.emit(OpCode::WarnSuppressPop);
             return true;
         }
