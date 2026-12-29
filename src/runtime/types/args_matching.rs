@@ -677,12 +677,12 @@ impl Interpreter {
                 let mut arg_for_checks = arg_for_checks.map(|v| v.deref_container());
                 // A `Proxy` argument (an array element `:=`-bound to one, an
                 // `is rw` accessor's result) is checked by what its FETCH
-                // answers, as the binder does; `Mu` and an `is rw`/`is raw`
-                // parameter keep the Proxy itself.
+                // answers, as the binder does; `Mu` keeps the Proxy itself. An
+                // `is rw`/`is raw` parameter binds the Proxy, but its type is
+                // checked against the fetched value all the same.
                 if let Some(v) = &arg_for_checks
                     && v.is_proxy_value()
                     && pd.type_constraint.as_deref().is_some_and(|tc| tc != "Mu")
-                    && !pd.traits.iter().any(|t| matches!(t.as_str(), "rw" | "raw"))
                     && let Ok(fetched) = self.auto_fetch_proxy(v)
                 {
                     arg_for_checks = Some(fetched);

@@ -419,25 +419,37 @@ impl Compiler {
                 && (self.names_container(operand) || self.is_container_choice(operand)))
             .then(|| operand.clone());
         }
-        let Expr::Index {
+        // `@a[f()][g()]`: each subscript of the chain is evaluated once, the
+        // innermost first.
+        let mut levels = Vec::new();
+        let mut base = operand;
+        while let Expr::Index {
             target,
             index,
             is_positional,
             spelling,
-        } = operand
-        else {
-            return None;
-        };
-        if !Self::choice_reads_twice(target) && !is_aggregate_var(target) {
+        } = base
+        {
+            levels.push((index, *is_positional, *spelling));
+            base = target;
+            if Self::choice_reads_twice(base) || is_aggregate_var(base) {
+                break;
+            }
+        }
+        if levels.is_empty() || !(Self::choice_reads_twice(base) || is_aggregate_var(base)) {
             return None;
         }
-        let (_, index) = self.hold_stash_key(index);
-        Some(Expr::Index {
-            target: target.clone(),
-            index: Box::new(index),
-            is_positional: *is_positional,
-            spelling: *spelling,
-        })
+        let mut held = base.clone();
+        for (index, is_positional, spelling) in levels.into_iter().rev() {
+            let (_, index) = self.hold_stash_key(index);
+            held = Expr::Index {
+                target: Box::new(held),
+                index: Box::new(index),
+                is_positional,
+                spelling,
+            };
+        }
+        Some(held)
     }
 
     /// Whether evaluating `expr` twice has no effect and names the same

@@ -164,7 +164,7 @@ impl Interpreter {
                 && match arg.as_string_pair() {
                     Some((key, value)) => {
                         !key.starts_with("__mutsu_")
-                            && !value.is_proxy_value()
+                            && super::vm_call_helpers::bound_proxy(value).is_none()
                             && self.light_arg_is_any(value)
                     }
                     None => false,

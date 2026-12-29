@@ -390,13 +390,7 @@ impl Interpreter {
         if let ValueView::Proxy { storer, .. } = raw_val.view()
             && !storer.is_nil()
         {
-            let fetched = loan_env!(self, auto_fetch_proxy(&raw_val))?;
-            let old = Self::normalize_incdec_source(fetched);
-            let new = self.incdec_step(k, &old)?;
-            let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
-            loan_env!(self, store_proxy_lvalue(&raw_val, new.clone()))?;
-            self.stack.push(k.result(old, new));
-            return Ok(());
+            return self.incdec_proxy(&raw_val, name, name_sym, k);
         }
         let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), raw_val);
         let new = self.incdec_step(k, &old)?;
@@ -405,6 +399,37 @@ impl Interpreter {
         let stored = self.store_named_scalar_rmw_result(code, name, Some(name_sym), slot, new)?;
         self.stack.push(k.result(old, stored));
         Ok(())
+    }
+
+    /// Step what the Proxy `proxy` FETCHes, and STORE the result.
+    // Cost: O(1), plus the FETCH and STORE bodies.
+    fn incdec_proxy(
+        &mut self,
+        proxy: &Value,
+        name: &str,
+        name_sym: Symbol,
+        k: IncDec,
+    ) -> Result<(), RuntimeError> {
+        let fetched = loan_env!(self, auto_fetch_proxy(proxy))?;
+        let old = Self::normalize_incdec_source(fetched);
+        let new = self.incdec_step(k, &old)?;
+        let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
+        loan_env!(self, store_proxy_lvalue(proxy, new.clone()))?;
+        self.stack
+            .push(k.result(old, Self::stored_proxy_answer(proxy, new)));
+        Ok(())
+    }
+
+    /// What a store of `new` into `proxy` answers as an expression: the Proxy,
+    /// FETCHed when something reads it, or the value for a reference to an
+    /// element of native storage.
+    // Cost: O(1).
+    pub(super) fn stored_proxy_answer(proxy: &Value, new: Value) -> Value {
+        if crate::vm::vm_element_reference::fetch_element_ref(proxy).is_some() {
+            new
+        } else {
+            proxy.clone()
+        }
     }
 
     /// Step a value held in a shared `ContainerCell`: atomically under the
@@ -446,6 +471,10 @@ impl Interpreter {
             return Ok(());
         }
         let held = arc.load();
+        // `my $g := $proxy` shares the cell that holds the Proxy.
+        if held.is_proxy_value() {
+            return self.incdec_proxy(&held, name, name_sym, k);
+        }
         // The deferred token of a missing element (`for @a[5] { $_++ }`): the
         // step creates the element.
         if held.is_hash_entry_ref_value() {
