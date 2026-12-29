@@ -88,20 +88,19 @@ impl Interpreter {
     // Cost: O(e) comparisons (or `:by` calls), e = entries.
     fn extrema_from_hash(
         &mut self,
-        map: &crate::gc::Gc<crate::value::HashData>,
+        hash: &Value,
         by: Option<Value>,
         want_max: bool,
     ) -> Result<Value, RuntimeError> {
         if by.is_some() {
-            let pairs = map
-                .as_ref()
-                .iter()
-                .map(|(k, v)| map.typed_pair(k, v.clone()))
-                .collect();
+            let pairs = hash.hash_pairs().unwrap_or_default();
             return self.extrema_from_values_by(&[Value::array(pairs)], want_max, by.as_ref());
         }
-        let mut best: Option<(Value, Value)> = None;
-        for (k, v) in map.as_ref().iter() {
+        let ValueView::Hash(map) = hash.view() else {
+            return Ok(no_extremum(want_max));
+        };
+        let mut best: Option<(Value, &str)> = None;
+        for k in map.keys() {
             // Object hashes store `.WHICH` string keys; expose the original
             // typed key both in the resulting Pair and in the default ordering.
             let key = map.typed_key(k);
@@ -113,10 +112,12 @@ impl Interpreter {
                 None => true,
             };
             if replace {
-                best = Some((key, map.typed_pair(k, v.clone())));
+                best = Some((key, k.as_str()));
             }
         }
-        Ok(best.map_or_else(|| no_extremum(want_max), |(_, pair)| pair))
+        Ok(best
+            .and_then(|(_, key)| hash.hash_pair_at(key))
+            .unwrap_or_else(|| no_extremum(want_max)))
     }
 
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
@@ -169,9 +170,9 @@ impl Interpreter {
         let (by, positional) = split_by_argument(args);
 
         if positional.len() == 1
-            && let ValueView::Hash(map) = positional[0].view()
+            && matches!(positional[0].view(), ValueView::Hash(_))
         {
-            return self.extrema_from_hash(&map, by, false);
+            return self.extrema_from_hash(&positional[0], by, false);
         }
         if positional.len() == 1
             && let ValueView::Instance { class_name, .. } = positional[0].view()
@@ -225,9 +226,9 @@ impl Interpreter {
         let (by, positional) = split_by_argument(args);
 
         if positional.len() == 1
-            && let ValueView::Hash(map) = positional[0].view()
+            && matches!(positional[0].view(), ValueView::Hash(_))
         {
-            return self.extrema_from_hash(&map, by, true);
+            return self.extrema_from_hash(&positional[0], by, true);
         }
         if positional.len() == 1
             && let ValueView::Instance { class_name, .. } = positional[0].view()

@@ -150,12 +150,7 @@ pub(crate) fn slip(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
         // `Any.Slip` is `self.list.Slip`, so an associative slips its
         // pairs (`{:a(1)}.Slip` is `slip(:a(1),)`). A method call sees
         // through the `$` item container, so an itemized hash does too.
-        ValueView::Hash(items) => Some(Ok(Value::slip(
-            items
-                .iter()
-                .map(|(k, v)| items.typed_pair(k, v.clone()))
-                .collect(),
-        ))),
+        ValueView::Hash(_) => Some(Ok(Value::slip(target.hash_pairs()?))),
         // A Buf/Blob is `Positional`: `Buf.Slip` slips its elements
         // (`Buf.allocate($n, 0).Slip`), as `Buf.List` lists them.
         ValueView::Instance {

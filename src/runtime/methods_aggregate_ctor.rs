@@ -584,7 +584,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             Some(&item),
                         ));
                     };
-                    (item.clone(), value)
+                    (item.clone(), value.deref_container())
                 }
             };
             let Some(key_type) = &key_type else {
@@ -610,6 +610,14 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             original_keys.insert(place.clone(), key);
             map.insert(place, value);
         }
+        // A Hash has element containers of its own; a Map keeps those its Pairs
+        // hold.
+        let is_map = class_name.as_str() == "Map";
+        if !is_map {
+            for value in map.values_mut() {
+                *value = crate::builtins::map_hash_coerce::pair_value_for_new_hash(value);
+            }
+        }
         // Type check for typed hashes (e.g. Hash[Int].new("a","b") should die)
         if let Some(ta) = type_args
             && let Some(constraint) = ta.first()
@@ -633,7 +641,6 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         }
         // Register type metadata for typed hashes (e.g. Hash[Int].new)
         // or Map.new (always register Map declared_type)
-        let is_map = class_name.as_str() == "Map";
         // A `Map`'s values are not element containers, so `Map.new` must not
         // itemize them the way `Hash.new` does: raku's
         // `Map.new((a => (1,2)))<a>.raku` is `(1, 2)`, against `{...}`'s

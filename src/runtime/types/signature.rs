@@ -201,12 +201,8 @@ pub(crate) fn flatten_into_slurpy(values: &[Value], out: &mut Vec<Value>) {
             }
             // A Hash/Map that is not itemized (a `{...}`/`%h` argument, not a
             // `$h` scalar) flattens into its Pairs, like any other Iterable.
-            ValueView::Hash(map) if !val.hash_is_itemized() => {
-                out.extend(
-                    map.map
-                        .iter()
-                        .map(|(k, v)| Value::pair(k.to_string(), v.clone())),
-                );
+            ValueView::Hash(_) if !val.hash_is_itemized() => {
+                out.extend(val.hash_pairs().unwrap_or_default());
             }
             // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
             ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),

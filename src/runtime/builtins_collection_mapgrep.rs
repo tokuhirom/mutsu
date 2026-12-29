@@ -70,12 +70,8 @@ impl Interpreter {
                     ValueView::Seq(items) => list_items.extend(items.iter().cloned()),
                     // An itemized hash (`$(%h)`, `%h.item`) is a single item, like the
                     // itemized Array arm above; only a bare one flattens to its pairs.
-                    ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                        // Hashes in list context flatten to key-value Pairs.
-                        // ADR-0021 I2: data-minted pairs default positional.
-                        for (k, v) in map.iter() {
-                            list_items.push(Value::value_pair(Value::str(k.clone()), v.clone()));
-                        }
+                    ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                        list_items.extend(arg.hash_pairs().unwrap_or_default());
                     }
                     _ if arg.is_range() => {
                         // Route ranges through the unified pull iterator so an
@@ -207,10 +203,8 @@ impl Interpreter {
                 // A bare Hash in list context contributes its key-value Pairs,
                 // so a matcher can use Pair methods such as `.value`. This is
                 // the listop counterpart of the hash handling in `builtin_map`.
-                ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                    for (key, value) in map.iter() {
-                        list_items.push(map.typed_pair(key, value.clone()));
-                    }
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    list_items.extend(arg.hash_pairs().unwrap_or_default());
                 }
                 _ if arg.is_range() => {
                     // Route ranges through the unified pull iterator so an
@@ -498,10 +492,8 @@ impl Interpreter {
                 ValueView::Seq(items) => list_items.extend(items.iter().cloned()),
                 // A bare hash flattens to its pairs; an itemized one (`$(%h)`,
                 // `%h.item`) is one item, as in `map`/`grep` above.
-                ValueView::Hash(map) if !arg.hash_is_itemized() => {
-                    for (k, v) in map.iter() {
-                        list_items.push(Value::value_pair(Value::str(k.clone()), v.clone()));
-                    }
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    list_items.extend(arg.hash_pairs().unwrap_or_default());
                 }
                 _ if arg.is_range() => {
                     // Route ranges through the unified pull iterator so an

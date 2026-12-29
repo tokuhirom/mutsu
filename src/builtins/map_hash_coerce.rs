@@ -234,7 +234,7 @@ pub(crate) fn into_contained_pair(v: Value) -> Value {
 /// Pair's Scalar cell (if it aliases one) and itemized as any Hash element
 /// store does, so the new Hash does not share the source variable's container.
 // Cost: O(1).
-fn pair_value_for_new_hash(v: &Value) -> Value {
+pub(crate) fn pair_value_for_new_hash(v: &Value) -> Value {
     if v.is_container_ref() || v.is_hash_entry_ref_value() {
         v.deref_container().itemize_for_element_store()
     } else {
@@ -298,8 +298,10 @@ pub(crate) fn hash_contents(v: &Value) -> Option<Value> {
     Some(Value::hash(parts))
 }
 
-/// Convert a slice of items to a Hash, optionally checking for odd element count.
-fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError> {
+/// Convert a slice of items to a Hash, optionally checking for odd element
+/// count. With `share` (`.Map`) an entry keeps the container its Pair holds; a
+/// Hash has element containers of its own.
+fn items_to_hash(items: &[Value], check_odd: bool, share: bool) -> Result<Value, RuntimeError> {
     // An itemized Pair (`$(:a(1))` = `Scalar`) or a Pair held in a `:=` element
     // cell (`ContainerRef`, e.g. a classify bucket element) still counts as a
     // hash initializer pair; an itemized *hash* stays opaque (raku dies "Odd
@@ -312,6 +314,11 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
     if check_odd && has_dangling_key(&items) {
         return Err(make_odd_number_error(&items));
     }
+    let pair_value = if share {
+        pair_value_of_item
+    } else {
+        pair_value_for_new_hash
+    };
     let mut map = ValueMap::default();
     let mut iter = items.iter();
     while let Some(item) = iter.next() {
@@ -319,10 +326,10 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
             // A routine's read-only parameter cell (`sub id($v) { $v }`) is a
             // value, not a container the new Hash may share.
             ValueView::Pair(k, v) => {
-                map.insert(k.clone(), pair_value_of_item(v));
+                map.insert(k.clone(), pair_value(v));
             }
             ValueView::ValuePair(k, v) => {
-                map.insert(k.to_string_value(), pair_value_of_item(v));
+                map.insert(k.to_string_value(), pair_value(v));
             }
             // A non-itemized Hash/Map/Stash item contributes its pairs, as in
             // list assignment to a hash (`sub EXPORT(--> Map()) { Foo::, ... }`).
@@ -334,7 +341,7 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
             _ => {
                 let key = item.to_string_value();
                 let value = iter.next().cloned().unwrap_or(Value::NIL);
-                map.insert(key, value.without_readonly_cell());
+                map.insert(key, value.deref_container());
             }
         }
     }
@@ -419,16 +426,26 @@ pub(crate) fn number_string_items(value: &Value) -> Option<Vec<Value>> {
 /// Cost: O(e), e = elements (or pairs) of the invocant, one hash insert each;
 /// O(1) on a plain Hash (identity).
 pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeError> {
+    hash_of(target, check_odd, false)
+}
+
+/// [`to_hash`]; `share` as in [`items_to_hash`].
+// Cost: as `to_hash`.
+fn hash_of(target: Value, check_odd: bool, share: bool) -> Result<Value, RuntimeError> {
     // A stash is a Map of its symbols (`Test::EXPORT::ALL::.Hash`).
     if let Some(symbols) = hash_contents(&target) {
-        return to_hash(symbols, check_odd);
+        return hash_of(symbols, check_odd, share);
     }
     if let Some(numbers) = number_string_items(&target) {
-        return items_to_hash(&numbers, check_odd);
+        return items_to_hash(&numbers, check_odd, share);
     }
     // A `Range` is the list of its elements; an endless one has no hash.
     if target.is_range() && !crate::builtins::methods_0arg::is_infinite_range(&target) {
-        return items_to_hash(&crate::runtime::utils::value_to_list(&target), check_odd);
+        return items_to_hash(
+            &crate::runtime::utils::value_to_list(&target),
+            check_odd,
+            share,
+        );
     }
     match target.view() {
         ValueView::Hash(map) => {
@@ -457,10 +474,10 @@ pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeEr
         // stripe (ADR-0068, #13079).
         ValueView::Array(items, ..) => {
             let _read = ContainerStructGuard::acquire_for(None, &target);
-            items_to_hash(items.as_ref(), check_odd)
+            items_to_hash(items.as_ref(), check_odd, share)
         }
-        ValueView::Seq(items) => items_to_hash(&items, check_odd),
-        ValueView::Slip(items) => items_to_hash(items.as_ref(), check_odd),
+        ValueView::Seq(items) => items_to_hash(&items, check_odd, share),
+        ValueView::Slip(items) => items_to_hash(items.as_ref(), check_odd, share),
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             Ok(quanthash_object_hash(&target, false))
         }
@@ -579,7 +596,7 @@ pub(crate) fn to_map(target: Value) -> Result<Value, RuntimeError> {
                 });
                 texts
             }
-            _ => to_hash(target, true)?,
+            _ => hash_of(target, true, true)?,
         };
         hashed.with_hash_mut(|arc| {
             let data = crate::gc::Gc::make_mut(arc);

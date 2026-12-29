@@ -460,13 +460,8 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
             // element and must NOT flatten into its pairs -- confirmed
             // directly against `raku` (`@a.append($h)` there stays a
             // one-element array holding the Hash itself).
-            ValueView::Hash(map) if !args[0].hash_is_itemized() => {
-                // Flatten hash into key-value pairs
-                let mut result = Vec::new();
-                for (k, v) in map.iter() {
-                    result.push(Value::pair(k.clone(), v.clone()));
-                }
-                result
+            ValueView::Hash(_) if !args[0].hash_is_itemized() => {
+                args[0].hash_pairs().unwrap_or_default()
             }
             // A single Range flattens to its elements (`@x.append: 1..3` /
             // `"a".."c"`), same one-arg rule as an Array/List argument.
