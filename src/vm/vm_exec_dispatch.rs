@@ -5672,7 +5672,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
-        _compiled_fns: &CompiledFns,
+        compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             // -- Indexing --
@@ -5757,7 +5757,9 @@ impl Interpreter {
                 if mark.is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                self.with_key_site(code, *ip, 0, |vm| vm.exec_index_arg_ref_op(code, mark))?;
+                self.with_key_site(code, *ip, 0, |vm| {
+                    vm.exec_index_arg_ref_op(code, mark, (*ip, compiled_fns))
+                })?;
                 *ip += 1;
             }
             // Cost: O(c), c = registered candidates of the callee's name.

@@ -133,6 +133,9 @@ impl Interpreter {
         let mut extended_path = path.clone();
         extended_path.extend(steps);
         let extended = Value::hash_entry_ref(root.clone(), extended_path);
+        if let Err(refused) = self.vivify_typed_levels(&extended, None) {
+            return Some(Err(refused));
+        }
         extended.hash_entry_write(raw_val.clone());
 
         // The token's own slot now holds the outermost created container:

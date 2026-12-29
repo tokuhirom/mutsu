@@ -72,7 +72,7 @@ pub(crate) use binding_signature::surplus_positional_error;
 pub(crate) use binding_signature::bare_named_entries;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
-    coerce_impossible_error, coercion_method_absent, diagnostic_type_name, is_coercion_constraint,
+    coerce_impossible_error, coerce_value, coercion_method_absent, diagnostic_type_name, is_coercion_constraint,
     is_failure_value, parse_coercion_type,
 };
 pub(crate) use native_backed_class::box_native_backing;
@@ -476,6 +476,9 @@ impl Interpreter {
         }
         if let Some(is_value) = self.free_term_is_value(name) {
             return is_value;
+        }
+        if self.attr_bound_decision(name).is_some() {
+            return true;
         }
         if !crate::env::sigilless_readonly_keys_possible() {
             return false;

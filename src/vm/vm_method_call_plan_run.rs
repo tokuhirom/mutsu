@@ -319,7 +319,7 @@ impl Interpreter {
         (class_sym, method_sym): (Symbol, Symbol),
         plan: &MethodCallPlan,
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
         target: Value,
         (lean_args, mut resume): (Option<bool>, Option<Box<super::vm_spec_run::SpecResume>>),
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
@@ -345,7 +345,11 @@ impl Interpreter {
         };
         let lean = packed.is_some()
             || ((plan.lean || plan.lean_but_defaults)
-                && lean_args.unwrap_or_else(|| self.lean_args_ok(def, plan.arg_types(), &args)));
+                && (lean_args.unwrap_or_else(|| self.lean_args_ok(def, plan.arg_types(), &args))
+                    // An argument a coercing parameter converts first.
+                    || (resume.is_none()
+                        && self.convert_planned_args(def, &mut args)
+                        && self.lean_args_ok(def, plan.arg_types(), &args))));
         if lean {
             let mut args = packed.unwrap_or(args);
             args.extend(plan.fills.iter().cloned());

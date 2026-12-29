@@ -91,6 +91,15 @@ impl Interpreter {
         let Some(Some(key)) = keys.get(idx) else {
             return false;
         };
+        // A call plan is replayed for every value of the class, and nothing
+        // asks this again: a check that looks at the value stays with the
+        // general binder.
+        if matches!(
+            key.inline,
+            Some(crate::opcode::inline_param_admission::InlineParamAdmission::IntCompare(_))
+        ) {
+            return false;
+        }
         match given {
             Some(value) => {
                 self.light_nominal_arg_admitted(key, &value)

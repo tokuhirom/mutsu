@@ -304,10 +304,18 @@ impl Interpreter {
             self.exec_capture_var_cell_op(code);
             return;
         }
+        if undefined
+            && let Some(attr) = name.strip_prefix('!')
+            && let Some(cell) = self.try_promote_attr_container_named(code, attr)
+        {
+            let at = self.stack.len() - 1;
+            self.stack[at] = cell;
+            return;
+        }
         let typed = loan_env!(self, var_type_constraint(name)).is_some();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
-            || self.type_constrained_unboxable(name)
+            || !undefined && self.type_constrained_unboxable(name)
             || undefined && typed == held.is_any_type_object()
         {
             return;
@@ -364,13 +372,25 @@ impl Interpreter {
             && !name.starts_with(['@', '%', '&', '\\'])
             && !code.state_locals.iter().any(|(s, _)| *s == slot)
             && !code.our_locals.iter().any(|(s, _)| *s == slot)
-            && !self.type_constrained_unboxable(name)
+            && (undefined || !self.type_constrained_unboxable(name))
             && (!undefined
-                || loan_env!(self, var_type_constraint(name)).is_some()
+                || self.held_slot_scalar_type(code, slot, name).is_some()
                     == !self.locals[slot].is_any_type_object())
         {
             let sym = code.locals_sym.get(slot).copied();
             self.exec_get_scalar_container_named(code, name, Some(idx), sym);
+            return Ok(());
+        }
+        // `$!x<a>` of an attribute that holds nothing yet: the attribute's own
+        // container.
+        if undefined
+            && let Some(attr) = code
+                .locals
+                .get(slot)
+                .and_then(|name| name.strip_prefix('!'))
+            && let Some(cell) = self.try_promote_attr_container_named(code, attr)
+        {
+            self.stack.push(cell);
             return Ok(());
         }
         // A sigilless parameter (`\r`) is a container when its slot holds one.

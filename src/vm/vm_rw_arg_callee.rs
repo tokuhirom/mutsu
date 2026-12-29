@@ -146,6 +146,25 @@ impl Interpreter {
                 };
                 self.code_value_takes_container_at(&callee, positional)
             }
+            RwArgCallee::DynamicMethod => {
+                let Some(method) = self.rw_arg_callee_stack_value(stack_offset) else {
+                    return false;
+                };
+                let method = method.into_deref();
+                if let ValueView::Str(name) = method.view() {
+                    let name = Symbol::intern(&name);
+                    return self
+                        .rw_arg_callee_stack_value(stack_offset + 1)
+                        .is_some_and(|on| self.method_binds_container_at(&on, name, positional));
+                }
+                // The invocant is argument 0 of the code.
+                let code_positional = if index >= crate::opcode::RWARG_NAMED as usize {
+                    positional
+                } else {
+                    positional + 1
+                };
+                self.code_value_takes_container_at(&method, code_positional)
+            }
             RwArgCallee::CodeVar {
                 name_idx,
                 upvalue,
@@ -317,6 +336,7 @@ impl Interpreter {
             // A method never binds an argument to the topic, and neither does
             // a named routine (a bare block has no name to call it by).
             crate::opcode::RwArgCallee::Method { .. }
+            | crate::opcode::RwArgCallee::DynamicMethod
             | crate::opcode::RwArgCallee::Named { .. } => None,
         };
         callee.is_some_and(|c| code_value_binds_topic_raw(&c))
@@ -534,7 +554,9 @@ impl Interpreter {
                 .map(Value::view),
             Some(ValueView::Bool(true))
         ) {
-            return false;
+            drop(attributes);
+            // `$object(...)` calls its `CALL-ME`.
+            return self.method_binds_container_at(callee, crate::sym!("CALL-ME"), positional);
         }
         let (Some(owner), Some(method)) = (
             name_of(crate::sym!("__mutsu_lookup_class")),
