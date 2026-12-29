@@ -62,6 +62,7 @@ impl Walker<'_> {
     /// [`Self::note_role_composition`], in a package that declares the
     /// variables `own`.
     // Cost: as there, with b the larger by `own`.
+    // ast-walkers: allow -- looks at the top-level members of a package body only
     fn note_role_composition_in(&mut self, stmt: &Stmt, own: &mut Vec<String>) {
         match stmt {
             Stmt::Package {
