@@ -2612,6 +2612,13 @@ impl Interpreter {
         {
         } else if !is_bind
             && !is_rebind
+            && !scalar_bind
+            && !is_vardecl
+            && let Some(default) = self.missing_element_nil(&self.locals[idx].clone())?
+        {
+            val = default;
+        } else if !is_bind
+            && !is_rebind
             && !is_vardecl
             && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)

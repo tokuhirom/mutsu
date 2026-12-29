@@ -360,15 +360,16 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             crate::value::compare::sort_by_default_order(&mut sorted);
             Some(Ok(Value::seq(sorted)))
         }
-        ValueView::Hash(map) => {
-            let mut items: Vec<Value> = map
-                .iter()
-                .map(|(key, value)| map.typed_pair(key, value.clone()))
-                .collect();
-            if items
-                .iter()
-                .any(|item| identity_needs_user_dispatch(item, 0))
-                || crate::runtime::utils::sort_needs_dispatched_cmp(items.iter())
+        ValueView::Hash(_) => {
+            let mut items = target.hash_pairs()?;
+            // The pairs hold the element cells: what is compared is what the
+            // cells hold.
+            let object = |held: &Value| identity_needs_user_dispatch(&held.deref_container(), 1);
+            if items.iter().any(|item| match item.view() {
+                ValueView::Pair(_, held) => object(held),
+                ValueView::ValuePair(key, held) => object(key) || object(held),
+                _ => true,
+            }) || crate::runtime::utils::sort_needs_dispatched_cmp(items.iter())
             {
                 return None;
             }

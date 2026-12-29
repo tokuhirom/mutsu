@@ -253,29 +253,13 @@ fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>>
     crate::builtins::methods_0arg::collection::invert_value(target).map(Ok)
 }
 
-/// The pairs of a hash as `.list`, `.List` and `.Array` build them: each key
-/// as the object it was stored as, each value as it is stored (not
-/// decontainerized: `.pairs` is the decontainerizing view).
-// Cost: O(e), e = entries.
-pub(crate) fn list_pairs(map: &crate::value::HashData) -> Vec<Value> {
-    map.iter()
-        .map(|(k, v)| map.typed_pair(k, v.clone()))
-        .collect()
-}
-
 /// `Map.list` and `Map.List`: a Hash is its pairs (`%h.List` is `(:a(1),)`,
 /// not `({:a(1)},)`). A mutable Hash exposes its element cells; an immutable
 /// Map and a bare-valued hash keep their values bare.
 // Cost: O(e + k), e = entries, k = total key bytes for a mutable Hash.
 pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Hash(map) => Some(Ok(Value::array(
-            if map.declared_type.as_deref() != Some("Map") && !map.bare_values {
-                hash_element_pairs(target)?
-            } else {
-                list_pairs(&map)
-            },
-        ))),
+        ValueView::Hash(_) => Some(Ok(Value::array(target.hash_pairs()?))),
         _ => None,
     }
 }
@@ -283,16 +267,7 @@ pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 /// A mutable Hash Pair keeps the element's own cell as its value.
 // Cost: O(e + k), e = entries, k = total key bytes.
 pub(crate) fn hash_element_pairs(target: &Value) -> Option<Vec<Value>> {
-    let cells = target.hash_element_cells(|key, cell| (key.to_string(), cell))?;
-    let ValueView::Hash(data) = target.view() else {
-        return None;
-    };
-    Some(
-        cells
-            .into_iter()
-            .map(|(key, cell)| Value::value_pair(data.typed_key(&key), cell))
-            .collect(),
-    )
+    target.hash_pairs()
 }
 
 /// `Map.hash`: `.hash` on a hash IS that hash in Associative context,

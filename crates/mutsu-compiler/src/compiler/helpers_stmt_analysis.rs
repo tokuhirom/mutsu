@@ -289,8 +289,8 @@ impl Compiler {
     // Cost: O(n), n = length of the names.
     ///
     /// A user operator the block extends goes in a section of its own
-    /// (`BLOCK_OPS_MARK`): only the family binding asks for it, while the
-    /// import still notes the operator's candidates in the set as before.
+    /// (`BLOCK_OPS_MARK`): the family binding asks for it, and the import
+    /// leaves the operator to the registry, where the block's candidates are.
     pub fn with_block_multis(id: Symbol, local: &[String]) -> Symbol {
         if local.is_empty() {
             return id;

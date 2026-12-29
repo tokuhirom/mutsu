@@ -394,8 +394,8 @@ impl Interpreter {
     }
 
     /// The slot a deferred element (`my $r := $s<a>`) names, created with the
-    /// containers on its way; the variable at its root gets its container under
-    /// the variable's declared type.
+    /// containers on its way, each under the declared type of the variable or
+    /// element that holds it.
     // Cost: O(k), k = path length.
     pub(super) fn entry_terminal(
         &mut self,
