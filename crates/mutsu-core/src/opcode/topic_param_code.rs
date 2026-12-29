@@ -32,6 +32,30 @@ impl CompiledCode {
             .flatten()
     }
 
+    /// [`Self::derive_topic_param_code`] for a caller that hands the twin only
+    /// plain scalars and copies its result: a body that hands out its topic
+    /// (`{ $_ > 1 ?? $_ !! 0 }`, `{ 'k' => $_ }`) hands out what the topic
+    /// holds, not its container.
+    // Cost: O(n), n = the size of the chunk.
+    pub fn derive_copied_topic_code(&self) -> Option<Arc<CompiledCode>> {
+        let topic = crate::symbol::wk::topic();
+        let wraps = |op: Option<&OpCode>| matches!(op, Some(OpCode::WrapVarRef { name_idx, .. }) if self.const_sym(*name_idx) == topic);
+        if !self.ops.iter().any(|op| wraps(Some(op))) {
+            return self.derive_topic_param_code();
+        }
+        let mut copied = self.clone();
+        for (ip, op) in copied.ops.iter_mut().enumerate() {
+            let captures = matches!(op, OpCode::CaptureVarCell)
+                && wraps(ip.checked_sub(1).and_then(|p| self.ops.get(p)));
+            if captures || wraps(Some(op)) {
+                // An op that leaves a plain scalar as it is, for one that makes
+                // or takes a container of it.
+                *op = OpCode::ContainerizePair;
+            }
+        }
+        copied.derive_topic_param_code()
+    }
+
     /// [`Self::derive_topic_param_code`] for a body that may declare variables
     /// of its own (`{ my $y = $_ * 2; $y + 1 }`): the topic's slot is the one
     /// after theirs.
@@ -140,6 +164,7 @@ impl CompiledCode {
                             | OpCode::NumLe
                             | OpCode::NumGt
                             | OpCode::NumGe
+                            | OpCode::DivisibleBy
                             | OpCode::StrEq
                             | OpCode::StrNe
                             | OpCode::StrLt

@@ -19,10 +19,7 @@ pub(super) fn topic_twin<'c>(
 
 /// [`topic_twin`] of a block that has not been made: its statements and code.
 // Cost: as `topic_twin`.
-pub(super) fn topic_twin_of<'c>(
-    body: &[Stmt],
-    own: &'c CompiledCode,
-) -> Option<&'c Arc<CompiledCode>> {
+fn topic_twin_of<'c>(body: &[Stmt], own: &'c CompiledCode) -> Option<&'c Arc<CompiledCode>> {
     own.topic_param_code
         .get_or_init(|| {
             crate::compiler::for_topic_alias::topic_alias_unobservable(body)
@@ -54,7 +51,17 @@ pub(super) fn topic_element_twin<'c>(
 // Cost: O(n), n = the block's ops and AST nodes.
 pub(super) fn topic_pair_twin(body: &[Stmt], own: &CompiledCode) -> Option<Arc<CompiledCode>> {
     crate::compiler::for_topic_alias::copied_pair_topic_unobservable(body)
-        .then(|| own.derive_topic_element_code())
+        .then(|| own.derive_copied_topic_code())
+        .flatten()
+}
+
+/// The twin of `own`, a block that may end in its topic (`{ $_ > 1 ?? $_ !! 0 }`),
+/// for a caller that hands it plain scalars and copies its results. Not kept,
+/// as [`topic_pair_twin`].
+// Cost: O(n), n = the block's ops and AST nodes.
+pub(super) fn topic_copy_twin(body: &[Stmt], own: &CompiledCode) -> Option<Arc<CompiledCode>> {
+    crate::compiler::for_topic_alias::topic_alias_unobservable(body)
+        .then(|| own.derive_copied_topic_code())
         .flatten()
 }
 

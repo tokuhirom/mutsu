@@ -1126,6 +1126,10 @@ impl Interpreter {
                 *locals.get_mut(usize::from(k))? = v;
             }
             SOp::IndexArgCode(offset) => self.spec_index_arg_code(stack, offset)?,
+            SOp::CodeArgPlain(offset) => {
+                Self::spec_takes_plain_args(stack.peek(usize::from(offset) + 1)?)?;
+                stack.push(Value::FALSE)?;
+            }
             SOp::HashStore(k) => self.spec_hash_store(stack, locals.get(usize::from(k))?)?,
             SOp::CArrayNew { at, len } => self.spec_carray_new(body, stack, (at, len))?,
             SOp::CArrayStore(k) => {

@@ -17,7 +17,10 @@
 //!   `ParametricRole`, `Sub`, lazy list, scalar, array or type object);
 //! - the lanes keyed on a method *name* this front refuses (`new`, `take`,
 //!   `WHAT`, `HOW`, `VAR`) or on a class it refuses (`Attribute`, the BOOT
-//!   object classes), and on a modifier or quoted name, which it also refuses.
+//!   object classes), and on a modifier, which it also refuses.
+//!
+//! A quoted name (`$obj."$name"()`) is no macro, so it reaches the lanes the
+//! unquoted call does.
 //!
 //! The two lanes with a memo of their own are the accessor lane and the
 //! constructor lane. They could answer a key the plain-method lane also holds.
@@ -66,7 +69,6 @@ impl Interpreter {
         };
         if !self.stack[target_idx].is_instance_value()
             || modifier_idx.is_some()
-            || name.quoted
             || crate::sym_in!(name.sym, "new" | "take" | "WHAT" | "HOW" | "VAR")
         {
             return InstanceFront::NotTried;

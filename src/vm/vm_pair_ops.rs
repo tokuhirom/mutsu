@@ -102,9 +102,9 @@ impl Interpreter {
     }
 
     /// The source variables of an element bind (`%h{k} := $v`), without the
-    /// ones that are read-only aliases: a parameter `$v` stands for the value
-    /// it was given, so the element is bound to that value and refuses an
-    /// assignment, as `%h{k} := 5` does.
+    /// ones that stand for a value: a parameter `$v`, or `my $v := (1, 2)`.
+    /// The element is bound to that value and refuses an assignment, as
+    /// `%h{k} := 5` does; a cell shared with `$v` would rewrite `$v`.
     // Cost: O(s), s = number of sources.
     pub(super) fn writable_bind_sources(&self, sources: Value) -> Value {
         let ValueView::Array(names, ..) = sources.view() else {
@@ -113,8 +113,8 @@ impl Interpreter {
         let read_only = |source: &Value| {
             matches!(source.view(), ValueView::Str(name)
                 if !name.starts_with(['@', '%', '&'])
-                    && self.lexicals.readonly_kind_sym(crate::symbol::Symbol::intern(&name))
-                        == Some(crate::ast::ReadonlyKind::Alias))
+                    && !name.contains('\0')
+                    && self.name_is_readonly_binding(&name))
         };
         if !names.iter().any(read_only) {
             return sources;

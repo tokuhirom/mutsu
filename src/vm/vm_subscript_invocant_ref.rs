@@ -350,6 +350,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         mark: &crate::opcode::IndexArgRefMark,
+        site: (usize, &CompiledFns),
     ) -> Result<(), RuntimeError> {
         if mark.is_positional
             && let Some(index) = self.stack.pop()
@@ -360,6 +361,24 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         if !mark.is_positional {
             self.aggregate_key_on_top();
+        }
+        // An inner element that does not exist, or an attribute that holds
+        // nothing, was read as `Any`: its location is found by reading the
+        // path again.
+        let missing_path = self
+            .stack
+            .len()
+            .checked_sub(2)
+            .is_some_and(|at| matches!(self.stack[at].view(), ValueView::Package(_)));
+        if missing_path
+            && self.index_arg_callee_binds_container(code, mark)
+            && self.locate_missing_path(code, site.0, site.1)?
+        {
+            return self.exec_index_autovivify_lazy_op_raw_list_elem(
+                true,
+                mark.is_positional,
+                true,
+            );
         }
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
