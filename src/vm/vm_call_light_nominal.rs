@@ -75,6 +75,24 @@ impl Interpreter {
         });
     }
 
+    /// Whether a call of the typed-chunk routine `cf` should take the general
+    /// binder once instead of its chunk. The chunk binds without the routine's
+    /// parameter type cache, so a routine that only ever ran its chunk left
+    /// the cache empty, the light gate refused it, and no call was ever
+    /// remembered at its site.
+    // Cost: O(p) for the scan; one lock for a routine with user-typed
+    // positionals.
+    pub(super) fn nominal_params_unwarmed(&self, cf: &CompiledFunction) -> bool {
+        cf.code.param_types_capture_free
+            && has_nominal_params(cf)
+            && type_site_cache_enabled()
+            && cf
+                .code
+                .param_type_cache
+                .get(self.types.registry_write_generation(), cf.package_sym())
+                .is_none()
+    }
+
     /// The per-call half of the light gate for `cf`'s user-typed positionals:
     /// the routine's cache entry is current and the instance memo answers
     /// `True` for each such argument in `args` (positional, in order). Pure

@@ -316,7 +316,11 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         // `abs($x)` is `$x.abs` -- one implementation (ADR-0118). A Str (or
         // other Cool) numifies first, as rakudo's `Cool.abs` does.
         "abs" => {
-            if matches!(arg.view(), ValueView::Instance { .. }) {
+            // `Duration.abs` and `Instant.abs` keep the type.
+            if matches!(arg.view(), ValueView::Instance { .. })
+                && !crate::builtins::arith::is_duration(arg)
+                && crate::builtins::arith::instance_instant_value(arg).is_none()
+            {
                 return None;
             }
             let n = if matches!(arg.view(), ValueView::Str(_)) {

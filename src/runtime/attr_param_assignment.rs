@@ -113,6 +113,13 @@ impl Interpreter {
             // `&!f`: the parameter's own check has seen a Callable.
             '&' => Ok(value),
             sigil => {
+                // The parameter assigns: a Proxy is FETCHed as it lands in the
+                // attribute's Scalar.
+                let value = if value.is_proxy_value() {
+                    self.auto_fetch_proxy(&value)?
+                } else {
+                    value
+                };
                 let value = match self.get_attr_type_constraint(class, bare) {
                     Some(tc) => self.attr_converted_value(bare, &tc, value)?,
                     None => value,

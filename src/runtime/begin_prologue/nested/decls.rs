@@ -61,6 +61,14 @@ pub(super) struct TypeDecl {
     installed: bool,
 }
 
+impl TypeDecl {
+    /// It is an enum whose keys the prologue computes: any term may be one.
+    // Cost: O(n), n = the names.
+    fn has_computed_keys(&self) -> bool {
+        self.copy.is_some() && self.names.iter().any(|name| name == "__DYNAMIC__")
+    }
+}
+
 /// An import an inner scope's lifted body repeats. A lowercase pragma is not
 /// one: whether it can be repeated depends on the pragma
 /// ([`super::pragmas`]).
@@ -426,7 +434,10 @@ impl Walker<'_> {
             let mut added = Vec::new();
             for (f, frame) in self.frames.iter().enumerate() {
                 for (t, ty) in frame.types.iter().enumerate() {
-                    if selected.contains(&(f, t)) || !ty.names.iter().any(|n| mentions.names(n)) {
+                    if selected.contains(&(f, t))
+                        || !(ty.names.iter().any(|n| mentions.names(n))
+                            || ty.has_computed_keys() && mentions.has_terms())
+                    {
                         continue;
                     }
                     if ty.installed {

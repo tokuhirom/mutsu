@@ -693,6 +693,7 @@ impl Interpreter {
             ));
         }
         let resumed = self.warn_type_object_numeric_context_resume(type_name, zero)?;
+        super::undefined_numeric::refuse_made_number(type_name)?;
         let of_numbers = type_name == "Bool"
             || self
                 .types
@@ -718,6 +719,7 @@ impl Interpreter {
             "Rat" | "RatStr" => crate::value::make_rat(0, 1),
             "FatRat" => crate::value::make_big_fat_rat(0.into(), 1.into()),
             "Complex" | "ComplexStr" => Value::complex(0.0, 0.0),
+            "Duration" => crate::builtins::arith::make_duration_real(&Value::int(0)),
             _ => Value::int(0),
         }
     }

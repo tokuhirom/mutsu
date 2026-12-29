@@ -120,7 +120,12 @@ impl Compiler {
         // rakudo takes these on an enum, where they change nothing.
         let traits: Vec<_> = custom_traits
             .iter()
-            .filter(|(name, _)| !matches!(name.as_str(), "rw" | "DEPRECATED"))
+            .filter(|(name, _)| {
+                !matches!(
+                    name.as_str(),
+                    "rw" | "DEPRECATED" | crate::ast::DECLARED_EARLY_MARKER
+                )
+            })
             .cloned()
             .collect();
         if traits.is_empty() {

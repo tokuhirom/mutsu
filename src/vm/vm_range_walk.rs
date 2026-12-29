@@ -6,6 +6,10 @@
 use super::*;
 use std::cmp::Ordering;
 
+/// How many elements of such a Range are listed before the rest is left to be
+/// computed on demand.
+const LISTED_AT_ONCE: usize = 1000;
+
 /// Whether the Range from `start` to `end` steps by method calls. Numbers,
 /// strings and a pair of them are listed by the pure expansion, and a code end
 /// (`0 .. *-1`) waits for the array it indexes.
@@ -46,9 +50,8 @@ pub(super) fn steps_by_calls(start: &Value, end: &Value) -> bool {
 impl Interpreter {
     /// The elements of a Range that [`steps_by_calls`]; `None` for one that
     /// another path lists (two `Date`s, a `Date` without an end).
-    // Cost: O(n) calls of `.succ` and `cmp`, n = elements of the range (capped
-    // at `MAX_RANGE_EXPAND`, where rakudo would iterate forever); O(1) for a
-    // range without an end, whose elements are computed on demand.
+    // Cost: O(min(n, LISTED_AT_ONCE)) calls of `.succ` and `cmp`, n = elements of
+    // the range; the rest, and a range without an end, is computed on demand.
     pub(super) fn walked_range_list(
         &mut self,
         value: &Value,
@@ -94,7 +97,10 @@ impl Interpreter {
         // The one element of `Str..Str` is not stepped.
         if excl_end || !is_str_type(&current) || !is_str_type(&end) {
             let mut items = Vec::new();
-            while (items.len() as i64) < crate::value::to_list::MAX_RANGE_EXPAND {
+            loop {
+                if items.len() >= LISTED_AT_ONCE {
+                    return self.rest_of_walk(items, current, end, excl_end).map(Some);
+                }
                 let next = match crate::builtins::value_succ(&current) {
                     Some(next) => next,
                     None => {

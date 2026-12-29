@@ -4,13 +4,17 @@ use super::*;
 
 impl Interpreter {
     /// A bound Proxy is the attribute's container; ordinary construction
-    /// FETCHes it at the assignment boundary.
+    /// FETCHes it at the assignment boundary. A class with a `BUILD` or
+    /// `TWEAK` hands it on to them, whose `is raw` parameters bind the Proxy.
     // Cost: O(a), a = constructor arguments, plus any Proxy FETCH calls.
     pub(super) fn fetch_bound_ctor_proxy_args(
         &mut self,
         args: &[Value],
         plan: &NativeCtorPlan,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if !plan.build_steps.is_empty() || !plan.tweak_steps.is_empty() {
+            return Ok(args.to_vec());
+        }
         args.iter().map(|arg| {
             let binds = match arg.view() {
                 ValueView::Pair(key, _) => plan.attr_index.get(key.as_str())
@@ -108,6 +112,7 @@ pub(crate) fn bind_constructor_attribute(
         attrs.remove(marker);
         value
     } else {
+        crate::vm::vm_rw_attr_container::note_attr_bound_to_value();
         attrs.insert(marker, Value::TRUE);
         let kind = crate::runtime::Interpreter::rebound_value_kind(&value).unwrap_or(crate::ast::ReadonlyKind::Immutable);
         Value::container_ref(crate::gc::Gc::new(
