@@ -602,6 +602,11 @@ impl Interpreter {
                 self.stack.push(Value::seq(vec![val]));
                 return Ok(());
             }
+            if matches!(base_op, "min" | "max") && callable.is_none() && !negate {
+                let out = self.extreme_prefixes(base_op == "min", &list)?;
+                self.stack.push(Value::seq(out));
+                return Ok(());
+            }
             let out = match assoc {
                 ReductionAssoc::Right => {
                     let mut out = Vec::new();
