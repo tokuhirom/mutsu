@@ -291,7 +291,11 @@ impl Interpreter {
     /// self }` in Rakudo), which shares it.
     // Cost: O(1) amortized, as `exec_take_op`.
     pub(crate) fn take_statement(&mut self, val: Value) -> Result<(), RuntimeError> {
-        let val = self.taken_value(val)?;
+        let mut val = self.taken_value(val)?;
+        // `take-rw %h<z>` of a missing element: the first write creates it.
+        if val.is_hash_entry_ref_value() {
+            val = val.into_container_ref();
+        }
         // `take` always raises a `CX::Take` in Raku, and `gather` is only its
         // outermost handler: a nearer `CONTROL { when CX::Take {...} }` sees it
         // first and may `.resume` it, which discards the value.

@@ -145,8 +145,12 @@ impl Interpreter {
             // A binding cell (a lexical rebound after a closure captured it,
             // #9237) holds the variable's container: operate on that (#10826).
             let arc = Self::value_cell_of(&arc);
-            // A cell around the token of a missing element (`for %h<b>`).
             let held = arc.load();
+            // `$_ := $proxy` shares the cell that holds the Proxy.
+            if held.is_proxy_value() {
+                return self.compound_proxy(held, op, identity, rhs);
+            }
+            // A cell around the token of a missing element (`for %h<b>`).
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
                 let new_val = self.apply_compound_base_op(op, old, rhs)?;
@@ -214,12 +218,7 @@ impl Interpreter {
         if let ValueView::Proxy { storer, .. } = raw_val.view()
             && !storer.is_nil()
         {
-            let fetched = loan_env!(self, auto_fetch_proxy(&raw_val))?;
-            let fetched = seed_meta_assign_identity(fetched, identity)?;
-            let new_val = self.apply_compound_base_op(op, fetched, rhs)?;
-            loan_env!(self, assign_proxy_lvalue(raw_val, new_val.clone()))?;
-            self.stack.push(new_val);
-            return Ok(());
+            return self.compound_proxy(raw_val, op, identity, rhs);
         }
         // Plain env scalar: compute old OP rhs, store via the shared `++` tail so
         // METHOD captured-outer propagation is identical to `++` by construction.
@@ -341,6 +340,24 @@ impl Interpreter {
             return self.coerced_element(constraint, new_val);
         }
         Ok(new_val)
+    }
+
+    /// `$p OP= rhs` of a variable bound to the Proxy `proxy`: FETCH, `OP`,
+    /// STORE. The answer is the Proxy, FETCHed when something reads it.
+    // Cost: O(1), plus the operator, the FETCH and the STORE body.
+    fn compound_proxy(
+        &mut self,
+        proxy: Value,
+        op: crate::opcode::CompoundBaseOp,
+        identity: Option<crate::token_kind::MetaAssignIdentity>,
+        rhs: Value,
+    ) -> Result<(), RuntimeError> {
+        let fetched = loan_env!(self, auto_fetch_proxy(&proxy))?;
+        let fetched = seed_meta_assign_identity(fetched, identity)?;
+        let new_val = self.apply_compound_base_op(op, fetched, rhs)?;
+        loan_env!(self, store_proxy_lvalue(&proxy, new_val))?;
+        self.stack.push(proxy);
+        Ok(())
     }
 
     /// `@a[0] := Proxy.new(...); @a[0]++`: the element is the Proxy itself,

@@ -4,13 +4,17 @@ use super::*;
 
 impl Interpreter {
     /// A bound Proxy is the attribute's container; ordinary construction
-    /// FETCHes it at the assignment boundary.
+    /// FETCHes it at the assignment boundary. A class with a `BUILD` or
+    /// `TWEAK` hands it on to them, whose `is raw` parameters bind the Proxy.
     // Cost: O(a), a = constructor arguments, plus any Proxy FETCH calls.
     pub(super) fn fetch_bound_ctor_proxy_args(
         &mut self,
         args: &[Value],
         plan: &NativeCtorPlan,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if !plan.build_steps.is_empty() || !plan.tweak_steps.is_empty() {
+            return Ok(args.to_vec());
+        }
         args.iter().map(|arg| {
             let binds = match arg.view() {
                 ValueView::Pair(key, _) => plan.attr_index.get(key.as_str())

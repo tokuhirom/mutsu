@@ -188,8 +188,15 @@ impl Interpreter {
                 let u = a.unwrap_varref();
                 if u.is_string_pair_value() {
                     has_named_args = true;
-                    if let ValueView::Pair(key, _) = u.view()
-                        && key.starts_with("__mutsu_")
+                    // A Proxy is FETCHed by the general binder as it lands in
+                    // an attribute (`submethod BUILD(:$!x)`).
+                    if let ValueView::Pair(key, value) = u.view()
+                        && (key.starts_with("__mutsu_")
+                            || (crate::vm::vm_call_helpers::bound_proxy(value).is_some()
+                                && method_def.param_defs.iter().any(|pd| {
+                                    pd.named
+                                        && crate::value::attr_twigil_base(&pd.name).is_some()
+                                })))
                     {
                         has_unmodeled_pair_arg = true;
                     }

@@ -214,6 +214,12 @@ impl Interpreter {
                     continue;
                 }
             }
+            // An element that does not exist yet (`(%h<z>, 1)`): an item of the
+            // List is a container the first write creates.
+            if !is_real_array && val.is_hash_entry_ref_value() {
+                elems.push(val.into_container_ref());
+                continue;
+            }
             // Reify a not-yet-read Seq source (deferred Iterator or
             // IO::Handle.lines — ADR-0034) into an eager array element.
             // A plain gather in a List literal stays an unread Seq element: it
