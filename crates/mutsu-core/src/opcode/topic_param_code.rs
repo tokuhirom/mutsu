@@ -17,7 +17,7 @@ impl CompiledCode {
     pub fn derive_topic_param_code(&self) -> Option<Arc<CompiledCode>> {
         self.locals
             .is_empty()
-            .then(|| self.derive_topic_call_code())
+            .then(|| self.derive_topic_code(false, false))
             .flatten()
     }
 
@@ -28,7 +28,7 @@ impl CompiledCode {
     pub fn derive_topic_element_code(&self) -> Option<Arc<CompiledCode>> {
         self.locals
             .is_empty()
-            .then(|| self.derive_topic_code(true))
+            .then(|| self.derive_topic_code(true, false))
             .flatten()
     }
 
@@ -58,15 +58,17 @@ impl CompiledCode {
 
     /// [`Self::derive_topic_param_code`] for a body that may declare variables
     /// of its own (`{ my $y = $_ * 2; $y + 1 }`): the topic's slot is the one
-    /// after theirs.
+    /// after theirs. A body that does not mention the topic (`{ $n++ }`) has
+    /// one all the same, for the argument it is called with.
     // Cost: O(n), n = the size of the chunk.
     pub fn derive_topic_call_code(&self) -> Option<Arc<CompiledCode>> {
-        self.derive_topic_code(false)
+        self.derive_topic_code(false, true)
     }
 
-    /// `raw_reads`: a raw read of the topic is one of its value.
+    /// `raw_reads`: a raw read of the topic is one of its value. `unread`: a
+    /// body that does not read its topic has a twin too.
     // Cost: O(n), n = the size of the chunk.
-    fn derive_topic_code(&self, raw_reads: bool) -> Option<Arc<CompiledCode>> {
+    fn derive_topic_code(&self, raw_reads: bool, unread: bool) -> Option<Arc<CompiledCode>> {
         // A loop's topic slot has the name the twin gives its own.
         if self.is_routine
             || self.is_whatever_code
@@ -95,7 +97,7 @@ impl CompiledCode {
                 op => op.clone(),
             })
             .collect();
-        if !reads || !self.truth_tests_ignore_topic() {
+        if !(reads || unread) || !self.truth_tests_ignore_topic() {
             return None;
         }
         let mut twin = self.clone();

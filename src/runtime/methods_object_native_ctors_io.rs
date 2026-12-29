@@ -40,6 +40,26 @@ impl Interpreter {
         )
     }
 
+    /// Whether `value` is an object of a core class that is not `Cool` (a
+    /// `Date`, a `Set`, a `Version`), which no `IO::Path.new` takes.
+    // Cost: O(1) plus one type check for an instance.
+    fn is_core_object_without_text(&mut self, value: &Value) -> bool {
+        match value.descalarize().view() {
+            ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Version { .. }
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Capture { .. } => true,
+            ValueView::Instance { class_name, .. } => {
+                crate::core_type_names::contains(class_name.as_str().split('[').next().unwrap_or(""))
+                    && !self.type_matches_value("Cool", value)
+            }
+            _ => Self::is_regex_like_value(value),
+        }
+    }
+
     /// Pure path-string assembly for an `IO::Path` family `.new(...)`: a
     /// positional path (or an `IO::Path` instance whose `path` is reused), or a
     /// `basename`/`dirname`/`volume` triple, joined with the SPEC-derived
@@ -103,6 +123,7 @@ impl Interpreter {
                     if arg.deref_container().is_nil()
                         || arg.deref_container().descalarize().is_package_value()
                         || crate::runtime::refused_argument::has_no_text(&arg.deref_container())
+                        || self.is_core_object_without_text(&arg.deref_container())
                     {
                         return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
                             cn_resolved,
@@ -110,6 +131,10 @@ impl Interpreter {
                             "new",
                             args,
                         ));
+                    }
+                    if let ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) = arg.deref_container().view()
+                    {
+                        return Err(RuntimeError::rational_to_str_divide_by_zero(Value::int(n)));
                     }
                     positional_path = Some(arg.to_string_value());
                 }

@@ -2786,6 +2786,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
+    // `if Foo::Bar { }`, `Foo::Bar == 3` of a name that nothing declares.
+    if !std::ptr::eq(rest, r) && !ws_consumed_unspace {
+        if let Some(call) = super::unknown_name::call_with_block(&name, input, r)
+            .or_else(|| super::unknown_name::call_with_infix_word(&name, input, r))
+        {
+            return call;
+        }
+        super::unknown_name::refuse_infix(&name, r)?;
+    }
     // `say=3`, `abs , 3`: rakudo decides both by the word alone.
     if rest.starts_with(['=', ' ', '\t', '\n'])
         && let Some(error) = super::bare_core_routine::error_before_operator(&name, rest)

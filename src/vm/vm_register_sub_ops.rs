@@ -373,6 +373,9 @@ impl Interpreter {
         idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if let Some(plan) = code.sub_decl_plans.get(idx as usize) {
+            self.hide_foreign_candidates(code, plan, compiled_fns);
+        }
         if let Some(crate::opcode::CompiledSubDeclPlan {
             name,
             name_chunk,

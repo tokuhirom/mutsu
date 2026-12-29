@@ -739,6 +739,10 @@ thread_local! {
     static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set by [`set_eval_takes_no_methods`] and consumed by the next parse.
     static EVAL_TAKES_NO_METHODS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The packages the caller of the `EVAL` being parsed knows
+    /// ([`set_eval_packages`]).
+    static EVAL_PACKAGES: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
     /// When set, the next `parse_program` call skips the sink-context warning
     /// pass entirely. Armed by [`parse_fragment`] for a run-time re-parse of an
     /// expression *fragment* (a role type argument, ...): such a fragment is
@@ -784,6 +788,26 @@ pub fn set_eval_value_tail() {
 // Cost: O(1).
 pub fn set_eval_outside_classes() {
     EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
+}
+
+/// Tell the next parse, that of an `EVAL`, the packages its caller knows. A
+/// lexical one may keep its declaration id (`P\0<id>`).
+// Cost: O(1).
+pub fn set_eval_packages(packages: Vec<String>) {
+    EVAL_PACKAGES.with(|p| *p.borrow_mut() = Some(packages));
+}
+
+/// Whether the caller of the `EVAL` being parsed knows the package `name`; also
+/// true when nobody told.
+// Cost: O(p), p = the packages.
+fn eval_caller_knows_package(name: &str) -> bool {
+    EVAL_PACKAGES.with(|p| {
+        p.borrow().as_ref().is_none_or(|known| {
+            known
+                .iter()
+                .any(|known| known.split('\0').next() == Some(name))
+        })
+    })
 }
 
 /// Say that a method the next parse's `EVAL` declares goes to no class: the
@@ -898,6 +922,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
     unit.take_cell(&EVAL_TAKES_NO_METHODS, false);
+    unit.take(&EVAL_PACKAGES, None);
     unit.take_cell(&EVAL_EXPERIMENTAL, ExperimentalTraits::NONE);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
@@ -2226,6 +2251,7 @@ pub fn parse_program_with_operators_and_user_subs(
     // is a return position, not sink context.
     set_eval_value_tail();
     let result = parse_program_unfinalized(input);
+    EVAL_PACKAGES.with(|p| p.borrow_mut().take());
     stmt::set_eval_operator_preseed(Vec::new());
     stmt::set_eval_caller_operators(CallerOperators::default());
     stmt::set_eval_user_sub_preseed(Vec::new());
