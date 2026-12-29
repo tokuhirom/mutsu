@@ -90,6 +90,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // It only looks at the next op's subscript kind.
             | OpCode::GetLocalDeferred(_)
             | OpCode::LocalHasElementContainers(_)
+            | OpCode::StepNestedElement { .. }
             | OpCode::ResolveAttrRwCandidate(_)
             | OpCode::HyperMethodCall { .. }
             | OpCode::MetaOp { .. }

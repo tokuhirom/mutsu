@@ -29,9 +29,67 @@
 //! Anything else returns `false` with the stack untouched, and the dispatch
 //! runs exactly as before.
 
+use super::vm_array_incdec_lean::stepped;
 use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::{LeanStoreNode, LeanStorePlace};
 use super::*;
+
+/// Step the entry `key` of `hash` in place, or insert it when it is absent; its
+/// old and new value. `None`, with nothing changed, when the hash is not an
+/// ordinary one or the entry is no plain `Int` or would overflow. The caller
+/// holds the guard of the node.
+// Cost: O(1) expected (one hash probe, then an in-place write or one insert),
+// plus O(k) to copy a new key, k = key bytes.
+#[inline(always)]
+pub(super) fn step_hash_int(
+    hash: &crate::gc::Gc<crate::value::HashData>,
+    key: &str,
+    increment: bool,
+) -> Option<(i64, i64)> {
+    if hash.has_type_meta()
+        || hash.has_typed_keys()
+        || hash.default.is_some()
+        || hash.bare_values
+        || hash.storage_cells
+        || hash.pseudo_stash_6e
+    {
+        return None;
+    }
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the one the lean element store makes. No borrow
+    // into this node is live across the write: `hash` is a `Gc` handle, and the
+    // caller's guard excludes every other thread from the node. The key borrows
+    // the VM stack, not the node.
+    let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(hash) };
+    // One probe: a present entry is stepped in place, an absent one inserted.
+    // Every decline below happens before anything is written.
+    match data.map.get_mut(key) {
+        Some(entry) => {
+            // An entry some Seq or loop shares is stepped in its cell.
+            let cell = super::vm_element_cell::lean_element_cell(entry);
+            // A typed cell, a bind token, a Proxy, a big Int, a Bool, a Num or
+            // a Str that steps by `.succ`: the generic op's.
+            let old = match &cell {
+                Some(cell) => cell.load().as_int(),
+                None => entry.as_int(),
+            }?;
+            let new = stepped(old, increment)?;
+            // A plain `Int` is stored as is (`itemize_for_hash_element`).
+            match cell {
+                Some(cell) => Value::store_through_cell(&cell, &Value::int(new)),
+                None => *entry = Value::int(new),
+            }
+            Some((old, new))
+        }
+        None => {
+            // No `is default` and no element type (both checked above), so an
+            // absent element counts from `Int` 0, as the generic op does.
+            let new = stepped(0, increment)?;
+            data.map.insert(key.to_owned(), Value::int(new));
+            Some((0, new))
+        }
+    }
+}
 
 impl Interpreter {
     /// Step the element of the `%` local in `slot` that the key on top of the
@@ -158,66 +216,12 @@ impl Interpreter {
         else {
             return false;
         };
-        if hash.has_type_meta()
-            || hash.has_typed_keys()
-            || hash.default.is_some()
-            || hash.bare_values
-            || hash.storage_cells
-            || hash.pseudo_stash_6e
-        {
-            return false;
-        }
         let node = crate::gc::Gc::as_ptr(&hash) as usize;
         if !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref()) {
             return false;
         }
-        let step = |old: i64| {
-            if increment {
-                old.checked_add(1)
-            } else {
-                old.checked_sub(1)
-            }
-        };
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the one the lean element store makes. No
-        // borrow into this node is live across the write: `hash` is a `Gc`
-        // handle, the `ValueView` and any cell guard it came from are dropped
-        // above, and `guard` excludes every other thread from the node. The
-        // key borrows the VM stack, not the node.
-        let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-        // One probe: a present entry is stepped in place, an absent one
-        // inserted. Every decline below happens before anything is written.
-        let (old, new) = match data.map.get_mut(key) {
-            Some(entry) => {
-                // An entry some Seq or loop shares is stepped in its cell.
-                let cell = super::vm_element_cell::lean_element_cell(entry);
-                // A typed cell, a bind token, a Proxy, a big Int, a Bool, a
-                // Num or a Str that steps by `.succ`: the generic op's.
-                let Some(old) = (match &cell {
-                    Some(cell) => cell.load().as_int(),
-                    None => entry.as_int(),
-                }) else {
-                    return false;
-                };
-                let Some(new) = step(old) else {
-                    return false;
-                };
-                // A plain `Int` is stored as is (`itemize_for_hash_element`).
-                match cell {
-                    Some(cell) => Value::store_through_cell(&cell, &Value::int(new)),
-                    None => *entry = Value::int(new),
-                }
-                (old, new)
-            }
-            None => {
-                // No `is default` and no element type (both checked above), so
-                // an absent element counts from `Int` 0, as the generic op does.
-                let Some(new) = step(0) else {
-                    return false;
-                };
-                data.map.insert(key.to_owned(), Value::int(new));
-                (0, new)
-            }
+        let Some((old, new)) = step_hash_int(&hash, key, increment) else {
+            return false;
         };
         drop(guard);
         // ---- commit ----
