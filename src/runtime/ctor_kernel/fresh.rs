@@ -74,13 +74,27 @@ impl Interpreter {
             .ok()?;
         let held = Self::itemize_attr_store_value(attr.sigil, held);
         let flat = |item: &Value| item.is_builtin_scalar();
-        let copies = match held.view() {
-            ValueView::Array(items, kind) => {
-                attr.sigil != '%' && !kind.is_shaped() && !items.is_lazy() && items.iter().all(flat)
+        match held.view() {
+            ValueView::Array(items, kind)
+                if attr.sigil != '%'
+                    && !kind.is_shaped()
+                    && !items.is_lazy()
+                    && items.iter().all(flat) => {}
+            ValueView::Hash(map) if attr.sigil != '@' => {
+                // The value of a lone pair (`= a => 1`) is still in the
+                // pair's container, which the copies must not share.
+                let mut data = (**map).clone();
+                for value in data.map.values_mut() {
+                    *value = value.deref_container();
+                }
+                if !data.map.values().all(flat) {
+                    return None;
+                }
+                let data = crate::gc::Gc::new(data);
+                return Some(Value::hash_with_data_itemized(data, attr.sigil == '$'));
             }
-            ValueView::Hash(map) => attr.sigil != '@' && map.values().all(flat),
-            _ => false,
-        };
-        copies.then_some(held)
+            _ => return None,
+        }
+        Some(held)
     }
 }
