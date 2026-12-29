@@ -270,7 +270,11 @@ impl Interpreter {
         }
         let spec = entry.compiled(&cf.code, args, func_name_sym)?;
         if !spec.args_proved.load(Relaxed) {
-            if !self.lean_args_ok(&entry.def, args) {
+            if !self.lean_args_ok(
+                &entry.def,
+                super::vm_method_user_named::LeanArgTypes::Sub,
+                args,
+            ) {
                 return None;
             }
             if spec.kinds_fix_arg_gate() && self.param_types_fix_arg_gate(&entry.def) {

@@ -263,7 +263,8 @@ impl Interpreter {
             return None;
         }
         target.as_instance()?;
-        if !self.slot_frame_entry_ok(&plan.slot_atomic_names) || !self.lean_args_ok(&plan.def, args)
+        if !self.slot_frame_entry_ok(&plan.slot_atomic_names)
+            || !self.lean_args_ok(&plan.def, plan.arg_types(), args)
         {
             return None;
         }

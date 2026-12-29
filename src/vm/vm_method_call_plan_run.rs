@@ -297,7 +297,7 @@ impl Interpreter {
         }
         // The frame below asks the same of the same arguments when the
         // kernel bails: it reads this answer instead (`lean_args`).
-        let args_ok = self.lean_args_ok(&plan.def, args);
+        let args_ok = self.lean_args_ok(&plan.def, plan.arg_types(), args);
         *lean_args = Some(args_ok);
         if !args_ok {
             return None;
@@ -341,11 +341,11 @@ impl Interpreter {
             resume.packed_args.take()
         } else {
             self.pack_method_slurpy(plan, &args)
-                .filter(|packed| self.lean_args_ok(def, packed))
+                .filter(|packed| self.lean_args_ok(def, plan.arg_types(), packed))
         };
         let lean = packed.is_some()
             || ((plan.lean || plan.lean_but_defaults)
-                && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)));
+                && lean_args.unwrap_or_else(|| self.lean_args_ok(def, plan.arg_types(), &args)));
         if lean {
             let mut args = packed.unwrap_or(args);
             args.extend(plan.fills.iter().cloned());
