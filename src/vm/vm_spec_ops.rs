@@ -199,6 +199,8 @@ pub(super) enum DivOp {
     /// `%`.
     Mod,
     Pow,
+    /// `%%`, or with `false` `!%%`: a Bool.
+    Divisible(bool),
 }
 
 /// The identity of the operator of `$x OP= e`, for the operators whose
@@ -303,8 +305,11 @@ pub(super) enum SOp {
     DecontResult,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
-    /// `/`, `div`, `mod`, `%` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    /// `/`, `div`, `mod`, `%`, `**` or `%%` on two plain numbers
+    /// (`vm_spec_exec_arith`).
     Divide(DivOp),
+    /// `-` before a plain number.
+    Negate,
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
     /// `eq`, `ne`, `lt`, `gt`, `le` or `ge` of two plain strings.

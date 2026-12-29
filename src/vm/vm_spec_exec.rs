@@ -821,6 +821,10 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(r)?;
             }
+            SOp::Negate => {
+                let r = super::vm_spec_exec_arith::negate(stack.peek(0)?)?;
+                stack.set_top(r)?;
+            }
             SOp::NumCmp(cmp) => {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
                 let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {

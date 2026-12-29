@@ -37,6 +37,12 @@ class M {
     method param-g(@p, $x) { @p.grep({ $_ eq $x }).elems }
     method store($x)       { my @c = @!l.map({ $_ + $x }); @c[0] = 99; @c.push(7); (@c.elems, @!l.join(' ')) }
     method gstore($x)      { my @c = @!l.grep({ $_ > $x }); @c[0] = 99; (@c.join(' '), @!l.join(' ')) }
+    method eq-count(@p, $x)  { @p.grep({ $_ eq $x }).elems }
+    method div-sum(@p, $x)   { @p.map({ $_ div $x }).sum }
+    method mod-sum(@p, $x)   { @p.map({ $_ mod $x }).sum }
+    method even(@p, $x)      { @p.grep({ $_ %% $x }).elems }
+    method uneven(@p, $x)    { @p.grep(* !%% $x).elems }
+    method negated(@p)       { my @c = @p.map({ -$_ }); @c }
     method outer($_, $x)   { my $s = @!l.map({ $_ + $x }).sum; ($s, $_) }
 }
 
@@ -66,6 +72,20 @@ check hot({ $m.odd(1) }), [1, 3], 'a grep whose verdict is an Int';
 check hot({ $m.store(1) }), (4, '1 2 3'), 'a store into the result leaves the source alone';
 check hot({ $m.gstore(1) }), ('99 3', '1 2 3'), 'and so does a store into a grep result';
 check hot({ $m.outer('t', 1) }), (9, 't'), 'the topic of the method stays';
+
+check hot({ $m.eq-count(<a b a>, 'a') }), 2, 'eq in a { $_ }';
+check hot({ $m.div-sum([7, -7], 2) }), -1, 'div floors';
+check hot({ $m.mod-sum([7, -7], 3) }), 3, 'mod is floored';
+check hot({ $m.even([1, 2, 3, 4], 2) }), 2, '%%';
+check hot({ $m.uneven([1, 2, 3], 2) }), 2, '!%%';
+check $m.even([1.5, 2.25], 0.75), 2, '%% of Rats';
+check $m.even([1.5e0, 2e0], 0.5e0), 2, '%% of Nums';
+check $m.even([2 ** 70, 3], 2), 1, '%% of a big Int';
+check $m.even([1, 2], 0), 0, '%% by zero is a Failure, which is false';
+check hot({ $m.negated([1, -2]) }), [-1, 2], 'a prefix -';
+check $m.negated([1.5, 2e0, 0e0]), [-1.5, -2e0, -0e0], 'a prefix - of a Rat and Nums';
+check $m.negated([-(2 ** 63)]), [2 ** 63], 'and of an Int that widens';
+check $m.negated(['3']), [-3], 'and of a string';
 
 # The same methods over other elements.
 check $m.param([], 2), 0, 'an empty list sums to 0';

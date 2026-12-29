@@ -86,6 +86,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Decont
         | SOp::DecontResult
         | SOp::Not
+        | SOp::Negate
         | SOp::Truthy
         | SOp::Reduce { .. }
         | SOp::HyperScalar(_)
