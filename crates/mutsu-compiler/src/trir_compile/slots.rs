@@ -272,8 +272,14 @@ impl TrirCompiler<'_> {
     /// Decline a write to a slot whose reads were compiled on the strength
     /// of it never being written: an `nqp`-bound boxed slot, whose reads
     /// narrow, and a sized native one, which an increment or an `is rw`
-    /// callee would write without the width's wrap.
+    /// callee would write without the width's wrap. An array or hash declines
+    /// too: assigning to one fills the container it is, checking each element,
+    /// while a slot store would put the right-hand side in its place.
     pub(super) fn check_not_bound(&mut self, slot: u16, kind: TrKind, name: &str) -> Option<()> {
+        if name.starts_with(['@', '%']) {
+            self.note_decline(|| format!("an assignment to the whole of {name}"));
+            return None;
+        }
         if self.slot_is_bound(slot, kind) {
             let n = name.to_string();
             self.note_decline(|| format!("a write to the `:=`-bound {n}"));
