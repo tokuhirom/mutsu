@@ -231,7 +231,32 @@ impl Interpreter {
         .then_some(installed)
     }
 
-    /// Answer `Class.new(name => value, ...)` from a call site that passes
+    /// [`Self::ctor_lane_kv_class`] for `self.bless(...)` on the type object
+    /// `class_sym`: the bless lane holds the class (`vm_bless_lane`), so the
+    /// native `bless` answers, and that is the same kernel.
+    // Cost: as `ctor_lane_kv_class`.
+    fn bless_lane_kv_class(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+    ) -> Option<std::sync::Arc<crate::runtime::NativeCtorPlan>> {
+        if !self.bless_lane_hit(class_sym)
+            || self.types.find_method_on(class_sym)
+            || self
+                .types
+                .method_wrapped_on(class_sym, crate::symbol::wk::bless_method())
+        {
+            return None;
+        }
+        let installed = std::sync::Arc::clone(self.caches.bless_lane.get(&class_sym)?);
+        (!installed.has_build
+            && !installed.has_tweak
+            && self.native_bless_applies(&Value::package(class_sym))
+            && self.ctor_kernel_class_ok(class_sym, &installed))
+        .then_some(installed)
+    }
+
+    /// Answer `Class.new(name => value, ...)`, or `self.bless(...)` on a type
+    /// object when `bless` is set, from a call site that passes
     /// its named arguments without building Pairs (`keys[i] => values[i]`),
     /// for a class the lane holds (see the module doc) whose construction the
     /// construction kernel expresses (`runtime/ctor_kernel.rs`, ADR-19399).
@@ -239,7 +264,7 @@ impl Interpreter {
     /// and dispatches as before.
     ///
     /// The caller has settled the call shape the lane's key requires (method
-    /// `new`, no `.^`/`.!` modifier, not quoted, a type-object receiver, every
+    /// `new` or `bless`, no `.^`/`.!` modifier, not quoted, a type-object receiver, every
     /// argument named); this asks the rest of what the early form asks. A
     /// class with a BUILD or TWEAK declines (they bind from the Pairs), and a
     /// value the kernel's per-value checks refuse declines.
@@ -257,6 +282,7 @@ impl Interpreter {
         keys: &[crate::symbol::Symbol],
         values: &[Value],
         lazy: bool,
+        bless: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get() {
             return None;
@@ -292,7 +318,11 @@ impl Interpreter {
         ) {
             Some(memo) => memo,
             None => {
-                let plan = self.ctor_lane_kv_class(class_sym)?;
+                let plan = if bless {
+                    self.bless_lane_kv_class(class_sym)?
+                } else {
+                    self.ctor_lane_kv_class(class_sym)?
+                };
                 let (kernel, order) = self.ctor_kernel_kv_lookup(class_sym, &plan, keys, values)?;
                 // Neither the lookups above nor the kernel build write the
                 // registry or set a folded latch; if one did, the memo is

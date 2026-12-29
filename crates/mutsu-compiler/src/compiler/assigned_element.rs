@@ -20,6 +20,16 @@ pub(super) fn is_single_subscript(index: &Expr) -> bool {
         )
 }
 
+/// Whether `expr` is a variable of the program, not a temporary of the compiler.
+// Cost: O(1).
+fn is_named_variable(expr: &Expr) -> bool {
+    match expr {
+        Expr::ArrayVar(_) | Expr::HashVar(_) => true,
+        Expr::Var(name) => !name.starts_with("__mutsu_"),
+        _ => false,
+    }
+}
+
 /// The root of the subscript chain `target`, when every subscript on the way
 /// picks one element.
 // Cost: O(d), d = depth of the chain.
@@ -274,6 +284,52 @@ impl Compiler {
             || Self::assigns_to_container(expr)
             || Self::is_element_method_call(expr)
             || matches!(expr, Expr::MethodCall { .. }) && Self::is_accessor_shaped_arg(expr)
+            || matches!(expr.peel_parens(), Expr::Ternary { .. }) && self.is_container_choice(expr)
+            || super::topic_container::is_block_topic(expr)
+            || Self::reads_variable_element(expr)
+            || Self::reads_variable_slice(expr)
+    }
+
+    /// Compile `expr`, for which [`Self::names_tail_container`] holds, as the
+    /// container it names: for a slice the List of its elements' containers.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn compile_tail_container(&mut self, expr: &Expr) {
+        if Self::reads_variable_slice(expr) {
+            let slice = expr.peel_parens();
+            self.compile_expr(slice);
+            self.keep_slice_containers(slice);
+        } else {
+            self.compile_return_rw_arg(expr);
+        }
+    }
+
+    /// Whether `expr` is a slice of a variable, `@a[0, 1]` or `$r<x y>`.
+    // Cost: O(d), d = depth of the subscript chain.
+    fn reads_variable_slice(expr: &Expr) -> bool {
+        let expr = expr.peel_parens();
+        let (Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. }) = expr else {
+            return false;
+        };
+        is_slice(expr) && chain_root(target).is_some_and(is_named_variable)
+    }
+
+    /// Whether `expr` is one element of a variable or of what an expression
+    /// answers, `@a[0]`, `$r<x><y>` or `@s[1;0]`, without an adverb.
+    // Cost: O(d), d = depth of the subscript chain.
+    fn reads_variable_element(expr: &Expr) -> bool {
+        let expr = expr.peel_parens();
+        // `%h<a b>` as well: the op lists the containers of the keys.
+        let below = match expr {
+            Expr::Index {
+                target,
+                index,
+                is_positional: false,
+                ..
+            } if matches!(index.peel_parens(), Expr::ArrayLiteral(_)) => target,
+            _ => expr,
+        };
+        matches!(expr, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+            && chain_root(below).is_some_and(is_named_variable)
     }
 
     /// [`Self::names_tail_container`] for the tail of a branch, which in a

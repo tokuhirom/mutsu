@@ -39,13 +39,14 @@ pub(super) fn writes_given_topic(topic: &Expr, body: &[Stmt]) -> bool {
         && (writable_scalar_param(body).is_some() || body_scans::writes_topic(body))
 }
 
-/// Whether `topic` is a `do` or `try` block, whose last value it answers.
+/// Whether `topic` is a `do` or `try` block, or a statement in parentheses
+/// (`($x if $c)`), whose last value it answers.
 // Cost: O(d), d = the parentheses around `topic`.
 pub(super) fn is_block_topic(topic: &Expr) -> bool {
-    matches!(
-        topic.peel_parens(),
-        Expr::Try { .. } | Expr::DoBlock { label: None, .. }
-    )
+    match topic.peel_parens() {
+        Expr::Try { .. } | Expr::DoBlock { label: None, .. } => true,
+        topic => Compiler::answers_through_statement(topic),
+    }
 }
 
 /// The scalar pointy parameter declared writable at the head of `body`. `is

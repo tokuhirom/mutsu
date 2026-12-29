@@ -198,6 +198,10 @@ impl Interpreter {
         if self.try_ref_accessor_site_front(code, ip) {
             return Ok(());
         }
+        // A plain `split` (`vm_split_front`).
+        if self.try_split_site_front(code, ip) {
+            return Ok(());
+        }
         // A slot frame's `self.bless` on a class the bless lane holds
         // (`vm_bless_lane`).
         if let Some(result) = self.try_slot_frame_bless_lane(code, ip) {
@@ -382,6 +386,10 @@ impl Interpreter {
         // The same for a list held in a scalar (`$l.tail`; `vm_list_row_front`).
         if let Some(result) = self.try_list_row_front(code, ip) {
             return result;
+        }
+        // A plain `split`, whose adverbs need no Pair (`vm_split_front`).
+        if self.try_split_site_front(code, ip) {
+            return Ok(());
         }
         // Out-of-band named values take their Pairs, and lazy `:$var`
         // arguments are resolved, before anything reads the arguments

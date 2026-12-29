@@ -33,6 +33,7 @@ pub(crate) fn diagnostic_type_name(value: &Value) -> String {
         ValueView::Package(name) => {
             crate::value::user_facing_type_name(&name.resolve()).into_owned()
         }
+        ValueView::Enum { .. } => crate::value::what_type_name(value),
         _ => crate::runtime::value_type_name(value).to_string(),
     }
 }
@@ -292,7 +293,11 @@ impl Interpreter {
         // `Bool(Mu)` coercion twice cost a Test assertion two interns (#7766).
         if matches!(
             value.view(),
-            ValueView::Scalar(_) | ValueView::Array(..) | ValueView::Seq(..) | ValueView::Hash(..)
+            ValueView::Scalar(_)
+                | ValueView::Array(..)
+                | ValueView::Seq(..)
+                | ValueView::Slip(..)
+                | ValueView::Hash(..)
         ) && self.holds_declared_elements(base_target, value.descalarize())
             && self.matches_coercion_target(base_target, value.descalarize())
         {
@@ -416,6 +421,15 @@ impl Interpreter {
             if self.type_matches_value(key, &value) {
                 return Ok(value);
             }
+            // A `Cool` value has a method `Order`, the sign of its `Int`.
+            if key == "Order"
+                && !value.is_package_value()
+                && !value.is_nil()
+                && !matches!(value.view(), ValueView::Enum { .. })
+                && self.type_matches_value("Cool", &value)
+            {
+                return self.call_method_with_values(value, "Order", vec![]);
+            }
             return Ok(self
                 .coerce_to_enum_variant(key, &variants, value.clone())
                 .unwrap_or_else(|| enum_no_value_failure(key, value)));
@@ -448,6 +462,10 @@ impl Interpreter {
             && let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value)
         {
             return Err(err);
+        }
+        if answers_own_collection(base_target, &value) {
+            let coerced = self.call_method_with_values(value.clone(), base_target, vec![])?;
+            return self.checked_coercion(base_target, target, &value, base_target, coerced);
         }
         // `List() $x` given a `.map` that has not run yet reads its elements.
         self.reify_map_grep_seq(&value)?;
@@ -505,12 +523,8 @@ impl Interpreter {
             Err(_) => {}
         }
         // `Numeric` has no `DateTime` method: `DateTime.new(0)` takes it.
-        if base_target == "DateTime" && value.is_numeric() {
-            return self.call_method_with_values(
-                Value::package(crate::sym!("DateTime")),
-                "new",
-                vec![value],
-            );
+        if let Some(made) = self.coerce_by_core_new(base_target, std::slice::from_ref(&value)) {
+            return made;
         }
         // Buf/Blob (and their typed variants) are native types with no
         // registry::classes entry, so the user-class `new` fallback below
@@ -921,6 +935,38 @@ impl Interpreter {
             return Ok(coerced);
         }
         Ok(value)
+    }
+}
+
+/// Whether the method `target` of `value` itself (`List`, `Str`, ...) answers
+/// the coercion, where `coerce_value` knows only the common values.
+// Cost: O(1).
+fn answers_own_collection(target: &str, value: &Value) -> bool {
+    let is_buffer = || {
+        matches!(value.view(), ValueView::Instance { class_name, .. }
+            if crate::value::buf_class_names::is_buf_like_class(class_name.as_str()))
+    };
+    let is_regex = || Interpreter::is_regex_like_value(value);
+    match target {
+        "List" | "Array" => {
+            is_buffer() || crate::builtins::methods_0arg::is_infinite_range(value)
+        }
+        "Str" => {
+            is_regex() || matches!(value.view(), ValueView::Rat(_, 0) | ValueView::FatRat(_, 0))
+        }
+        "Hash" => {
+            is_regex()
+                || crate::builtins::map_hash_coerce::is_code_or_regex(value)
+                || matches!(
+                    value.view(),
+                    ValueView::Complex(..)
+                        | ValueView::Mixin(..)
+                        | ValueView::Version { .. }
+                        | ValueView::Whatever
+                        | ValueView::Capture { .. }
+                )
+        }
+        _ => false,
     }
 }
 

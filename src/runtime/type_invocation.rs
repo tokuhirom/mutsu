@@ -67,7 +67,7 @@ fn wrong_answer_hint(method: &str, answer: &Value) -> String {
 /// The refusal to coerce the type object `source` into an Int, for the types
 /// whose `Int` needs a value.
 // Cost: O(1).
-pub(super) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
+pub(crate) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
     matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex").then(|| {
         RuntimeError::new(format!("Cannot create an Int from a '{source}' type object"))
     })
@@ -110,6 +110,16 @@ fn coercee_of(args: &[Value]) -> Value {
         [arg] => arg.clone(),
         _ => Value::array(args.to_vec()),
     }
+}
+
+/// Whether `name` is a set, bag or mix type with an element type (`Set[Int]`).
+// Cost: O(n), n = length of the name.
+pub(super) fn is_typed_quanthash(name: &str) -> bool {
+    name.ends_with(']')
+        && matches!(
+            name.split('[').next(),
+            Some("Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash")
+        )
 }
 
 impl Interpreter {
@@ -299,6 +309,76 @@ impl Interpreter {
         }
     }
 
+    /// What the `new` of the core type `name` makes of `args`, a value that has
+    /// no method of the type's name: the last step of a coercion to a type
+    /// whose `new` takes any value, or the refusal of one that takes none.
+    /// `None` for a type whose `new` says nothing about coercions.
+    // Cost: one method call.
+    pub(super) fn coerce_by_core_new(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let value = coercee_of(args);
+        match name {
+            "DateTime" => return Some(self.coerce_to_moment(name, &value)),
+            "Instant" | "Scalar" => {
+                return Some(Err(super::native_ctor::arguments::cannot_new(
+                    Symbol::intern(name),
+                )));
+            }
+            "Promise" => return Some(Err(self.no_coercion(name, &value))),
+            "Duration" | "Uni" => {}
+            _ if is_typed_quanthash(name) => {}
+            _ => return None,
+        }
+        if self.type_matches_value(name, &value) {
+            return Some(Ok(value));
+        }
+        let ty = Value::package(Symbol::intern(name));
+        // A Pair is an element here, not a named argument.
+        let value = match value.descalarize().view() {
+            ValueView::Pair(..) => Value::scalar(value),
+            _ => value.descalarize().clone(),
+        };
+        Some(self.call_method_with_values(ty, "new", vec![value]))
+    }
+
+    /// `Date($value)` and `DateTime($value)`: a value of the type stays itself,
+    /// then the value's own method of that name answers (a string, a moment),
+    /// and `DateTime.new` takes a number.
+    // Cost: one method dispatch.
+    pub(super) fn coerce_to_moment(
+        &mut self,
+        name: &str,
+        value: &Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.type_matches_value(name, value) {
+            return Ok(value.clone());
+        }
+        let own_method = match value.descalarize().view() {
+            ValueView::Str(_) => true,
+            ValueView::Instance { class_name, .. } => {
+                crate::sym_in!(class_name, "Date" | "DateTime" | "Instant")
+            }
+            _ => false,
+        };
+        if own_method {
+            return self.call_method_with_values(value.clone(), name, vec![]);
+        }
+        let is_core_instance = matches!(value.view(), ValueView::Instance { class_name, .. }
+            if crate::core_type_names::contains(class_name.as_str()));
+        if name == "Date" && (is_core_instance || !value.is_instance_value()) {
+            Self::unhandled_failure_error(value)?;
+            return Err(self.no_coercion(name, value));
+        }
+        let ty = Value::package(Symbol::intern(name));
+        match self.call_method_with_values(ty, "new", vec![value.clone()]) {
+            Err(err) if err.is_multi_no_match() => Err(self.no_coercion(name, value)),
+            done => done,
+        }
+    }
+
     /// Call the *subset* `name`: its base coerces, then the subset's `where`
     /// decides (`subset Short of Int where * < 100; Short("50")` is `50`).
     /// `None` when the subset has no base of its own.
@@ -357,7 +437,7 @@ impl Interpreter {
         self.checked_coercion(name, name, &coercee, &method, coerced)
     }
 
-    fn no_coercion(&self, target: &str, source: &Value) -> RuntimeError {
+    pub(super) fn no_coercion(&self, target: &str, source: &Value) -> RuntimeError {
         impossible_coercion(
             &crate::runtime::types::diagnostic_type_name(source),
             &crate::value::user_facing_type_name(target),

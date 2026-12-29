@@ -563,9 +563,20 @@ impl Interpreter {
             } else {
                 target
             };
-            if kind != SubscriptKind::Associative {
-                idx = self.resolved_slice_index(idx, &target)?;
-            }
+            let target = if kind == SubscriptKind::Positional && target.is_package_value() {
+                idx = super::vm_slice_index_tree::index_of_undefined(idx);
+                // No place of an undefined value holds anything.
+                if matches!(idx.view(), ValueView::Array(..)) {
+                    Value::array(Vec::new())
+                } else {
+                    target
+                }
+            } else {
+                if kind != SubscriptKind::Associative {
+                    idx = self.resolved_slice_index(idx, &target)?;
+                }
+                target
+            };
             if idx.is_range() {
                 idx = Value::array(crate::runtime::utils::value_to_list(&idx));
             }
@@ -988,7 +999,14 @@ impl Interpreter {
                             }
                             _ => false,
                         };
-                    let result = Value::truth(exists ^ effective_negated);
+                    let beside_delete = flags & crate::opcode::EXISTS_BESIDE_DELETE != 0;
+                    let result = single_key_exists(
+                        idx,
+                        exists,
+                        effective_negated,
+                        adverb_bits,
+                        deletes || beside_delete,
+                    );
                     self.stack.push(result);
                     return Ok(());
                 }

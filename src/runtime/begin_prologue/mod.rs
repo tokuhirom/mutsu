@@ -91,7 +91,7 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
     // statement's code (#10494) is a BEGIN-time effect too. It is collected
     // after the lift, so a type declared in a lifted BEGIN registers there
     // alone.
-    let mut type_shells: Vec<Option<Stmt>> = Vec::with_capacity(stmts.len());
+    let mut type_shells: Vec<Vec<Stmt>> = Vec::with_capacity(stmts.len());
     // The INIT and CHECK phasers of each type or package declaration move out
     // ahead of it (#10552). One that re-enters its package makes the
     // declaration a BEGIN-time effect, so the package is composed by then.
@@ -132,15 +132,13 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
             }) {
                 let shell = shells.remove(shell);
                 if !traited.declared_early {
-                    stmt_effects.insert(
-                        traited.effects_ahead - before,
-                        Stmt::NestedTypeShells(vec![shell]),
-                    );
+                    let at = traited.effects_ahead - before;
+                    stmt_effects.splice(at..at, lifted.place_shells(vec![shell]));
                 }
             }
         }
         effects.push(stmt_effects);
-        type_shells.push((!shells.is_empty()).then_some(Stmt::NestedTypeShells(shells)));
+        type_shells.push(lifted.place_shells(shells));
     }
     let decls = lifted.decls;
     // A `use` and a `constant` are BEGIN-time effects on their own (slice 3),
@@ -153,7 +151,7 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         .iter()
         .zip(&package_effects)
         .rposition(|(before, after)| !before.is_empty() || !after.is_empty());
-    let last_shell = type_shells.iter().rposition(Option::is_some);
+    let last_shell = type_shells.iter().rposition(|shells| !shells.is_empty());
     let last_composed = composed_early.iter().rposition(|early| *early);
     // A program's own types are hoisted; what its packages hold is not.
     let last_type_for_check = unit_has_check(stmts, &moved_phasers)

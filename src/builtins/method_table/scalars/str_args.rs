@@ -78,6 +78,14 @@ pub(super) static COOL_ROWS: &[MethodRow] = shared_rows!("Cool");
 pub(super) static COOL_FMT_ROWS: &[MethodRow] = &[
     row!("Cool", "fmt", 0, Handler::Narrow(fmt)),
     row!("Cool", "fmt", 1, Handler::Narrow(fmt)),
+    MethodRow {
+        owner: "Cool",
+        name: "fmt",
+        arity: 2,
+        handler: Handler::Narrow(fmt_separator_refusal),
+        flags: RowFlags::ANY_ARGS.or(RowFlags::TYPE_OBJECT_OK),
+        named: &[],
+    },
 ];
 pub(super) static STR_SHARED_ROWS: &[MethodRow] = shared_rows!("Str");
 pub(super) static STR_ROWS: &[MethodRow] = &[
@@ -110,6 +118,26 @@ pub(super) static UNI_ROWS: &[MethodRow] = &[row!("Uni", "encode", 0, Handler::P
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering.
 fn fmt(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     crate::builtins::fmt_native(target, args)
+}
+
+/// `.fmt($format, $separator)` of a type object or a value that is no list:
+/// only a list has a candidate with a separator.
+// Cost: O(1).
+fn fmt_separator_refusal(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    let is_list = || {
+        ["Positional", "Associative", "Iterable"]
+            .iter()
+            .any(|role| {
+                crate::runtime::Interpreter::type_matches(
+                    role,
+                    &crate::value::what_type_name(target),
+                )
+            })
+    };
+    let lone = target.is_package_value() || !is_list();
+    lone.then(|| {
+        Err(crate::runtime::methods_signature_errors::builtin_method_no_match(target, "fmt", args))
+    })
 }
 
 /// `Str.Stringy`: the string itself.

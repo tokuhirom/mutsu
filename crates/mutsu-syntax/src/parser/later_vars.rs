@@ -36,8 +36,9 @@ use crate::symbol::Symbol;
 /// unit's top level).
 // Cost: O(n * d), n = AST nodes, d = variables that a list declares after a
 // nested block.
-pub fn declare_early(stmts: &mut [Stmt]) {
+pub fn declare_early(stmts: &mut Vec<Stmt>) {
     let mut early = Early::default();
+    super::enum_variables::declare(stmts);
     for stmt in stmts {
         early.visit_stmt_mut(stmt);
         add_declared(stmt, &mut early.visible);
@@ -73,6 +74,7 @@ impl VisitMut for Early {
         if let Owner::Routine(params) = &owner {
             self.visible.extend(params.iter().cloned());
         }
+        super::enum_variables::declare(body);
         for stmt in body.iter_mut() {
             self.visit_stmt_mut(stmt);
             add_declared(stmt, &mut self.visible);

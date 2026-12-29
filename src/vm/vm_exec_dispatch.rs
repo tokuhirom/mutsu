@@ -707,11 +707,9 @@ impl Interpreter {
                 // into env and a caller's `my $*x` propagates into the callee env,
                 // so this only fires for a never-declared dynamic variable.
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                // `store_process_dynamic` also marks the name dynamic via
-                // `set_var_dynamic`, so `is_var_dynamic` alone already covers
-                // a `PROCESS::`-installed name; `process_dynamics` is probed
-                // too as a direct, defensive check of the durable store
-                // itself (#8682).
+                // The mark `is_var_dynamic` reads outlives the scope of the
+                // declaration, so it says nothing here: ask the stores a read
+                // asks (`get_global_chain_value`).
                 //
                 // A LAZY builtin dynamic (`$*TOLERANCE`, `$*RAT-OVERFLOW`, ...) is
                 // "declared" by the setting exactly like an eagerly-seeded one, but
@@ -722,10 +720,17 @@ impl Interpreter {
                 // being exactly the documented usage. `is_builtin_dynamic_var` is
                 // the same whitelist the read-side `GetGlobal` fallback and the
                 // compiler's `X::Dynamic::Postdeclaration` check already exempt.
+                self.bring_in_global_dynamic(name);
                 if !self.env().contains_key(name)
-                    && !self.is_var_dynamic(name)
                     && !self.lexicals.process_dynamics_contains(name)
                     && !runtime::utils::is_builtin_dynamic_var(name)
+                    && self
+                        .get_env_with_main_alias_sym(name, code.const_sym(*name_idx))
+                        .is_none()
+                    && self
+                        .package_chain_var_fallback(code.const_sym(*name_idx))
+                        .is_none()
+                    && self.module_scope_lexical(name).is_none()
                 {
                     let display = if name.starts_with(['@', '%', '&']) {
                         name.to_string()
@@ -1621,6 +1626,7 @@ impl Interpreter {
                     // one in effect — the same as the SetLocal bind path.
                     self.bind_container_by_name(&name, &val)?;
                 } else if name.starts_with('%')
+                    && !(is_attr_twigil && (is_bind_ctx || is_rebind))
                     && (loan_env!(self, var_type_constraint_sym(name_sym)).is_some()
                         || match &attr_site {
                             // The attribute's declared type was read once above.

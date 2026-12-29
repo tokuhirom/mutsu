@@ -73,11 +73,18 @@ pub(super) fn build_sigilless_bind_stmt(
     is_our: bool,
     is_value_term: &dyn Fn(&str) -> bool,
 ) -> Stmt {
-    // `my \foo = (my $x = 3)`: the parentheses change nothing.
+    // `my \foo = (my $x = 3)`, `my \foo = ($x if $c)`: the parentheses change
+    // nothing.
     let expr = match expr {
         Expr::Grouped(inner)
-            if matches!(inner.as_ref(), Expr::DoStmt(stmt)
-                if matches!(stmt.as_ref(), Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_))) =>
+            if matches!(
+                inner.as_ref(),
+                Expr::DoStmt(_)
+                    | Expr::DoBlock { .. }
+                    | Expr::Try { .. }
+                    | Expr::Ternary { .. }
+                    | Expr::Call { .. }
+            ) =>
         {
             *inner
         }
@@ -196,7 +203,7 @@ pub(super) fn build_sigilless_bind_stmt(
         // `my \c = do { ...; Proxy.new(...) }`: a `do` source denotes the
         // container of its tail, exactly as the parenthesized spelling does
         // (`my \d = (Proxy.new(...))`), so it binds through the block (#16965).
-        Expr::DoBlock { .. } => true,
+        Expr::DoBlock { .. } | Expr::Try { .. } => true,
         Expr::DoStmt(stmt) => !matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
         // `my \s = $k // 3`: the operand it answers, container and all.
         Expr::Binary { op, .. } if op.is_short_circuit_choice() => {

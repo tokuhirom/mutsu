@@ -432,7 +432,7 @@ impl Interpreter {
 
     /// The `X::Cannot::Empty` of a `pop` or `shift` of an empty `Buf`.
     // Cost: O(1).
-    pub(crate) fn buf_empty_error(method: &str) -> RuntimeError {
+    pub(crate) fn buf_empty_failure(method: &str) -> Value {
         let message = format!("Cannot {method} from an empty Buf");
         let mut ex_attrs = HashMap::new();
         ex_attrs.insert("action".to_string(), Value::str(method.to_string()));
@@ -442,9 +442,10 @@ impl Interpreter {
             crate::sym!("X::Cannot::Empty"),
             ex_attrs,
         );
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(exception));
-        err
+        crate::value::failure_class::new_failure(HashMap::from([(
+            "exception".to_string(),
+            exception,
+        )]))
     }
 
     /// The elements the growing mutator `op` adds to the buffer in `attrs`. On
@@ -576,6 +577,21 @@ impl Interpreter {
         Ok(splice_buf_elems(attrs, start as usize, end as usize, &new_items).unwrap_or_default())
     }
 
+    /// What `Buf.splice` answers: a range outside the buffer is a `Failure`,
+    /// not an exception.
+    // Cost: O(1).
+    pub(crate) fn removed_or_failure(
+        &mut self,
+        removed: Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        removed.or_else(|err| {
+            if crate::builtins::method_table::scalars::blob_read::is_out_of_range(&err) {
+                return Ok(self.fail_error_to_failure_value(&err));
+            }
+            Err(err)
+        })
+    }
+
     pub(crate) fn buf_pop_shift_splice(
         &mut self,
         target_var: &str,
@@ -609,16 +625,15 @@ impl Interpreter {
         let result = match op {
             BufOp::Pop => match pop_buf_elem(&attrs_cell).flatten() {
                 Some(popped) => popped,
-                None => return Err(Self::buf_empty_error("pop")),
+                None => Self::buf_empty_failure("pop"),
             },
             BufOp::Shift => match shift_buf_elem(&attrs_cell).flatten() {
                 Some(shifted) => shifted,
-                None => return Err(Self::buf_empty_error("shift")),
+                None => Self::buf_empty_failure("shift"),
             },
             BufOp::Splice => {
-                let removed =
-                    self.splice_buf_storage(&target, class_name_sym, &attrs_cell, &args)?;
-                make_buf(class_name_sym, removed)
+                let removed = self.splice_buf_storage(&target, class_name_sym, &attrs_cell, &args);
+                self.removed_or_failure(removed.map(|removed| make_buf(class_name_sym, removed)))?
             }
             BufOp::Push
             | BufOp::Append

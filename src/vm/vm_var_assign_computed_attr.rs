@@ -243,6 +243,17 @@ impl Interpreter {
         None
     }
 
+    /// The key under which the role `owner`, mixed into `val`, keeps its
+    /// attribute `bare` in [`Self::method_attr_cell`].
+    // Cost: O(m), m = mixin layers of `val`.
+    pub(crate) fn role_attr_key(
+        val: &Value,
+        owner: &str,
+        bare: crate::symbol::Symbol,
+    ) -> Option<crate::symbol::Symbol> {
+        role_attr_key_in_mixin(val, owner, bare)
+    }
+
     /// Return the attribute stores visible to a method, in lookup order. A
     /// role method on a Mixin owns the Mixin's role cell; attributes not found
     /// there fall through to the wrapped instance cell. Methods owned by the
@@ -314,14 +325,19 @@ impl Interpreter {
             return Ok(());
         };
         let class = self_val.with_deref(|value| match value.view() {
-            ValueView::Package(class) => Some(class),
+            ValueView::Package(class) => {
+                Some(crate::value::user_facing_type_name(class.as_str()).to_string())
+            }
+            // `Int but R`: still a type object.
+            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)) => {
+                Some(crate::runtime::utils::value_type_name(value).to_string())
+            }
             _ => None,
         });
         match class {
-            Some(class) => Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                crate::value::user_facing_type_name(class.as_str())
-            ))),
+            Some(class) => Err(RuntimeError::attributes_of_type_object(
+                &crate::value::user_facing_type_name(class.as_str()),
+            )),
             None => Ok(()),
         }
     }

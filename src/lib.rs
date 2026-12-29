@@ -65,6 +65,7 @@ mod interpreter;
 use mutsu_compiler::lexical_builtin_op;
 pub(crate) use mutsu_core::jit_flag;
 use mutsu_core::light_closure_shape;
+use mutsu_core::light_closure_topic;
 pub(crate) use mutsu_syntax::known_compound_types;
 pub(crate) use mutsu_syntax::known_types;
 pub(crate) use mutsu_syntax::lvalue_call;

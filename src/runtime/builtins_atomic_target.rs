@@ -337,7 +337,7 @@ pub(super) fn narrow_atomic_refusal(target: &str) -> RuntimeError {
 pub(crate) fn typed_arg_label(value: &Value) -> String {
     // A type object names itself: `Int:U`, not the `Package` it is stored as.
     if let ValueView::Package(name) = value.view() {
-        return format!("{name}:U");
+        return format!("{}:U", crate::value::user_facing_type_name(name.as_str()));
     }
     if let ValueView::Enum { enum_type, .. } = value.view() {
         return format!("{}:D", crate::value::user_facing_type_name(enum_type.as_str()));

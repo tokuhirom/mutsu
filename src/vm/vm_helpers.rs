@@ -430,6 +430,15 @@ impl Interpreter {
         if matches!(constraint.as_str(), "Any" | "Mu") {
             return Ok(());
         }
+        // `$!a := v` under `\v`: nothing is written to `v`, which holds this very
+        // array. Its constraint is the one of the array's elements.
+        if self
+            .env()
+            .get(target_name)
+            .is_some_and(|held| held.deref_container().same_binding(&val.deref_container()))
+        {
+            return Ok(());
+        }
         // A bound alias may itself hold a `ContainerRef` cell (a further bind
         // layered on top); the constraint applies to the CONTAINED value.
         let check_val = val.deref_container();

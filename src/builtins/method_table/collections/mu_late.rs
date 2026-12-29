@@ -118,7 +118,9 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
         return Some(Ok(found));
     }
     let name = args[0].to_string_value();
-    Some(Ok(Value::array(i.collect_can_methods(t, &name))))
+    let parent = i.asked_past_accessor(t, &name);
+    let asked = parent.as_ref().unwrap_or(t);
+    Some(Ok(Value::array(i.collect_can_methods(asked, &name))))
 }
 
 /// `Mu.does($type)`: whether the receiver does the type, named by a type

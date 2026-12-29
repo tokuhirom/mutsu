@@ -571,10 +571,9 @@ impl Interpreter {
                     ValueView::Instance { .. } | ValueView::Mixin(..)
                 )
             {
-                return Err(RuntimeError::new(format!(
-                    "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
-                    crate::value::types::what_type_name(invocant)
-                )));
+                return Err(RuntimeError::attributes_of_type_object(
+                    &crate::value::types::what_type_name(invocant),
+                ));
             }
             if has_attr_locals
                 && let Some(ValueView::Instance { class_name, .. }) = invocant.map(Value::view)

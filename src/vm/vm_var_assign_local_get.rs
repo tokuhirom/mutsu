@@ -830,9 +830,7 @@ impl Interpreter {
                 ValueView::Package(name) => name.resolve(),
                 _ => crate::value::what_type_name(&self_val),
             };
-            return Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {class_name} type object. Did you forget a '.new'?"
-            )));
+            return Err(RuntimeError::attributes_of_type_object(&class_name));
         }
         let val = self.locals[idx].clone();
         // Resolve a deferred bind token to its current value (Any if the path

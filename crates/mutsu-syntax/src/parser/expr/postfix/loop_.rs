@@ -1029,10 +1029,20 @@ fn brace_is_postcircumfix(expr: &Expr, term_ends_with_ws: bool) -> bool {
 /// Build the expression for an empty angle subscript (`<>`, `«»`, or `<<>>`).
 ///
 /// All three spellings are zen slices when their contents contain no words.
-/// The adverbs are postfixes on the resulting collection, so consume them here
-/// together with the zen slice. A zen slice is the same operation whatever its
-/// brackets (`$x<>` is `$x[]`): it decontainerizes the value.
+/// A zen slice is the same operation whatever its brackets (`$x<>` is `$x[]`):
+/// it decontainerizes the value. With an adverb behind it (`%h<>:exists`) it is
+/// the slice of every key, as `%h{}` is; the postfix loop reads the adverb.
+// Cost: O(n), n = length of the adverbs.
 fn parse_zen_angle(expr: Expr, rest: &str) -> (Expr, &str) {
+    if scan_subscript_adverbs(rest).is_some() {
+        let every_key = Expr::Index {
+            target: Box::new(expr),
+            index: Box::new(Expr::Literal(crate::ast::Literal::WHATEVER)),
+            is_positional: false,
+            spelling: Default::default(),
+        };
+        return (every_key, rest);
+    }
     let indexed_expr = match &expr {
         Expr::HashVar(_) => expr,
         _ if crate::ast::spelled::kept() => Expr::ZenSlice(Box::new(expr)),
@@ -1041,29 +1051,6 @@ fn parse_zen_angle(expr: Expr, rest: &str) -> (Expr, &str) {
     let indexed_expr = Expr::spelled(indexed_expr, || {
         crate::ast::spelled::Spelling::ZenBrackets('<')
     });
-    let zen_adverb = [
-        (":kv", "kv"),
-        (":k", "keys"),
-        (":v", "values"),
-        (":p", "pairs"),
-    ]
-    .into_iter()
-    .find(|(adv, _)| {
-        rest.starts_with(adv) && !is_ident_char(rest.as_bytes().get(adv.len()).copied())
-    });
-    if let Some((adv, method)) = zen_adverb {
-        return (
-            Expr::MethodCall {
-                target: Box::new(indexed_expr),
-                name: Symbol::intern(method),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            },
-            &rest[adv.len()..],
-        );
-    }
     (indexed_expr, rest)
 }
 

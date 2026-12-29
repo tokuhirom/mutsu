@@ -258,8 +258,12 @@ impl Interpreter {
                     touched_keys.push(*key);
                 }
             }
+            // A key both hold may name another definition by now (the
+            // candidate of a routine called meanwhile, #25475).
             for key in functions.keys_materialized() {
-                if !registry.functions.materialized_contains(*key) {
+                let before = functions.get_materialized(*key);
+                let now = registry.functions.get_materialized(*key);
+                if !matches!((before, now), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b)) {
                     touched_keys.push(*key);
                 }
             }

@@ -16,6 +16,16 @@ pub(super) fn array_len(target: &Value) -> Option<usize> {
     Some(elements.len())
 }
 
+/// `index` for a value that is undefined, which is one place with nothing in
+/// it: `$n[*]` names place 0, and an endless range stops behind it.
+// Cost: O(1).
+pub(crate) fn index_of_undefined(index: Value) -> Value {
+    if matches!(index.view(), ValueView::Whatever) {
+        return Value::array(vec![Value::int(0)]);
+    }
+    crate::runtime::utils::expand_unbounded_range_dim(&index, 1).map_or(index, Value::array)
+}
+
 impl Interpreter {
     /// `index` with each `*-1` run, and each `*`, endless range and lazy list
     /// counted out, for the elements of the Array `target`. A lazy list stops
@@ -71,11 +81,15 @@ impl Interpreter {
                 }
                 let mut resolved = Vec::with_capacity(items.len());
                 for item in items.iter().cloned() {
-                    resolved.push(if matches!(item.view(), ValueView::Whatever) {
+                    let part = if matches!(item.view(), ValueView::Whatever) {
                         Value::array((0..len as i64).map(Value::int).collect())
                     } else {
                         self.resolved_slice_index(item, target)?
-                    });
+                    };
+                    // A part that names nothing leaves nothing in the slice.
+                    if Self::nested_index_elements(&part).is_none_or(|named| !named.is_empty()) {
+                        resolved.push(part);
+                    }
                 }
                 Ok(Value::array(resolved))
             }

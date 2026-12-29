@@ -388,6 +388,12 @@ impl Interpreter {
 
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_parents(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        // A role has no parents: those its `is` names are its classes'.
+        if let Some(ValueView::Package(name)) = args.first().map(Value::view)
+            && self.types.is_role(name.as_str())
+        {
+            return Ok(Value::array(Vec::new()));
+        }
         self.dispatch_classhow_parents(&args)
     }
 

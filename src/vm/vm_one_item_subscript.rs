@@ -11,6 +11,7 @@ use super::vm_var_index_ops::{
     index_needs_target_elems, make_scalar_effective_index_failure, one_element_positional_read,
 };
 use super::*;
+use crate::meta_ns::MetaNs;
 use crate::opcode::compound_store_sites::CompoundStore;
 
 /// What a positional store into a value that is one item addresses.
@@ -456,6 +457,20 @@ impl Interpreter {
             ValueView::Int(i) if i != 0 => make_scalar_effective_index_failure(i),
             _ => one_element_positional_read(target, &position),
         }))
+    }
+
+    /// Whether the variable `name_idx` is a `%h`, or a name bound to one
+    /// (`my $p := %h`, the parameter `\p` of `f(%h)`): no Scalar holds its Hash.
+    // Cost: O(1).
+    pub(super) fn names_a_hash_variable(&self, code: &CompiledCode, name_idx: u32) -> bool {
+        if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('%') {
+            return true;
+        }
+        self.env()
+            .get_sym(MetaNs::SigillessAlias.key(code.const_sym(name_idx)))
+            .is_some_and(
+                |target| matches!(target.view(), ValueView::Str(name) if name.starts_with('%')),
+            )
     }
 
     /// How many elements a hash or a QuantHash has; `None` for another value.

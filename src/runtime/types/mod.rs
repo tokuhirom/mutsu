@@ -53,6 +53,7 @@ mod role_initial_value;
 pub(crate) use role_initial_value::mixed_in_constraint;
 pub(crate) mod running_package;
 mod signature;
+pub(in crate::runtime) use signature::where_constraint_matches;
 pub(crate) mod slurpy_lazy;
 mod subset_predicate_call;
 mod topic_compare;
@@ -78,7 +79,7 @@ pub(crate) use coercion::{
 pub(crate) use native_backed_class::box_native_backing;
 pub(crate) use role_candidate::role_candidate_type_name;
 pub(in crate::runtime) use signature::{
-    bind_named_rename_sub_signature, bind_sub_signature_from_value, named_part_of_capture,
+    bind_named_rename_sub_signature, bind_sub_signature_from_value, is_pair_item, named_part_of_capture,
     collect_nested_named_alias_keys, nested_named_alias_has_key, encode_slurpy_rw_param, indexed_varref_from_value,
     is_named_rename_sub_signature,
     sub_signature_matches_value, sub_signature_target_from_remaining_args, varref_from_value,

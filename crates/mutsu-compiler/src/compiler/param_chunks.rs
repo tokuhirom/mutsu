@@ -140,6 +140,11 @@ impl Compiler {
     /// this frame; `false` when the compiler does not know it.
     // Cost: O(s), s = scope frames.
     pub(super) fn emit_written_type(&mut self, name: &str) -> bool {
+        // `self` in a method is the invocant, whatever an enum outside calls
+        // its keys; the run time tells the two apart.
+        if name == "self" {
+            return false;
+        }
         let Some(registered) = self.written_type_word(name) else {
             return false;
         };

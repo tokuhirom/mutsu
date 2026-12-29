@@ -69,9 +69,11 @@ impl Interpreter {
 
         // `push(Int, 2)`: a type object outside a container cannot become an
         // array.
-        if source_name.is_none()
-            && !target.is_container_ref()
+        if !target.is_container_ref()
             && let ValueView::Package(type_name) = target.view()
+            && source_name.is_none_or(|source| {
+                crate::value::user_facing_type_name(type_name.as_str()) == source
+            })
         {
             return Some(Err(RuntimeError::assignment_ro_type_object(type_name.as_str())));
         }

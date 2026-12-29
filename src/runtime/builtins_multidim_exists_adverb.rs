@@ -203,9 +203,10 @@ impl Interpreter {
         let mut out = Vec::new();
         for idx in indices {
             if let Some(sub) = Self::nested_index_elements(idx) {
-                out.push(Value::array(Self::nested_exists_slice(
-                    exists_at, &sub, negated, adverb,
-                )));
+                let part = Self::nested_exists_slice(exists_at, &sub, negated, adverb);
+                if !part.is_empty() {
+                    out.push(Value::array(part));
+                }
                 continue;
             }
             let i = match idx.view() {
