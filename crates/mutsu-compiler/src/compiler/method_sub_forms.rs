@@ -25,16 +25,7 @@ pub(super) fn add_method_sub_forms(
     let mut at = 0;
     while at < body.len() {
         let refused = in_role && matches!(&body[at], Stmt::MethodDecl { is_our: true, .. });
-        if !refused
-            && !matches!(
-                &body[at],
-                Stmt::MethodDecl {
-                    is_submethod: true,
-                    ..
-                }
-            )
-            && let Some(routine) = sub_form(&body[at], class)
-        {
+        if !refused && let Some(routine) = sub_form(&body[at], class) {
             added = true;
             if matches!(&body[at], Stmt::MethodDecl { is_my: true, .. }) {
                 body[at] = routine;

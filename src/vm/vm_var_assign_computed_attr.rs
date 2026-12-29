@@ -666,6 +666,112 @@ impl Interpreter {
         }
     }
 
+    /// The verdict of `self`'s attribute `name` (`!y`) bound to a value, for a
+    /// place whose slot holds only that value: a closure, or a method after
+    /// `$!y .= ...` read it. `None` for an attribute with a container.
+    // Cost: O(1), a flag read while no attribute was bound to a value.
+    pub(crate) fn attr_bound_decision(
+        &self,
+        name: &str,
+    ) -> Option<crate::vm::vm_check_read_only_binding::FreeVarBinding> {
+        if !name.starts_with('!')
+            || !crate::vm::vm_rw_attr_container::attr_bound_to_value_possible()
+        {
+            return None;
+        }
+        let (bare, true) = Self::attr_twigil_base(name)? else {
+            return None;
+        };
+        let held = self.with_self_attr(
+            &self.get_env_self()?,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            true,
+            '$',
+            |attributes, _, key| attributes.as_map().get(key).cloned(),
+        )??;
+        let ValueView::ContainerRef(cell) = held.view() else {
+            return None;
+        };
+        Some(
+            crate::vm::vm_check_read_only_binding::FreeVarBinding::Readonly(
+                cell.readonly_kind()?,
+                cell.load(),
+            ),
+        )
+    }
+
+    /// The readonly kind the source on the stack top gives an attribute that
+    /// is bound to its value, and whether the source is known to stand for a
+    /// value: a parameter `$v`, or a `\v` that names a whole Array or Hash.
+    // Cost: O(1).
+    pub(super) fn attr_bind_source_kind(&self) -> (crate::ast::ReadonlyKind, bool) {
+        let immutable = crate::ast::ReadonlyKind::Immutable;
+        let Some(ValueView::VarRef { name, value, .. }) = self.stack.last().map(Value::view) else {
+            return (immutable, false);
+        };
+        if self.name_is_readonly_binding_for(name.as_str(), Some(name)) {
+            let kind = self.lexicals.readonly_kind_sym(name).unwrap_or(immutable);
+            return (kind, true);
+        }
+        let aggregate = name.as_str().starts_with(['\\', '@', '%'])
+            && value.with_deref(Self::is_sigilless_assignable_aggregate);
+        (immutable, aggregate)
+    }
+
+    /// `$!attr := VALUE` through the attribute `name`, already stored: an
+    /// attribute without a container keeps its value in a read-only cell, so
+    /// an assignment in another method is refused as one in this method is.
+    // Cost: O(1) (one attribute lookup and one map write).
+    pub(super) fn seat_attr_bound_to_value(
+        &self,
+        name: &str,
+        (kind, by_value): (crate::ast::ReadonlyKind, bool),
+    ) {
+        let Some((bare, true)) = Self::attr_twigil_base(name) else {
+            return;
+        };
+        if crate::value::attr_twigil_sigil(name).unwrap_or('$') != '$' {
+            return;
+        }
+        let Some(self_val) = self.get_env_self() else {
+            return;
+        };
+        let Some((attributes, key)) = self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            true,
+            '$',
+            |attributes, _, key| (attributes.clone(), key),
+        ) else {
+            return;
+        };
+        if by_value {
+            self.mark_private_attr_binding(name, true);
+        } else if crate::vm::vm_rw_attr_container::attr_bound_value(&attributes.as_map(), bare)
+            .is_none()
+        {
+            return;
+        }
+        attributes.with_attr_mut(key, |slot| {
+            let held = match slot.view() {
+                ValueView::ContainerRef(cell) if by_value => cell.load().into_descalarized(),
+                ValueView::ContainerRef(_) => return,
+                _ => slot.clone(),
+            };
+            if matches!(
+                held.view(),
+                ValueView::Proxy { .. } | ValueView::HashEntryRef { .. }
+            ) {
+                return;
+            }
+            *slot = Value::container_ref(crate::gc::Gc::new(
+                crate::value::ContainerCell::new_readonly_binding(held, kind),
+            ));
+        });
+    }
+
     /// Record whether the private `$` attribute `name` is bound to a value.
     // Cost: O(1) (one attribute lookup and one map write).
     fn mark_private_attr_binding(&self, name: &str, bound_value: bool) {

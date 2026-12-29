@@ -52,6 +52,13 @@ pub(crate) fn note_attr_bound_to_value() {
     ANY_ATTR_BOUND_TO_VALUE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether some object's `$` attribute was ever bound to a value.
+// Cost: O(1).
+#[inline]
+pub(super) fn attr_bound_to_value_possible() -> bool {
+    ANY_ATTR_BOUND_TO_VALUE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The value that the `$` attribute `name` was bound to (`$!n := 7`): such an
 /// attribute has no container, so its `is rw` accessor hands out the value
 /// (#25441). `None` for an attribute with a container.

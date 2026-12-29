@@ -820,7 +820,13 @@ impl Interpreter {
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare || source_map_values || outer_topic_readonly));
+                && (spec.source_items_are_bare
+                    || source_map_values
+                    || outer_topic_readonly
+                    // `for $!y` over an attribute that is bound to a value.
+                    || container_binding
+                        .as_deref()
+                        .is_some_and(|source| self.attr_bound_decision(source).is_some())));
         // `for $x` over a read-only parameter: the topic is that variable.
         let readonly_scalar_source = topic_readonly
             && container_binding.as_deref().is_some_and(|source| {
