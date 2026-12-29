@@ -55,6 +55,10 @@ impl Interpreter {
         {
             return Ok(value.clone());
         }
+        // The body's declarations name their routines in its own table: a
+        // `multi` two levels down may have the key of another routine's
+        // candidate in the caller's (#25475).
+        let compiled_fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         let saved_unit = self.enter_compilation_unit(cf);
         // Lexical pragmas (`use fatal`, `use strict`, `use MONKEY-TYPING`,
         // `use newline`) are scoped to the compilation unit where they appear.
