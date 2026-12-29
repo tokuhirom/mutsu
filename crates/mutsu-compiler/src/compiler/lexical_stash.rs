@@ -146,8 +146,19 @@ impl Compiler {
                 if !seen.insert(var_name.as_str()) {
                     continue;
                 }
-                // A read by name would find a nearer variable, or a caller's.
-                if !is_lexical && frame_depth > 0 && is_plain_variable(var_name) {
+                let slot =
+                    match lex_scope::resolve_outer(&scopes, &self.local_map, var_name, frame_depth)
+                    {
+                        lex_scope::OuterResolution::Read { slot, .. } => slot,
+                        lex_scope::OuterResolution::NotDeclared => None,
+                    };
+                // A read by name would find a nearer variable, or a caller's,
+                // where an enclosing frame holds the variable.
+                if (slot.is_none() || frame_index < self.enclosing_scopes.len())
+                    && !is_lexical
+                    && frame_depth > 0
+                    && is_plain_variable(var_name)
+                {
                     body_entries.push(vec![(
                         Self::lexical_stash_display_name(var_name),
                         var_name.clone(),
@@ -155,12 +166,6 @@ impl Compiler {
                     )]);
                     continue;
                 }
-                let slot =
-                    match lex_scope::resolve_outer(&scopes, &self.local_map, var_name, frame_depth)
-                    {
-                        lex_scope::OuterResolution::Read { slot, .. } => slot,
-                        lex_scope::OuterResolution::NotDeclared => None,
-                    };
                 entries.push(Value::array(vec![
                     Value::str(Self::lexical_stash_display_name(var_name)),
                     Value::str(var_name.clone()),
