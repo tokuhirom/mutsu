@@ -4,7 +4,7 @@ use Test;
 # type name, a constant) keeps meaning what it means where the signature is
 # written, call after call.
 
-plan 30;
+plan 34;
 
 enum Mode <slow fast>;
 class K { method who() { 'outer K' } }
@@ -79,3 +79,15 @@ throws-like { W.new.m }, X::TypeCheck::Binding::Parameter, 'a default of a wrong
 # Declared later at run time.
 my &late = EVAL 'my enum Late <aa bb>; sub (:$m = bb) { $m.Int }';
 is late() + late(), 2, 'names of an EVAL';
+
+# A `my enum`, beside a caller's own enum with a key of the same name.
+{
+    my enum Inner <red blue>;
+    sub of-inner(Inner :$i = blue) { $i }
+    sub of-inner-pos(Inner $i = red) { $i }
+    sub calling() { my enum Inner <blue red>; (of-inner(), of-inner-pos()) }
+    for 1..2 {
+        is-deeply (of-inner(), of-inner-pos()), (blue, red), 'the keys of a `my enum`';
+        is-deeply calling(), (blue, red), 'called where another enum has the keys';
+    }
+}
