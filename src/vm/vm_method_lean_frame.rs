@@ -29,6 +29,7 @@
 //! checks it before anything is set up; a refusal hands the call to the
 //! general binder untouched.
 
+use super::vm_call_light_raw::light_raw_param_ok;
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
@@ -94,8 +95,8 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
     /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
-    /// and with a plain `*%h`, whose arguments the plan's replay checked and
-    /// promoted (`vm_method_named_slurpy`, `MethodCallPlan::named_slurpy`).
+    /// and with a plain `*%h` or a `$x is raw`, whose arguments the plan's
+    /// replay checked and promoted (`method_call_plan_admits`).
     DefaultedMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
@@ -186,7 +187,8 @@ pub(crate) fn lean_frame_eligible_with(
                 || (named_ok && lean_plain_named_ok(def, idx, pd, deferred))
                 || (named_ok && crate::opcode::FastParamCheck::is_plain_code(pd))
                 || (shapes == LeanShapes::DefaultedMethod
-                    && crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
+                    && (crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
+                        || light_raw_param_ok(pd)))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 // A user type the method's own type cache resolves and
@@ -205,6 +207,8 @@ pub(crate) fn lean_frame_eligible_with(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
                     ) && (lean_type_ok(tc)
+                        // Asked by the replay's admission of the argument.
+                        || light_raw_param_ok(pd)
                         // The element type of an `int @x`, compared with the
                         // argument's own per call.
                         || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
@@ -355,6 +359,11 @@ impl Interpreter {
             let Some((idx, pd)) = params.next() else {
                 return false;
             };
+            // A `$x is raw`: `method_call_plan_admits` classified the argument,
+            // checked its type and made a variable its shared cell.
+            if light_raw_param_ok(pd) {
+                return true;
+            }
             if a.is_proxy_value() {
                 return false;
             }
@@ -536,6 +545,8 @@ impl Interpreter {
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         let mut own_constraint_binds: Vec<usize> = Vec::new();
+        // `$x is raw` parameters bound to a value, not a container.
+        let mut raw_readonly_params: Vec<Symbol> = Vec::new();
         // Omitted parameters whose default the prologue runs
         // (`LeanShapes::DefaultedMethod`).
         let mut deferred_defaults: Vec<super::vm_method_default_prologue::DeferredDefault> =
@@ -608,7 +619,13 @@ impl Interpreter {
             if let Some(arg_idx) = next_positional {
                 next_arg = arg_idx + 1;
                 let val = std::mem::replace(&mut args[arg_idx], Value::NIL);
-                let val = if pd.is_some_and(|pd| {
+                let val = if pd.is_some_and(light_raw_param_ok) {
+                    let val = crate::runtime::types::unwrap_varref_value(val);
+                    if !val.is_container_ref() && !val.is_proxy_value() {
+                        raw_readonly_params.push(param_syms[idx]);
+                    }
+                    val
+                } else if pd.is_some_and(|pd| {
                     crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some()
                 }) {
                     self.dispatch.light_aggregate_param_value(
@@ -665,6 +682,10 @@ impl Interpreter {
         self.dispatch.discard_pending_call_arg_sources();
         self.install_method_capture_fast(cc, method_def);
         self.mark_fast_method_params_readonly(method_def);
+        for sym in raw_readonly_params {
+            self.lexicals
+                .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Immutable);
+        }
 
         // Seed the slots from the frame plan, as the general binder does.
         let marked_frame = links_frame && self.env().is_frame_root();

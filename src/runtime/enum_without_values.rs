@@ -3,7 +3,7 @@
 
 use crate::ast::Expr;
 use crate::ast_visit::{Visit, walk_expr};
-use crate::value::{Value, ValueMap};
+use crate::value::{Value, ValueMap, ValueView};
 
 /// The variables an expression reads, in source order.
 #[derive(Default)]
@@ -46,10 +46,11 @@ fn place_of(source: &str, name: &str) -> Option<usize> {
 }
 
 /// Queue rakudo's worry for each variable in `list`, the list of the enum
-/// `name`, which gave it no value. Nothing once the unit is compiled.
+/// `name`, which gave it no value. Nothing once the unit is compiled. `file`
+/// is the unit's own `$?FILE` (`EVAL_0`).
 // Cost: O(n + v * s), n = size of `list`, v = its variables, s = length of the
 // unit's text.
-pub(super) fn worry(name: &str, list: &Expr) {
+pub(super) fn worry(name: &str, list: &Expr, file: Option<&Value>) {
     let mut variables = Variables::default();
     variables.visit_expr(list);
     if variables.0.is_empty() {
@@ -73,6 +74,11 @@ pub(super) fn worry(name: &str, list: &Expr) {
         attrs.insert("message".to_string(), Value::str_from(&message));
         attrs.insert("payload".to_string(), Value::str(message));
         let worry = Value::make_instance(crate::sym!("X::Comp::AdHoc"), attrs);
-        crate::unit_diagnostics::add_parse_worry(&worry, &source, at);
+        if crate::unit_diagnostics::add_parse_worry(&worry, &source, at)
+            && let Some(file) = file
+            && let ValueView::Instance { attributes, .. } = worry.view()
+        {
+            attributes.insert("filename".to_string(), file.clone());
+        }
     }
 }

@@ -209,6 +209,7 @@ impl Interpreter {
             roles,
             language_version,
             decl_id,
+            custom_traits,
             ..
         } = stmt
         {
@@ -237,7 +238,12 @@ impl Interpreter {
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
                     roles,
-                    if *is_my {
+                    if custom_traits
+                        .iter()
+                        .any(|(name, _)| name == crate::ast::DECLARED_EARLY_MARKER)
+                    {
+                        EnumSite::Early(*decl_id)
+                    } else if *is_my {
                         EnumSite::My(*decl_id)
                     } else {
                         EnumSite::Package(*decl_id)
