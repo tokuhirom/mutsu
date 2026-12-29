@@ -12,6 +12,34 @@ use super::vm_call_light::arg_binding_value;
 use super::*;
 use crate::runtime::MethodDef;
 
+/// How [`Interpreter::lean_args_ok`] tells whether an argument has the user
+/// type of its positional parameter.
+#[derive(Clone, Copy)]
+pub(super) enum LeanArgTypes {
+    /// A sub's twin def: the class is the one its constraint spells.
+    Sub,
+    /// A method `owner` declares, whose type cache answers. With `spelled`,
+    /// every such constraint names the global class it spells
+    /// ([`spelled_user_type`]), so the argument's class name is asked first.
+    Method { owner: Symbol, spelled: bool },
+}
+
+/// Whether the constraint `tc` of `pd` names the plain class, or the subset
+/// of one integer comparison, of that very spelling: nothing in the method's
+/// scope renames it.
+// Cost: O(1) lookups.
+pub(super) fn spelled_user_type(
+    interp: &mut Interpreter,
+    pd: &crate::ast::ParamDef,
+    tc: &str,
+) -> bool {
+    let class = tc.strip_suffix(":D").unwrap_or(tc);
+    matches!(
+        interp.resolved_param_constraint_cow(pd, tc),
+        std::borrow::Cow::Borrowed(_)
+    ) && (interp.types.is_lean_nominal_class(class) || interp.int_compare_subset(class).is_some())
+}
+
 impl Interpreter {
     /// The type keys of `def`'s parameters for `owner`, filled in the package
     /// the body runs in when they are not current.

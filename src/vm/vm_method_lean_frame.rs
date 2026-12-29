@@ -32,6 +32,7 @@
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
+use super::vm_method_user_named::LeanArgTypes;
 use super::*;
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -230,34 +231,6 @@ pub(super) fn lean_default_deferred(
             .chunks()
             .and_then(|chunks| chunks.default_chunk.as_ref())
             .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_REFUSES))
-}
-
-/// How [`Interpreter::lean_args_ok`] tells whether an argument has the user
-/// type of its positional parameter.
-#[derive(Clone, Copy)]
-pub(super) enum LeanArgTypes {
-    /// A sub's twin def: the class is the one its constraint spells.
-    Sub,
-    /// A method `owner` declares, whose type cache answers. With `spelled`,
-    /// every such constraint names the global class it spells
-    /// ([`spelled_user_type`]), so the argument's class name is asked first.
-    Method { owner: Symbol, spelled: bool },
-}
-
-/// Whether the constraint `tc` of `pd` names the plain class, or the subset
-/// of one integer comparison, of that very spelling: nothing in the method's
-/// scope renames it.
-// Cost: O(1) lookups.
-pub(super) fn spelled_user_type(
-    interp: &mut Interpreter,
-    pd: &crate::ast::ParamDef,
-    tc: &str,
-) -> bool {
-    let class = tc.strip_suffix(":D").unwrap_or(tc);
-    matches!(
-        interp.resolved_param_constraint_cow(pd, tc),
-        std::borrow::Cow::Borrowed(_)
-    ) && (interp.types.is_lean_nominal_class(class) || interp.int_compare_subset(class).is_some())
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of

@@ -121,7 +121,7 @@ pub(crate) struct MethodCallPlan {
     /// takes such a call: they have no prologue.
     pub(crate) lean_but_defaults: bool,
     /// Every user-typed positional parameter names the class it spells
-    /// (`vm_method_lean_frame::spelled_user_type`).
+    /// (`vm_method_user_named::spelled_user_type`).
     pub(crate) spelled_types: bool,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
@@ -616,7 +616,7 @@ impl Interpreter {
                 || pd
                     .type_constraint
                     .as_deref()
-                    .is_none_or(|tc| super::vm_method_lean_frame::spelled_user_type(self, pd, tc))
+                    .is_none_or(|tc| super::vm_method_user_named::spelled_user_type(self, pd, tc))
         });
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
@@ -685,8 +685,8 @@ impl MethodCallPlan {
     /// How this plan's lean frame checks its user-typed arguments.
     // Cost: O(1).
     #[inline]
-    pub(super) fn arg_types(&self) -> super::vm_method_lean_frame::LeanArgTypes {
-        super::vm_method_lean_frame::LeanArgTypes::Method {
+    pub(super) fn arg_types(&self) -> super::vm_method_user_named::LeanArgTypes {
+        super::vm_method_user_named::LeanArgTypes::Method {
             owner: self.owner,
             spelled: self.spelled_types,
         }

@@ -283,7 +283,7 @@ impl Interpreter {
         if !spec.args_proved.load(Relaxed) {
             if !self.lean_args_ok(
                 &entry.def,
-                super::vm_method_lean_frame::LeanArgTypes::Sub,
+                super::vm_method_user_named::LeanArgTypes::Sub,
                 args,
             ) {
                 return None;
