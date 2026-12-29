@@ -305,7 +305,11 @@ impl Interpreter {
     /// [`Self::type_of_written_word`] for a type.
     // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
     // hashed probes.
-    fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+    pub(super) fn enum_key_of_written_word(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
         let own = code.written_type_word(name_idx)?;
         let (ty, key) = crate::qualified::split_qualified(Symbol::intern(own))
             .map(|(ty, key)| (ty.as_str(), key.as_str()))

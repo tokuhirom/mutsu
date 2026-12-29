@@ -102,6 +102,7 @@ pub(crate) mod process_routines;
 pub(crate) mod process_stash;
 mod str_subclass_stringy;
 mod subscript_adverb_assoc;
+mod subscript_adverb_junction;
 mod subscript_adverb_object;
 pub(crate) mod thread_usage;
 pub(crate) use str_subclass_stringy::{str_mixin_payload, str_subclass_payload, unbox_str_answer};

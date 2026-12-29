@@ -4241,6 +4241,27 @@ impl Interpreter {
         }
     }
 
+    /// Refuses a store to `root[index]{key}` when that element is a hash whose
+    /// value under the key is in no container, as in a `*%h`
+    /// (`@q[0] = %h; @q[0]<a>++`). A new key gets a container.
+    // Cost: O(k), k = length of the keys.
+    fn refuse_bare_hash_value(
+        root: &Value,
+        index: &Value,
+        positional: bool,
+        key: &Value,
+    ) -> Result<(), RuntimeError> {
+        if !crate::value::readonly_cells_possible() {
+            return Ok(());
+        }
+        match Self::existing_element_container(root, index, positional)
+            .and_then(|held| Self::readonly_bound_hash_entry(&held, key))
+        {
+            Some(value) => Err(Self::refuse_element_store(value)),
+            None => Ok(()),
+        }
+    }
+
     fn exec_index_assign_expr_nested_op_body(
         &mut self,
         code: &CompiledCode,
@@ -4359,6 +4380,12 @@ impl Interpreter {
         }
         if !is_bind_value && !inner_positional {
             self.refuse_keyless_step(place, var_sym, &inner_idx)?;
+        }
+        if !is_bind_value
+            && !outer_positional
+            && let Some(root) = self.place_env_get_sym(place, var_sym)
+        {
+            Self::refuse_bare_hash_value(root, &inner_idx, inner_positional, &outer_idx)?;
         }
         if !inner_positional && let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             self.check_chained_hash_step(&root, &inner_idx, &outer_idx, outer_positional)?;

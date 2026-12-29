@@ -6858,18 +6858,26 @@ impl CompiledDeclExpr {
     }
 
     /// The bare word this chunk is, when the whole chunk is that one
-    /// `OpCode::GetBareWord` (and the statement tail's `SetTopic`) (`has Int:D $.a = Int` compiles its default to
+    /// `OpCode::GetBareWord` (`has Int:D $.a = Int` compiles its default to
     /// it). Whether the word names a type is the caller's question.
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
-        let ops = match self.code.ops.as_slice() {
-            // In a unit that imports, a note of what is imported comes first.
-            [OpCode::LexImportCall { .. }, rest @ ..] => rest,
-            ops => ops,
+        self.bare_word_site()
+            .map(|(name_idx, _)| self.code.const_sym(name_idx))
+    }
+
+    /// The name constant of [`Self::bare_word`], and the chain of the
+    /// `OpCode::LexImportCall` that comes first in a unit that imports.
+    // Cost: O(1).
+    pub fn bare_word_site(&self) -> Option<(u32, Option<u32>)> {
+        let (chain_idx, ops) = match self.code.ops.as_slice() {
+            [OpCode::LexImportCall { chain_idx }, rest @ ..] => (Some(*chain_idx), rest),
+            ops => (None, ops),
         };
         match ops {
+            // The tail `SetTopic` is a statement's.
             [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
-                Some(self.code.const_sym(*idx))
+                Some((*idx, chain_idx))
             }
             _ => None,
         }
@@ -19185,7 +19193,7 @@ impl FastParamCheck {
     /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
-        (!pd.named && pd.default.is_none())
+        (!pd.named && pd.default.is_none() && pd.no_traits())
             .then(|| Self::nominal_of_shape(pd))
             .flatten()
     }
@@ -19194,12 +19202,24 @@ impl FastParamCheck {
     /// (`K :$x`), which may have a default or be required.
     // Cost: O(|name|).
     pub fn nominal_of_named_param(pd: &ParamDef) -> Option<Self> {
-        (pd.named && !pd.named_alias)
+        (pd.named && !pd.named_alias && pd.no_traits())
             .then(|| Self::nominal_of_shape(pd))
             .flatten()
     }
 
-    /// [`Self::Nominal`] for `pd`, whose name and default the caller judges.
+    /// [`Self::Nominal`] for a parameter the light sub call binds: of either
+    /// kind, with or without a default, and `is copy` or without a trait.
+    // Cost: O(|name|).
+    pub fn nominal_of_sub_param(pd: &ParamDef) -> Option<Self> {
+        let traits_ok =
+            pd.no_traits() || (!pd.does_target && matches!(&pd.traits[..], [t] if t == "copy"));
+        (!pd.named_alias && traits_ok)
+            .then(|| Self::nominal_of_shape(pd))
+            .flatten()
+    }
+
+    /// [`Self::Nominal`] for `pd`, whose name, default and traits the caller
+    /// judges.
     // Cost: O(|name|).
     fn nominal_of_shape(pd: &ParamDef) -> Option<Self> {
         let spelling = pd.type_constraint.as_deref()?;
@@ -19222,7 +19242,6 @@ impl FastParamCheck {
             && !pd.is_type_only()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
-            && pd.no_traits()
             && pd.literal_value.is_none()
             && pd.sub_signature.is_none()
             && pd.outer_sub_signature.is_none()
@@ -20143,8 +20162,7 @@ impl CompiledFunction {
             .iter()
             .map(|pd| {
                 FastParamCheck::of_param(pd)
-                    .or_else(|| FastParamCheck::nominal_of_param(pd))
-                    .or_else(|| FastParamCheck::nominal_of_named_param(pd))
+                    .or_else(|| FastParamCheck::nominal_of_sub_param(pd))
                     // A named `Real() :$v`: the light named bind takes only
                     // a value of the target type (`NamedParamBind::coerces`).
                     .or_else(|| {

@@ -41,7 +41,7 @@ impl Interpreter {
                 } else {
                     self.eval_deferred_default(pd, default_expr)?
                 };
-                let value = self.checked_default_param_value(pd, value)?;
+                let value = self.checked_light_default(cf, i, value)?;
                 let value = if pd.name.starts_with(['@', '%']) {
                     self.default_aggregate_value(&pd.name, sym, value)
                 } else {
@@ -100,7 +100,17 @@ impl Interpreter {
         }
         match chunks.map(|chunks| chunks.default_run) {
             Some(DefaultRun::Operator) => self.eval_operator_default(pd),
-            Some(DefaultRun::Simple) => self.eval_param_simple_default(pd),
+            Some(DefaultRun::Simple) => {
+                let word = chunks
+                    .and_then(|chunks| chunks.default_chunk.as_ref())
+                    .and_then(|chunk| self.remembered_bare_word(chunk))
+                    // A `Proxy` is fetched by the general run.
+                    .filter(|value| !value.is_proxy_value());
+                match word {
+                    Some(value) => Ok(value),
+                    None => self.eval_param_simple_default(pd),
+                }
+            }
             Some(DefaultRun::Attribute) => match self.read_attribute_default(pd) {
                 Some(value) => Ok(value),
                 None => self.eval_param_default_scoped(pd, default_expr),

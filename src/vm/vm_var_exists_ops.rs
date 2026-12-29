@@ -344,6 +344,50 @@ impl Interpreter {
             return Err(self.exists_adverb_conflict(flags, effective_negated));
         }
 
+        // Between `[ ]` the whole subscript threads over a Junction.
+        if !is_zen
+            && kind == SubscriptKind::Positional
+            && let [.., target, index] = self.stack.as_slice()
+            && let ValueView::Junction {
+                kind: junction,
+                values,
+            } = index.view()
+        {
+            let (target, values) = (target.clone(), values.to_vec());
+            self.stack.truncate(self.stack.len() - 2);
+            let flags = flags & !3 | u32::from(effective_negated);
+            let mut answers = Vec::with_capacity(values.len());
+            for index in values {
+                self.stack.push(target.clone());
+                self.stack.push(index);
+                self.exists_index_adv(flags, array_var_name.clone())?;
+                answers.push(self.stack.pop().unwrap_or(Value::FALSE));
+            }
+            self.stack.push(Value::junction(junction, answers));
+            return Ok(());
+        }
+
+        // Between `{ }` a Junction is one key (`:exists:kv`, `:exists:p`).
+        if !is_zen
+            && kind == SubscriptKind::Associative
+            && matches!(adverb_bits, 1..=4)
+            && let [.., target, index] = self.stack.as_slice()
+            && index.is_junction_value()
+            && !super::vm_var_delete_ops::takes_junction_keys(target)
+        {
+            let key = index.clone();
+            self.exists_index_adv(flags & !0xF3, array_var_name)?;
+            let there = self.stack.pop().is_some_and(|there| there.truthy());
+            self.stack.push(single_key_exists(
+                key,
+                there,
+                effective_negated,
+                adverb_bits,
+                deletes,
+            ));
+            return Ok(());
+        }
+
         // Plain :exists returns a Bool, even when a Junction key threads the
         // lookup. Apply the ordinary existence check to each eigenstate and
         // collapse using the Junction's own Bool rule. Secondary adverbs keep
