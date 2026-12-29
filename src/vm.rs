@@ -866,6 +866,7 @@ mod vm_decl_staging_lane;
 mod vm_deferred_import_alias;
 mod vm_deferred_registration;
 mod vm_exec_front;
+mod vm_foreign_candidates;
 mod vm_hash_element_cell;
 mod vm_hash_entry_front;
 mod vm_hash_key_user_str;
