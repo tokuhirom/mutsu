@@ -28,7 +28,8 @@
 //!   as `Cool` for `Int`, may still bind and is not refuted) or a scalar
 //!   variable or parameter declared with a core type (`my Str $s`,
 //!   `sub g(Str $s)`, at any depth), which stands for its type object when
-//!   its name is declared nowhere else in the unit; none is named,
+//!   its name is declared nowhere else in the unit, or a variable whose sigil
+//!   tells its type (`@v` is `Positional`; [`containers`]); none is named,
 //!   and none is written as a word quote (`<a>`, which rakudo does not judge);
 //! - the refutation is an arity mismatch, a required named parameter with no
 //!   named argument, or an argument that fails a parameter's core nominal type
@@ -64,6 +65,7 @@ use super::Interpreter;
 mod args;
 mod callees;
 mod conditional;
+mod containers;
 mod eval_unit;
 mod outer;
 mod proto;
@@ -147,6 +149,10 @@ struct Survey<'ast> {
     /// Every typed scalar declaration or parameter, at any depth, as its
     /// name and type (see `typed_vars`).
     typed: Vec<(&'ast str, &'ast str)>,
+    /// Every declaration of a name with a sigil other than `$`.
+    containers: containers::ContainerDecls,
+    /// The roles of the unit.
+    roles: HashSet<&'ast str>,
     /// Names of the typed parameters among them.
     typed_params: HashSet<&'ast str>,
     /// Every by-name call whose arguments are all literals, in source order.
@@ -255,6 +261,10 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             }
             _ => {}
         }
+        if let Stmt::RoleDecl { name, .. } = stmt {
+            self.roles.insert(name.as_str());
+        }
+        self.note_container_decl(stmt);
         if let Some(typed) = typed_var_decl(stmt) {
             self.typed.push(typed);
         }
@@ -289,6 +299,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             self.typed.push(typed);
             self.typed_params.insert(typed.0);
         }
+        self.note_container_param(param);
         walk_param(self, param);
     }
 
@@ -325,8 +336,10 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                     && let Some(at) = self.flat.iter().position(|flat| flat == bare)
                 {
                     self.flat.swap_remove(at);
+                    self.note_param_def_of(name);
                     return;
                 }
+                self.note_container_name(name, kind == NameKind::BlockParam);
                 if kind == NameKind::BlockParam {
                     self.flat.push(bare.to_string());
                 }
@@ -434,7 +447,7 @@ impl Interpreter {
             let Some(args) = site
                 .args
                 .iter()
-                .map(|arg| static_arg(arg, &typed_vars, &survey))
+                .map(|arg| static_arg(arg, &typed_vars, &survey, !nested))
                 .collect::<Option<Vec<Value>>>()
             else {
                 continue;
