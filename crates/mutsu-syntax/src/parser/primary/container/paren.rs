@@ -137,9 +137,9 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     }
     let (input, _) = parse_char(input, '(')?;
     let (input, _) = ws(input)?;
+    crate::parser::stmt::check_statement_lead(input)?;
     let content_start = input;
     if let Ok((input, _)) = parse_char(input, ')') {
-        // Empty parens = empty list
         return Ok((input, Expr::ArrayLiteral(Vec::new())));
     }
     // `(;)`, `(;1)`: the semilist opens with empty statements.

@@ -3,6 +3,15 @@
 use super::simple;
 use crate::ast::Stmt;
 
+/// Check the leading keyword of a statement, including one in a semilist.
+// Cost: O(w + d), w = leading word length, d = open scopes.
+pub(in crate::parser) fn check_statement_lead(input: &str) -> Result<(), super::PError> {
+    if let Some(word) = statement_lead_word(input) {
+        crate::parser::primary::ident::lone_keyword::refuse_glued(word, &input[word.len()..])?;
+    }
+    Ok(())
+}
+
 /// The word a statement starts with, as `keyword` delimits one (the longest
 /// run of identifier bytes), or `None` while an `L10N` vocabulary may let
 /// `keyword` match another spelling, which turns the gating off.

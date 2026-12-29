@@ -973,7 +973,9 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
                 .map(|pd| pd.literal_value.as_ref().map(|lit| lit.to_value()))
                 .collect()
         };
-        if positionals(required) != positionals(candidate) {
+        if positionals(required) != positionals(candidate)
+            || !crate::value::same_destructuring(&required.param_defs, &candidate.param_defs)
+        {
             return false;
         }
         // A `where` clause is part of the dispatch signature as well:

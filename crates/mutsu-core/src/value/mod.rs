@@ -756,6 +756,7 @@ mod range_written;
 pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
+pub use signature_eqv::same_destructuring;
 mod signature_param_raku;
 mod signature_render;
 mod signature_smartmatch;
