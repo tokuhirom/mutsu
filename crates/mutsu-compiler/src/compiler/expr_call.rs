@@ -2093,29 +2093,6 @@ impl Compiler {
                     let undefined = super::undefine_target::undefine_variable(&args[0], &vname);
                     self.compile_expr(&undefined);
                 }
-            } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))
-            {
-                // undefine %hash<key> or undefine @arr[idx] -> target[index] = Nil
-                if let Expr::Index {
-                    target,
-                    index,
-                    is_positional,
-                    ..
-                } = &args[0]
-                {
-                    let assign_expr = Expr::IndexAssign {
-                        target: target.clone(),
-                        index: Box::new(crate::rakuast::compound::settled_star(
-                            target,
-                            (**index).clone(),
-                            *is_positional,
-                        )),
-                        value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
-                        is_positional: *is_positional,
-                        spelling: Default::default(),
-                    };
-                    self.compile_expr(&assign_expr);
-                }
             } else if !matches!(&args[0], Expr::Literal(_)) {
                 self.compile_expr(&super::undefine_target::undefine_call(&args[0]));
             } else {

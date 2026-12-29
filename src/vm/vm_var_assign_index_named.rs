@@ -4343,6 +4343,13 @@ impl Interpreter {
         } else {
             outer_idx
         };
+        if let Some(root) = self.place_env_get_sym(place, var_sym) {
+            super::vm_shaped_bounds::refuse_store_past_list(
+                root,
+                &[&inner_idx, &outer_idx],
+                &[inner_positional, outer_positional],
+            )?;
+        }
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         let is_bind_value = Self::is_bind_index_value(&raw_val);
         let (val, _) = Self::unwrap_bind_index_value(raw_val.clone());
@@ -6295,6 +6302,7 @@ impl Interpreter {
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             let indices: Vec<&Value> = indices_val.iter().collect();
+            super::vm_shaped_bounds::refuse_store_past_list(&root, &indices, &flags_for_token)?;
             if let Some(result) = self.store_below_seq(
                 code,
                 root,

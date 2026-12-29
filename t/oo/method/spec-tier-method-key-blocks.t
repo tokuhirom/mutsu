@@ -36,7 +36,7 @@ class M {
 }
 
 my $m = M.new(l => [3, 1, 4, 1, 5]);
-for ^60 {
+for ^300 {
     $m.first-over(3); $m.first-star(3); $m.first-pointy; $m.first-if(3);
     $m.first-own; $m.largest; $m.smallest; $m.nearest(3); $m.down;
     $m.down-star; $m.down-joined; $m.by-rest(3); $m.sorted-own;
