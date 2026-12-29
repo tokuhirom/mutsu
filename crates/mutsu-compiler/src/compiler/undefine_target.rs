@@ -55,8 +55,7 @@ pub(super) fn undefine_call(operand: &Expr) -> Expr {
     } = &mut operand
     {
         // `undefine %h{*}`: the keys the hash has now.
-        **index =
-            crate::rakuast::compound::settled_star(target, (**index).clone(), *is_positional);
+        **index = crate::rakuast::compound::settled_star(target, (**index).clone(), *is_positional);
     }
     let mut param = ParamDef::blank(TARGET.to_string());
     param.sigilless = true;

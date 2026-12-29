@@ -100,9 +100,7 @@ pub(crate) fn refuse_store_past_list(
     for (step, (index, positional)) in indices.iter().zip(positional).enumerate() {
         let is_row = dim > 0 && crate::value::shaped_array::is_row_view(held.descalarize());
         dim = if is_row { dim + 1 } else { 1 };
-        if *positional
-            && let Some(refusal) = outside_fixed(held.descalarize(), index, dim)
-        {
+        if *positional && let Some(refusal) = outside_fixed(held.descalarize(), index, dim) {
             return Err(refusal);
         }
         if step == steps {
