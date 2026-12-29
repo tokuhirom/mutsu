@@ -271,7 +271,8 @@ impl Interpreter {
 
     /// Take back the bindings of the lexical types an `EVAL` unit declared
     /// (`my subset Str`, `my enum Str`): they end with the unit, and the name
-    /// is again whatever it was in the caller's `env_snapshot` (#24384).
+    /// is again whatever it was in the caller's `env_snapshot` (#24384). The
+    /// keys of such an enum, bare and as `E::key`, end with it (#25444).
     // Cost: O(w), w = environment entries of the frame's own tier.
     pub(super) fn end_eval_lexical_types(&mut self, env_snapshot: &crate::env::Env) {
         if self.env.ptr_eq(env_snapshot) {
@@ -281,6 +282,20 @@ impl Interpreter {
             crate::value::ValueView::Package(storage) => Some(storage),
             _ => None,
         };
+        let enum_of = |value: &Value| match value.view() {
+            crate::value::ValueView::Enum { enum_type, .. } => Some(enum_type),
+            _ => None,
+        };
+        let ends_with_enum = |key: Symbol, value: &Value| {
+            enum_of(value).is_some_and(|storage| {
+                storage.with_str(|text| text.contains('\u{0}'))
+                    && key.with_str(|text| {
+                        crate::runtime::enum_bare_names::is_enum_bare_key(text)
+                            || crate::qualified::is_qualified(key)
+                    })
+                    && env_snapshot.get_sym(key).and_then(enum_of) != Some(storage)
+            })
+        };
         let ended: Vec<Symbol> = self
             .env
             .overlay_iter()
@@ -288,7 +303,7 @@ impl Interpreter {
                 storage_of(value).is_some_and(|storage| {
                     is_site_key_of(storage, **key)
                         && env_snapshot.get_sym(**key).and_then(storage_of) != Some(storage)
-                })
+                }) || ends_with_enum(**key, value)
             })
             .map(|(key, _)| *key)
             .collect();
