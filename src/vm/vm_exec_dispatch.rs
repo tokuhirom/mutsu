@@ -3210,6 +3210,11 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: as `finalize_return_with_spec`, plus one owner walk.
+            OpCode::CheckBlockReturn(spec) => {
+                self.exec_check_block_return_op(code, *spec)?;
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::EnterPointyTopic => {
                 let saved_topic = self.env().get("_").cloned().unwrap_or(Value::NIL);

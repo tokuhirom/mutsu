@@ -76,20 +76,16 @@ impl Interpreter {
             // Past the body, the frame's loop starts with the condition. In
             // the condition, which may have made calls, it goes on where the
             // body stopped; the condition's test is its end, reached with
-            // the value to test above the loop's own depth. The `True` of a
-            // `loop { ... }` just runs again.
+            // the value to test above the loop's own depth. A stopped step has
+            // stored nothing.
             let cond_end = cond_end as usize;
             let in_cond = ip < cond_end || (ip == cond_end && held > usize::from(lp.depth));
-            let constant = matches!(
-                run_body.ops.get(lp.loop_ip as usize),
-                Some(OpCode::CStyleLoop { .. })
-            );
-            return (ip < lp.body_end as usize && !(in_cond && constant)).then(|| {
+            return (ip < lp.body_end as usize).then(|| {
                 crate::value::ForLoopResumeState::CStyleLoop {
                     inner: None,
                     in_body: !in_cond,
                     site: (code_id, lp.loop_ip as usize),
-                    resume_body_ip: Some(ip),
+                    resume_body_ip: Some(ip.min(lp.step as usize)),
                     body_stack: Vec::new(),
                 }
             });
@@ -294,7 +290,7 @@ impl LoopRun {
     }
 
     /// Where a running loop takes a `next`/`last` signal a call raised:
-    /// its `ForNext`, or past it. `None` when no loop takes `e`.
+    /// its `ForNext` (or its step), or past it. `None` when no loop takes `e`.
     // Cost: O(1).
     pub(super) fn control(
         &mut self,
@@ -306,7 +302,7 @@ impl LoopRun {
             return None;
         }
         if e.is_next() {
-            return Some((usize::from(lp.next), usize::from(lp.depth)));
+            return Some((usize::from(lp.step_op), usize::from(lp.depth)));
         }
         if e.is_last() {
             self.leave(spec);

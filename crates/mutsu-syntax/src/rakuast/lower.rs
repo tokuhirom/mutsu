@@ -934,7 +934,9 @@ fn lower_for_loop(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFa
     let block = named_child(node, "body")?;
     let mut explicit_zero_params = false;
     // Both a Block and a PointyBlock wrap their statements in a `body` Blockoid.
-    let body = lower_block(names, block)?;
+    let mut body = lower_block(names, block)?;
+    let returns = super::parameter_signature::block_return_type(names, block)?;
+    crate::ast::block_return::attach(&mut body, returns);
     let (param, param_def, params, params_def) = match block.class {
         // A bare block's placeholders (`for 1..8 { $^a + $^b }`) are its signature.
         RakuAstClass::Block => match crate::parser::placeholder_loop_params(&body) {

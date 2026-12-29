@@ -85,7 +85,7 @@ pub(super) fn topic_resume(
 }
 
 /// Whether the statement `$x++` (`$x--`, `++$x`, `--$x`) is body op `at` and
-/// its sink, on local slot `.0`; `.1` is the step.
+/// its sink (the `Pop` of a loop step), on local slot `.0`; `.1` is the step.
 // Cost: O(1).
 pub(super) fn sunk_step(body: &CompiledCode, at: usize) -> Option<(u32, bool)> {
     let step = match body.ops.get(at)? {
@@ -95,7 +95,7 @@ pub(super) fn sunk_step(body: &CompiledCode, at: usize) -> Option<(u32, bool)> {
         }
         _ => return None,
     };
-    matches!(body.ops.get(at + 1)?, OpCode::SinkPop(..)).then_some(step)
+    matches!(body.ops.get(at + 1)?, OpCode::SinkPop(..) | OpCode::Pop).then_some(step)
 }
 
 /// Whether an `Int` one up or down from one that a `my` of type constant `tc`

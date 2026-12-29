@@ -2043,6 +2043,10 @@ pub enum OpCode {
     /// The closing half of [`Self::SaveTopic`]; a no-op when the save stack
     /// is empty.
     RestoreTopic,
+    /// Hold the value on the stack to the return type (a string constant) of
+    /// the block it is the value of, a block compiled in line: check it,
+    /// coerce it, or replace it by the value the type names (`--> 5`).
+    CheckBlockReturn(u32),
     /// Enter a pointy-topic scope (`if COND -> $_`, `with COND -> $_`): save the
     /// current `$_` and `topic_source_var`, then clear `topic_source_var` so the
     /// fresh `$_` binding shadows an enclosing `given`'s topic without writing
@@ -6781,6 +6785,28 @@ impl CompiledDeclExpr {
             && code.free_var_container_writes.is_empty()
             && !code.needs_reflective_capture
             && self.fns.is_empty()
+    }
+
+    /// Whether the chunk only makes a closure (`:&by = { $_ }`): like
+    /// [`Self::opens_no_scope`], the scope around it has nothing to undo.
+    // Cost: O(1).
+    pub fn only_makes_closure(&self) -> bool {
+        let code = &*self.code;
+        let ops = match code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        matches!(
+            ops,
+            [OpCode::MakeBlockClosure(..)
+                | OpCode::MakeAnonSub(..)
+                | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeLambda(..)]
+        ) && code.locals.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.my_declared_sym.is_empty()
+            && code.state_locals.is_empty()
+            && !code.needs_reflective_capture
     }
 
     /// Whether the chunk is the read of one scalar attribute (`$!x`).

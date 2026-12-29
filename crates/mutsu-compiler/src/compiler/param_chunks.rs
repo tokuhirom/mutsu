@@ -471,6 +471,10 @@ impl Compiler {
                     .as_ref()
                     .map(|chunk| crate::param_code::DefaultRun::of(chunk, pd))
                     .unwrap_or_default();
+                let default_shares = default_chunk
+                    .as_ref()
+                    .map(|chunk| crate::param_code::default_shares(chunk, &param_defs[..nth]))
+                    .unwrap_or_default();
                 pd.code.fill_chunks(|| crate::param_code::ParamChunks {
                     where_inline_predicate: inline_where.is_some(),
                     where_int_compare: inline_where.as_deref().and_then(|body| {
@@ -484,6 +488,7 @@ impl Compiler {
                     }),
                     default_chunk,
                     default_run,
+                    default_shares,
                     shape_chunks: pd
                         .shape_constraints
                         .as_deref()
@@ -635,6 +640,11 @@ impl Compiler {
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);
+        // A closure in the expression captures an `&h` parameter likewise.
+        chunk_compiler
+            .code
+            .outer_code_var_names
+            .extend(own_amps.iter().map(|name| (*name).to_string()));
         if super::outer_ref::names_outer_scope(body) {
             self.seed_param_chunk_scopes(&mut chunk_compiler, &package.bound);
         }

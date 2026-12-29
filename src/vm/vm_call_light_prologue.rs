@@ -40,7 +40,7 @@ impl Interpreter {
                 let value = if let Some(value) = self.take_matched_default(pd, !wheres) {
                     value
                 } else {
-                    self.eval_deferred_default(pd, default_expr)?
+                    self.eval_deferred_default(pd, default_expr, &cf.code)?
                 };
                 let value = self.checked_light_default(cf, i, value)?;
                 let value = if pd.name.starts_with(['@', '%']) {
@@ -87,14 +87,19 @@ impl Interpreter {
     }
 
     /// The value of `default_expr`, the default of the omitted parameter `pd`,
-    /// in the finished frame of its call (`crate::param_code::DefaultRun`).
+    /// in the finished frame of its call (`crate::param_code::DefaultRun`),
+    /// which runs `frame`.
     // Cost: O(1) beyond running the default (a precompiled chunk).
     pub(super) fn eval_deferred_default(
         &mut self,
         pd: &crate::ast::ParamDef,
         default_expr: &crate::ast::Expr,
+        frame: &CompiledCode,
     ) -> Result<Value, RuntimeError> {
         let chunks = pd.code.chunks();
+        for &sym in chunks.map_or(&[][..], |chunks| &chunks.default_shares) {
+            self.share_frame_param(frame, sym);
+        }
         if chunks.is_some_and(|chunks| chunks.default_chunk.is_none()) {
             // A constant (`@a = ()`) has no chunk.
             return self.eval_param_default(pd, default_expr);
@@ -121,6 +126,30 @@ impl Interpreter {
                 None => self.eval_param_default_scoped(pd, default_expr),
             },
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
+        }
+    }
+
+    /// [`Self::share_bound_param`] for the parameter `sym` of a finished
+    /// frame, which holds it in the local slots of `frame` too.
+    // Cost: O(l), l = the frame's locals.
+    #[cold]
+    #[inline(never)]
+    fn share_frame_param(&mut self, frame: &CompiledCode, sym: Symbol) {
+        let slots = || {
+            let named = frame.locals_sym.iter().enumerate();
+            named.filter(|(_, local)| **local == sym).map(|(i, _)| i)
+        };
+        // The slot is the frame's own binding of the name.
+        if let Some(slot) = slots().next() {
+            let value = self.locals[slot].clone();
+            self.env_mut().insert_sym(sym, value);
+        }
+        self.share_bound_param(sym);
+        let Some(cell) = self.env().get_sym(sym).cloned() else {
+            return;
+        };
+        for slot in slots() {
+            self.locals[slot] = cell.clone();
         }
     }
 

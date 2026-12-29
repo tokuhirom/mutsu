@@ -36,6 +36,9 @@ pub enum RoutineTrait {
     /// No trait: a statement label of the list it stands in, with its `Label`
     /// object, in a record of its own (`ast::scope_labels`).
     Label(String, super::HostValue),
+    /// No trait: the return type of a block that is compiled in line, in a
+    /// record of its own (`ast::block_return`).
+    BlockReturns(String),
     Unsupported(String),
 }
 
@@ -228,12 +231,16 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
 }
 
 /// Whether `record` is not the one that opens a body: the place of an `also`
-/// statement, or a label.
+/// statement, a label, or a block's return type.
 // Cost: O(1).
 fn stands_alone(record: &[RoutineTrait]) -> bool {
     matches!(
         record,
-        [RoutineTrait::AlsoStatement(_) | RoutineTrait::Label(..)]
+        [
+            RoutineTrait::AlsoStatement(_)
+                | RoutineTrait::Label(..)
+                | RoutineTrait::BlockReturns(_)
+        ]
     )
 }
 

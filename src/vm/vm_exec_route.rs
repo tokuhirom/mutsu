@@ -52,6 +52,7 @@ impl Interpreter {
             | OpCode::ArrayElementCells(..)
             | OpCode::BoolBitNeg
             | OpCode::CaptureSlipCells
+            | OpCode::CheckBlockReturn(..)
             | OpCode::DeSlip
             | OpCode::Decont
             | OpCode::DecontListElems
