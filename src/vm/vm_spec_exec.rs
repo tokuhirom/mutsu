@@ -998,6 +998,7 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(v)?;
             }
+            SOp::Slice { recv } => self.spec_slice(recv, stack)?,
             SOp::ExistsKey(negated) => {
                 let [target, index] = stack.top(2)? else {
                     return None;
@@ -1026,7 +1027,7 @@ impl Interpreter {
                 self.spec_attr_code_callee(run, at)?;
             }
             SOp::ClearSource => self.clear_element_source(),
-            SOp::IntRange { upto, excl } => Self::spec_int_range(stack, upto, excl)?,
+            SOp::IntRange { upto, excl } => self.spec_int_range(stack, upto, excl)?,
             SOp::AttrCodeArg { mark, call } => self.spec_attr_code_arg(run, mark, call)?,
             SOp::SlipArg => Self::spec_slip_arg(stack)?,
             SOp::Nop => {}

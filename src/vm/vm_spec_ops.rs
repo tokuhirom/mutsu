@@ -533,6 +533,9 @@ pub(super) enum SOp {
     /// `m` of `SpecBody::maps`: the block's own compiled body run per element
     /// of the top value, without making the block (`vm_spec_map_decl`).
     MapDecl { m: u8 },
+    /// `@a[0, 1]`, `@a[1 .. *]` whose elements the next op reads
+    /// (`vm_spec_slice`); `recv` as `IndexRecv`.
+    Slice { recv: bool },
     /// `e.map({ ... }).sum` and the like: entry `m`, folded into a value.
     MapValue { m: u8 },
     /// `%h<k>` / `%h{$k}` on captured variable `i` of the closure being run

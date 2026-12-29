@@ -48,16 +48,22 @@ fn spliced_elements(v: &Value) -> Option<Vec<Value>> {
 
 impl Interpreter {
     /// `Destructure`: the elements of `list` into the locals `to`. `None`,
-    /// with nothing changed, unless `list` is a plain List with a plain value
-    /// for each.
+    /// with nothing changed, unless `list` is a plain List or Array with a
+    /// plain value for each.
     // Cost: O(e), e = the locals.
     // Out of line, as `spec_small_list` is.
     #[inline(never)]
     pub(super) fn spec_destructure(list: &Value, to: &[u8], locals: &mut [Value]) -> Option<()> {
-        let ValueView::Array(items, ArrayKind::List) = list.view() else {
+        // An Array may be restructured by another thread (ADR-0068).
+        let snapshot = crate::value::container_read::shared_snapshot(list);
+        let ValueView::Array(items, kind) = snapshot.as_ref().unwrap_or(list).view() else {
             return None;
         };
-        if items.is_lazy() || items.composition.is_composed() || items.len() < to.len() {
+        let plain = match kind {
+            ArrayKind::List => !items.is_lazy() && !items.composition.is_composed(),
+            _ => super::vm_spec_loop_source::plain_array_source(list),
+        };
+        if !plain || items.len() < to.len() {
             return None;
         }
         let mut values = [const { Value::NIL }; 4];

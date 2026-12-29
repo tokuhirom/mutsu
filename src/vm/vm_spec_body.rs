@@ -198,8 +198,17 @@ impl SpecBody {
                 // A stop here continues the frame with this test.
                 src_ip.push(at);
                 depth -= 1;
-                let end = loops.get(l)?.body_end as usize;
-                at_target.push((end, depth));
+                let lp = loops.get(l)?;
+                at_target.push((lp.body_end as usize, depth));
+                if lp.step != lp.body_end {
+                    at_target.push((lp.step as usize, depth));
+                }
+            }
+            if let Some((l, _)) = open_loop
+                && let lp = loops.get_mut(l)?
+                && lp.step as usize == i
+            {
+                lp.step_op = u16::try_from(ops.len()).ok()?;
             }
             let op = &body.ops[i];
             // `$/.values[k]`: three body ops as one.
@@ -332,8 +341,15 @@ impl SpecBody {
                     i += 1;
                     continue;
                 }
-                OpCode::ListAssignRhs
-                    if let Some((s, w)) = destructure(body, i, (&declared, &typed)) =>
+                OpCode::Index { .. } | OpCode::IndexInvocantRef { .. }
+                    if let Some(s) = super::vm_spec_slice::slice_op(body, i, &arrays) =>
+                {
+                    s
+                }
+                OpCode::ListAssignRhs | OpCode::CallFunc { arity: 1, .. }
+                    if (matches!(op, OpCode::ListAssignRhs)
+                        || super::vm_spec_slice::list_assign_rhs_call(body, i))
+                        && let Some((s, w)) = destructure(body, i, (&declared, &typed)) =>
                 {
                     width = w;
                     s
@@ -501,6 +517,8 @@ impl SpecBody {
                     loops.push(SpecLoop {
                         loop_ip: u32::try_from(loop_at).ok()?,
                         body_end: u32::try_from(end).ok()?,
+                        step: u32::try_from(end).ok()?,
+                        step_op: 0,
                         param: first_param,
                         arrays: at_params,
                         restore,
@@ -532,7 +550,7 @@ impl SpecBody {
                     if (open_loop.is_none() || !in_given)
                         && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
-                        && let Some((cond_end, end)) = while_shape(body, i)
+                        && let Some((cond_end, end, step)) = while_shape(body, i)
                         && !at_target.iter().any(|(t, _)| *t > i && *t < end) =>
                 {
                     let l = loops.len();
@@ -540,6 +558,8 @@ impl SpecBody {
                     loops.push(SpecLoop {
                         loop_ip: u32::from(at),
                         body_end: u32::try_from(end).ok()?,
+                        step,
+                        step_op: 0,
                         param: 0,
                         arrays: 0,
                         restore: false,
@@ -569,13 +589,12 @@ impl SpecBody {
                 }
                 // `next` and `last` of the loop, on a branch of its body.
                 OpCode::Next(None) | OpCode::Last(None)
-                    if let Some((l, end)) = open_loop
-                        && loops
-                            .get(l)
-                            .is_some_and(|lp| depth == usize::from(lp.depth)) =>
+                    if let Some((l, _)) = open_loop
+                        && let Some(lp) = loops.get(l)
+                        && depth == usize::from(lp.depth) =>
                 {
                     if matches!(op, OpCode::Next(_)) {
-                        jumps.push((ops.len(), end));
+                        jumps.push((ops.len(), lp.step as usize));
                         SOp::Jump(0)
                     } else {
                         SOp::ForLast(u8::try_from(l).ok()?)
