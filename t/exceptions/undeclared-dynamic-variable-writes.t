@@ -35,7 +35,7 @@ subtest 'one that a caller declares' => {
     is-deeply @*list, [1, 2], 'an element of an array';
     is-deeply %*map, %(a => 1), 'a key of a hash';
     is ($*n, $*x, $*y).join(' '), '2 3 5', 'scalars';
-    sub param($*p) { step() }
+    sub param($*p is copy) { step() }
     sub step { $*p++; $*p }
     is param(3), 4, 'a parameter';
 }
