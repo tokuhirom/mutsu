@@ -7,8 +7,10 @@ plan 21;
 
 {
     my @g;
-    role R1 { @g.push: 1; is @g.elems, 1, 'the body sees its own write' }
+    my $seen;
+    role R1 { @g.push: 1; $seen = @g.elems }
     class A1 does R1 { }
+    is $seen, 1, 'the body sees its own write';
     is @g, '1', 'an array';
 }
 {
