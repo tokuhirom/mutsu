@@ -191,18 +191,6 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             let (s, w) = list_pair(body, at + 1)?;
             (s, w + 1)
         }
-        // The value of `{ $_ => $_ }`: a twin that ends in a Pair is run only for
-        // a reader that copies the value (`topic_pair_twin`).
-        OpCode::WrapVarRef { name_idx, .. }
-            if body.is_topic_param_code()
-                && body.const_sym(*name_idx) == crate::symbol::wk::topic()
-                && matches!(at.checked_sub(1).and_then(|p| body.ops.get(p)),
-                    Some(OpCode::GetLocal(s)) if *s as usize + 1 == body.locals.len())
-                && pair_is_value(body, at + 1) =>
-        {
-            let (s, w) = list_pair(body, at + 1)?;
-            (s, w + 1)
-        }
         OpCode::MakePair | OpCode::LexImportInfix { .. }
             if pair_is_value(body, at)
                 || pair_list_decl(body, at).is_some_and(|(h, _)| sc.hashes.contains(&h)) =>

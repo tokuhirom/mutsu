@@ -1,6 +1,5 @@
-# A method, sub or block called with arguments of many types: each of the first
-# four sets of types has a compiled body (ADR-22989), and further ones still
-# work.
+# A method, sub or block called with arguments of many types: the first sets
+# of types have compiled bodies (ADR-22989), and further ones still work.
 #
 # `use Test` turns the direct sub call of a compiled body off, so this file
 # prints its own TAP.

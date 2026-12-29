@@ -1,30 +1,46 @@
 //! The compiled bodies of one routine (ADR-22739, ADR-22989): at most one for
-//! each of the first [`MAX_BODIES`] sets of argument kinds it is called with.
+//! each of the first few sets of argument kinds it is called with.
 //!
 //! A body is compiled for the kinds of its arguments. A program that calls a
-//! method with `Rat`s once and with `Num`s from then on needs both, and one
-//! that computes with a mix of `Int`, `Rat` and `Num` needs three; a routine
-//! called with yet another set runs it on its frame.
+//! method with `Rat`s once and with `Num`s from then on needs both; a routine
+//! called with yet another set runs it on its frame. A block mapped over a mix
+//! of `Int`, `Rat` and `Num` needs one for each. A closure has room for that
+//! many; a method has not, because its longer body more often stops halfway,
+//! and that costs more than a run on the frame.
 
 use super::vm_spec_body::SpecBody;
 use crate::opcode::spec_profile::observed_kind;
 use crate::value::Value;
 use std::sync::OnceLock;
 
-/// How many sets of argument kinds one routine is compiled for.
-const MAX_BODIES: usize = 4;
+/// How many sets of argument kinds a closure is compiled for after the first.
+const CLOSURE_OTHERS: usize = 3;
+
+/// The same for a method or sub.
+const ROUTINE_OTHERS: usize = 1;
 
 /// The specialization slot of one method-call plan, sub or closure: compiled
 /// when the routine's feedback has settled.
 #[derive(Debug, Default)]
 pub(crate) struct SpecCell {
+    /// The routine is a closure.
+    closure: bool,
     body: OnceLock<Option<SpecBody>>,
     /// The bodies for further sets of argument kinds, filled in order, when
     /// the first refused some call.
-    others: OnceLock<Box<[OnceLock<Option<Box<SpecBody>>>; MAX_BODIES - 1]>>,
+    others: OnceLock<Box<[OnceLock<Option<Box<SpecBody>>>]>>,
 }
 
 impl SpecCell {
+    /// The empty slot of a closure.
+    // Cost: O(1).
+    pub(super) fn of_closure() -> Self {
+        Self {
+            closure: true,
+            ..Self::default()
+        }
+    }
+
     /// A light body has been compiled and is not disabled: a call site may
     /// run it off its operands (`try_method_site_ic_kernel`).
     // Cost: O(1).
@@ -54,7 +70,7 @@ impl SpecCell {
 
     /// The body for arguments of `kinds`: `None` when it is still to be
     /// compiled, `Some(None)` when these arguments have none.
-    // Cost: O(p), p = parameters ([`MAX_BODIES`] tuples at most).
+    // Cost: O(p), p = parameters (of a few tuples).
     pub(super) fn tried_for(
         &self,
         kinds: impl ExactSizeIterator<Item = u32> + Clone,
@@ -91,7 +107,13 @@ impl SpecCell {
         }
         let other = self
             .others
-            .get_or_init(Default::default)
+            .get_or_init(|| {
+                let room = match self.closure {
+                    true => CLOSURE_OTHERS,
+                    false => ROUTINE_OTHERS,
+                };
+                (0..room).map(|_| OnceLock::new()).collect()
+            })
             .iter()
             .find_map(|other| {
                 other

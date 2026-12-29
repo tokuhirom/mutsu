@@ -387,7 +387,7 @@ impl Interpreter {
                 def: super::vm_spec_closure::closure_def(cc, params),
                 package,
                 closure: true,
-                cell: SpecCell::default(),
+                cell: SpecCell::of_closure(),
                 atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(cc),
                 arithmetic_defaults: Box::default(),
             }),
