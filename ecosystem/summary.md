@@ -7,21 +7,21 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **98.8%** (1343/1360) |
-| file parity | 98.1% (5130/5228) |
-| assertion parity | 99.6% |
-| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
+| **dist parity** (published headline) | **99.6%** (1367/1372) |
+| file parity | 99.9% (5378/5383) |
+| assertion parity | 100.0% |
+| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 8 |
-| `green` | 1343 |
-| `no_baseline` | 345 |
-| `partial` | 7 |
-| `red` | 10 |
-| `skipped` | 12 |
+| `blocked_load` | 2 |
+| `green` | 1367 |
+| `no_baseline` | 356 |
+| `partial` | 4 |
+| `red` | 1 |
+| `skipped` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -33,7 +33,9 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-_None._
+- `HTTP::Core` 0.2.0: green → partial
+- `ParaSeq` 0.2.7: green → partial (1 file lost parity: `t/15-ParaIterator.rakutest`)
+- `Qwiratry` 0.11.0: partial → partial (1 file lost parity: `t/unit/query-cursor.rakutest`)
 
 ## Distributions
 
@@ -168,7 +170,7 @@ _None._
 | `Arithmetic::PaperAndPencil` | 0.0.2 | green | 5/5 |
 | `Array::Agnostic` | 0.0.18 | green | 1/1 |
 | `Array::Circular` | 0.0.7 | green | 2/2 |
-| `Array::Rounded` | 0.0.3 | red | 0/1 |
+| `Array::Rounded` | 0.0.3 | green | 1/1 |
 | `Array::Shaped::Console` | 0.0.3 | green | 2/2 |
 | `Array::Sorted::Map` | 0.0.4 | green | 1/1 |
 | `Array::Sorted::Util` | 0.0.11 | green | 5/5 |
@@ -213,19 +215,19 @@ _None._
 | `Badger` | 1.2.0 | green | 4/4 |
 | `Base64::Native` | 0.0.11 | no_baseline | — |
 | `BDD::Behave` | 0.9.6 | green | 156/156 |
-| `BDD::Behave::Playwright` | 0.9.2 | blocked_load | — |
+| `BDD::Behave::Playwright` | 0.9.2 | green | 3/3 |
 | `Bench` | 0.2.1 | green | 2/2 |
 | `Benchmark` | 2.1 | green | 2/2 |
 | `Benchy` | 1.001001 | green | 1/1 |
 | `Bencode` | 0.2 | green | 1/1 |
-| `BigRoot` | 0.1.1 | green | 2/2 |
+| `BigRoot` | 0.1.1 | green | 3/3 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
 | `BinaryHeap` | 2.1.3 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
-| `Bitcoin` | 0.7.1 | skipped | — |
+| `Bitcoin` | 0.7.1 | green | 1/1 |
 | `Bitcoin::Core::Secp256k1` | 0.0.29 | no_baseline | — |
 | `Bits` | 0.0.9 | green | 1/1 |
-| `Blogin` | 0.9.1 | skipped | — |
+| `Blogin` | 0.9.1 | no_baseline | — |
 | `Brazilian::FederalDocuments` | 0.1.1 | green | 3/3 |
 | `BSON` | 0.13.4 | no_baseline | — |
 | `BSON::Simple` | 0.0.2 | green | 2/2 |
@@ -233,7 +235,7 @@ _None._
 | `Build::Rust` | 1.0.0 | green | 1/1 |
 | `BuildToolchainRepo` | 0.0.2 | green | 1/1 |
 | `Business::CreditCard` | 0.2 | green | 2/2 |
-| `BusyIndicator` | 0.6.2 | skipped | — |
+| `BusyIndicator` | 0.6.2 | green | 1/1 |
 | `C::Parser` | 0.3.3 | green | 9/9 |
 | `Cache::Async` | 0.3.4 | green | 8/8 |
 | `caelum` | 0.1.1 | no_baseline | — |
@@ -366,7 +368,7 @@ _None._
 | `CustomImporting` | 0.0.5 | green | 2/2 |
 | `CWT-Repository-Hash` | 0.0.5 | no_baseline | — |
 | `Dan` | 0.0.3 | green | 4/4 |
-| `Dan::Pandas` | 0.0.3 | skipped | — |
+| `Dan::Pandas` | 0.0.3 | green | 1/1 |
 | `Dan::Polars` | 0.0.3 | green | 1/1 |
 | `Data::Cryptocurrencies` | 0.1.3 | no_baseline | — |
 | `Data::DPath` | 0.0.1 | green | 1/1 |
@@ -382,7 +384,7 @@ _None._
 | `Data::Record` | 1.0.2 | no_baseline | — |
 | `Data::Reshapers` | 0.4.0 | green | 15/15 |
 | `Data::StaticTable` | 0.1.1 | green | 5/5 |
-| `Data::Summarizers` | 0.2.6 | skipped | — |
+| `Data::Summarizers` | 0.2.6 | green | 6/6 |
 | `Data::TextOrBinary` | 1.6 | green | 2/2 |
 | `Data::Transformers` | 0.0.4 | green | 6/6 |
 | `Data::Translators` | 0.1.18 | green | 6/6 |
@@ -437,14 +439,14 @@ _None._
 | `DB::Xoos::SQLite` | 0.1.1 | green | 8/8 |
 | `DBIish` | 0.6.9 | green | 36/36 |
 | `DBIish::Pool` | 1.1.0 | green | 3/3 |
-| `Ddt` | 0.8.2 | skipped | — |
+| `Ddt` | 0.8.2 | green | 1/1 |
 | `Debra` | 1.0.2 | green | 1/1 |
 | `Debugging::Tool` | 0.3.1 | no_baseline | — |
 | `Deepgrep` | 0.1.4 | green | 1/1 |
 | `Definitely` | 2.1.4 | green | 2/2 |
 | `delete-old-until-size` | 0.0.5 | no_baseline | — |
 | `Deps` | 0.0.1 | green | 1/1 |
-| `deredere` | 0.1.0 | skipped | — |
+| `deredere` | 0.1.0 | green | 1/1 |
 | `Desktop::Notify` | 1.0.1 | green | 2/2 |
 | `Desktop::Notify::Progress` | 0.0.3 | green | 2/2 |
 | `Dev::ContainerizedService` | 0.3.4 | green | 2/2 |
@@ -476,12 +478,12 @@ _None._
 | `Doc::TypeGraph` | 2.3.1 | green | 1/1 |
 | `Docker::File` | 1.1 | green | 3/3 |
 | `dosh` | 9.0.0 | green | 2/2 |
-| `DOSH::CLI` | 7.0.0 | skipped | — |
+| `DOSH::CLI` | 7.0.0 | green | 2/2 |
 | `Doublephone` | 0.1.3 | green | 2/2 |
 | `Draku` | 0.0.4 | green | 1/1 |
 | `DSL::Bulgarian` | 0.1.1 | green | 1/1 |
 | `DSL::English::ClassificationWorkflows` | 0.1.5 | no_baseline | — |
-| `DSL::English::DataAcquisitionWorkflows` | 0.1.0 | skipped | — |
+| `DSL::English::DataAcquisitionWorkflows` | 0.1.0 | no_baseline | — |
 | `DSL::English::DataQueryWorkflows` | 0.6.5 | no_baseline | — |
 | `DSL::English::EpidemiologyModelingWorkflows` | 0.5.0 | no_baseline | — |
 | `DSL::English::FoodPreparationWorkflows` | 0.1.0 | no_baseline | — |
@@ -498,9 +500,9 @@ _None._
 | `DSL::Entity::Metadata` | 0.1.1 | green | 3/3 |
 | `DSL::Entity::WeatherData` | 0.1.0 | green | 2/2 |
 | `DSL::Examples` | 0.0.8 | green | 1/1 |
-| `DSL::FiniteStateMachines` | 0.1.4 | skipped | — |
+| `DSL::FiniteStateMachines` | 0.1.4 | green | 1/1 |
 | `DSL::Shared` | 0.2.12 | green | 5/5 |
-| `DSL::Translators` | 0.1.2 | skipped | — |
+| `DSL::Translators` | 0.1.2 | no_baseline | — |
 | `Duck::CSV` | 0.0.2 | green | 1/1 |
 | `Duckie` | 0.0.17 | green | 1/1 |
 | `Duckula` | 2.7.1 | green | 4/4 |
@@ -612,6 +614,7 @@ _None._
 | `Geo::Geometry` | 0.1.3 | green | 1/1 |
 | `Geo::Location` | 0.0.4 | green | 1/1 |
 | `Geo::Polyline` | 0.0.5 | green | 6/6 |
+| `GEO::ReadinessCheck` | 1.0.0 | no_baseline | — |
 | `Geo::Region` | 0.3 | green | 3/3 |
 | `Geo::Valhalla` | 0.0.4 | no_baseline | — |
 | `Geo::WellKnownBinary` | 0.1.6 | green | 1/1 |
@@ -710,6 +713,7 @@ _None._
 | `Holidays::US::Federal` | 0.0.5 | green | 4/4 |
 | `HomoGlypher` | 1.8.7 | green | 5/5 |
 | `HowToUseModuleResources` | 0.0.2 | green | 1/1 |
+| `HR::TemplateKit` | 1.0.0 | no_baseline | — |
 | `HTML::Canvas` | 0.1.5 | no_baseline | — |
 | `HTML::Canvas::To::PDF` | 0.0.13 | no_baseline | — |
 | `HTML::Component` | 0.0.1 | green | 1/1 |
@@ -721,14 +725,14 @@ _None._
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.2.0 | green | 1/1 |
+| `HTTP::Core` | 0.2.0 | partial | 1/2 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -848,6 +852,8 @@ _None._
 | `Kind` | 1.0.4 | green | 2/2 |
 | `Kind::Subset::Parametric` | 1.0.0 | green | 1/1 |
 | `Kivuli` | 0.0.4 | green | 1/1 |
+| `Kling45::FrameBudget` | 0.1.0 | no_baseline | — |
+| `KlingClip::FrameBudget` | 0.1.0 | no_baseline | — |
 | `Koivo::MCP` | 0.1.0 | no_baseline | — |
 | `Korean` | 0.0.1 | green | 1/1 |
 | `Kubernetes` | 0.0.3 | green | 1/1 |
@@ -946,14 +952,14 @@ _None._
 | `Log::Timeline` | 0.5.2 | green | 3/3 |
 | `Logger` | 0.4.6 | green | 6/6 |
 | `Logic::Ternary` | 0.0.4 | green | 5/5 |
-| `LogP6::Writer::StackDriver` | 1.0.1 | green | 2/2 |
+| `LogP6::Writer::StackDriver` | 1.0.1 | skipped | — |
 | `LR1` | 0.0.5 | no_baseline | — |
 | `LTCodes` | 0.1.0 | green | 1/1 |
-| `Lumberjack` | 0.1.5 | partial | 5/7 |
+| `Lumberjack` | 0.1.5 | green | 7/7 |
 | `Lumberjack::Application` | 0.0.11 | green | 3/3 |
 | `Lumberjack::Config::JSON` | 0.0.3 | green | 4/4 |
 | `Lumberjack::Dispatcher::EventSource` | 0.0.4 | green | 2/2 |
-| `Lumberjack::Dispatcher::Syslog` | 0.0.6 | partial | 2/3 |
+| `Lumberjack::Dispatcher::Syslog` | 0.0.6 | green | 3/3 |
 | `Lumberjack::Message::JSON` | 0.1.11 | green | 2/2 |
 | `Luroa::MCP` | 0.1.0 | no_baseline | — |
 | `LWP::Simple` | 0.110 | green | 16/16 |
@@ -1050,7 +1056,7 @@ _None._
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
 | `MCP::Server::Tool::Web` | 0.1.2 | green | 4/4 |
 | `MeCab` | 0.0.19 | no_baseline | — |
-| `Memoize` | 0.0.11 | green | 2/2 |
+| `Memoize` | 0.0.11 | green | 1/1 |
 | `Menu::Simple` | 0.17 | green | 4/4 |
 | `MergeOrderedSeqs` | 0.0.2 | green | 1/1 |
 | `MermaidJS::Grammar` | 0.0.2 | green | 1/1 |
@@ -1066,12 +1072,12 @@ _None._
 | `Metropolis` | 1.0.3 | green | 1/1 |
 | `Mi6::Helper` | 1.2.2 | green | 1/1 |
 | `MicroBit` | 0.0.1 | no_baseline | — |
-| `MIDI::Make` | 0.11.0 | red | 0/1 |
+| `MIDI::Make` | 0.11.0 | green | 1/1 |
 | `Migration::RTtoGithub` | 0.0.5 | green | 1/1 |
 | `MIME::Base64` | 1.2.5 | green | 4/4 |
 | `MIME::Types` | 0.3 | green | 1/1 |
 | `ML::AssociationRuleLearning` | 0.1.6 | green | 5/5 |
-| `ML::Clustering` | 0.2.1 | green | 2/2 |
+| `ML::Clustering` | 0.2.1 | green | 1/1 |
 | `ML::FindTextualAnswer` | 0.2.8 | green | 1/1 |
 | `ML::LatentSemanticAnalyzer` | 0.0.3 | green | 1/1 |
 | `ML::NLPTemplateEngine` | 0.1.9 | no_baseline | — |
@@ -1103,6 +1109,8 @@ _None._
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
+| `MuseAI::CueGrid` | 0.1.0 | no_baseline | — |
+| `MuseAudio::CueSheet` | 0.1.0 | no_baseline | — |
 | `Mux` | 0.0.4 | green | 2/2 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.4 | green | 35/35 |
@@ -1110,7 +1118,7 @@ _None._
 | `nano` | 0.0.3 | green | 1/1 |
 | `Native::FindVersion` | 0.0.4 | green | 6/6 |
 | `Native::Overflow` | 0.0.3 | green | 1/1 |
-| `Native::Packing` | 0.0.6 | red | 0/6 |
+| `Native::Packing` | 0.0.6 | green | 6/6 |
 | `NativeHelpers::Array` | 0.0.6 | green | 3/3 |
 | `NativeHelpers::Blob` | 0.1.13 | green | 3/3 |
 | `NativeLibs` | 0.0.9 | green | 4/4 |
@@ -1132,13 +1140,13 @@ _None._
 | `Net::Postgres::Abstract` | 0.0.2 | no_baseline | — |
 | `Net::protoent` | 0.0.3 | green | 3/3 |
 | `Net::servent` | 0.0.3 | green | 3/3 |
-| `Net::SMTP` | 1.2.3 | skipped | — |
+| `Net::SMTP` | 1.2.3 | no_baseline | — |
 | `Net::Snapcast` | 0.0.6 | green | 1/1 |
 | `Net::Whois` | 0.0.3 | green | 4/4 |
 | `Net::Whois::Async` | 0.1.1 | green | 6/6 |
 | `Netease::MusicBox` | 0.4.2 | green | 4/4 |
 | `Netstring` | 0.0.4 | green | 2/2 |
-| `Nimala::Raku-LSP` | 1.0.2 | blocked_load | — |
+| `Nimala::Raku-LSP` | 1.0.2 | green | 1/1 |
 | `Node::Ethereum::Keccak256::Native` | 0.0.7 | no_baseline | — |
 | `Node::Ethereum::KeyStore::V3` | 0.0.27 | no_baseline | — |
 | `Node::Ethereum::KZG` | 0.0.35 | no_baseline | — |
@@ -1220,7 +1228,7 @@ _None._
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.6 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | partial | 46/47 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1231,15 +1239,15 @@ _None._
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.19 | partial | 16/31 |
+| `PDF` | 0.6.19 | partial | 30/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.1 | blocked_load | — |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
-| `PDF::Content` | 0.9.13 | blocked_load | — |
+| `PDF::Content` | 0.9.13 | green | 4/4 |
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
-| `PDF::Font::Loader` | 0.8.15 | blocked_load | — |
-| `PDF::Font::Loader::CSS` | 0.0.1 | red | 0/1 |
+| `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1302,7 +1310,7 @@ _None._
 | `Prompt::Expand` | 0.0.5 | green | 1/1 |
 | `Prompt::Hidden` | 0.0.3 | green | 4/4 |
 | `Property::Text::Controls` | 1.1.0 | green | 2/2 |
-| `Protobuf` | 0.0.3 | partial | 8/9 |
+| `Protobuf` | 0.0.3 | green | 9/9 |
 | `Protocol` | 0.0.1 | green | 2/2 |
 | `Protocol::MQTT` | 0.0.4 | green | 4/4 |
 | `Protocol::Postgres` | 0.0.13 | green | 2/2 |
@@ -1319,7 +1327,7 @@ _None._
 | `Pythonic::Str` | 1.001001 | green | 2/2 |
 | `Qt::QtWidgets` | 0.0.7 | green | 2/2 |
 | `QueryOS` | 0.1.2 | green | 2/2 |
-| `Qwiratry` | 0.11.0 | partial | 122/126 |
+| `Qwiratry` | 0.11.0 | partial | 125/126 |
 | `Qwiratry--Location--HTTP` | 0.0.2 | no_baseline | — |
 | `Qwiratry::Format::JSON` | 0.0.2 | green | 4/4 |
 | `Qwiratry::Format::XML` | 0.0.1 | green | 1/1 |
@@ -1328,7 +1336,7 @@ _None._
 | `Qwiratry::Test` | 0.0.2 | green | 2/2 |
 | `Rainbow` | 0.4.4 | green | 2/2 |
 | `rak` | 0.0.67 | green | 1/1 |
-| `Rake` | 0.0.7 | red | 0/1 |
+| `Rake` | 0.0.7 | green | 1/1 |
 | `raku-mailgun` | 0.0.2 | green | 1/1 |
 | `raku-pod-extraction` | 0.3.0 | no_baseline | — |
 | `raku-RandomColor` | v0.12 | green | 1/1 |
@@ -1351,7 +1359,7 @@ _None._
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
 | `Rakuish` | 1.49.2 | green | 65/65 |
-| `RakuPM` | 1.18.5 | green | 27/27 |
+| `RakuPM` | 1.18.7 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
 | `RakuRename` | 0.3 | no_baseline | — |
@@ -1367,7 +1375,7 @@ _None._
 | `ReadWriteLock` | 0.3.3 | green | 2/2 |
 | `RealDentalCosts::API` | 0.1.0 | no_baseline | — |
 | `Recipe::Parser` | 0.0.1 | green | 19/19 |
-| `Red` | 0.2.17 | partial | 79/137 |
+| `Red` | 0.2.17 | green | 137/137 |
 | `Red::Driver::DuckDB` | 0.0.6 | green | 1/1 |
 | `Red::Driver::MySQL` | 0.0.5 | green | 9/9 |
 | `Red::Driver::Pg` | 0.0.3 | green | 4/4 |
@@ -1410,7 +1418,7 @@ _None._
 | `SDL2-ttf` | 0.0.3 | no_baseline | — |
 | `Seedance3AI::ShotSpec` | 0.1.0 | green | 1/1 |
 | `SelectiveImporting` | 0.1.3 | blocked_load | — |
-| `Selkie` | 0.16.0 | blocked_load | — |
+| `Selkie` | 0.16.0 | green | 96/96 |
 | `Selkie::UI` | 0.0.4 | green | 7/7 |
 | `SEO::WebChecker` | 1.0.0 | green | 2/2 |
 | `SeqSplitter` | 0.0.3 | green | 2/2 |
@@ -1502,7 +1510,7 @@ _None._
 | `SupplyTimeWindow` | 0.0.1 | green | 2/2 |
 | `Sway::Config` | 0.2.2 | green | 1/1 |
 | `Sway::PreviewKeys` | 0.2.4 | no_baseline | — |
-| `Syndicate` | 0.0.7 | blocked_load | — |
+| `Syndicate` | 0.0.7 | green | 35/35 |
 | `Syntax::Highlighters` | 0.1.5 | green | 2/2 |
 | `Sys::Chown` | 0.0.2 | no_baseline | — |
 | `Sys::Domainname` | 0.1.0 | green | 1/1 |
@@ -1563,7 +1571,7 @@ _None._
 | `Test::Class` | 1.0 | green | 1/1 |
 | `Test::ContainerizedService` | 0.2 | green | 2/2 |
 | `Test::Coverage` | 0.0.8 | green | 1/1 |
-| `Test::Declare` | 0.0.3 | partial | 7/8 |
+| `Test::Declare` | 0.0.3 | green | 8/8 |
 | `Test::Describe` | 0.0.1 | green | 3/3 |
 | `Test::Differences` | 1.0.3 | green | 2/2 |
 | `Test::Grammar` | 0.0.1 | green | 4/4 |
@@ -1580,7 +1588,7 @@ _None._
 | `Test::Script` | 0.0.4 | green | 6/6 |
 | `Test::Script::Output` | 0.1.0 | green | 2/2 |
 | `Test::Selector` | 0.4.3 | no_baseline | — |
-| `Test::Stream` | 0.2 | green | 4/4 |
+| `Test::Stream` | 0.2 | green | 5/5 |
 | `Test::Time` | 0.0.2 | green | 1/1 |
 | `Test::Util::ServerPort` | 0.0.5 | green | 2/2 |
 | `Test::When` | 2.1 | green | 2/2 |
@@ -1654,7 +1662,7 @@ _None._
 | `Trie` | 0.0.1 | green | 2/2 |
 | `Tron::USDT::Fee` | 0.1.0 | green | 1/1 |
 | `Trove` | 0.0.41 | green | 1/1 |
-| `Tuple` | 0.0.12 | red | 0/1 |
+| `Tuple` | 0.0.12 | green | 1/1 |
 | `Type-Relations-Digraph` | 0.2.0 | green | 1/1 |
 | `UA::FOP::TaxCalc2026` | 1.0.1 | no_baseline | — |
 | `UA::FOP::TaxCompliance` | 1.0.0 | no_baseline | — |
@@ -1693,7 +1701,7 @@ _None._
 | `Util::Uuencode` | 0.0.3 | green | 2/2 |
 | `UUID::V4` | 1.0.0 | green | 1/1 |
 | `Uxmal` | 1 | green | 3/3 |
-| `ValueClass` | 0.0.10 | red | 0/1 |
+| `ValueClass` | 0.0.10 | green | 1/1 |
 | `ValueList` | 0.0.5 | green | 1/1 |
 | `ValueMap` | 0.0.3 | green | 1/1 |
 | `ValuePair` | 0.0.3 | green | 1/1 |
@@ -1721,7 +1729,7 @@ _None._
 | `Web::App` | 0.9.2 | green | 1/1 |
 | `Web::App::MVC` | 0.0.2 | no_baseline | — |
 | `Web::Lite` | 0.1.0 | no_baseline | — |
-| `Web::Scraper` | 0.1.4 | red | 0/2 |
+| `Web::Scraper` | 0.1.4 | green | 2/2 |
 | `Web::Template` | 3.0 | green | 1/1 |
 | `WebDriver` | 0.2 | no_baseline | — |
 | `WebDriver2` | 0.2.1 | green | 1/1 |
@@ -1772,7 +1780,7 @@ _None._
 | `XML::Actions` | 0.5.2 | green | 6/6 |
 | `XML::Canonical` | 1.0.2 | green | 1/1 |
 | `XML::Class` | 0.0.11 | green | 15/15 |
-| `XML::Entity::HTML` | 0.1.2 | red | 0/1 |
+| `XML::Entity::HTML` | 0.1.2 | green | 1/1 |
 | `XML::Fast` | 0.0.3 | green | 1/1 |
 | `XML::Query` | 1.1 | green | 1/1 |
 | `xxirakup6-RandomColor` | v0.11 | green | 1/1 |

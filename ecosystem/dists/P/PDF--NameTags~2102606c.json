@@ -51,7 +51,7 @@
         "nok": 1,
         "ok": 4,
         "plan": 5,
-        "secs": 64.85,
+        "secs": 86.53,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -65,7 +65,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 7.77,
+        "secs": 13.0,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -79,7 +79,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 8.71,
+        "secs": 14.11,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -93,7 +93,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 7.92,
+        "secs": 12.99,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -107,7 +107,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 9.0,
+        "secs": 12.86,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -117,7 +117,7 @@
   "load": {
     "PDF::GraphPaper": "ok",
     "PDF::NameTags": "raku_also_fails",
-    "PDF::NameTags::FreeFonts": "raku_also_fails",
+    "PDF::NameTags::FreeFonts": "ok",
     "PDF::NameTags::Help": "ok",
     "PDF::NameTags::Subs": "ok",
     "PDF::NameTags::Vars": "ok"
@@ -127,7 +127,7 @@
     "date": "2026-12-29",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "7fbe85f6",
+    "mutsu_commit": "d7d983a9",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

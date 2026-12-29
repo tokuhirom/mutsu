@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "KlingClip::FrameBudget",
+  "files": [],
+  "load": {
+    "KlingClip::FrameBudget": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-29",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "d7d983a9",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/K/LI/KLINGCLIP_FRAMEBUDGET/9ffe24b0c57d656bda7fe4e4a4c15d96f047615e.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}
