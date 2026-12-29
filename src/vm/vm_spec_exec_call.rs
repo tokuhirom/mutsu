@@ -61,7 +61,16 @@ impl Interpreter {
             Some(peek) => peek.class_name,
             None => match stack.peek(n)?.view() {
                 ValueView::Package(name) => name,
-                ValueView::Hash(_) | ValueView::Array(..) if n <= 1 => {
+                ValueView::Hash(_) | ValueView::Array(..) => {
+                    if self
+                        .spec_aggregate_row(run.body, usize::from(at), n, stack)
+                        .is_some()
+                    {
+                        return Some(Step::Next);
+                    }
+                    if n > 1 {
+                        return None;
+                    }
                     self.spec_ensure_frame(run)?;
                     return self.spec_call_builtin_value(run, (at, n), stack, stores, effected);
                 }

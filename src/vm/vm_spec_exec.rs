@@ -533,6 +533,14 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                if matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
+                    && self
+                        .spec_aggregate_row(run.body, usize::from(at), 0, stack)
+                        .is_some()
+                {
+                    return Some(Step::Next);
+                }
+                let target = stack.peek(0)?;
                 if name == crate::sym!("clone")
                     && target.is_array_view_value()
                     && let Some(v) = self.spec_list_clone(run.body, usize::from(at), target)
@@ -1122,6 +1130,9 @@ impl Interpreter {
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
+            }
+            SOp::AttrTake(idx, first) => {
+                self.spec_attr_take(run, (idx, first), stack, stores, effected)?;
             }
             SOp::AttrArrayAssign(k) => {
                 return self.spec_attr_array_assign(run, k, stack, stores, effected);

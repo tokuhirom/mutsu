@@ -31,7 +31,10 @@ impl Interpreter {
         if static_arg_types.owed_arg_result()
             || args.len() != cf.param_defs.len()
             || args.iter().any(|arg| {
-                Self::is_callsite_line_marker(arg) || arg.is_string_pair_value()
+                Self::is_callsite_line_marker(arg)
+                    || arg.is_string_pair_value()
+                    // A Junction may thread (`call_activation_routine`).
+                    || super::vm_call_autothread::arg_is_junction(arg)
             })
             // The light frame puts a class body's statics over every name but
             // the parameters; the capture may bind a nearer one (#15986).

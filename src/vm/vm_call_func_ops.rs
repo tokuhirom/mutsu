@@ -2510,26 +2510,14 @@ impl Interpreter {
             self.rw_return_context |= rw_callable;
             let names_routine = code.lexsub_refs.contains(&name_sym);
             let result = match self.activation_routine_of(&target, names_routine) {
-                // A block-declared routine's code object (#13049): its
-                // compiled routine runs on the named-call path, linked to the
-                // activation it captured, as a `CallFunc` of it would.
-                Some((data, cf)) => {
-                    // The routine runs under its declaring method's record.
-                    let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
-                    self.rearm_task_root_call_as_routine();
-                    let result = self.call_compiled_function_named_in(
-                        &cf,
-                        args,
-                        cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
-                        (self.current_package_sym(), name_sym),
-                        data.env.is_activation_capture().then_some(&data.env),
-                        &CallSite::with_static(StaticCallSite::of(code, call.static_arg_types)),
-                    );
-                    if let Some(mark) = fixtures_mark {
-                        self.end_scoped_fixtures(mark);
-                    }
-                    result
-                }
+                // A block-declared routine's code object (#13049).
+                Some((data, cf)) => self.call_activation_routine(
+                    (&data, &cf),
+                    args,
+                    name_sym,
+                    compiled_fns,
+                    &CallSite::with_static(StaticCallSite::of(code, call.static_arg_types)),
+                ),
                 None => self.vm_call_on_value_at(target, args, Some(compiled_fns), site),
             };
             self.rw_return_context = saved_rw_context;
