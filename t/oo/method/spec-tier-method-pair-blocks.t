@@ -74,12 +74,16 @@ class C {
     method best()         { @!l.grep({ $_ > 1 }).max({ -$_ }) }
     method over-index()   { @!l.kv.map(-> $i, $v { $i * $v }).grep({ $_ > 1 }).elems }
     method into-hash()    { my %h = @!l.grep({ $_ > 1 }).map({ $_ => $_ + 1 }); %h }
+    method same()         { my %h = @!l.map({ $_ => $_ }); %h }
+    method same-copied()  { my %h = @!l.map({ "k$_" => $_ }); $_++ for %h.values; @!l.join(',') ~ ' ' ~ %h<k3> }
+    method named($n)      { self."$n"() }
     method any-kept($k)   { so @!l.map({ $_ * 2 }).grep({ $_ > $k }) }
 }
 my $c = C.new(l => [3, 1, 4, 2]);
 for ^300 {
     $c.kept-sum(1); $c.kept(1); $c.three; $c.sorted; $c.after-sort;
     $c.first-big(2); $c.best; $c.over-index; $c.into-hash; $c.any-kept(3);
+    $c.same; $c.same-copied; $c.named('three'); $c.named('best');
 }
 check $c.kept-sum(1), 90, '.grep.map.sum';
 check $c.kept-sum(9), 0, 'and nothing kept';
@@ -92,6 +96,10 @@ check $c.first-big(1), Nil, 'and nothing found';
 check $c.best, 2, '.grep.max';
 check $c.over-index, 2, '.kv.map.grep.elems';
 check text($c.into-hash), '2=3 3=4 4=5', '.grep.map into a hash';
+check text($c.same), '1=1 2=2 3=3 4=4', 'the element as key and value';
+check $c.same-copied, '3,1,4,2 4', 'the hash holds a copy';
+check $c.named('best'), 2, 'a method by its name in a string';
+check $c.named('three'), '9,5', 'and another at the same call';
 check $c.any-kept(7), True, 'so .map.grep';
 check $c.any-kept(8), False, 'and nothing kept';
 check C.new(l => []).kept-sum(1), 0, 'no elements';
