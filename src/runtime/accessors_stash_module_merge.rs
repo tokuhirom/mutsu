@@ -36,6 +36,9 @@ impl Interpreter {
             .chain(registry.user_declared_roles.iter())
             .chain(registry.package_kinds.keys())
             .filter(|name| !self.module.is_module_declared_package(name))
+            // The class behind a role that was used as one (`R.new`) is
+            // nobody's declaration.
+            .filter(|name| crate::runtime::role_plain_pun::plain_role_pun_source(name).is_none())
             .map(|name| crate::qualified::segments(Symbol::intern(name))[0])
             .collect()
     }
