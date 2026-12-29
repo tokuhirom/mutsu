@@ -6,6 +6,61 @@ use super::*;
 use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
+    /// Transfer an unread map or grep to the list being built (#24307).
+    /// A user comma operator still receives the ordinary Slip arguments.
+    // Cost: O(n + k + b), n = operands, k = eager elements, b = callback bytecode.
+    pub(super) fn exec_make_spliced_list_op(
+        &mut self,
+        code: &CompiledCode,
+        count: u32,
+        slots: &[u32],
+    ) -> Result<(), RuntimeError> {
+        let start = self.stack.len() - count as usize;
+        let overloaded = self
+            .dispatch
+            .user_declared_infix_ops
+            .contains_key("infix:<,>");
+        let mut deferred = Vec::new();
+        for &slot in slots {
+            let at = start + slot as usize;
+            if !overloaded {
+                let operand = self.stack[at].clone().into_deref().into_descalarized();
+                if let ValueView::Seq(body) = operand.view()
+                    && body.has_map_grep_stream_source()
+                    && !self.map_grep_is_silent(&body)
+                    && let Some(list) = body.take_map_grep_as_list()
+                {
+                    self.stack[at] = Value::seq_body(list);
+                    deferred.push(slot as usize);
+                    continue;
+                }
+            }
+            // Slip one operand on top, without splitting off the suffix for
+            // each slot or applying argument-list flattening to a lazy tail.
+            let top = self.stack.len() - 1;
+            self.stack.swap(at, top);
+            self.exec_make_list_slip_op(0)?;
+            self.stack.swap(at, top);
+        }
+        self.fetch_element_refs_on_top(count);
+        if !self.try_comma_overload(count)? {
+            self.exec_make_array_op(code, count, false, &deferred)?;
+        }
+        Ok(())
+    }
+
+    /// A finite concatenation is a List with one shared reification cache.
+    /// Keep an infinite or explicitly lazy tail in its streaming form.
+    // Cost: O(p), p = parts of the concatenation.
+    pub(super) fn spliced_list_view(list: Value) -> Value {
+        let stage = super::vm_unread_operands::read_once(list);
+        if let ValueView::Seq(body) = stage.view() {
+            body.mark_cache_requested();
+            return Value::seq_list_view(&body);
+        }
+        Self::lazy_list_context(stage)
+    }
+
     /// The receiver a method call on `target` reads: the lazy concatenation of
     /// a lazy-tail Slip's items, or `target` unchanged. A method about the
     /// Slip itself rather than its elements (its type, identity, `.Slip`,

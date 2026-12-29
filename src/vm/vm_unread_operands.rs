@@ -368,7 +368,7 @@ impl Interpreter {
 /// The stage `stage` as the single-use Seq a list routine returns; a stage
 /// without an end stays the lazy list it is.
 // Cost: O(n), n = the operands of the stage.
-fn read_once(stage: Value) -> Value {
+pub(super) fn read_once(stage: Value) -> Value {
     let ValueView::LazyList(list) = stage.view() else {
         return stage;
     };
