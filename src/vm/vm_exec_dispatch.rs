@@ -1621,6 +1621,7 @@ impl Interpreter {
                     // one in effect — the same as the SetLocal bind path.
                     self.bind_container_by_name(&name, &val)?;
                 } else if name.starts_with('%')
+                    && !(is_attr_twigil && (is_bind_ctx || is_rebind))
                     && (loan_env!(self, var_type_constraint_sym(name_sym)).is_some()
                         || match &attr_site {
                             // The attribute's declared type was read once above.

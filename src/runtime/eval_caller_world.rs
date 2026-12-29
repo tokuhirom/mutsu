@@ -100,6 +100,20 @@ impl Interpreter {
         (Arc::new(raw), Arc::new(CallerWorld { types, terms }))
     }
 
+    /// The packages and modules the caller of an `EVAL` knows, whose members its
+    /// parse cannot judge.
+    // Cost: O(p), p = the packages.
+    pub(super) fn eval_caller_packages(&self) -> Vec<String> {
+        let registry = self.types.registry();
+        let stubs = registry.package_stubs.iter();
+        registry
+            .package_kinds
+            .keys()
+            .chain(stubs)
+            .cloned()
+            .collect()
+    }
+
     /// [`Self::eval_world_names`] restricted to the names `visible` keeps, for
     /// a unit that does not see every type the registry holds (a REPL
     /// session's, `session_hidden_type_names`). Not cached: rare.

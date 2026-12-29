@@ -79,7 +79,7 @@ fn shape(sub_params: &[ParamDef]) -> (i32, i32) {
             return (0, BINDER_ONLY);
         }
         if param.is_variadic() {
-            if param.sigilless || param.name.is_empty() {
+            if (param.sigilless || param.name.is_empty()) && !param.onearg {
                 return (min, TAKES_ALL);
             }
             if !param.name.starts_with('@') || param.onearg {

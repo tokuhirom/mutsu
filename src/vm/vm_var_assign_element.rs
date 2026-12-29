@@ -948,7 +948,7 @@ impl Interpreter {
             && gc.declared_type.as_deref() != Some("Map")
             // A scalar variable that holds the Hash is itself index 0's
             // container (`scalar_subscript_protocol_error`'s caller).
-            && crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('%')
+            && self.names_a_hash_variable(code, name_idx)
         {
             let rhs = self.stack[self.stack.len() - 2].clone();
             if Self::is_bind_index_value(&rhs) {
