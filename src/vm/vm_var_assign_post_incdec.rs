@@ -924,17 +924,7 @@ impl Interpreter {
                     self.decrement_value_smart(&effective)?
                 };
                 let new_val = wrap_element_result(new_val);
-                let mut resize_err = None;
-                crate::value::value_buf::with_buf_elems_mut(&attributes, |arr| {
-                    if let Err(e) = Self::autoviv_resize(arr, i + 1, Value::int(0)) {
-                        resize_err = Some(e);
-                        return;
-                    }
-                    arr[i] = new_val.clone();
-                });
-                if let Some(e) = resize_err {
-                    return Err(e);
-                }
+                crate::vm::vm_plain_value_element_store::store_buf_elem(&attributes, i, &new_val)?;
                 self.stack
                     .push(if return_new { new_val } else { effective });
                 return Ok(());

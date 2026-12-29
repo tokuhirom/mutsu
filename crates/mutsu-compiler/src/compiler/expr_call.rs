@@ -1,6 +1,6 @@
 use super::list_assign_slices::{
     Takes, declared_variable, flatten_variable_lists, is_list_assign_target, is_variable_list,
-    target_width,
+    split_saves, target_width,
 };
 use super::*;
 use crate::lvalue_call::LvalueCallForm;
@@ -1269,6 +1269,28 @@ impl Compiler {
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::ArrayLiteral(targets) = call.callable
+            && let Some((saves, targets)) = split_saves(targets)
+        {
+            // `(temp $x, $y) = LIST` saves `$x`, then assigns the variables.
+            let sunk_result = std::mem::take(&mut self.sunk_list_assign_result);
+            for save in &saves {
+                self.compile_stmt(save);
+            }
+            self.sunk_list_assign_result = sunk_result;
+            self.compile_expr(&Expr::Call {
+                name: *name,
+                listop: false,
+                args: vec![
+                    Expr::ArrayLiteral(targets),
+                    args[1].clone(),
+                    args[2].clone(),
+                ],
+            });
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
+            && let Expr::ArrayLiteral(targets) = call.callable
             && targets.iter().all(is_list_assign_target)
         {
             // ($a, $b, ...) = expr -- list assignment to existing variables
@@ -1602,9 +1624,8 @@ impl Compiler {
             // The rvalue of a list assignment is the LHS list (the targets that
             // were assigned), read back after the assignment -- NOT the whole RHS.
             // `(($a, $b) = 1, 2, 3)` in list context is `($a, $b)` = `(1, 2)`, so
-            // its `.elems` is the number of targets. A `*` (Whatever) target is a
-            // discard slot and contributes nothing; `@`/`%` slurpy targets
-            // contribute their (flattened) contents.
+            // its `.elems` is the number of targets, a `*` among them; `@`/`%`
+            // slurpy targets contribute their (flattened) contents.
             //
             // When the caller already told us this value is about to be
             // unconditionally discarded (a bare `($a,$b) = ...;` statement,
@@ -1635,7 +1656,6 @@ impl Compiler {
                     }
                     _ => assigned.next().unwrap_or(Expr::Whatever),
                 })
-                .filter(|t| !matches!(t, Expr::Whatever))
                 .collect();
             self.compile_expr(&Expr::ArrayLiteral(result_targets));
             return;

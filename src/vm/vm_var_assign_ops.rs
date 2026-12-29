@@ -964,7 +964,7 @@ impl Interpreter {
     }
 }
 
-fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
+pub(crate) fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot autovivify array to {new_len} elements: memory allocation failed"
     ))

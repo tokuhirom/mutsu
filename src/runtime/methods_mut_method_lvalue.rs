@@ -1911,7 +1911,11 @@ impl Interpreter {
         };
         let inner_method = inner_method.as_str();
         // Only recurse through the two positional/associative element accessors.
-        if !matches!(inner_method, "AT-KEY" | "AT-POS") {
+        // One subscript: `self.AT-KEY($key, :$check)` and `self.AT-KEY(|c)` are
+        // calls of a user's accessor, which answers the container itself.
+        if !matches!(inner_method, "AT-KEY" | "AT-POS")
+            || !matches!(inner_args.as_slice(), [index] if is_plain_positional(index))
+        {
             return Ok(None);
         }
         // Save and rebind `self` + the method's positional (non-invocant,
@@ -1991,6 +1995,19 @@ pub(super) fn array_kind_is_mutable(kind: crate::value::ArrayKind) -> bool {
         kind,
         crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
     )
+}
+
+/// Whether a call argument is one positional: no pair (a named argument) and
+/// no `|slip`.
+// Cost: O(1).
+fn is_plain_positional(arg: &Expr) -> bool {
+    use crate::token_kind::TokenKind;
+    match arg {
+        Expr::Binary { op, .. } => *op != TokenKind::FatArrow,
+        Expr::Unary { op, .. } => *op != TokenKind::Pipe,
+        Expr::Literal(literal) => !matches!(literal.view(), crate::ast::LitView::Pair(_)),
+        _ => true,
+    }
 }
 
 /// The variable name (with sigil) a target expression assigns through, or

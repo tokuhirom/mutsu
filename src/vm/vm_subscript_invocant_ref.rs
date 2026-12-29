@@ -932,8 +932,12 @@ impl Interpreter {
             let key = key.deref_container();
             cells.push(match key.view() {
                 ValueView::Array(nested, kind) if is_positional && !kind.is_itemized() => {
-                    let nested = nested.to_vec();
-                    slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
+                    let nested = self.slice_key_cells(target, &nested.to_vec(), true)?;
+                    // A part that names nothing leaves nothing in the slice.
+                    if nested.is_empty() {
+                        continue;
+                    }
+                    slice_of_cells(nested, false)
                 }
                 ValueView::Range(..)
                 | ValueView::RangeExcl(..)
@@ -955,7 +959,11 @@ impl Interpreter {
                     } else {
                         crate::runtime::utils::value_to_list(&key)
                     };
-                    slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
+                    let nested = self.slice_key_cells(target, &nested, true)?;
+                    if nested.is_empty() {
+                        continue;
+                    }
+                    slice_of_cells(nested, false)
                 }
                 // A range in a `$` is one index, its number of elements, which
                 // the ordinary read works out.

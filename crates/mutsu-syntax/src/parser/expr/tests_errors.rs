@@ -215,16 +215,13 @@ fn parse_postfix_angle_index_zen() {
 fn parse_postfix_angle_index_zen_values_adverb() {
     let (rest, expr) = expression("%h<>:v").unwrap();
     assert_eq!(rest, "");
-    match expr {
-        Expr::MethodCall {
-            target, name, args, ..
-        } => {
-            assert_eq!(name, crate::sym!("values"));
-            assert!(args.is_empty());
-            assert!(matches!(target.peel_parens(), Expr::HashVar(n) if n.as_str() == "h"));
-        }
-        _ => panic!("expected method call expression"),
-    }
+    // The slice of every key with its adverb, as `%h{*}:v` is.
+    let shown = format!("{expr:?}");
+    assert!(shown.starts_with("Ast(SubscriptAdverbs("), "{shown}");
+    assert!(
+        shown.contains(r#"target: HashVar("h"), index: Literal(Literal(Whatever))"#),
+        "{shown}"
+    );
 }
 
 #[test]

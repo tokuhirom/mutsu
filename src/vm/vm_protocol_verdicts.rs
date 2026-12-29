@@ -291,7 +291,9 @@ pub(crate) fn nil_refused_call(method: &str, args: &[Value]) -> Option<RuntimeEr
     let cool_coercion = positionals > 0
         && NIL_COOL_COERCIONS.contains(&method)
         && !(method == "round" && positionals == 1);
-    let declared = cool_coercion || {
+    // `Cool.fmt($format)` has no candidate with a separator.
+    let separated_fmt = method == "fmt" && positionals == 2;
+    let declared = cool_coercion || separated_fmt || {
         // Interned once, not once per probed arity.
         let nil = crate::sym!("Nil");
         let method_sym = crate::symbol::Symbol::intern(method);
