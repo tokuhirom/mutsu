@@ -166,8 +166,12 @@ impl Compiler {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
             }
-            // `try { $z }`, `do { $z }`: the tail of the block.
-            Expr::Try { .. } | Expr::DoBlock { label: None, .. } => {
+            // `try { $z }`, `do { $z }`, `($z if $c)`, `quietly $z`: the tail of
+            // the block or the statement.
+            block
+                if matches!(block, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                    || Self::answers_through_statement(block) =>
+            {
                 self.rw_return_operand = saved_rw;
                 self.compile_bind_through_block(arg, false, false);
             }
@@ -748,7 +752,9 @@ impl Compiler {
         self.note_slip_argument(arg);
         // `f(do { $x })`: the callee gets the container the last statement
         // answers, as from a routine that returns one.
-        if !(Self::is_block_argument(arg) && self.compile_bind_through_block(arg, false, false)) {
+        let block = arg.peel_parens();
+        if !(Self::is_block_argument(block) && self.compile_bind_through_block(block, false, false))
+        {
             self.compile_expr(arg);
             self.keep_passed_slice(arg);
         }
