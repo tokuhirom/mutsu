@@ -640,7 +640,7 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
     let base = crate::value::str_iter::shared_text(target);
     let text: &str = &base;
     if !matches!(splitter.view(), ValueView::Array(..))
-        && let Some(uncut) = opts.uncut(splitter, &base)
+        && let Some(uncut) = opts.uncut(&splitter, &base)
     {
         return Some(Ok(uncut));
     }
