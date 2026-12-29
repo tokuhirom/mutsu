@@ -1131,6 +1131,9 @@ impl Interpreter {
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
             }
+            SOp::AttrTake(idx, first) => {
+                self.spec_attr_take(run, (idx, first), stack, stores, effected)?;
+            }
             SOp::AttrArrayAssign(k) => {
                 return self.spec_attr_array_assign(run, k, stack, stores, effected);
             }

@@ -390,6 +390,24 @@ pub(super) fn typed_op(
             Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..)) => (SOp::AttrPush(*slot), 2),
             _ => (SOp::AttrPushValue(*slot), 1),
         },
+        // `@!a.pop` / `@!a.shift` of the attribute just read.
+        OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_slot: Some(slot),
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } if crate::sym_in!(body.const_sym(*name_idx), "pop" | "shift")
+            && matches!(cc.local_attr_key(*slot as usize), Some((_, _, '@')))
+            && matches!(at.checked_sub(1).and_then(|p| body.ops.get(p)),
+                Some(OpCode::GetLocal(read)) if read == slot) =>
+        {
+            let first = body.const_sym(*name_idx) == crate::sym!("shift");
+            (SOp::AttrTake(*slot, first), 1)
+        }
         // `@!a = []`.
         OpCode::MakeRealArray(0) => match (next, body.ops.get(at + 2)) {
             (Some(OpCode::CheckReadOnly(_)), Some(OpCode::SetGlobal(name_idx, _))) => {

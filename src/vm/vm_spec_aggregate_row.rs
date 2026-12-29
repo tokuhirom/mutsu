@@ -41,7 +41,8 @@ impl Interpreter {
             _ => return None,
         };
         let target = stack.peek(n)?;
-        if arity as usize != n || !matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
+        if arity as usize != n
+            || !matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
         {
             return None;
         }

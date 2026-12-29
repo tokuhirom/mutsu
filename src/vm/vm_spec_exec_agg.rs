@@ -117,6 +117,73 @@ impl Interpreter {
         Some(())
     }
 
+    /// Run `AttrTake`: the last (or `first`) element of the Array on top of
+    /// `stack`, the attribute's own, removed and left in its place. `None`,
+    /// with nothing changed, for an empty Array, an element that is a
+    /// container or a list, or when a check of `spec_attr_array_op` fails.
+    // Cost: O(1) for the last element; O(n) for the first, n = elements.
+    pub(super) fn spec_attr_take(
+        &mut self,
+        run: &SpecRun<'_>,
+        (idx, first): (u32, bool),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<()> {
+        // (A store the body still holds back is of another Array.)
+        if self.attr_container_may_be_shared() || stores.get(idx).is_some() {
+            return None;
+        }
+        let array = stack.peek(0)?.clone();
+        let node = crate::value::container_lock::container_node_addr(&array)?;
+        let look = LaneGuard::node(node)?;
+        let items = match array.view() {
+            ValueView::Array(items, crate::value::ArrayKind::Array)
+                if !items.composition.is_composed()
+                    && !items.has_native_backing()
+                    && items.default.is_none()
+                    && items.shape.is_none()
+                    && !items.row_view
+                    && !items.bound_slice =>
+            {
+                items.clone()
+            }
+            _ => return None,
+        };
+        let taken = if first { items.first() } else { items.last() }?;
+        if !(crate::vm::vm_var_assign_element_lean::lean_store_value_is_plain(taken)
+            || super::vm_data_push_lean::lean_push_value_is_plain_instance(taken))
+        {
+            return None;
+        }
+        drop(look);
+        let name = if first {
+            crate::sym!("shift")
+        } else {
+            crate::sym!("pop")
+        };
+        if self.types.wrap_chains_may_reach(&array)
+            || self.native_lever_a_user_override_sym(&array, name)
+        {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let guard = LaneGuard::node(node);
+        debug_assert!(guard.is_some(), "the node's guard was available above");
+        // SAFETY: as in `spec_attr_array_op`: no borrow into the node is live
+        // across the write, and `guard` excludes every other thread from it.
+        let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
+        let taken = if first && !data.is_empty() {
+            data.remove(0)
+        } else {
+            data.pop()?
+        };
+        stack.set_top(taken)
+    }
+
     /// Whether the typed Array `items` of the receiver's attribute behind
     /// local slot `idx` takes `v` as it is: a plain nominal element type
     /// (`Field`, `CSV::Field`, `Str`) that `v` matches. A native element

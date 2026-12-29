@@ -2,7 +2,7 @@
 # enough to run compiled (ADR-22989).
 use Test;
 
-plan 56;
+plan 72;
 
 class Bag-of {
     has @!l;
@@ -127,3 +127,39 @@ role Shouting { method join(|) { 'LOUD' } }
 class Mixed { has @!m; submethod TWEAK { @!m = 1, 2; @!m does Shouting }; method text() { @!m.join(',') } }
 my $m = Mixed.new;
 is often({ $m.text }), 'LOUD', 'an attribute with a role mixed in';
+
+# A stack and a queue.
+class Stack {
+    has @!s;
+    has Int @!t = 1, 2, 3;
+    has $.n = 0;
+    method push($x)   { @!s.push($x); self }
+    method pop()      { @!s.pop }
+    method shift()    { @!s.shift }
+    method swap()     { my $a = @!s.pop; my $b = @!s.pop; @!s.push($a); @!s.push($b); @!s.join(',') }
+    method counted()  { $!n++; my $x = @!s.pop; $!n++; $x }
+    method dropped()  { @!s.pop; @!s.elems }
+    method typed()    { my $x = @!t.pop; @!t.push($x + 1); @!t.of.^name ~ $x }
+    method aliased()  { my $l := @!s; my $x = @!s.pop; ($l.elems, $x).join('/') }
+    method all()      { @!s.join(',') }
+    method in-loop()  { my $t = 0; while @!s { $t += @!s.pop }; $t }
+}
+my $s = Stack.new;
+$s.push($_) for 1..200;
+is ($s.pop for ^40).join(','), (161..200).reverse.join(','), '.pop takes the last one';
+is ($s.shift for ^40).join(','), (1..40).join(','), '.shift the first';
+is $s.all, (41..160).join(','), 'and the rest stays';
+is ($s.swap for ^40)[39], $s.all, 'two of each in one method';
+is $s.all, (41..160).join(','), 'an even number of swaps changes nothing';
+is ($s.counted for ^40).sum, (121..160).sum, 'between two stores';
+is $s.n, 80, 'which are both made';
+is ($s.dropped for ^40)[39], 40, 'a value nobody reads';
+is ($s.typed for ^40)[39], 'Int42', 'a typed attribute';
+is ($s.aliased for ^30)[29], '10/51', 'a variable bound to it sees it';
+is $s.in-loop, (41..50).sum, 'in a loop';
+ok $s.pop ~~ Failure, 'an empty one answers a Failure';
+ok $s.shift ~~ Failure, 'also for .shift';
+$s.push((1, 2)).push({ a => 1 });
+is $s.pop<a>, 1, 'a hash';
+is $s.pop, (1, 2), 'a list';
+is $s.push(5).pop, 5, 'and a number again';
