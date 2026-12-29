@@ -221,6 +221,10 @@ fn keyword_declaration(
                 method_decl_body_my(r, true, false).map(Some)
             };
         }
+        if let Some(r) = keyword("submethod", r) {
+            let (r, _) = ws1(r)?;
+            return scoped_submethod(r, true, is_our).map(Some);
+        }
         let r = keyword("sub", r)
             .map(|r2| ws(r2).map(|(r3, _)| r3).unwrap_or(r2))
             .unwrap_or(r);
@@ -280,24 +284,7 @@ fn keyword_declaration(
     // my/our submethod name(...) { ... }
     if let Some(r) = keyword("submethod", rest) {
         let (r, _) = ws1(r)?;
-        // `method_decl_body*` parses the shared declarator grammar and leaves
-        // `is_submethod` false, so the keyword has to be recorded here or the
-        // declaration is indistinguishable from a `method` one from this point
-        // on -- which is why `my submethod foo` registered as a `Sub` even once
-        // the lowering learned to carry a declarator.
-        let (r, mut stmt) = if is_our {
-            method_decl_body(r, false, true)?
-        } else {
-            method_decl_body_my(r, false, false)?
-        };
-        if let Stmt::MethodDecl {
-            ref mut is_submethod,
-            ..
-        } = stmt
-        {
-            *is_submethod = true;
-        }
-        return Ok(Some((r, stmt)));
+        return scoped_submethod(r, false, is_our).map(Some);
     }
 
     // my class Name is Parent { ... }
@@ -450,4 +437,21 @@ fn mark_package_lexical(stmt: &mut Stmt) {
     if let Some(Stmt::Package { is_my, .. }) = crate::ast::package_header::declaration_mut(stmt) {
         *is_my = true;
     }
+}
+
+/// The declaration of a `my` or `our` submethod, from its name on.
+// Cost: O(n), n = length of the declaration.
+fn scoped_submethod(input: &str, multi: bool, is_our: bool) -> PResult<'_, Stmt> {
+    // `method_decl_body*` parses the shared declarator grammar and leaves
+    // `is_submethod` false, so the keyword has to be recorded here or the
+    // declaration is indistinguishable from a `method` one from this point on.
+    let (rest, mut stmt) = if is_our {
+        method_decl_body(input, multi, true)?
+    } else {
+        method_decl_body_my(input, multi, false)?
+    };
+    if let Stmt::MethodDecl { is_submethod, .. } = &mut stmt {
+        *is_submethod = true;
+    }
+    Ok((rest, stmt))
 }

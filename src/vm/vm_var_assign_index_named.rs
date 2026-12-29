@@ -1853,6 +1853,7 @@ impl Interpreter {
                         _ => None,
                     });
                     if let Some(token) = token {
+                        self.vivify_typed_levels(&token, None)?;
                         token.hash_entry_write(val.clone());
                         self.stack.push(val);
                         return Ok(());
@@ -6095,17 +6096,15 @@ impl Interpreter {
             ValueView::Hash(map) => (
                 map.value_type.clone()?,
                 map.get(inner_key).cloned(),
-                format!(
-                    "{var_name}{{'{}'}}",
-                    inner_key
-                        .strip_prefix("Str|")
-                        .filter(|_| map.key_type.is_some())
-                        .unwrap_or(inner_key)
-                ),
+                if map.key_type.is_some() {
+                    format!("element of {var_name}")
+                } else {
+                    format!("{var_name}{{'{inner_key}'}}")
+                },
             ),
             _ => return None,
         };
-        if matches!(ty.as_str(), "Any" | "Mu") {
+        if ty == "Any" {
             return None;
         }
         // An element that is already a container is descended into, not
@@ -6129,7 +6128,11 @@ impl Interpreter {
         drop(root);
         drop(structure);
         // `my Hash[Hash[Int]] $s; $s<a><b> = 1` makes the element's own type.
-        if let Some(made) = Self::fresh_typed_element(&ty, outer_positional) {
+        let made = match self.fresh_level_of_type(&ty, outer_positional, &slot_name) {
+            Ok(made) => made,
+            Err(refused) => return Some(refused),
+        };
+        if let Some(made) = made {
             let mut root = self.place_env_get(place, var_name)?.deref_container();
             let stored = root
                 .with_array_mut(|arc, _| {
@@ -6148,18 +6151,7 @@ impl Interpreter {
                 });
             return stored.and_then(Result::err);
         }
-        if !outer_positional && matches!(ty.as_str(), "Set" | "Bag" | "Mix") {
-            return Some(RuntimeError::assignment_ro_type_object(&ty));
-        }
-        let probe = if outer_positional {
-            Value::real_array(Vec::new())
-        } else {
-            Value::hash(ValueMap::default())
-        };
-        if loan_env!(self, declared_type_matches(&ty, &probe)) {
-            return None;
-        }
-        Some(self.type_check_element_failure(&slot_name, &ty, &probe))
+        None
     }
 
     /// The ADR-0068 structure guard over the root of a chained subscript store,

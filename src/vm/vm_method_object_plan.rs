@@ -86,8 +86,15 @@ impl Interpreter {
             arg_keys.push(super::vm_method_call_plan::type_object_marker());
         }
         let key = (class_name, method_sym, arg_keys);
-        let plan = match self.method_call_plan_lookup(&key) {
-            Some(plan) => plan?,
+        // A multi that also dispatches on `where` clauses has one plan per
+        // outcome (`vm_method_call_plan_where`): one is replayed only when its
+        // guard holds for these arguments, else the winner is decided anew.
+        let held = match self.method_call_plan_lookup(&key) {
+            Some(plan) => Self::pick_method_call_plan(&plan?, args),
+            None => None,
+        };
+        let plan = match held {
+            Some(plan) => plan,
             None => self.decide_method_object_plan(key, invocant, args)?,
         };
         if let Some(obj_cell) = obj_cell
@@ -180,6 +187,9 @@ impl Interpreter {
             return None;
         }
         let plan = self.method_call_plan_for(method_sym, owner, &def, invocant, args);
+        // A chain of guarded plans at its length cap leaves the call to the
+        // full path.
+        let plan = self.chain_guarded_plan(&key, plan)?;
         self.store_method_call_plan(key, plan.clone());
         plan
     }

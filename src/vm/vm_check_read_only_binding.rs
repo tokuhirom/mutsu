@@ -317,6 +317,9 @@ impl Interpreter {
     /// says nothing about it ([`Self::readonly_mark_is_a_callers`]).
     // Cost: O(1) without a mark; as `free_var_binding_decision` with one.
     pub(crate) fn source_readonly_kind(&self, name: &str) -> Option<crate::ast::ReadonlyKind> {
+        if let Some(FreeVarBinding::Readonly(kind, _)) = self.attr_bound_decision(name) {
+            return Some(kind);
+        }
         let kind = self.lexicals.readonly_kind(name)?;
         (!self.readonly_mark_is_a_callers(name, crate::symbol::Symbol::intern(name)))
             .then_some(kind)
@@ -434,7 +437,7 @@ fn term_binding_decision(binding: Value) -> FreeVarBinding {
 }
 
 /// See [`Interpreter::free_var_binding_decision`].
-pub(super) enum FreeVarBinding {
+pub(crate) enum FreeVarBinding {
     /// Refused for this reason; the value is what the binding holds, for the
     /// error's wording.
     Readonly(crate::ast::ReadonlyKind, Value),

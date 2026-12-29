@@ -18,6 +18,8 @@ pub enum InlineParamAdmission {
     List,
     Array,
     Hash,
+    /// `Callable` or `Code`: a routine or a block.
+    Code,
     /// `T()` with `T` this core scalar type: the coercion is the identity on
     /// a defined value of `T`.
     Identity(FastParamType),
@@ -42,6 +44,7 @@ impl InlineParamAdmission {
             "List" => Some(Self::List),
             "Array" => Some(Self::Array),
             "Hash" => Some(Self::Hash),
+            "Callable" | "Code" => Some(Self::Code),
             _ => None,
         }
     }
@@ -68,6 +71,7 @@ impl InlineParamAdmission {
             Self::Hash => {
                 matches!(val.view(), ValueView::Hash(h) if h.declared_type.is_none())
             }
+            Self::Code => matches!(val.view(), ValueView::Sub(_)),
             Self::Identity(kind) => match (kind, val.view()) {
                 (FastParamType::Int, ValueView::Int(_) | ValueView::BigInt(_))
                 | (FastParamType::Num, ValueView::Num(_))
