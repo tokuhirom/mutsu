@@ -341,8 +341,15 @@ impl SpecBody {
                     i += 1;
                     continue;
                 }
-                OpCode::ListAssignRhs
-                    if let Some((s, w)) = destructure(body, i, (&declared, &typed)) =>
+                OpCode::Index { .. } | OpCode::IndexInvocantRef { .. }
+                    if let Some(s) = super::vm_spec_slice::slice_op(body, i, &arrays) =>
+                {
+                    s
+                }
+                OpCode::ListAssignRhs | OpCode::CallFunc { arity: 1, .. }
+                    if (matches!(op, OpCode::ListAssignRhs)
+                        || super::vm_spec_slice::list_assign_rhs_call(body, i))
+                        && let Some((s, w)) = destructure(body, i, (&declared, &typed)) =>
                 {
                     width = w;
                     s

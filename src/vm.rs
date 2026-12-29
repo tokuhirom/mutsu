@@ -1005,6 +1005,7 @@ mod vm_spec_own_array;
 mod vm_spec_quiet_run;
 mod vm_spec_reduce;
 mod vm_spec_run;
+mod vm_spec_slice;
 mod vm_spec_slip_call;
 mod vm_spec_stack;
 mod vm_spec_str_cmp;
