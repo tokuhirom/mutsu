@@ -91,13 +91,16 @@ impl Interpreter {
 
 
 
-    /// What a parameter of the coercion type `constraint` is dispatched on when
-    /// `arg` is passed: the converted argument, or `None` when the argument is
-    /// of neither the target nor the source type. Whether the conversion works
-    /// does not decide the candidate: binding it reports a failed one, or
-    /// passes on the `Failure` it answered.
-    // Cost: two type checks and one conversion.
-    fn coercion_dispatch_value(&mut self, constraint: &str, arg: &Value) -> Option<Value> {
+    /// Check the source and target types without running a user conversion
+    /// unless a trial bind needs the converted value (#25377). The winning
+    /// candidate's actual bind performs the conversion and reports failures.
+    // Cost: two type checks and at most one conversion.
+    fn coercion_dispatch_value(
+        &mut self,
+        constraint: &str,
+        arg: &Value,
+        trial_bind: bool,
+    ) -> Option<Value> {
         let (target, source) = parse_coercion_type(constraint)?;
         // Rakudo compiles `T(F)` into TWO candidates — one taking `T` directly
         // and one taking `F` and coercing (see `effective_dispatch_constraint`).
@@ -114,7 +117,9 @@ impl Interpreter {
         }
         // Converting an unhandled Failure throws it, which is for the binding
         // to do: here it would only be marked as handled.
-        if crate::value::failure_class::is_failure_value(arg) && !arg.is_failure_handled() {
+        if !trial_bind
+            || crate::value::failure_class::is_failure_value(arg) && !arg.is_failure_handled()
+        {
             return Some(arg.clone());
         }
         Some(
@@ -855,12 +860,6 @@ impl Interpreter {
                             return Ok(false);
                         }
                     }
-                    // The type of an `@` or `%` parameter is its elements': the
-                    // container is passed as it is.
-                    let dispatch_arg = (!pd.name.starts_with(['@', '%']))
-                        .then(|| self.coercion_dispatch_value(&resolved_constraint, arg))
-                        .flatten()
-                        .unwrap_or_else(|| arg.clone());
                     let source_name = arg_idx
                         .and_then(|idx| args.get(idx))
                         .and_then(varref_from_value)
@@ -907,8 +906,7 @@ impl Interpreter {
                         // An enum key's bare spelling lives in the enum-key namespace
                         // (#7914), so ask that first: the plain `env` key is a
                         // same-named `$`-scalar's storage and never the enum value.
-                        if !self.type_only_param_value_matches(&resolved_constraint, &dispatch_arg)
-                        {
+                        if !self.type_only_param_value_matches(&resolved_constraint, arg) {
                             return Ok(false);
                         }
                     } else if pd.name.starts_with('&') {
@@ -917,7 +915,7 @@ impl Interpreter {
                         if !self.typed_container_param_matches(
                             &pd.name,
                             &resolved_constraint,
-                            &dispatch_arg,
+                            arg,
                             source_name.as_deref(),
                             source_constraint.as_deref(),
                         ) && self
@@ -927,18 +925,16 @@ impl Interpreter {
                             return Ok(false);
                         }
                     } else if is_coercion_constraint(&resolved_constraint) {
-                        if self
-                            .coercion_dispatch_value(&resolved_constraint, arg)
-                            .is_none()
-                        {
+                        let Some(value) =
+                            self.coercion_dispatch_value(&resolved_constraint, arg, needs_outer_bind)
+                        else {
                             return Ok(false);
-                        }
-                    } else if let Some(accepts) =
-                        rakuast_node_accepts(&resolved_constraint, &dispatch_arg)
-                    {
+                        };
+                        coerced_for_checks = Some(value);
+                    } else if let Some(accepts) = rakuast_node_accepts(&resolved_constraint, arg) {
                         debug_assert_eq!(
                             accepts,
-                            self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)
+                            self.param_constraint_accepts(&resolved_constraint, arg)
                                 .unwrap_or(accepts),
                             "the RakuAST hierarchy answer for {resolved_constraint} disagrees \
                              with the general matcher"
@@ -955,12 +951,9 @@ impl Interpreter {
                                 site,
                             )
                         }))
-                        || !self.param_constraint_accepts(&resolved_constraint, &dispatch_arg)?
+                        || !self.param_constraint_accepts(&resolved_constraint, arg)?
                     {
                         return Ok(false);
-                    }
-                    if is_coercion_constraint(&resolved_constraint) {
-                        coerced_for_checks = Some(dispatch_arg);
                     }
                 }
                 if let Some(coerced) = coerced_for_checks {
