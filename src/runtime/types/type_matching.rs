@@ -717,6 +717,11 @@ impl Interpreter {
         if crate::type_smiley::split_coercion(constraint).is_some() {
             return self.type_argument_conforms(element, constraint);
         }
+        // A native type is a parent of no other: `int @x` takes neither an
+        // `Array[Int]` nor an `array[int8]`.
+        if crate::native_types::is_native_array_element_type(constraint) {
+            return element == constraint;
+        }
         self.type_matches_value(constraint, &Value::package(Symbol::intern(element)))
     }
 

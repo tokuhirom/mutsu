@@ -2132,6 +2132,9 @@ pub struct Compiler {
     /// denotes, as for an `is rw` routine, but no other tail shape is
     /// (an assignment, `if`/`given` branches and ternaries stay values).
     rw_tail_block: bool,
+    /// With `rw_tail`: the default of a raw parameter, whose bare `$_` is the
+    /// topic's container.
+    raw_default_tail: bool,
     /// Set by a Block's subscript tail (`{ $h<k> }`) for that subscript's
     /// compile only: a plain variable receiver is read raw
     /// (`emit_bind_chain_raw_target`), so a deferred entry token or the cell of
@@ -3069,6 +3072,7 @@ impl Compiler {
             rw_tail_elems_only: false,
             rw_tail_fresh_vars: std::collections::HashSet::new(),
             rw_tail_block: false,
+            raw_default_tail: false,
             tail_raw_receiver: false,
             sigilless_bind_verdicts: 0,
             block_value_params: std::collections::HashSet::new(),

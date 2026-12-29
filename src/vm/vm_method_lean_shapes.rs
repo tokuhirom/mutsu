@@ -106,6 +106,7 @@ pub(super) fn lean_param_ok_where(
     // A plain `@x`/`%x` binds the caller's container, admitted per call by
     // `lean_args_ok` (`light_aggregate_arg_admitted`).
     if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+        || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
         || (deferred
             && (crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
                 || crate::opcode::FastParamCheck::is_defaulted_code(pd)))

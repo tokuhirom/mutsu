@@ -861,6 +861,14 @@ impl ParamDef {
             || self.is_plain_capture()
     }
 
+    /// Whether the parameter, omitted, binds the container its default names
+    /// (`$t is raw = $d`, `\t = @a[0]`): a scalar `is raw` parameter, or a
+    /// sigilless one.
+    // Cost: O(t), t = traits.
+    pub fn binds_default_container(&self) -> bool {
+        self.binds_caller_container() && !self.name.starts_with(['@', '%', '&'])
+    }
+
     /// The signature that takes the value of this named parameter apart, which
     /// an omitted argument takes as an empty one: that of `:%o (:$x = 5)`, or
     /// the trailing one of `:o(%p) (:$x = 5)`. The parts of an alias
