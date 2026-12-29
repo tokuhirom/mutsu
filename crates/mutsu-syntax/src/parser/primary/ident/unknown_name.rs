@@ -79,7 +79,7 @@ fn is_unknown(name: &str) -> bool {
     // A member of a package that this unit does not spell out itself.
     let member_elsewhere = simple::parses_eval()
         && (simple::is_user_declared_type(package)
-            || simple::has_type_in_package(package)
+            || !exception && simple::has_type_in_package(package)
             || crate::parser::eval_caller_knows_package(package))
         || crate::builtin_enum_consts::is_variant(last)
         || matches!(last, "True" | "False")
