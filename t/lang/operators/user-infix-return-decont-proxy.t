@@ -1,6 +1,6 @@
 use Test;
 
-plan 8;
+plan 9;
 
 # A routine that is neither `is rw` nor `is raw` returns its result
 # decontainerized; a user `infix:<op>` is no exception, whether it is called
@@ -35,3 +35,4 @@ $b = $inner;
 is (1 snd $b).VAR.^name, 'IntStr', 'a Proxy chain is FETCHed to its value';
 is ((0,) Z[snd] ($b,))[0].VAR.^name, 'IntStr', 'Z[op] reads a Proxy chain too';
 is zip((0,), ($p,), with => &snd)[0].VAR.^name, 'Str', 'zip :with FETCHes a returned Proxy';
+is snd(1, $b).VAR.^name, 'IntStr', 'a named call reads a Proxy chain';

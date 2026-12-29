@@ -1156,6 +1156,11 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // An object with its own accessor (`vm_user_object_subscript_lane`).
+        if let Some(answer) = self.user_object_subscript_lane(is_positional) {
+            self.stack.push(answer?);
+            return Ok(());
+        }
         // `$list[a..b]` of plain values (`vm_index_range_slice.rs`).
         if is_positional && let Some(items) = self.index_fast_path_range_slice() {
             self.stack.pop();
@@ -2928,13 +2933,7 @@ impl Interpreter {
                     .unwrap_or(Value::NIL)
                 };
                 if result.is_nil() {
-                    if is_positional_type
-                        && self.has_user_method_including_role(&class_name, "keys")
-                    {
-                        Value::package(crate::symbol::wk::any())
-                    } else {
-                        self.typed_container_default(&target)
-                    }
+                    self.nil_element_answer(&target, &class_name, true)
                 } else {
                     result
                 }
@@ -2984,13 +2983,7 @@ impl Interpreter {
                     .unwrap_or(Value::NIL)
                 };
                 if result.is_nil() {
-                    if is_positional_type
-                        && self.has_user_method_including_role(&class_name, "keys")
-                    {
-                        Value::package(crate::symbol::wk::any())
-                    } else {
-                        self.typed_container_default(&target)
-                    }
+                    self.nil_element_answer(&target, &class_name, true)
                 } else {
                     result
                 }
