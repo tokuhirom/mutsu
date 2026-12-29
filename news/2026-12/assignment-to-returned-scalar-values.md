@@ -7,3 +7,5 @@
 - `@a.rotor(2).map(-> $r { $r[0]++ })` and callbacks that go over the row themselves
   (`@a.rotor(2).map({ .map({ $_++ }) })`, `for .list { }`) write the array. They died.
 - `sub f(+x) { }` refuses an unexpected named argument.
+- `for ((1, 2),) -> ($a is rw, $b) { }` is refused: the item has no container. The loop ran and lost
+  the assignment to `$a`.
