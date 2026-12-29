@@ -22,6 +22,9 @@ pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
 // each).
 pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>) -> bool {
     items.into_iter().any(|v| {
+        if v.as_int().is_some() || v.is_str_value() {
+            return false;
+        }
         let value = v.deref_container();
         value.is_proxy_value()
             || value.is_package_value()
@@ -347,6 +350,26 @@ fn compare_plain_parts(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
         }
         (ValueView::Pair(x, _), ValueView::Pair(y, _)) => Some(x.cmp(y)).filter(|o| o.is_ne()),
         _ => None,
+    }
+}
+
+/// Sort `items` stably in the default `cmp` order, for a caller that has ruled
+/// out elements only a dispatched `cmp` orders ([`sort_needs_dispatched_cmp`]).
+/// A list of nothing but Ints, or of nothing but Strs, is told apart once
+/// rather than at every comparison.
+// Cost: O(e log e) comparisons, e = elements; one buffer of e words.
+pub fn sort_by_default_order(items: &mut [Value]) {
+    let ints: Option<Vec<i64>> = items.iter().map(Value::as_int).collect();
+    if let Some(mut ints) = ints {
+        // Equal Ints are the same value, so stability has nothing to keep.
+        ints.sort_unstable();
+        for (item, int) in items.iter_mut().zip(ints) {
+            *item = Value::int(int);
+        }
+    } else if items.iter().all(|v| v.as_str().is_some()) {
+        items.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    } else {
+        items.sort_by(|a, b| compare_values(a, b).cmp(&0));
     }
 }
 

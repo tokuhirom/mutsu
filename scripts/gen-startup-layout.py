@@ -58,15 +58,34 @@ MAX_COPIES_BYTES = 16 * 1024
 GROUP_TITLES = [
     "what every program runs",
     "what short scripts run besides",
+    "what a script that loads a module runs besides",
     "what the JIT adds",
 ]
 
 # Scripts that use what most short scripts do.
 SHORT_SCRIPTS = ["string-concat", "method-call", "bench-class", "hash-access"]
 
+# A test file: the commonest script that loads a module. Its routines, `is` and
+# the rest, bring in the call paths and the loading of precompiled code.
+TEST_SCRIPT = r"""
+use Test;
+plan 6;
+class P { has $.x; method twice(--> Int) { $!x * 2 } }
+multi area(Int $a, Int $b = 2) { $a * $b }
+multi area(Str $s) { $s.chars }
+my @a = (^20).map({ $_ * 3 }).grep(* %% 2);
+is @a.elems, 10, 'elements';
+is-deeply @a.sort({ -$_ })[^3], (54, 48, 42), 'sorted';
+ok area(3) == 6 && area('abc') == 3, 'multis';
+isa-ok P.new(x => 4).twice, Int;
+like @a.join(','), /^ \d+ [',' \d+]* $/, 'joined';
+is reduce({ $^a + $^b }, |@a), 270, 'reduced';
+"""
+
 # In groups, in the order their functions are laid out: what every program runs
 # comes first and stays dense, then what a short script with subs, classes and
-# loops runs besides, then what the JIT adds.
+# loops runs besides, then what loading and calling a module takes, then what
+# the JIT adds.
 WORKLOADS = [
     [
         (["-e", ""], {"MUTSU_JIT": "off"}),
@@ -77,6 +96,12 @@ WORKLOADS = [
     [
         ([f"benchmarks/{name}.raku"], {"MUTSU_JIT": "off", "BENCH_DET": "1"})
         for name in SHORT_SCRIPTS
+    ],
+    [
+        (["-e", TEST_SCRIPT], {"MUTSU_JIT": "off"}),
+        (["-e", TEST_SCRIPT], {}),
+        (["benchmarks/bench-ripemd-rounds.raku"], {"MUTSU_JIT": "off", "BENCH_DET": "1"}),
+        (["benchmarks/bench-json-fast.raku"], {"MUTSU_JIT": "off", "BENCH_DET": "1"}),
     ],
     [([f"benchmarks/{name}.raku"], {"BENCH_DET": "1"}) for name in SHORT_SCRIPTS],
 ]

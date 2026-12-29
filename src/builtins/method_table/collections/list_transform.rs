@@ -357,7 +357,7 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
                     })
                     .collect()
             };
-            sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+            crate::value::compare::sort_by_default_order(&mut sorted);
             Some(Ok(Value::seq(sorted)))
         }
         ValueView::Hash(map) => {
@@ -372,7 +372,7 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             {
                 return None;
             }
-            items.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+            crate::value::compare::sort_by_default_order(&mut items);
             Some(Ok(Value::seq(items)))
         }
         // These scalar types use Any.sort's one-element List semantics. Other
