@@ -564,6 +564,7 @@ mod vm_jit_verify;
 #[cfg(feature = "jit")]
 mod vm_jit_while_driver;
 mod vm_junction_operands;
+mod vm_junction_threading;
 pub(crate) mod vm_kernel;
 #[cfg(feature = "jit")]
 mod vm_kernel_admit;

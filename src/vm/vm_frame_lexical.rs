@@ -398,14 +398,18 @@ impl Interpreter {
         // routine declares (`$lock.protect: { parse(...) }`): the routine's
         // body resolves its own `RegisterDecl`s from its own table.
         let compiled_fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
-        if let Some(threaded) = self.autothread_frame_lexical_call(
-            code,
-            target,
-            &args,
-            &arg_sources,
-            compiled_fns,
-            site,
-        )? {
+        // Junction autothreading: the same rule as `maybe_autothread_func_call`,
+        // against the routine's own signature rather than one resolved by name.
+        if let Some(threaded) =
+            self.thread_over_junction(&cf.param_defs, &args, &mut |me, args, at| {
+                // An eigenstate is a value, not the variable holding the Junction.
+                let mut sources = arg_sources.clone();
+                if let Some(source) = sources.as_mut().and_then(|s| s.get_mut(at)) {
+                    *source = None;
+                }
+                me.call_frame_lexical_target(code, target, args, sources, compiled_fns, site)
+            })?
+        {
             return Ok(threaded);
         }
         // The routine's TRIR chunk, under the admissions the by-name door
@@ -469,63 +473,6 @@ impl Interpreter {
             result?
         };
         self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())
-    }
-
-    /// Junction autothreading for a frame-lexical call: the same rule as
-    /// `maybe_autothread_func_call`, against the routine's own signature
-    /// rather than one resolved by name.
-    fn autothread_frame_lexical_call(
-        &mut self,
-        code: Option<&CompiledCode>,
-        target: &FrameLexicalTarget,
-        args: &[Value],
-        arg_sources: &Option<Vec<Option<String>>>,
-        compiled_fns: &CompiledFns,
-        site: &crate::runtime::call_site::CallSite,
-    ) -> Result<Option<Value>, RuntimeError> {
-        let junction_indices: Vec<usize> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| Self::extract_junction_from_arg(v).is_some())
-            .map(|(i, _)| i)
-            .collect();
-        if junction_indices.is_empty() {
-            return Ok(None);
-        }
-        let indices =
-            self.autothread_indices_for_params(args, &junction_indices, &target.cf.param_defs);
-        if indices.is_empty() {
-            return Ok(None);
-        }
-        let thread_idx = self.pick_autothread_junction_index(args, &indices);
-        let Some((kind, values, pair_key)) = Self::extract_junction_from_arg(&args[thread_idx])
-        else {
-            return Ok(None);
-        };
-        let mut results = Vec::with_capacity(values.len());
-        let mut writeback: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for eigenstate in values.iter() {
-            let mut threaded = args.to_vec();
-            threaded[thread_idx] = match &pair_key {
-                Some(key) => Value::pair(key.clone(), eigenstate.clone()),
-                None => eigenstate.clone(),
-            };
-            results.push(self.call_frame_lexical_target(
-                code,
-                target,
-                threaded,
-                arg_sources.clone(),
-                compiled_fns,
-                site,
-            )?);
-            writeback.extend(std::mem::take(
-                &mut self.coherence.pending_rw_writeback_sources,
-            ));
-        }
-        self.coherence
-            .pending_rw_writeback_sources
-            .extend(writeback);
-        Ok(Some(Value::junction(kind, results)))
     }
 }
 
