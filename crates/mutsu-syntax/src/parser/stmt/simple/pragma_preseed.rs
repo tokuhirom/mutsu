@@ -833,6 +833,28 @@ pub fn is_user_declared_type(name: &str) -> bool {
     })
 }
 
+/// Whether a type `name::...` is known, which makes `name` a package.
+// Cost: O(t), t = the known types.
+pub fn has_type_in_package(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes.iter().any(|scope| {
+            scope.user_type_names().any(|known| {
+                known
+                    .strip_prefix(name)
+                    // The caller's `my enum E` is `E\0<id>`.
+                    .is_some_and(|member| member.starts_with("::") || member.starts_with('\0'))
+            })
+        })
+    })
+}
+
+/// Whether the text being parsed is that of an `EVAL`.
+// Cost: O(s), s = the open scopes.
+pub fn parses_eval() -> bool {
+    SCOPES.with(|s| s.borrow().iter().any(|scope| scope.caller_types.is_some()))
+}
+
 /// Whether `name` is a user-declared enum type, including one imported from a
 /// scanned module.
 pub fn is_user_declared_enum_type(name: &str) -> bool {
