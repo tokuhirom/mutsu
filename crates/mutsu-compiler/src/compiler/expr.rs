@@ -1230,6 +1230,14 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            // `list($a, $b)` is the List `($a, $b)`.
+            Expr::Call { name, .. }
+                if *name == crate::sym!("list")
+                    && !self.routine_name_taken(*name, "list")
+                    && let Some(items) = super::list_item_cells::listed_items(expr) =>
+            {
+                self.compile_expr(&items);
+            }
             // `slip($a, $b)` is the Slip of the List `($a, $b)`, which holds
             // the variables' containers.
             Expr::Call { name, args, listop }
