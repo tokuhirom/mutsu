@@ -17,11 +17,7 @@ fn plainly_fits(value: &Value, min: i32, max: i32, rw: bool) -> bool {
             let count = data.items().len() as i64;
             count >= i64::from(min)
                 && (max < 0 || count <= i64::from(max))
-                && (max == TAKES_ALL
-                    || !data
-                        .items()
-                        .iter()
-                        .any(|v| matches!(v.view(), ValueView::Pair(..))))
+                && (max == TAKES_ALL || !data.items().iter().any(types::is_pair_item))
                 && (!rw || kind.is_real_array() || data.items().iter().all(Value::is_container_ref))
         }
         ValueView::Pair(..) | ValueView::ValuePair(..) => max == PAIR_PARTS,

@@ -32,7 +32,12 @@ fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParam
     if r.starts_with('{') {
         return Ok((r, crate::ast::parsed::BlockParams::List(Vec::new())));
     }
+    let signature = r;
     let (r, pd) = parse_pointy_param(r)?;
+    crate::parser::stmt::sub::validate_pointy_params(
+        std::slice::from_ref(&pd),
+        crate::parser::stmt::sub::signature_place::after_arrow(signature),
+    )?;
     let pd = super::conditionals::rw_block_param(pd, rw_block);
     let (r, _) = ws(r)?;
     // `given 1 -> $x, $y? { }`: the block is called with the topic alone, so
