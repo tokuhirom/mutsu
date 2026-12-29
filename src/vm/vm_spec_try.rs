@@ -94,12 +94,13 @@ pub(super) enum TryEnd {
     Done,
     /// Op `pc` cannot run here; `drain`: it ran, and a frame goes on after it.
     Stop { pc: usize, drain: bool },
+    /// Its `return` ran: the run ends with this value.
+    Ret(Value),
 }
 
 impl SpecTry {
     /// The region of the `TryCatch` op at body op `at`, with `depth` values on
-    /// the stack: a `try` with no `CATCH` or `CONTROL`, holding no compound op
-    /// and no `return`.
+    /// the stack: a `try` with no `CATCH` or `CONTROL`, holding no compound op.
     // Cost: O(n), n = ops of the region.
     pub(super) fn shape(body: &CompiledCode, at: usize, depth: usize, error: u8) -> Option<Self> {
         let OpCode::TryCatch {
@@ -121,7 +122,8 @@ impl SpecTry {
         let (catch, end) = (*catch_start as usize, *body_end as usize);
         (*control_start == *body_end
             && matches!(body.ops.get(catch..end)?, [OpCode::LoadNil])
-            && body.ops.get(at + 1..catch)?.iter().all(simple_region_op))
+            && (body.ops.get(at + 1..catch)?.iter())
+                .all(|op| matches!(op, OpCode::Return) || simple_region_op(op)))
         .then_some(Self {
             at,
             catch,
@@ -187,12 +189,14 @@ pub(super) fn try_resume(
     Some((region.at, state))
 }
 
-/// An op that looks at whether `use fatal` is on when it takes a Failure.
+/// An op that looks at whether `use fatal` is on when it takes a Failure, or
+/// (`return`) hands it out of the `try`.
 // Cost: O(1).
 fn takes_failure(op: SOp) -> bool {
     matches!(
         op,
         SOp::LocalSet(_)
+            | SOp::Ret
             | SOp::AttrStore(_)
             | SOp::SeedSet { .. }
             | SOp::Sink
@@ -248,6 +252,11 @@ impl Interpreter {
                 self.close_try_region(state, true);
                 report_stop(run, pc);
                 return (*effected).then_some(Step::StopIn { pc, drain });
+            }
+            // (What the frame's `return`, a signal that passes the `try`, does.)
+            Ok(TryEnd::Ret(v)) => {
+                self.close_try_region(state, false);
+                return Some(Step::Ret(v));
             }
             Ok(TryEnd::Done) => {
                 let error = Self::catch_live_failure(stack.peek(0)?);
@@ -331,6 +340,18 @@ impl Interpreter {
             {
                 return stop(false);
             }
+            // The run has to take the value: it cannot go back into the region.
+            if matches!(op, SOp::Ret) {
+                let value = stack.peek(0).cloned();
+                return match value
+                    .and_then(|v| self.spec_return_value(run.spec, run.target, run.cc, v))
+                {
+                    Some(_) => stack
+                        .pop()
+                        .map_or_else(|| stop(false), |v| Ok(TryEnd::Ret(v))),
+                    None => stop(false),
+                };
+            }
             match self.spec_one_op(
                 run,
                 op,
@@ -344,7 +365,7 @@ impl Interpreter {
                 Some(Step::Jump(at)) => pc = usize::from(at),
                 Some(Step::Err(e)) => return Err(e),
                 Some(Step::Drain) => return stop(true),
-                // (`SpecTry::shape` admits no `return` and no nested region.)
+                // (No nested region; a `return` ended the loop above.)
                 Some(Step::Ret(_) | Step::StopIn { .. }) | None => return stop(false),
             }
         }
