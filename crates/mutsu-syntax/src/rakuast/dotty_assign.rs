@@ -129,6 +129,9 @@ pub fn wrap_dot_assign_with_terms(
     super::compound::expansion::dotty_assign_marker(source, method_call, expanded)
 }
 
+/// The store of `target .= method`, whatever shape `target` has.
+// Cost: O(n), n = size of the target and the method call (both are cloned).
+// ast-walkers: allow -- a lowering: the arms of a conditional target each get a store
 fn expand_dot_assign(
     target: Expr,
     method_call_fn: &impl Fn(Expr) -> Expr,
@@ -162,6 +165,24 @@ fn expand_dot_assign(
         return dot_assign_to_call(target, method_call_fn);
     }
     match &target {
+        // `(C ?? $x !! $y) .= m` stores through the arm that was chosen.
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => Expr::Ternary {
+            cond: cond.clone(),
+            then_expr: Box::new(expand_dot_assign(
+                (**then_expr).clone(),
+                method_call_fn,
+                is_term,
+            )),
+            else_expr: Box::new(expand_dot_assign(
+                (**else_expr).clone(),
+                method_call_fn,
+                is_term,
+            )),
+        },
         // NOTE: an *expression*-position `$_ .= meth` keeps the plain `AssignExpr`
         // form (so a chain-retarget can redirect the implied `$_`). The whole-
         // container topic write-through (`given @a { $_ .= uc }`) is a *statement*

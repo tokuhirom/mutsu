@@ -57,7 +57,10 @@ impl Interpreter {
             // 3-arg form: cas($var, $expected, $new)
             let expected = &args[1];
             let new_val = args[2].clone();
-            let coerced = self.atomic_assign_coerced_value(&name, new_val)?;
+            let coerced = match &scalar_cell {
+                Some(cell) => self.atomic_cell_store_value(&name, cell, new_val)?,
+                None => self.atomic_assign_coerced_value(&name, new_val)?,
+            };
             if let Some((attrs, key)) = attr_cell {
                 let (current, swapped) = attrs.compare_and_swap(
                     key,
@@ -113,7 +116,10 @@ impl Interpreter {
             // `atomic_add_var` fast paths below: those resolve the variable by
             // name through `shared_vars` and would bypass the cell.
             if let Some(cell) = scalar_cell {
-                return self.cas_cell_code_loop(&name, &cell, &code);
+                return self.cas_cell_code_loop(&name, &cell, &code, None);
+            }
+            if let Some((attrs, key)) = &attr_cell {
+                return self.cas_attr_code_loop(&name, attrs, *key, &code);
             }
             // Skip leading SetLine statements (inserted by pointy block parsing)
             // to find the effective body for the optimization check.
@@ -198,13 +204,7 @@ impl Interpreter {
                 }
             }
             loop {
-                let current = if let Some((attrs, key)) = &attr_cell {
-                    attrs
-                        .as_map()
-                        .get(key.as_str())
-                        .cloned()
-                        .unwrap_or(Value::NIL)
-                } else {
+                let current = {
                     // ADR-0010: atomics are process-wide shared state -> the root lineage.
                     let atomic_root = self.threads.shared_vars.root_store();
                     let shared = atomic_root.own_map().read().unwrap();
@@ -317,9 +317,8 @@ impl Interpreter {
                     err.control = Some(crate::value::Control::Fail);
                     return Err(err);
                 }
-                // If the block returned a value equal to the old value or Nil
-                // but the variable itself was modified (e.g., `{ $x = expr }`),
-                // use the variable's current value from the env. This handles
+                // If the block returned a value equal to the old value but the
+                // variable itself was modified (e.g., `{ $x = expr }`), use the variable's current value from the env. This handles
                 // blocks that modify the variable as a side effect.
                 //
                 // "Same as the old value" must be judged with the *identity*
@@ -334,7 +333,7 @@ impl Interpreter {
                 // the old head). Scalars keep the value comparison, since
                 // `cas_retry_matches` falls back to `==` for them.
                 let effective_new =
-                    if crate::runtime::builtins_atomic::cas_retry_matches(&new_val, &current) || new_val.is_nil() {
+                    if crate::runtime::builtins_atomic::cas_retry_matches(&new_val, &current) {
                         self.env.get_sym(name_sym).cloned().unwrap_or(new_val)
                     } else {
                         new_val
@@ -345,17 +344,7 @@ impl Interpreter {
                 // pre-block snapshot rather than the value the block may have modified.
                 self.env.insert_sym_noting(name_sym, current.clone());
 
-                let updated = if let Some((attrs, key)) = &attr_cell {
-                    let (seen, swapped) = attrs.compare_and_swap(
-                        key,
-                        |cur| crate::runtime::builtins_atomic::cas_retry_matches(&current, cur),
-                        coerced.clone(),
-                    );
-                    if !swapped {
-                        self.env.insert_sym_noting(name_sym, seen);
-                    }
-                    swapped
-                } else {
+                let updated = {
                     // ADR-0010: atomics are process-wide shared state -> the root lineage.
                     let atomic_root = self.threads.shared_vars.root_store();
                     let mut shared = atomic_root.own_map().write().unwrap();
@@ -378,8 +367,7 @@ impl Interpreter {
                 };
                 if updated {
                     self.env.insert_sym_noting(name_sym, coerced.clone());
-                    if attr_cell.is_none()
-                        && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
+                    if let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
                     {
                         dirty.insert(value_key);
                         dirty.insert(name.clone());
@@ -408,6 +396,7 @@ impl Interpreter {
         let expected = &args[3];
         let new_val = args[4].clone();
 
+        let new_val = self.atomic_elem_store_value(&args[1], new_val);
         // Typed container: reject a wrong-typed swap value like a plain element
         // assignment would. Raku checks the swap value even when the compare
         // fails, so this runs before the compare (roadmap T5).

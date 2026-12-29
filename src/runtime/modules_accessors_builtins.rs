@@ -34,6 +34,7 @@ mod builtins_accessor_elem_in_place;
 mod builtins_atomic;
 mod builtins_atomic_attr;
 mod builtins_atomic_cas;
+mod builtins_atomic_cas_attr;
 mod builtins_atomic_cas_code;
 mod builtins_atomic_target;
 mod builtins_atomic_elem;
