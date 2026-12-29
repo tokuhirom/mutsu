@@ -260,6 +260,8 @@ fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
         CompoundAssignOp::Mod => MetaAssignIdentity::NoZeroArgMod,
         CompoundAssignOp::IntDiv => MetaAssignIdentity::TooFewPositionals,
         CompoundAssignOp::Gcd => MetaAssignIdentity::NoZeroArgGcd,
+        CompoundAssignOp::Max => MetaAssignIdentity::NegativeInfinity,
+        CompoundAssignOp::Min => MetaAssignIdentity::PositiveInfinity,
         _ => return lhs,
     };
     Expr::Unary {

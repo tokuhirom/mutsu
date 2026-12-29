@@ -201,6 +201,41 @@ pub(super) enum DivOp {
     Pow,
 }
 
+/// The identity of the operator of `$x OP= e`, for the operators whose
+/// identity is a number that needs no allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepSeed {
+    Zero,
+    One,
+    NegativeInfinity,
+    PositiveInfinity,
+}
+
+impl StepSeed {
+    // Cost: O(1).
+    pub(super) fn of(identity: crate::token_kind::MetaAssignIdentity) -> Option<Self> {
+        use crate::token_kind::MetaAssignIdentity as Id;
+        match identity {
+            Id::Zero => Some(Self::Zero),
+            Id::One => Some(Self::One),
+            Id::NegativeInfinity => Some(Self::NegativeInfinity),
+            Id::PositiveInfinity => Some(Self::PositiveInfinity),
+            _ => None,
+        }
+    }
+
+    // Cost: O(1).
+    pub(super) fn value(self) -> crate::value::Value {
+        use crate::value::Value;
+        match self {
+            Self::Zero => Value::int(0),
+            Self::One => Value::int(1),
+            Self::NegativeInfinity => Value::num(f64::NEG_INFINITY),
+            Self::PositiveInfinity => Value::num(f64::INFINITY),
+        }
+    }
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -248,9 +283,8 @@ pub(super) enum SOp {
     /// postfix (`post`), of the value before.
     AttrStep { slot: u32, up: bool, post: bool },
     /// The first half of `$!a OP= e`: the attribute behind local slot `.0`,
-    /// or while it is undefined the operator's identity (1 with `true`, else
-    /// 0).
-    AttrMeta(u32, bool),
+    /// or while it is undefined the operator's identity.
+    AttrMeta(u32, StepSeed),
     /// `$s ~= e` on the body's `my` `k`; with `seed`, an undefined one starts
     /// as the empty string.
     ConcatLocal { k: u8, seed: bool },
@@ -465,9 +499,9 @@ pub(super) enum SOp {
     AttrElems(u32),
     /// `.abs` (0) or `.isNaN` (1) of the top value, an `Int` or a `Num`.
     NumMethod(u8),
-    /// `$x OP= e`'s read of the body's `my` scalar `k`, seeded with `0`
-    /// (`false`) or `1` (`true`) while undefined.
-    LocalMeta(u8, bool),
+    /// `$x OP= e`'s read of the body's `my` scalar `k`, seeded with the
+    /// operator's identity while undefined.
+    LocalMeta(u8, StepSeed),
     /// An op the tier does not compile, on a branch: the frame runs it.
     Deopt,
     /// `@!a.push(v)` of the top value, sunk (an effect).
@@ -475,6 +509,8 @@ pub(super) enum SOp {
     /// `@!a.push(v)` whose value is used (a method's last statement): the
     /// push, leaving the Array on the stack (an effect).
     AttrPushValue(u32),
+    /// `@!a.pop`, or `@!a.shift` (`true`), of the Array on top (an effect).
+    AttrTake(u32, bool),
     /// `@!a = []` (an effect).
     AttrClear(u32),
     /// `%!h = %p` of the top value into the receiver's `%` attribute that
@@ -565,8 +601,8 @@ pub(super) enum SOp {
     /// `a ~ b` of plain strings and numbers, or a `.WHICH`.
     Concat,
     /// The operand of `OP=` on top of the stack, or while it is undefined the
-    /// operator's identity: 1 (`true`) or 0.
-    MetaSeed(bool),
+    /// operator's identity.
+    MetaSeed(StepSeed),
     /// `@x.push(v)` into the body's own `my @x` `k`; `keep` leaves the Array.
     OwnPush { k: u8, keep: bool },
     /// `@x[$i] = v` (index, value) into the body's own `my @x` `k`.

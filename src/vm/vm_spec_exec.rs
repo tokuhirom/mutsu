@@ -533,6 +533,14 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                if matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
+                    && self
+                        .spec_aggregate_row(run.body, usize::from(at), 0, stack)
+                        .is_some()
+                {
+                    return Some(Step::Next);
+                }
+                let target = stack.peek(0)?;
                 if name == crate::sym!("clone")
                     && target.is_array_view_value()
                     && let Some(v) = self.spec_list_clone(run.body, usize::from(at), target)
@@ -663,7 +671,7 @@ impl Interpreter {
                 let v = self.spec_attr_step(run, (slot, up, post), stores, *effected)?;
                 stack.push(v)?;
             }
-            SOp::AttrMeta(slot, one) => {
+            SOp::AttrMeta(slot, seed) => {
                 let v = match stores.get(slot) {
                     Some(v) => v.clone(),
                     None => self.spec_attr_read(run, slot as usize)?,
@@ -673,7 +681,7 @@ impl Interpreter {
                 }
                 let undefined = super::vm_arith_ops::is_meta_assign_undefined(&v);
                 stack.push(match undefined {
-                    true => Value::int(i64::from(one)),
+                    true => seed.value(),
                     false => v,
                 })?;
             }
@@ -751,13 +759,13 @@ impl Interpreter {
             SOp::OwnElemStore(k) => {
                 self.spec_own_elem_store(locals.get(usize::from(k))?, stack)?;
             }
-            SOp::MetaSeed(one) => {
+            SOp::MetaSeed(seed) => {
                 let v = stack.peek(0)?;
                 if v.is_container_ref() || v.is_proxy_value() {
                     return None;
                 }
                 if super::vm_arith_ops::is_meta_assign_undefined(v) {
-                    stack.set_top(Value::int(i64::from(one)))?;
+                    stack.set_top(seed.value())?;
                 }
             }
             SOp::ListRepeat { stored } => {
@@ -1122,6 +1130,9 @@ impl Interpreter {
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
+            }
+            SOp::AttrTake(idx, first) => {
+                self.spec_attr_take(run, (idx, first), stack, stores, effected)?;
             }
             SOp::AttrArrayAssign(k) => {
                 return self.spec_attr_array_assign(run, k, stack, stores, effected);

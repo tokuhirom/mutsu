@@ -153,6 +153,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Make { .. }
         | SOp::AttrPush(_)
         | SOp::AttrPushValue(_)
+        | SOp::AttrTake(..)
         | SOp::AttrClear(_)
         | SOp::AttrHashAssign(_)
         | SOp::AttrArrayAssign(_)
@@ -243,6 +244,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Deopt
             | SOp::AttrPush(_)
             | SOp::AttrPushValue(_)
+            | SOp::AttrTake(..)
             | SOp::AttrClear(_)
             | SOp::AttrHashAssign(_)
             | SOp::AttrArrayAssign(_)

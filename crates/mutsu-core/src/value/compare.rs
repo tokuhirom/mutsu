@@ -86,28 +86,24 @@ fn rat_parts_to_f64(n: i64, d: i64) -> f64 {
     }
 }
 
-/// The order of two numbers of which one is an allomorph and one a float, or
-/// `None` for any other pair. The rational path orders the other allomorphs.
+/// The order of two numbers of which one has something mixed in (an allomorph,
+/// `5e0 but True`) and one is a float, or `None` for any other pair. The
+/// rational path orders the others.
 // Cost: O(c), c = chars compared to break a tie.
-fn compare_num_allomorph(a: &Value, b: &Value) -> Option<i32> {
-    fn number(v: &Value) -> Option<(Value, bool)> {
+fn compare_num_mixin(a: &Value, b: &Value) -> Option<i32> {
+    // The number, whether anything is mixed in, whether it is an allomorph.
+    fn number(v: &Value) -> Option<(Value, bool, bool)> {
         match v.view() {
-            ValueView::Mixin(inner, mixins) => {
-                crate::value::types::allomorph_type_name(inner, mixins)
-                    .map(|_| ((**inner).clone(), true))
-            }
-            ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..) => Some((v.clone(), false)),
-            _ => None,
+            ValueView::Mixin(inner, mixins) => inner.is_numeric().then(|| {
+                let allomorph = crate::value::types::allomorph_type_name(inner, mixins).is_some();
+                ((**inner).clone(), true, allomorph)
+            }),
+            _ => v.is_numeric().then(|| (v.clone(), false, false)),
         }
     }
-    let ((an, a_allomorph), (bn, b_allomorph)) = (number(a)?, number(b)?);
+    let ((an, a_mixed, a_allomorph), (bn, b_mixed, b_allomorph)) = (number(a)?, number(b)?);
     let float = |v: &Value| matches!(v.view(), ValueView::Num(_));
-    if !(a_allomorph || b_allomorph) || !(float(&an) || float(&bn)) {
+    if !(a_mixed || b_mixed) || !(float(&an) || float(&bn)) {
         return None;
     }
     let cmp = compare_values(&an, &bn);
@@ -261,7 +257,8 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
         return None;
     }
     let by_name = |v: &Value, other: &Value| is_named_number(v) && !is_number(other);
-    let as_text = a_path.is_some()
+    let as_text = is_mixed_number_beside_text(a, b)
+        || a_path.is_some()
         || b_path.is_some()
         || by_name(a, b)
         || by_name(b, a)
@@ -270,6 +267,20 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
         let (a, b) = (a_path.as_ref().unwrap_or(a), b_path.as_ref().unwrap_or(b));
         a.string_value_cow().cmp(&b.string_value_cow())
     })
+}
+
+/// Whether one of the two is a string and the other a finite number with
+/// something mixed in, which is compared as its own text: a role may have
+/// changed that (`10 but "x"`).
+// Cost: O(1).
+pub fn is_mixed_number_beside_text(a: &Value, b: &Value) -> bool {
+    let mixed = |v: &Value| match v.view() {
+        ValueView::Mixin(inner, _) => {
+            inner.is_numeric() && !matches!(inner.view(), ValueView::Num(n) if n.is_infinite())
+        }
+        _ => false,
+    };
+    (a.is_str_value() && mixed(b)) || (b.is_str_value() && mixed(a))
 }
 
 /// `a` and `b` as lists of pairs when `cmp` compares them pair by pair: two
@@ -581,8 +592,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
             av.as_i64().cmp(&bv.as_i64()) as i32
         }
         _ => {
-            // A `NumStr` orders as its number, then as its string.
-            if let Some(cmp) = compare_num_allomorph(a, b) {
+            // A `NumStr` orders as its number, then as its string; `5e0 but True`
+            // as its number.
+            if let Some(cmp) = compare_num_mixin(a, b) {
                 return cmp;
             }
             if let (Some((an, ad)), Some((bn, bd))) = (to_rat_parts(a), to_rat_parts(b)) {
