@@ -26,7 +26,7 @@ where
 }
 
 /// Reorder `items` so that `items[k]` becomes the old `items[perm[k]]`.
-fn apply_permutation(items: &mut [Value], perm: &[usize]) {
+pub(super) fn apply_permutation(items: &mut [Value], perm: &[usize]) {
     if perm.iter().enumerate().all(|(k, &i)| k == i) {
         return;
     }

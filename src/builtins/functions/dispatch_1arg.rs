@@ -682,23 +682,23 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             if crate::runtime::utils::is_shaped_array(arg) {
                 let mut leaves = crate::runtime::utils::shaped_array_leaves(arg);
-                leaves.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                crate::value::compare::sort_by_default_order(&mut leaves);
                 return Some(Ok(Value::seq(leaves)));
             }
             Some(Ok(match arg.view() {
                 ValueView::Array(items, ..) => {
                     let mut sorted = (**items).clone().into_items();
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 ValueView::Seq(items) => {
                     let mut sorted = items.to_vec();
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 ValueView::Slip(items) => {
                     let mut sorted = items.to_vec();
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 ValueView::Range(..)
@@ -707,7 +707,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 | ValueView::RangeExclBoth(..)
                 | ValueView::GenericRange { .. } => {
                     let mut sorted = crate::runtime::Interpreter::value_to_list(arg);
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 // A finite closure `...` sequence, already forced by
@@ -721,12 +721,12 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 // instead of throwing `X::Cannot::Lazy`.
                 ValueView::LazyList(ll) => {
                     let mut sorted = ll.cache.lock().unwrap().clone()?;
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 ValueView::Hash(_) if !arg.hash_is_itemized() => {
                     let mut sorted = crate::runtime::utils::value_to_list(arg);
-                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    crate::value::compare::sort_by_default_order(&mut sorted);
                     Value::seq(sorted)
                 }
                 // Anything else is the interpreter's: a list of itself.
