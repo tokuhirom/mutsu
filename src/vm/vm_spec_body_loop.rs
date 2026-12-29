@@ -50,6 +50,10 @@ pub(crate) struct SpecLoop {
     pub(super) loop_ip: u32,
     /// The body code's ip the loop's body ends at.
     pub(super) body_end: u32,
+    /// Where an iteration that `next` ends goes on: the step of a
+    /// `loop (...; ...; $i++)`, else `body_end`; and that op here.
+    pub(super) step: u32,
+    pub(super) step_op: u16,
     /// The run-local index of the (first) parameter's local, and the
     /// parameters with an `@` sigil, by bit.
     pub(super) param: u8,
@@ -285,9 +289,10 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
 
 /// The ends of the condition and the body of the `WhileLoop` at op `at`, when
 /// it is a plain statement: no label, no value, no topic of its own. A
-/// `loop { ... }` is a `while True { ... }`.
+/// `loop { ... }` is a `while True { ... }`, and a `loop (...; COND; $i++)` a
+/// `while COND` whose body ends with the step, which starts at the last number.
 // Cost: O(1).
-pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
+pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, u32)> {
     match body.ops.get(at)? {
         OpCode::CStyleLoop {
             cond_end,
@@ -296,15 +301,24 @@ pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)
             label: None,
             collect: false,
         } if body.state_locals.is_empty()
+            && *cond_end as usize > at + 1
+            // A frame that continues a stopped step runs all of it, so it is
+            // one op, which stops before it stores.
             && matches!(
-                body.ops.get(at + 1..*cond_end as usize)?,
-                [OpCode::LoadTrue]
+                body.ops.get(*step_start as usize..*body_end as usize)?,
+                [] | [
+                    OpCode::PostIncrement(_, Some(_))
+                        | OpCode::PreIncrement(_, Some(_))
+                        | OpCode::PostDecrement(_, Some(_))
+                        | OpCode::PreDecrement(_, Some(_)),
+                    OpCode::Pop
+                ]
             )
-            && step_start == body_end
+            && step_start >= cond_end
             && body_end > cond_end
             && (*body_end as usize) < body.ops.len() =>
         {
-            Some((*cond_end, *body_end as usize))
+            Some((*cond_end, *body_end as usize, *step_start))
         }
         OpCode::WhileLoop {
             cond_end,
@@ -318,7 +332,7 @@ pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)
             && body_end > cond_end
             && (*body_end as usize) < body.ops.len() =>
         {
-            Some((*cond_end, *body_end as usize))
+            Some((*cond_end, *body_end as usize, *body_end))
         }
         _ => None,
     }
@@ -383,6 +397,9 @@ pub(super) fn close_loop(
         return None;
     }
     lp.next = u16::try_from(next).ok()?;
+    if lp.step == lp.body_end {
+        lp.step_op = lp.next;
+    }
     Some(super::vm_spec_body::SOp::ForNext {
         l: u8::try_from(l).ok()?,
         body: lp.first,
