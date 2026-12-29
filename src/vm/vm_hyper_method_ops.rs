@@ -769,6 +769,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&old)?
                 };
+                self.vivify_typed_levels(item, None)?;
                 item.hash_entry_write(new);
                 results.push(old);
                 continue;

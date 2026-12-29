@@ -11,17 +11,21 @@ impl Interpreter {
     /// as the new Array afterwards (a plain write would leave the deferred
     /// token reading `Any`, see `hash_entry_read`). Returns the Array the call
     /// should run on, or `None` when `name` holds no deferred entry token.
-    // Cost: O(1) plus the entry lookup.
+    // Cost: O(1) plus the entry lookup and, when it is missing, that of
+    // `vivify_typed_levels`.
     fn vivify_bound_entry_variable(
         &mut self,
         code: &CompiledCode,
         slot: Option<u32>,
         name: &str,
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, RuntimeError> {
         let local_slot = self.resolve_local_slot(code, slot, name);
         let token = match local_slot {
-            Some(slot) => self.locals[slot].clone(),
-            None => self.env().get(name)?.clone(),
+            Some(slot) => Some(self.locals[slot].clone()),
+            None => self.env().get(name).cloned(),
+        };
+        let Some(token) = token else {
+            return Ok(None);
         };
         // A dynamic variable's slot is a shared cell around the binding.
         let token = match token.view() {
@@ -29,7 +33,7 @@ impl Interpreter {
             _ => token,
         };
         if !matches!(token.view(), ValueView::HashEntryRef { .. }) {
-            return None;
+            return Ok(None);
         }
         let mut held = token.clone();
         let missing = {
@@ -38,13 +42,19 @@ impl Interpreter {
         };
         if missing
             && token.hash_entry_locate().and_then(|t| t.peek()).is_none()
-            && let Some(terminal) = self.entry_terminal(&token).ok().flatten()
+            && let Some(terminal) = {
+                self.vivify_typed_levels(&token, Some(true))?;
+                self.entry_terminal(&token)?
+            }
         {
-            let cell = Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(Vec::new())),
-                crate::value::ArrayKind::ItemArray,
-            )
-            .into_container_ref();
+            // An element type that says which Array to make has it in place.
+            let array = terminal.peek().unwrap_or_else(|| {
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(Vec::new())),
+                    crate::value::ArrayKind::ItemArray,
+                )
+            });
+            let cell = array.into_container_ref();
             terminal.insert(cell.clone());
             match local_slot {
                 Some(slot) => self.locals[slot] = cell.clone(),
@@ -60,11 +70,11 @@ impl Interpreter {
             }
             held = cell;
         }
-        Some(if held.is_container_ref() {
+        Ok(Some(if held.is_container_ref() {
             held.deref_container()
         } else {
             held
-        })
+        }))
     }
 
     /// Take the run-time method name out of a dynamic call's operands
@@ -770,7 +780,7 @@ impl Interpreter {
         // autovivify the entry (`hash_entry_invocant`).
         let target = if crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
-            && let Some(held) = self.vivify_bound_entry_variable(code, target_slot, target_name)
+            && let Some(held) = self.vivify_bound_entry_variable(code, target_slot, target_name)?
         {
             held
         } else if target.is_package_value()
@@ -790,7 +800,7 @@ impl Interpreter {
         let target = if !vm_receiver_classify::reflects_container(method)
             && matches!(target.view(), ValueView::HashEntryRef { .. })
         {
-            crate::vm::vm_call_method_ops::hash_entry_invocant(method, &target)
+            self.missing_entry_invocant(method, &target)?
         } else {
             target
         };

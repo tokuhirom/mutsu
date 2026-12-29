@@ -1059,6 +1059,7 @@ pub(crate) mod vm_type_default_param;
 mod vm_type_object_concreteness;
 mod vm_type_subscript;
 mod vm_type_term;
+mod vm_typed_missing_levels;
 mod vm_typedecl_ops;
 mod vm_undefined_index;
 pub(crate) mod vm_value_binding;

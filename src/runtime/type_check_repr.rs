@@ -414,8 +414,13 @@ impl Interpreter {
             return refusal;
         }
         let repr = self.type_check_got_repr(val);
-        // A container a `$` variable holds was made without a name of its own.
-        let err = if utils::format_var_name_for_error(var_name).starts_with('$') {
+        // A container a `$` variable holds was made without a name of its own;
+        // a bare sigil stands for one that no variable holds.
+        let err = if var_name.starts_with("element of ") {
+            RuntimeError::typecheck_assignment_with_repr(expected, val, Some(var_name), &repr)
+        } else if matches!(var_name, "@" | "%")
+            || utils::format_var_name_for_error(var_name).starts_with('$')
+        {
             RuntimeError::typecheck_assignment_with_repr(expected, val, None, &repr)
         } else {
             utils::type_check_element_typed_error_with_repr(var_name, expected, val, &repr)
