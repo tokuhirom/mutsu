@@ -92,7 +92,15 @@ impl Interpreter {
             // FETCH receives the Proxy as its `.VAR`, as `auto_fetch_proxy`
             // hands it over.
             let invocant = Value::proxy_parts(fetcher.clone(), storer, subclass, true);
-            return self.call_sub_value(fetcher, vec![invocant]);
+            let fetched = self.call_sub_value(fetcher, vec![invocant])?;
+            // A FETCH that is raw may answer another Proxy: the result is what
+            // the end of that chain holds. So is the container it answers.
+            let fetched = self.auto_fetch_proxy(&fetched)?;
+            return Ok(if fetched.is_container_ref() {
+                fetched.deref_container()
+            } else {
+                fetched
+            });
         }
         Ok(result)
     }

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Interpreter {
-    pub(super) fn call_infix_fallback(
+    pub(crate) fn call_infix_fallback(
         &mut self,
         name: &str,
         infix_name: Option<&str>,

@@ -87,6 +87,19 @@ impl Level {
         match value.view() {
             ValueView::Hash(arc) => Some(Level::Hash(arc.clone())),
             ValueView::Array(arc, _) => Some(Level::Array(arc.clone())),
+            // An object of a class built on `Hash` or `Array`: the container
+            // behind it.
+            ValueView::Instance { attributes, .. } => {
+                let attrs = attributes.as_map();
+                ["__mutsu_hash_storage", "__mutsu_array_storage"]
+                    .into_iter()
+                    .find_map(|storage| attrs.get(storage))
+                    .and_then(|storage| match storage.descalarize().view() {
+                        ValueView::Hash(arc) => Some(Level::Hash(arc.clone())),
+                        ValueView::Array(arc, _) => Some(Level::Array(arc.clone())),
+                        _ => None,
+                    })
+            }
             _ => None,
         }
     }
@@ -271,21 +284,53 @@ impl EntryTerminal {
     /// materializes into a *fresh* cell at the first write. Without picking the
     /// constraint up here that write bypasses the element type check the
     /// equivalent in-range bind and the direct `@a[5] = v` store both perform.
-    pub fn element_constraint(&self) -> Option<(String, &'static str)> {
+    pub fn element_constraint(&self) -> Option<(String, String)> {
         match self {
             // SAFETY: a shared read of the aliased container, mirroring `peek`.
             // The clone ends the borrow before any caller can mutate through
             // `gc_contents_mut`.
             EntryTerminal::Hash(arc, _) => {
                 let data: &HashData = unsafe { &*Gc::as_ptr(arc) };
-                data.value_type.clone().map(|ty| (ty, "%"))
+                data.value_type.clone().map(|ty| (ty, self.owner_name()))
             }
             // SAFETY: as above.
             EntryTerminal::Array(arc, _) => {
                 let data: &ArrayData = unsafe { &*Gc::as_ptr(arc) };
-                data.value_type.clone().map(|ty| (ty, "@"))
+                data.value_type.clone().map(|ty| (ty, self.owner_name()))
             }
         }
+    }
+
+    /// The name of the container this slot is in, or its sigil when it has
+    /// none.
+    // Cost: O(n), n = length of the name.
+    fn owner_name(&self) -> String {
+        let (name, sigil) = match self {
+            EntryTerminal::Hash(arc, _) => (&arc.descriptor_name, "%"),
+            EntryTerminal::Array(arc, _) => (&arc.descriptor_name, "@"),
+        };
+        name.as_deref()
+            .filter(|name| name.starts_with(sigil))
+            .unwrap_or(sigil)
+            .to_string()
+    }
+
+    /// The slot as an error message names it: `%h{'a'}`, `@a[0]`, or
+    /// `element of %h` for a hash whose keys are objects.
+    // Cost: O(n), n = length of the names.
+    pub fn slot_name(&self) -> String {
+        let owner = self.owner_name();
+        match self {
+            EntryTerminal::Hash(arc, _) if arc.key_type.is_some() => format!("element of {owner}"),
+            EntryTerminal::Hash(_, key) => format!("{owner}{{'{key}'}}"),
+            EntryTerminal::Array(_, at) => format!("{owner}[{at}]"),
+        }
+    }
+
+    /// The slot that `step` names in `container`.
+    // Cost: O(n), n = length of the key.
+    pub fn of(container: &Value, step: &EntryStep) -> Option<EntryTerminal> {
+        Level::of(container)?.terminal(step)
     }
 
     /// The raw value currently stored at this slot, without decontainerizing

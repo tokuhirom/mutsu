@@ -477,6 +477,9 @@ impl Interpreter {
         if let Some(is_value) = self.free_term_is_value(name) {
             return is_value;
         }
+        if self.attr_bound_decision(name).is_some() {
+            return true;
+        }
         if !crate::env::sigilless_readonly_keys_possible() {
             return false;
         }

@@ -296,12 +296,12 @@ fn vivify_cell(
         ValueView::ContainerRef(held) => held.load(),
         _ => cell.clone(),
     };
-    if let Some((ty, sigil)) = entry
+    if let Some((ty, entry_slot)) = entry
         .hash_entry_locate()
-        .and_then(|terminal| terminal.element_constraint())
+        .and_then(|terminal| Some((terminal.element_constraint()?.0, terminal.slot_name())))
         && !interp.declared_type_accepts(&ty, fresh)?
     {
-        return Err(interp.type_check_assignment_failure(sigil, &ty, fresh));
+        return Err(interp.type_check_element_failure(&entry_slot, &ty, fresh));
     }
     match interp.assign_lvalue_container(cell, fresh.clone()) {
         Some(Err(err)) => Err(err),
