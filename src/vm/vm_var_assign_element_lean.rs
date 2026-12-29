@@ -1,4 +1,5 @@
-//! The lean element store for a declared `@` or `%` local (#19285).
+//! The lean element store for a declared `@` or `%` local (#19285), or for a
+//! scalar local that holds an array or a hash (#24613).
 //!
 //! `@a[$i] = $v` / `%h{$k} = $v` compile to `IndexAssignLocal { slot, .. }`
 //! when the running code declares the variable (ADR-14632 §2.5), and the store
@@ -85,6 +86,10 @@ impl LeanStoreNode {
 pub(super) enum LeanStorePlace {
     Slot(usize),
     Captured(Value),
+    /// A scalar local that holds the container (`$x[0] = 1`). What the
+    /// variable says (its type, `is default`, readonly) is about the scalar,
+    /// not about the element: the container alone decides.
+    Holder(usize),
 }
 
 impl LeanStorePlace {
@@ -94,8 +99,23 @@ impl LeanStorePlace {
     #[inline(always)]
     pub(super) fn slot(&self) -> usize {
         match self {
-            Self::Slot(slot) => *slot,
+            Self::Slot(slot) | Self::Holder(slot) => *slot,
             Self::Captured(_) => usize::MAX,
+        }
+    }
+
+    /// The element type a store must satisfy: the variable's (`constraint`),
+    /// or, for a scalar, that of the container it holds.
+    // Cost: O(1); one intern for a scalar's typed container.
+    #[inline(always)]
+    fn element_constraint(
+        &self,
+        constraint: Option<Symbol>,
+        value_type: Option<&str>,
+    ) -> Option<Symbol> {
+        match self {
+            Self::Holder(_) => value_type.map(Symbol::intern),
+            _ => constraint,
         }
     }
 }
@@ -129,6 +149,14 @@ impl Interpreter {
         let slot = slot as usize;
         if slot >= self.locals.len() {
             return false;
+        }
+        if code.lean_holder_slot(slot) {
+            let place = LeanStorePlace::Holder(slot);
+            return if is_positional {
+                self.try_lean_array_store(code, &place, name_idx, index_first)
+            } else {
+                self.try_lean_hash_store(code, &place, name_idx, index_first)
+            };
         }
         if is_positional {
             code.lean_element_store_slot(slot)
@@ -180,7 +208,9 @@ impl Interpreter {
     #[inline(always)]
     pub(super) fn lean_store_place_lane(&self, place: &LeanStorePlace) -> Option<LeanLane> {
         match place {
-            LeanStorePlace::Slot(slot) => self.lean_store_slot_lane(*slot),
+            LeanStorePlace::Slot(slot) | LeanStorePlace::Holder(slot) => {
+                self.lean_store_slot_lane(*slot)
+            }
             LeanStorePlace::Captured(cell) => Self::lean_store_word_lane(cell),
         }
     }
@@ -213,9 +243,10 @@ impl Interpreter {
         else {
             return false;
         };
+        let constraint = place.element_constraint(ops.constraint, items.value_type.as_deref());
         // A jagged array's element store makes a row (#19282).
         if !lean_container_type_agrees(
-            ops.constraint,
+            constraint,
             items.value_type.as_deref(),
             items.key_type.is_some(),
             items.declared_type.as_deref(),
@@ -231,14 +262,14 @@ impl Interpreter {
         // the general store's, which reports a failed allocation.
         let opens_gap = i > items.len()
             && i - items.len() <= MAX_LEAN_GAP
-            && ops.constraint.is_none()
+            && constraint.is_none()
             && !items.is_lazy();
         // An element handed out as a container (`{ @a[0] = $x }()`) is stored
         // through its cell.
         let element_cell = items
             .items()
             .get(i)
-            .filter(|_| ops.constraint.is_none())
+            .filter(|_| constraint.is_none())
             .and_then(lean_element_cell);
         if !opens_gap
             && element_cell.is_none()
@@ -370,8 +401,9 @@ impl Interpreter {
         else {
             return None;
         };
+        let constraint = place.element_constraint(ops.constraint, hash.value_type.as_deref());
         if !lean_container_type_agrees(
-            ops.constraint,
+            constraint,
             hash.value_type.as_deref(),
             hash.key_type.is_some(),
             hash.declared_type.as_deref(),
@@ -390,7 +422,7 @@ impl Interpreter {
         let present = match hash.map.get(key) {
             Some(entry) => {
                 if !hash_entry_takes_store(entry)
-                    || (ops.constraint.is_some() && entry.is_container_ref())
+                    || (constraint.is_some() && entry.is_container_ref())
                 {
                     return None;
                 }
@@ -423,7 +455,7 @@ impl Interpreter {
     ) -> Option<LeanStoreOperands> {
         if self.user_subscript_routine_may_answer(is_positional)
             && !(is_positional
-                && matches!(place, LeanStorePlace::Slot(slot)
+                && matches!(place, LeanStorePlace::Slot(slot) | LeanStorePlace::Holder(slot)
                     if self.user_subscripts_reject_slot(*slot)))
         {
             return None;
@@ -446,12 +478,30 @@ impl Interpreter {
         {
             return None;
         }
-        let constraint = self.lean_store_variable_constraint(code, place.slot(), name_idx)?;
+        let constraint = self.lean_store_place_constraint(code, place, name_idx)?;
         Some(LeanStoreOperands {
             value_at,
             index_at,
             constraint,
         })
+    }
+
+    /// [`Self::lean_store_variable_constraint`] for any place: a scalar that
+    /// holds the container only declines a name a `:=` pair is recorded on.
+    // Cost: as `lean_store_variable_constraint`.
+    #[inline(always)]
+    pub(super) fn lean_store_place_constraint(
+        &self,
+        code: &CompiledCode,
+        place: &LeanStorePlace,
+        name_idx: u32,
+    ) -> Option<Option<Symbol>> {
+        if !matches!(place, LeanStorePlace::Holder(_)) {
+            return self.lean_store_variable_constraint(code, place.slot(), name_idx);
+        }
+        let paired = !self.local_bind_pairs.is_empty()
+            && self.bind_pair_names_container(code, code.const_sym(name_idx).as_str());
+        (!paired).then_some(None)
     }
 
     /// [`Self::lean_store_variable_ok`] for the element-store lanes, which

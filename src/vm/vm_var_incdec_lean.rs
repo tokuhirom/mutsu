@@ -49,16 +49,17 @@ impl Interpreter {
         return_new: bool,
     ) -> bool {
         let slot = slot as usize;
-        if slot >= self.locals.len() || !code.lean_hash_store_slot(slot) {
+        if slot >= self.locals.len() {
             return false;
         }
-        self.lean_hash_incdec_admitted(
-            code,
-            &LeanStorePlace::Slot(slot),
-            name_idx,
-            increment,
-            return_new,
-        )
+        let place = if code.lean_holder_slot(slot) {
+            LeanStorePlace::Holder(slot)
+        } else if code.lean_hash_store_slot(slot) {
+            LeanStorePlace::Slot(slot)
+        } else {
+            return false;
+        };
+        self.lean_hash_incdec_admitted(code, &place, name_idx, increment, return_new)
     }
 
     /// The step on the variable an increment op names: the local in `slot`,
@@ -139,7 +140,13 @@ impl Interpreter {
             }
             _ => return false,
         };
-        if !self.lean_store_variable_ok(code, place.slot(), name_idx) {
+        let admitted = match place {
+            LeanStorePlace::Holder(_) => self
+                .lean_store_place_constraint(code, place, name_idx)
+                .is_some(),
+            _ => self.lean_store_variable_ok(code, place.slot(), name_idx),
+        };
+        if !admitted {
             return false;
         }
         // The checks below and the step run under the container's guard.
