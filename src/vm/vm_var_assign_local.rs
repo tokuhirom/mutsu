@@ -376,6 +376,13 @@ impl Interpreter {
         if let Some(constraint) = self
             .slot_type_constraint(code, idx, name, code.local_sym(idx))
             .or(attr_constraint)
+            // An alias of a typed container has no type of its own: the Nil
+            // resets that container.
+            .or_else(|| {
+                (val.is_nil() && !name.starts_with(['!', '.', '&']))
+                    .then(|| Self::held_cell_type(&self.locals[idx]))
+                    .flatten()
+            })
             && !name.starts_with('%')
             && !name.starts_with('@')
         {
