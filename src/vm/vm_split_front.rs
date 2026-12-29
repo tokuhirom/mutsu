@@ -62,7 +62,7 @@ impl Interpreter {
             if let Some(entry) = entries.iter().find(|e| e.pos as usize == at) {
                 set_adverb(&mut opts, &entry.key, arg)?;
             } else if let ValueView::Pair(key, value) = arg.view() {
-                set_adverb(&mut opts, key.as_str(), &value)?;
+                set_adverb(&mut opts, key.as_str(), value)?;
             } else if splitter.replace(arg).is_some() {
                 return None;
             }
