@@ -262,15 +262,19 @@ impl Interpreter {
         // never walks the same lexical chain twice for the same binding.
         let mut alias_cells: Vec<(Symbol, Symbol, Value)> = Vec::new();
         if let Some(aliases) = self.lexicals.lexsub_free_aliases.get(&name) {
-            for &(var, alias) in aliases {
-                if alias_cells.iter().any(|(seen, _, _)| *seen == var)
-                    || !self.lexsub_alias_is_of(alias, owner)
-                {
+            for &(var, _) in aliases {
+                if alias_cells.iter().any(|(seen, _, _)| *seen == var) {
                     continue;
                 }
-                if let Some(cell) = capture
-                    .and_then(|env| env.get_sym(alias))
-                    .or_else(|| self.env().get_sym(alias))
+                let of_var = || {
+                    aliases
+                        .iter()
+                        .filter(|(v, alias)| *v == var && self.lexsub_alias_is_of(*alias, owner))
+                        .map(|(_, alias)| *alias)
+                };
+                if let Some((alias, cell)) = capture
+                    .and_then(|env| Self::innermost_lexsub_alias(env, of_var()))
+                    .or_else(|| Self::innermost_lexsub_alias(self.env(), of_var()))
                 {
                     alias_cells.push((var, alias, cell.clone()));
                 }

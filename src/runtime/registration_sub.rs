@@ -1780,7 +1780,12 @@ impl Interpreter {
                     self.declared_type_alias_target(rt)
                         .is_some_and(|target| existing.return_type.as_deref() == Some(&*target))
                 });
-            let same = same_decl && !refines_aliases && same_return;
+            // Another scope's routine of the same text is another declaration:
+            // the names in it are that scope's (`my subset S` of two routines
+            // whose `sub f(S $x) { $x }` read alike, #25475).
+            let other_scopes = allow_lexical_shadow
+                && existing.body_fingerprint() != new_def.body_fingerprint();
+            let same = same_decl && !refines_aliases && same_return && !other_scopes;
             // The identical declaration already installed here may have been
             // installed *without* a compiled body (a forward-declaration or
             // prelude pass registers from a source declaration and carries no
