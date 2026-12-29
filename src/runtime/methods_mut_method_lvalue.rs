@@ -1097,6 +1097,14 @@ impl Interpreter {
                 }
             }
             if found_public_rw {
+                // An attribute bound to a value has no container either: the
+                // accessor hands out the value.
+                let bound = (attr_sigil == '$')
+                    .then(|| crate::vm::vm_rw_attr_container::attr_bound_value(&attributes.as_map(), method))
+                    .flatten();
+                if let Some(held) = bound {
+                    return self.assign_to_accessor_value(held, value);
+                }
                 // An attribute that holds a `Proxy` (bound there by
                 // `Attribute.set_value`, as Red does for every model column)
                 // is assigned through the Proxy: the accessor hands out that
@@ -1213,6 +1221,13 @@ impl Interpreter {
                 // to the accessor write: normalize against the inner value and
                 // (below) write through the cell instead of replacing it.
                 let current = updated.get(&attr_key).cloned().map(|v| v.deref_container());
+                // `$!y := $proxy`: the Proxy is the attribute's container.
+                if attr_sigil == '$'
+                    && let Some(proxy) = current.as_ref().filter(|held| held.is_proxy_value())
+                {
+                    self.store_proxy_lvalue(proxy, value)?;
+                    return Ok(proxy.clone());
+                }
                 let mut assigned_value = crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value.clone(),
@@ -1509,6 +1524,16 @@ impl Interpreter {
         let rw_attr_target = rw_attr_target.filter(|_| !matches!(owner_key, Some(None)));
         let (owner_key, owner_class) = owner_key.flatten().unzip();
         if let Some((attr_name, attr_sigil)) = rw_attr_target {
+            // An attribute bound to a value is no container to hand back.
+            if attr_sigil == '$'
+                && method_args.is_empty()
+                && let Some(held) = {
+                    let map = attributes.as_map();
+                    crate::vm::vm_rw_attr_container::attr_bound_value(&map, &attr_name)
+                }
+            {
+                return self.assign_to_accessor_value(held, value);
+            }
             // An attribute bound to a `Proxy` (`$!a := Proxy.new(...)`) is the
             // container the method hands back: assigning stores through it.
             if attr_sigil == '$'

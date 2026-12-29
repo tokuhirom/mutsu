@@ -107,6 +107,14 @@ fn install(types: &mut HashMap<String, DeclaredType>, name: String, now: Declare
     false
 }
 
+/// Whether an enum's value is spelled like a variable or a routine (`$a`).
+// Cost: O(1).
+fn is_variable_name(value: &str) -> bool {
+    value
+        .strip_prefix(['$', '@', '%', '&'])
+        .is_some_and(|name| name.starts_with(|c: char| c.is_alphabetic()))
+}
+
 /// Marks the `site` of a label, which is a place in the source and no
 /// declaration's id.
 const LABEL_SITE: u64 = 1 << 63;
@@ -395,6 +403,19 @@ impl Ctx {
         ));
     }
 
+    /// Whether an enum of the innermost scope has a value spelled `symbol`.
+    // Cost: O(|symbol|).
+    pub(super) fn has_enum_value(&self, symbol: &str) -> bool {
+        is_variable_name(symbol)
+            && self
+                .scopes
+                .iter()
+                .rev()
+                .find(|s| s.kind != super::ScopeKind::Header)
+                .and_then(|scope| scope.types.get(symbol))
+                .is_some_and(|t| t.kind == Kind::EnumValue)
+    }
+
     /// Checks the values of an enum, declared at `site`, against each other
     /// and against its scope: a name that a type or another enum has already
     /// is a worry, that of a constant an error.
@@ -421,7 +442,9 @@ impl Ctx {
                 taken.push(value);
             }
             let labels = earlier.is_some_and(|t| t.kind == Kind::Label);
-            if labels || scope.symbols.contains_key(format!("\\{value}").as_str()) {
+            // `enum E <$a>` declares a `$a`.
+            let variable = is_variable_name(value) && scope.symbols.contains_key(value.as_str());
+            if labels || variable || scope.symbols.contains_key(format!("\\{value}").as_str()) {
                 constant.get_or_insert(value);
             }
         }

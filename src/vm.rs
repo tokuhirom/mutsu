@@ -925,7 +925,7 @@ mod vm_rw_arg_builtin_callee;
 mod vm_rw_arg_callee;
 mod vm_rw_arg_cell;
 mod vm_rw_arg_outer_cell;
-mod vm_rw_attr_container;
+pub(crate) mod vm_rw_attr_container;
 mod vm_rw_param_rebind;
 mod vm_scalar_incdec;
 pub(crate) mod vm_scalar_param_bind;

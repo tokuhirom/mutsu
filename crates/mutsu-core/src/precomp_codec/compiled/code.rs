@@ -680,10 +680,9 @@ impl Decode<DecodeCtx> for CompiledCode {
             native_divisions: Decode::decode(decoder)?,
             interp_part_names: Decode::decode(decoder)?,
             free_var_rebinds: Decode::decode(decoder)?,
-            static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<(
-                u64,
-                crate::symbol::Symbol,
-            )> as Decode<
+            static_info: crate::static_code_info::StaticCodeInfo::from_chain(&<Vec<
+                crate::static_code_info::StaticCodeLink,
+            > as Decode<
                 DecodeCtx,
             >>::decode(
                 decoder

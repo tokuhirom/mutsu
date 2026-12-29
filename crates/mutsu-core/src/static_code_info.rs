@@ -25,7 +25,15 @@ pub struct StaticCodeInfo {
     /// The descriptor of the code this one was declared in; `None` above a
     /// unit's mainline.
     pub outer: Option<Arc<StaticCodeInfo>>,
+    /// What the inline blocks of `outer` around this code declare (`$y` for
+    /// `f` in `{ my $y; sub f { } }`), sorted. The rest of what `outer`'s
+    /// blocks declare (`BindingFlags::block_scoped`) this code does not see.
+    pub outer_block_names: Box<[Symbol]>,
 }
+
+/// One link of [`StaticCodeInfo::chain`]: the id, the name and the
+/// `outer_block_names`.
+pub type StaticCodeLink = (u64, Symbol, Vec<Symbol>);
 
 /// A fresh identity, minted like every other compile-unique value
 /// (`compile_session::mint`): unique within the process, and the same for the
@@ -44,27 +52,35 @@ impl StaticCodeInfo {
             id: mint_id(),
             name: crate::sym!("<unit>"),
             outer: None,
+            outer_block_names: Box::default(),
         })
     }
 
-    /// The descriptor of a code named `name` declared inside `outer`.
+    /// The descriptor of a code named `name` declared inside `outer`, within
+    /// inline blocks that declare `outer_block_names`.
     // Cost: O(1).
-    pub fn nested(outer: Option<&Arc<Self>>, name: Symbol) -> Arc<Self> {
+    pub fn nested(
+        outer: Option<&Arc<Self>>,
+        name: Symbol,
+        outer_block_names: Vec<Symbol>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             id: mint_id(),
             name,
             outer: outer.cloned(),
+            outer_block_names: outer_block_names.into(),
         })
     }
 
-    /// The chain from this descriptor outwards, `(id, name)` per link,
-    /// innermost first: the precompilation codec's form.
-    // Cost: O(d), d = the chain's length.
-    pub fn chain(self: &Arc<Self>) -> Vec<(u64, Symbol)> {
+    /// The chain from this descriptor outwards, one
+    /// [`StaticCodeLink`] each, innermost first: the precompilation codec's
+    /// form.
+    // Cost: O(d + n), d = the chain's length, n = the block names in it.
+    pub fn chain(self: &Arc<Self>) -> Vec<StaticCodeLink> {
         let mut out = Vec::new();
         let mut cur = Some(self);
         while let Some(info) = cur {
-            out.push((info.id, info.name));
+            out.push((info.id, info.name, info.outer_block_names.to_vec()));
             cur = info.outer.as_ref();
         }
         out
@@ -72,10 +88,15 @@ impl StaticCodeInfo {
 
     /// Rebuild a descriptor from [`Self::chain`]'s form; `None` for an empty
     /// chain.
-    // Cost: O(d), d = the chain's length.
-    pub fn from_chain(chain: &[(u64, Symbol)]) -> Option<Arc<Self>> {
-        chain.iter().rev().fold(None, |outer, &(id, name)| {
-            Some(Arc::new(Self { id, name, outer }))
+    // Cost: O(d + n), d = the chain's length, n = the block names in it.
+    pub fn from_chain(chain: &[StaticCodeLink]) -> Option<Arc<Self>> {
+        chain.iter().rev().fold(None, |outer, (id, name, blocks)| {
+            Some(Arc::new(Self {
+                id: *id,
+                name: *name,
+                outer,
+                outer_block_names: blocks.clone().into(),
+            }))
         })
     }
 }
@@ -87,11 +108,13 @@ mod tests {
     #[test]
     fn chain_round_trips_names_and_ids() {
         let unit = StaticCodeInfo::unit();
-        let outer = StaticCodeInfo::nested(Some(&unit), crate::sym!("outer"));
-        let inner = StaticCodeInfo::nested(Some(&outer), crate::sym!("inner"));
+        let outer = StaticCodeInfo::nested(Some(&unit), crate::sym!("outer"), Vec::new());
+        let blocks = vec![crate::sym!("y")];
+        let inner = StaticCodeInfo::nested(Some(&outer), crate::sym!("inner"), blocks.clone());
         let back = StaticCodeInfo::from_chain(&inner.chain()).expect("non-empty");
         assert_eq!(back.id, inner.id);
         assert_eq!(back.name, inner.name);
+        assert_eq!(back.outer_block_names.to_vec(), blocks);
         let o = back.outer.as_ref().expect("outer");
         assert_eq!((o.id, o.name), (outer.id, outer.name));
         let u = o.outer.as_ref().expect("unit");
