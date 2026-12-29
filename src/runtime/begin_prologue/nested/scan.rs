@@ -51,6 +51,19 @@ impl Scan {
         };
         scan.absorb_code(&code);
         scan.absorb(&fns);
+        // The values of an enum are evaluated when it is registered: the
+        // compiled code does not hold them.
+        for stmt in stmts {
+            if let Stmt::EnumDecl { variants, .. } = stmt {
+                let values: Vec<Stmt> = variants
+                    .iter()
+                    .filter_map(|(_, value)| value.clone().map(Stmt::Expr))
+                    .collect();
+                if !values.is_empty() {
+                    scan.merge(Scan::of(&values));
+                }
+            }
+        }
         scan
     }
 
