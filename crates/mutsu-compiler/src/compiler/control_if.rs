@@ -370,8 +370,16 @@ impl Compiler {
         // pending for the first `given`/`with` of any routine its body
         // called, which then wrote its own topic back into `X`.
         // The element itself is the container a writable parameter is bound
-        // to, so the condition leaves that in the temp and tags nothing.
-        let bound_to_param = then_branch.iter().any(
+        // to, so the condition leaves that in the temp and tags nothing. An
+        // element of anything but a variable (`with $o.list[0]`, `with f()[0]`)
+        // has no name to be tagged by, and is left there for the topic too.
+        let source = crate::with_desugar::condition_element_source(cond);
+        let topic_writes = source.is_none()
+            && then_branch.iter().any(|stmt| {
+                matches!(stmt, Stmt::Given { body, .. }
+                    if !topic_container::attribute_topic_unobservable(body))
+            });
+        let bound_to_param = topic_writes || then_branch.iter().any(
             |stmt| matches!(stmt, Stmt::Given { body, .. } if Self::has_writable_pointy_param(body)),
         ) || else_branch.iter().any(|stmt| {
             // The `else` topic is an element that may not exist yet.
@@ -382,7 +390,7 @@ impl Compiler {
         let capture = then_branch
             .iter()
             .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)
-            .then(|| crate::with_desugar::condition_element_source(cond))
+            .then_some(source)
             .flatten()
             .map(|(container, positionals)| {
                 let observed = then_branch.iter().any(|stmt| {

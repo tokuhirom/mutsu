@@ -155,6 +155,20 @@ pub fn jagged_array_shape(value: &Value) -> Option<Vec<Option<usize>>> {
     Some(shape.iter().map(|&d| (d != 0).then_some(d)).collect())
 }
 
+/// Whether `value` is an array that can neither grow nor shrink: a shaped one,
+/// or a jagged one whose first dimension has a set length (`my @a[2;*]`).
+// Cost: O(1), O(d) for an array declared with a shape of d dimensions.
+pub fn has_fixed_size(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Array(items, kind) if !kind.is_shaped() && items.shape.is_none() => false,
+        ValueView::Array(..) => {
+            is_shaped_array(value)
+                || jagged_array_shape(value).is_some_and(|shape| shape[0].is_some())
+        }
+        _ => false,
+    }
+}
+
 /// Marks the row `row` of a multi-dimensional shaped array as the row view
 /// rakudo hands out for it (`ArrayData::row_view`, #19282).
 // Cost: O(1).

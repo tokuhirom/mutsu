@@ -135,12 +135,12 @@ impl Compiler {
         }
     }
 
-    /// `topic` without the parentheses around a variable: `given ($x)` is
-    /// `given $x`.
+    /// `topic` without the parentheses around a variable or an element: `given
+    /// ($x)` is `given $x`.
     // Cost: O(d), d = the grouping depth.
     pub(super) fn topic_variable(topic: &Expr) -> &Expr {
         match topic.peel_parens() {
-            var @ Expr::Var(_) => var,
+            var @ (Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. }) => var,
             _ => topic,
         }
     }

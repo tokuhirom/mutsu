@@ -81,10 +81,11 @@ impl Compiler {
                 Expr::Var(_)
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
-                | Expr::Index { .. }
                 | Expr::DoStmt(_)
                 | Expr::AssignExpr { .. }
                 | Expr::CompoundAssign { .. } => return false,
+                // A slice answers a List.
+                Expr::Index { index, .. } if !Self::for_index_is_slice(index) => return false,
                 _ => {}
             }
         }
@@ -477,17 +478,13 @@ impl Compiler {
                 {
                     self.with_tmp_sources.insert(name.clone(), source);
                 }
+                let holds_element = std::mem::take(&mut self.with_temp_holds_element);
                 match self.assigned_element_source(expr) {
                     // `with (@a[$i++] = 3) { $_ = 4 }`: the element.
                     Some(element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. })) => {
                         self.compile_element_reference(&element);
                     }
                     Some(result) => self.compile_choice_operand(&result, false),
-                    None if std::mem::take(&mut self.with_temp_holds_element)
-                        && self.is_element_loop_source(expr.peel_parens()) =>
-                    {
-                        self.compile_element_reference(expr.peel_parens());
-                    }
                     // `with OUTER::<$x> { ... }`: the topic is the variable.
                     None if Self::is_outer_entry(expr) => self.compile_outer_entry_cell(expr),
                     // `with DYNAMIC::<$*x>`, `with $::($name)`.
@@ -495,6 +492,11 @@ impl Compiler {
                         && let Some(source) = self.symbolic_container_source(expr) =>
                     {
                         self.compile_return_rw_arg(&source);
+                    }
+                    None if holds_element && self.is_element_loop_source(expr.peel_parens()) => {
+                        // A bare value (`with (1, 2)[0]`) refuses a write.
+                        self.with_value_temps.insert(name.clone());
+                        self.compile_element_reference(expr.peel_parens());
                     }
                     None => self.compile_expr(expr),
                 }
@@ -2185,6 +2187,12 @@ impl Compiler {
                             s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
+                } else if self.compile_nested_code_arg(
+                    &code_var_callee,
+                    positional_indices[i],
+                    i as u32,
+                    arg,
+                ) {
                 } else {
                     // An inline `my $x` argument (`&f(my $x)`, `&f :k(my $x)`)
                     // takes a real lexical slot, as in a plain sub call.
@@ -2290,6 +2298,12 @@ impl Compiler {
                             s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
+                } else if self.compile_nested_code_arg(
+                    &crate::opcode::RwArgCallee::Code,
+                    positional_indices[i],
+                    i as u32,
+                    arg,
+                ) {
                 } else {
                     self.compile_arg_expr(arg);
                     self.tag_scalar_arg_before_closure(args, i);

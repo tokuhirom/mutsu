@@ -3677,7 +3677,10 @@ impl Compiler {
                         });
                     }
                     self.fatalize_element_topic(topic);
-                    topic_readonly = false;
+                    // A slice is a List of the elements, no container.
+                    topic_readonly = path
+                        .last()
+                        .is_some_and(|(index, _)| Self::for_index_is_slice(index));
                     tagged_source = false;
                 } else {
                     // A `with`'s once-evaluated temp is read back exactly as its
@@ -3806,10 +3809,10 @@ impl Compiler {
                     // errors on `$_ = ...`).
                     // A choice topic is read-only exactly when the operand it
                     // chose is not a variable: the `Given` op decides that from
-                    // the tag the chosen branch left (or cleared).
+                    // the tag the chosen branch left (or cleared). An element
+                    // read for its container is judged there as well.
                     topic_readonly = !is_copy_topic
                         && !choice_topic
-                        && !element_ref_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);

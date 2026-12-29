@@ -123,6 +123,14 @@ pub fn is_native_array_element_type(name: &str) -> bool {
     is_native_int_type(name) || matches!(name, "num" | "num32" | "num64" | "str")
 }
 
+/// Whether a container declared for the native type `wanted` is offered
+/// elements of the object type `element`: `Array[Int]` holds objects and is no
+/// `Positional[int]`, while an `array[int]` is a `Positional[Int]`.
+// Cost: O(1).
+pub fn is_boxed_for_native(wanted: &str, element: &str) -> bool {
+    is_native_array_element_type(wanted) && !is_native_array_element_type(element)
+}
+
 /// Whether `name` is one of the setting's own native types (`int`, `int32`,
 /// `uint8`, `byte`, `atomicint`, `num`, `num64`, `str`), as opposed to the
 /// C-width names `NativeCall::Types` exports (`long`, `size_t`, `bool`, ...),

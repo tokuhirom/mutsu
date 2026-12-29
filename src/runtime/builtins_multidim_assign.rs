@@ -1,7 +1,6 @@
 //! Multi-dimensional index-assignment and assign-through-accessor lvalue ops.
 use super::*;
 use crate::value::ValueView;
-use crate::runtime::methods_signature_errors::make_x_immutable_error;
 
 impl Interpreter {
 
@@ -1169,127 +1168,6 @@ impl Interpreter {
             self.set_env_with_main_alias(&source, cell);
         }
         Ok(effective_value)
-    }
-
-    /// Handle `$obj.method<key>:delete` — element delete through a method accessor.
-    /// Gets the current container (hash/array) via the accessor, removes the
-    /// element from it in place, and returns the removed value (or the
-    /// container's `is default(...)` for an absent key). The fourth argument
-    /// (the invocant's variable name) is no longer needed: nothing is written
-    /// back.
-    // Cost: O(1) expected for a Hash key, O(1) for an Array index, plus the
-    // accessor call.
-    pub(super) fn builtin_index_delete_method_lvalue(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call_values::ValueLvalueCall::IndexDeleteMethod(call)) =
-            crate::lvalue_call_values::classify_values(crate::lvalue_call::INDEX_DELETE_METHOD, args)
-        else {
-            return Err(RuntimeError::new(
-                "__mutsu_index_delete_method_lvalue expects target, method, index, var_name",
-            ));
-        };
-        // The invocant is read as a value: a `for` topic arrives as the
-        // container it aliases (`for @a { .ops{$k}:delete }`).
-        let target = call.invocant.deref_container();
-        let method = call.method.to_string_value();
-        let index = call.index.clone();
-        // Deletion mutates the returned container in place; the historic
-        // writeback argument is still part of the call layout.
-        let _target_var = call.target_var;
-
-        let current = self.call_method_with_values(target.clone(), &method, Vec::new())?;
-        let current = match current.view() {
-            ValueView::ContainerRef(cell) => cell.load(),
-            _ => current,
-        };
-        // The default returned for an absent key: the container's own
-        // `is default(...)`, else the attribute's declared default, else Nil.
-        let absent_default = self.container_default(&current).or_else(|| {
-            if let ValueView::Instance { class_name, .. } = target.view() {
-                self.class_attribute_default_with_role_fallback(class_name.as_str(), &method)
-            } else {
-                None
-            }
-        });
-
-        // The accessor answered an object that declares the subscript protocol
-        // itself (Red's `.num1<k>:delete`, `.num1` a column whose `DELETE-KEY`
-        // records the removal): the object owns the delete, nothing is written
-        // back.
-        // (An `is rw` accessor answers a Proxy: the object is what it FETCHes.)
-        let protocol_object = if current.is_proxy_value() {
-            self.auto_fetch_proxy(&current)?
-        } else {
-            current.clone()
-        };
-        if let Some(answer) = self.delete_through_subscript_protocol(
-            &protocol_object,
-            &index,
-            crate::opcode::SubscriptKind::Unknown,
-        )? {
-            return Ok(answer);
-        }
-
-        // The accessor answered the container itself (a Hash or Array is a
-        // reference type): the element is removed from that node in place,
-        // which every holder of it -- the attribute above all -- observes, as
-        // in rakudo. The former copy-and-write-back needed a setter, so a
-        // plain accessor or an `is rw` method answering `nqp::getattr` died
-        // with "not rw" / "does not expose an assignable attribute" (Red's
-        // dirty-tracked `$model.map<k>:delete`). An `is rw` accessor's Proxy
-        // is addressed by what it FETCHes.
-        let container = protocol_object;
-        // A `Map` (a `Capture`'s `.hash`) or a `List` is immutable: the
-        // in-place removal below must refuse it, as rakudo does.
-        if container.is_immutable_map() {
-            return Err(make_x_immutable_error("DELETE-KEY", "Map"));
-        }
-        if let ValueView::Array(_, crate::value::ArrayKind::List) = container.view() {
-            return Err(make_x_immutable_error("DELETE-POS", "List"));
-        }
-        let removed = match container.view() {
-            ValueView::Hash(h) => {
-                // An object hash (`has %.a{Str:D}`) stores `.WHICH` keys.
-                let key = if h.key_type.is_some() {
-                    crate::runtime::utils::value_which_key(&index)
-                } else if Self::key_runs_str(&index) {
-                    self.plain_hash_key(&index)?
-                } else {
-                    index.to_string_value()
-                };
-                let node = h.clone();
-                // SAFETY: audited aliased in-place container write (see
-                // `value::aliased_mut`), the one an element store makes on a
-                // shared node: no borrow into the node is live across it, and
-                // it runs on the executing thread.
-                let data: &mut crate::value::HashData =
-                    unsafe { crate::value::gc_contents_mut(&node) };
-                data.remove(&key)
-                    .unwrap_or_else(|| absent_default.clone().unwrap_or_else(|| Value::package(crate::symbol::wk::any())))
-            }
-            ValueView::Array(items, kind) => {
-                let idx = crate::runtime::to_int(&index);
-                if idx < 0 {
-                    return Ok(absent_default.unwrap_or_else(|| Value::package(crate::symbol::wk::any())));
-                }
-                let shaped = kind.is_shaped();
-                let node = items.clone();
-                // SAFETY: as for the Hash arm above.
-                let data: &mut crate::value::ArrayData =
-                    unsafe { crate::value::gc_contents_mut(&node) };
-                // The one `DELETE-POS` routine: the slot becomes a hole (it
-                // reads `(Any)`, `:exists` is False) and trailing holes go.
-                crate::runtime::methods_subscript_protocol::delete_pos_in_array_data(data, idx as usize, shaped)
-            }
-            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
-                crate::runtime::refuse_quanthash_removal(&container)?;
-                Self::delete_from_container(&mut container.clone(), index, "Any")?
-            }
-            _ => return Ok(absent_default.unwrap_or(Value::NIL)),
-        };
-        Ok(removed)
     }
 
     /// `temp $obj.attr = v`: remember what `$obj.attr` holds now, to put back
