@@ -5,13 +5,17 @@
 //! method with `Rat`s once and with `Num`s from then on needs both; a routine
 //! called with yet another set runs it on its frame. A block mapped over a mix
 //! of `Int`, `Rat` and `Num` needs one for each. A closure has room for that
-//! many; a method has not, because its longer body more often stops halfway,
-//! and that costs more than a run on the frame.
+//! many; a method or sub, whose body is longer and so costs more memory, has
+//! room for one more.
 
 use super::vm_spec_body::SpecBody;
 use crate::opcode::spec_profile::observed_kind;
 use crate::value::Value;
 use std::sync::OnceLock;
+
+/// A body for a later set of argument kinds: unset until one shows up, `None`
+/// when it could not be compiled.
+type OtherBody = OnceLock<Option<Box<SpecBody>>>;
 
 /// How many sets of argument kinds a closure is compiled for after the first.
 const CLOSURE_OTHERS: usize = 3;
@@ -28,7 +32,7 @@ pub(crate) struct SpecCell {
     body: OnceLock<Option<SpecBody>>,
     /// The bodies for further sets of argument kinds, filled in order, when
     /// the first refused some call.
-    others: OnceLock<Box<[OnceLock<Option<Box<SpecBody>>>]>>,
+    others: OnceLock<Box<[OtherBody]>>,
 }
 
 impl SpecCell {

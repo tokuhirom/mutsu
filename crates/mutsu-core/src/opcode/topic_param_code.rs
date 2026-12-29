@@ -44,13 +44,13 @@ impl CompiledCode {
             return self.derive_topic_param_code();
         }
         let mut copied = self.clone();
-        for ip in 0..self.ops.len() {
-            let captures = matches!(self.ops.get(ip), Some(OpCode::CaptureVarCell))
+        for (ip, op) in copied.ops.iter_mut().enumerate() {
+            let captures = matches!(op, OpCode::CaptureVarCell)
                 && wraps(ip.checked_sub(1).and_then(|p| self.ops.get(p)));
-            if captures || wraps(self.ops.get(ip)) {
+            if captures || wraps(Some(op)) {
                 // An op that leaves a plain scalar as it is, for one that makes
                 // or takes a container of it.
-                copied.ops[ip] = OpCode::ContainerizePair;
+                *op = OpCode::ContainerizePair;
             }
         }
         copied.derive_topic_param_code()
