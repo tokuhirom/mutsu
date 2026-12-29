@@ -606,7 +606,12 @@ impl Interpreter {
                 if npb.deferred {
                     deferred_defaults.push(i);
                 }
-                let seed = crate::runtime::types::missing_optional_param_value(&cf.param_defs[i]);
+                let seed = super::vm_call_light_nominal::is_nominal_param(cf, i)
+                    .then(|| self.light_nominal_omitted(cf, i))
+                    .flatten()
+                    .unwrap_or_else(|| {
+                        crate::runtime::types::missing_optional_param_value(&cf.param_defs[i])
+                    });
                 let pn = &cf.param_defs[i].name;
                 if pn.starts_with(['@', '%']) {
                     // No type of an outer variable of the name holds for it.

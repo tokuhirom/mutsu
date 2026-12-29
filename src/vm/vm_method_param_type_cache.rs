@@ -5,6 +5,7 @@
 //! admit it to the memo on every call.
 
 use super::*;
+use crate::opcode::inline_param_admission::InlineParamAdmission;
 
 impl Interpreter {
     /// The method compiled to `cc`'s per-parameter type keys for `owner`,
@@ -48,10 +49,18 @@ impl Interpreter {
                     self.resolved_param_constraint_cow(pd, tc).into();
                 let memo = self.declared_type_memo_key(&resolved);
                 let inline = self.inline_param_admission(&resolved);
+                let omitted = (pd.named
+                    && pd.default.is_none()
+                    && !pd.required
+                    && !resolved.contains(":D")
+                    && (matches!(memo, Some((_, false)))
+                        || matches!(inline, Some(InlineParamAdmission::Enum { .. }))))
+                .then(|| self.omitted_optional_param_value(pd));
                 Some(crate::opcode::ParamTypeKey {
                     resolved,
                     memo,
                     inline,
+                    omitted,
                 })
             })
             .collect();

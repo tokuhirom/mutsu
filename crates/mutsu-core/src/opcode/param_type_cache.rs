@@ -16,6 +16,10 @@ pub struct ParamTypeKey {
     /// Set when the constraint means the core type of that name here and an
     /// argument's shape can answer it.
     pub inline: Option<super::inline_param_admission::InlineParamAdmission>,
+    /// The type object an omitted named parameter without a default binds;
+    /// `None` when the general binder has to answer (a subset's refinee is
+    /// checked, a `:D` type has none).
+    pub omitted: Option<crate::value::Value>,
 }
 
 /// Per parameter index, its [`ParamTypeKey`]; `None` for an untyped

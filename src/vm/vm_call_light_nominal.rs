@@ -37,6 +37,16 @@ pub(super) fn type_site_cache_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("MUTSU_TYPE_SITE_CACHE").map_or(true, |v| v != "off"))
 }
 
+/// Whether parameter `i` of `cf` is a [`crate::opcode::FastParamCheck::Nominal`] one.
+// Cost: O(1).
+#[inline]
+pub(super) fn is_nominal_param(cf: &CompiledFunction, i: usize) -> bool {
+    matches!(
+        cf.param_fast_types.get(i),
+        Some(crate::opcode::FastParamCheck::Nominal { .. })
+    )
+}
+
 /// Whether `cf` has a [`crate::opcode::FastParamCheck::Nominal`] parameter.
 // Cost: O(p), p = parameters.
 #[inline]
@@ -154,7 +164,48 @@ impl Interpreter {
         key.inline.is_some_and(|inline| inline.admits(&val))
             || key.memo.is_some_and(|memo| {
                 self.remembered_keyed_match(&key.resolved, &val, memo) == Some(true)
+                    || self.remembered_type_object_match(&val, memo)
             })
+    }
+
+    /// The value the named parameter `param_idx` of `cf`, a
+    /// [`crate::opcode::FastParamCheck::Nominal`] one, binds when omitted.
+    // Cost: one lock.
+    pub(super) fn light_nominal_omitted(
+        &self,
+        cf: &CompiledFunction,
+        param_idx: usize,
+    ) -> Option<Value> {
+        let generation = self.types.registry_write_generation();
+        let keys = cf.code.param_type_cache.get(generation, cf.package_sym())?;
+        keys.get(param_idx)?.as_ref()?.omitted.clone()
+    }
+
+    /// The value of the default of parameter `param_idx` of `cf`, checked as
+    /// an argument is. A user type is asked by its key first: a name lookup
+    /// in this frame may find a type of the caller's.
+    // Cost: O(1) expected for a value the memo knows; else a full type match,
+    // and a coercion or a subset runs user code.
+    pub(super) fn checked_light_default(
+        &mut self,
+        cf: &CompiledFunction,
+        param_idx: usize,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let pd = &cf.param_defs[param_idx];
+        if !is_nominal_param(cf, param_idx) {
+            return self.checked_default_param_value(pd, value);
+        }
+        let value = self.materialize_default_parametric_role(value)?;
+        let generation = self.types.registry_write_generation();
+        if let Some(keys) = cf.code.param_type_cache.get(generation, cf.package_sym())
+            && let Some(Some(key)) = keys.get(param_idx)
+            && (self.light_nominal_arg_admitted(key, &value)
+                || self.type_matches_value(&key.resolved, &value))
+        {
+            return Ok(value);
+        }
+        self.checked_default_param_value(pd, value)
     }
 
     /// [`Self::light_nominal_args_admitted`] for a call of the named light
@@ -192,24 +243,37 @@ impl Interpreter {
         } else {
             None
         };
-        // The value given under `key` fits every coercing parameter it names.
+        let key_of = |i: usize| keys.as_ref()?.get(i)?.as_ref();
+        // The user-typed named parameters some argument names.
+        let given = std::cell::Cell::new(0u64);
+        // The value given under `key` fits every coercing or user-typed
+        // parameter it names.
         let named_ok = |key: &str, val: &Value| {
             plan.params
                 .iter()
                 .zip(cf.param_defs.iter())
-                .all(|(bind, pd)| {
+                .enumerate()
+                .all(|(i, (bind, pd))| {
                     let LightParamBind::Named(npb) = bind else {
                         return true;
                     };
-                    !npb.coerces
+                    let user_typed = nominal && is_nominal_param(cf, i);
+                    if !(npb.coerces || user_typed)
                         || !(npb.match_key == key
                             || npb.alias_keys.iter().any(|k| k == key)
                             || npb.outer_alias_keys.iter().any(|k| k == key))
-                        || pd
-                            .type_constraint
-                            .as_deref()
-                            .and_then(InlineParamAdmission::of)
-                            .is_some_and(|inline| inline.admits(&arg_binding_value(val)))
+                    {
+                        return true;
+                    }
+                    if user_typed {
+                        given.set(given.get() | 1u64.checked_shl(i as u32).unwrap_or(0));
+                        return key_of(i)
+                            .is_some_and(|key| self.light_nominal_arg_admitted(key, val));
+                    }
+                    pd.type_constraint
+                        .as_deref()
+                        .and_then(InlineParamAdmission::of)
+                        .is_some_and(|inline| inline.admits(&arg_binding_value(val)))
                 })
         };
         let mut positionals = cf
@@ -241,11 +305,22 @@ impl Interpreter {
             ) {
                 return true;
             }
-            keys.as_ref()
-                .and_then(|keys| keys.get(i))
-                .and_then(Option::as_ref)
-                .is_some_and(|key| self.light_nominal_arg_admitted(key, arg))
-        })
+            key_of(i).is_some_and(|key| self.light_nominal_arg_admitted(key, arg))
+        }) && (!nominal
+            || plan.params.iter().enumerate().all(|(i, bind)| match bind {
+                // An omitted user-typed one binds its type object, or runs
+                // its default (checked then). An earlier parameter's value
+                // (`K :$q = $p`) is the general binder's to check.
+                LightParamBind::Named(npb) if is_nominal_param(cf, i) => {
+                    i < 64
+                        && (given.get() & (1 << i) != 0
+                            || npb.required
+                            || npb.deferred
+                            || (npb.fill_from_slot.is_none()
+                                && key_of(i).is_some_and(|key| key.omitted.is_some())))
+                }
+                _ => true,
+            }))
     }
 
     /// The admission by shape of the resolved constraint `tc`, when it means
@@ -253,7 +328,14 @@ impl Interpreter {
     // Cost: O(n), n = the spelling's length, plus one admission lookup and
     // one scope lookup for a name shape can answer.
     pub(super) fn inline_param_admission(&mut self, tc: &str) -> Option<InlineParamAdmission> {
-        let inline = InlineParamAdmission::of(tc)?;
+        let Some(inline) = InlineParamAdmission::of(tc) else {
+            let base = tc.strip_suffix(":D").unwrap_or(tc);
+            let key = Symbol::intern(&self.resolve_enum_type_key(base)?);
+            return Some(InlineParamAdmission::Enum {
+                key,
+                type_object: base.len() == tc.len(),
+            });
+        };
         let base = match inline {
             InlineParamAdmission::Identity(_) => {
                 crate::opcode::inline_param_admission::identity_coercion_base(tc)?
@@ -285,6 +367,11 @@ impl Interpreter {
             .and_then(|keys| keys.get(param_idx))
             .and_then(Option::as_ref);
         if let Some(key) = key {
+            if matches!(key.inline, Some(inline @ InlineParamAdmission::Enum { .. })
+                if inline.admits(val))
+            {
+                return Ok(true);
+            }
             // A coercion's spelling is no type to match against.
             if matches!(key.inline, Some(inline @ InlineParamAdmission::Identity(_))
                 if inline.admits(val))

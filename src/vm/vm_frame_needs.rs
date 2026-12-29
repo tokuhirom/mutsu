@@ -203,6 +203,9 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
     } else {
         None
     };
+    // A named parameter of a user type, answered per call
+    // (`light_nominal_named_args_admitted`).
+    let nominal = pd.named && light_nominal_param_ok(cf, i);
     // A `where` clause has bits of its own (`positional_param_needs`).
     let common = !pd.slurpy
         && !pd.double_slurpy
@@ -264,7 +267,7 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
         // A plain rename (`:color(:$colour)`) is no destructuring:
         // the named plan binds its scalar leaves to the value
         // (`NamedParamBind::rename`).
-        (pd.type_constraint.is_none() || named_fast.is_some())
+        (pd.type_constraint.is_none() || named_fast.is_some() || nominal)
             && (pd.sub_signature.is_none()
                 || is_plain_scalar_rename(pd)
                 // A typed required rename (`UInt:D :degree(:$d)!`):
@@ -418,7 +421,7 @@ fn plain_scalar_rename_chain(pd: &ParamDef, outer_typed_ok: bool) -> bool {
         })
 }
 
-/// Whether positional parameter `i` of `cf` is a [`FastParamCheck::Nominal`]
+/// Whether parameter `i` of `cf` is a [`FastParamCheck::Nominal`]
 /// the light binder may check through the routine's parameter type cache:
 /// every typed parameter of the routine names nothing an activation binds
 /// (`CompiledCode::param_types_capture_free`, ADR-22584 §2.1), and
