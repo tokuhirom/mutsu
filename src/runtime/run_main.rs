@@ -35,11 +35,7 @@ impl Interpreter {
     pub(super) fn run_main(&mut self, main: Value, mainline: Value) -> Result<(), RuntimeError> {
         let has_args_to_capture = self.resolve_function("ARGS-TO-CAPTURE").is_some();
         // A `my sub GENERATE-USAGE` beside the caller is a code value.
-        // Looked up as `&::("GENERATE-USAGE")` is: a block's routine nobody
-        // mentions has no entry in the environment.
-        let lexical_generate_usage = Some(self.resolve_code_var("GENERATE-USAGE"))
-            .map(|code| code.deref_container())
-            .filter(|code| matches!(code.view(), ValueView::Sub(_)));
+        let lexical_generate_usage = self.own_routine_value("GENERATE-USAGE");
         let has_generate_usage =
             lexical_generate_usage.is_some() || self.resolve_function("GENERATE-USAGE").is_some();
 
@@ -118,6 +114,16 @@ impl Interpreter {
             }
         }
         self.run_main_exit(if help_requested { 0 } else { 2 })
+    }
+
+    /// The routine `name` that the program declares, as a code value. Looked up
+    /// as `&::("NAME")` is: a block's routine nobody mentions has no entry in
+    /// the environment.
+    // Cost: O(len(name)) lookups.
+    pub(super) fn own_routine_value(&mut self, name: &str) -> Option<Value> {
+        Some(self.resolve_code_var(name))
+            .map(|code| code.deref_container())
+            .filter(|code| matches!(code.view(), ValueView::Sub(_)))
     }
 
     /// `@*ARGS`, after respelling its elements the way `%*SUB-MAIN-OPTS` asks
