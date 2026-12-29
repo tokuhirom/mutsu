@@ -753,6 +753,11 @@ impl Interpreter {
         // statements as written, whose spans index `input`, and
         // before a package body's run-time part leaves the scope of its subs.
         let static_refuted = self.static_refutations(&stmts, input);
+        // A term used before its declaration (ADR-15760 Amendment 1, 1b): the
+        // run-time part of a package body leaves the scope of the body's enums.
+        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
+            self.loaded_uses_bring(name, uses)
+        });
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
         // A type used before the statement that declares it: judged on the
         // statements in source order, before the phasers move (a CHECK block
@@ -761,12 +766,7 @@ impl Interpreter {
             &stmts,
             &crate::scope::NameScope::default(),
         );
-        // A term used before its declaration, judged in source order for the
-        // same reason (ADR-15760 Amendment 1, 1b).
-        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
-            self.loaded_uses_bring(name, uses)
-        });
-        // So are the packages it leaves undefined.
+        // So are the packages the unit leaves undefined.
         let unresolved_packages =
             crate::runtime::unresolved_packages::check_unresolved_packages(&stmts);
         // Also judged as written: the steps below take the phasers out of the
