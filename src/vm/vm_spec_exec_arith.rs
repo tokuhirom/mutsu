@@ -55,6 +55,17 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
             real(a)?;
             real(b)?.then(|| crate::builtins::arith_mod(a.clone(), b.clone()).ok())?
         }
+        // (Its zero divisor is a Failure, the frame's as well.)
+        DivOp::Divisible(wanted) => {
+            let zero = |v: &Value| match v.as_rat_parts() {
+                Some((n, _)) => Some(n == 0),
+                None => v
+                    .as_int()
+                    .map(|i| i == 0)
+                    .or_else(|| v.as_num().map(|f| f == 0.0)),
+            };
+            Some(Value::truth(zero(&divide(DivOp::Mod, a, b)?)? == wanted))
+        }
         DivOp::Pow => {
             if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
                 return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));
@@ -64,6 +75,17 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
                 .then(|| crate::builtins::arith_pow(a.clone(), b.clone()))
         }
     }
+}
+
+/// `-v`, or `None` for an operand the frame has to coerce or widen.
+// Cost: O(1).
+pub(super) fn negate(v: &Value) -> Option<Value> {
+    let v = &*uncelled(v);
+    if let Some(i) = v.as_int() {
+        return Some(Value::int(i.checked_neg()?));
+    }
+    (v.as_num().is_some() || v.as_rat_parts().is_some())
+        .then(|| crate::builtins::arith_negate(v.clone()).ok())?
 }
 
 /// `a min b` (`min`) or `a max b` of two `Int`s, or of a `Num` and an `Int` or

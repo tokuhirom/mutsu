@@ -1761,10 +1761,12 @@ impl Interpreter {
                 && self.has_type_capture_binding(base))
             // A type of the running package is the nearer declaration, which
             // the compiler does not record. An import is none, next to the
-            // `my` type that the compiler did record.
+            // `my` type that the compiler did record, nor is the package's own
+            // type that this `my` type hides (`MM::E` behind `MM::E\0<id>`).
             || self.package_type_alias(base).is_some_and(|alias| {
                 !registered.contains('\u{0}')
-                    || crate::qualified::package_parent(Symbol::intern(&alias)).is_some_and(
+                    || registered.split_once('\u{0}').is_some_and(|(hidden, _)| hidden != alias)
+                        && crate::qualified::package_parent(Symbol::intern(&alias)).is_some_and(
                         |owner| {
                             crate::qualified::package_ancestors(self.current_package_sym())
                                 .any(|package| package == owner)

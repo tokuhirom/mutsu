@@ -410,6 +410,7 @@ impl SpecBody {
                 OpCode::CallMethod { .. }
                 | OpCode::CallMethodMut { .. }
                 | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeAnonSub(..)
                 | OpCode::MakeLambda(..)
                     if let Some((map, w)) = super::vm_spec_map_decl::map_decl_shape(
                         body,
@@ -419,9 +420,12 @@ impl SpecBody {
                     ) =>
                 {
                     width = w;
+                    let m = u8::try_from(maps.len()).ok()?;
+                    let stores = map.end().stores();
                     maps.push(map);
-                    SOp::MapDecl {
-                        m: u8::try_from(maps.len() - 1).ok()?,
+                    match stores {
+                        true => SOp::MapDecl { m },
+                        false => SOp::MapValue { m },
                     }
                 }
                 _ if let Some((s, w)) = typed_op(
@@ -965,6 +969,9 @@ impl SpecBody {
                 OpCode::IntMod => SOp::Divide(DivOp::IntMod),
                 OpCode::Mod => SOp::Divide(DivOp::Mod),
                 OpCode::Pow => SOp::Divide(DivOp::Pow),
+                OpCode::DivisibleBy => SOp::Divide(DivOp::Divisible(true)),
+                OpCode::NotDivisibleBy => SOp::Divide(DivOp::Divisible(false)),
+                OpCode::Negate => SOp::Negate,
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
                 OpCode::NumLt => SOp::NumCmp(NumCmp::Lt),

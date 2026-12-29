@@ -647,6 +647,7 @@ impl Compiler {
                 if self.lexical_type_shadows.contains(name.as_str())
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
+                    && !self.names_package_type(name)
                 {
                     if self.emit_written_type(name) {
                         return;

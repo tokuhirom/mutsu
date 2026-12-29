@@ -265,13 +265,14 @@ fn lexical_classes(body: &[Stmt]) -> HashMap<String, String> {
 }
 
 /// Note in `scope` the `my` classes that `body`, statements of the package
-/// `prefix`, declares, by source name, under their storage name.
-// Cost: O(b), b = statements of `body`.
+/// `prefix`, declares, by source name, under their storage name. `ours` tells
+/// whether the scope of `body` has a class of the package by that name.
+// Cost: O(b), b = statements of `body`, plus `ours` for each.
 fn note_package_classes(
     scope: &mut HashMap<String, String>,
     body: &[Stmt],
     prefix: &str,
-    declared: &HashSet<String>,
+    ours: impl Fn(&str) -> bool,
 ) {
     let mut pending: Vec<&Stmt> = body.iter().collect();
     while let Some(stmt) = pending.pop() {
@@ -284,7 +285,7 @@ fn note_package_classes(
             } if *decl_id != 0
                 // A `my class` completing the package's own stub
                 // (`class S { ... }`) is that package class (#21778).
-                && !declared.contains(&format!("{prefix}::{name}")) =>
+                && !ours(name.as_str()) =>
             {
                 // A stub and its definition are one class: the stub's site
                 // names it, and the walk, from the back, reaches it last.
@@ -296,6 +297,20 @@ fn note_package_classes(
             _ => {}
         }
     }
+}
+
+/// The names of the types `body` itself declares for its package.
+// Cost: O(b), b = statements of `body`.
+fn package_types_of(body: &[Stmt]) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    let mut pending: Vec<&Stmt> = body.iter().collect();
+    while let Some(stmt) = pending.pop() {
+        match stmt {
+            crate::ast::sequence!(inner) => pending.extend(inner.iter()),
+            _ => names.extend(declared_type(stmt, false)),
+        }
+    }
+    names
 }
 
 /// The core-named types a statement list binds, as one of its statements sees
@@ -497,12 +512,9 @@ impl Qualify<'_> {
             && let Some(scope) = self.scopes.last_mut()
         {
             let mut classes = HashMap::new();
-            note_package_classes(
-                &mut classes,
-                std::slice::from_ref(stmt),
-                &prefix,
-                self.declared,
-            );
+            note_package_classes(&mut classes, std::slice::from_ref(stmt), &prefix, |name| {
+                self.declared.contains(&format!("{prefix}::{name}"))
+            });
             for (name, storage) in classes {
                 scope.entry(name).or_insert(storage);
             }
@@ -518,7 +530,16 @@ impl Qualify<'_> {
     ) {
         let mut scope = HashMap::new();
         if let Some(prefix) = prefix(&self.packages) {
-            note_package_classes(&mut scope, body.as_ref(), &prefix, self.declared);
+            let body = body.as_ref();
+            let ours = package_types_of(body);
+            // Any other `my` type hides the package's one of the name, and is
+            // found by the bare name at run time.
+            for name in body.iter().filter_map(|stmt| lexical_type(stmt, false)) {
+                if !ours.contains(name) && self.declared.contains(&format!("{prefix}::{name}")) {
+                    scope.insert(name.to_string(), name.to_string());
+                }
+            }
+            note_package_classes(&mut scope, body, &prefix, |name| ours.contains(name));
         }
         let classes = if self.packages.is_empty() {
             lexical_classes(body.as_ref())
