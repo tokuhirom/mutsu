@@ -236,18 +236,15 @@ fn collect_block_routines(block: &[Stmt], out: &mut Vec<Symbol>) {
     }
 }
 
-/// A `submethod` always carries `is_my` from the parser; like the class-body
-/// walk (`class_body_method_decl`'s `is_lexical_only`), only a non-submethod
-/// `is_my` is a lexical `my method`.
+/// Whether `stmt` declares a method of its class, and no `my` or `our` routine.
 fn is_has_scoped_method(stmt: &Stmt) -> bool {
     matches!(
         stmt,
         Stmt::MethodDecl {
-            is_my,
+            is_my: false,
             is_our: false,
-            is_submethod,
             ..
-        } if !*is_my || *is_submethod
+        }
     )
 }
 

@@ -271,16 +271,6 @@ impl Interpreter {
                     .any(|at| self.has_user_method(name.as_str(), at)))
     }
 
-    /// Whether the type object `held` is what the variable `name` holds before
-    /// its first assignment, and not a value it was bound to (`my $b := Int`).
-    // Cost: O(1) expected.
-    fn holds_its_undefined_value(&mut self, name: &str, held: &Value) -> bool {
-        match loan_env!(self, var_type_constraint(name)) {
-            Some(ty) => !held.is_any_type_object() || ty == "Any",
-            None => held.is_any_type_object(),
-        }
-    }
-
     /// The rest of `OpCode::GetGlobalDeferred`, once the variable's value is
     /// on the stack top: a captured scalar that holds nothing yet is replaced
     /// by its container, at which the subscript roots its deferred element
@@ -322,10 +312,13 @@ impl Interpreter {
             self.stack[at] = cell;
             return;
         }
+        let typed = undefined
+            .then(|| loan_env!(self, var_type_constraint(name)))
+            .flatten();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
             || !undefined && self.type_constrained_unboxable(name)
-            || undefined && !self.holds_its_undefined_value(name, &held)
+            || undefined && !holds_its_undefined_value(typed.as_deref(), &held)
         {
             return;
         }
@@ -384,7 +377,11 @@ impl Interpreter {
             // The container carries the variable's type, which the later store
             // makes the Array or Hash of.
             && (undefined || !self.type_constrained_unboxable(name))
-            && (!undefined || self.holds_its_undefined_value(name, &self.locals[slot].clone()))
+            && (!undefined
+                || holds_its_undefined_value(
+                    self.held_slot_scalar_type(code, slot, name).as_deref(),
+                    &self.locals[slot],
+                ))
         {
             let sym = code.locals_sym.get(slot).copied();
             self.exec_get_scalar_container_named(code, name, Some(idx), sym);
@@ -1279,5 +1276,16 @@ fn redecide_readonly(binding: &Value, kind: crate::ast::ReadonlyKind) {
         && cell.binding_decision().is_some()
     {
         cell.set_binding_decision(Some(kind));
+    }
+}
+
+/// Whether the type object `held` is what a variable declared with the type
+/// `declared` holds before its first assignment, and not a value it was bound
+/// to (`my $b := Int`).
+// Cost: O(1).
+fn holds_its_undefined_value(declared: Option<&str>, held: &Value) -> bool {
+    match declared {
+        Some(ty) => !held.is_any_type_object() || ty == "Any",
+        None => held.is_any_type_object(),
     }
 }

@@ -411,14 +411,7 @@ impl Interpreter {
             let positional = matches!(first, crate::value::EntryStep::Index(_));
             self.vivify_typed_cell(&Value::container_ref(cell.clone()), positional, None)?;
         }
-        while let Some((slot, type_name, positional)) = token.hash_entry_typed_level() {
-            let (made, _) = self.vivified_container(&type_name, positional)?;
-            let made = made.itemize_for_element_store();
-            let element = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
-            let owner = slot.element_constraint().map_or("@", |(_, owner)| owner);
-            crate::value::register_element_constraint(&element, &type_name, owner);
-            slot.insert(self.coerce_container_cell_store(&element, made)?);
-        }
+        self.vivify_typed_levels(token, None)?;
         Ok(token.hash_entry_terminal())
     }
 

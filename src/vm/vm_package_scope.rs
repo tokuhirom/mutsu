@@ -190,7 +190,10 @@ impl Interpreter {
         let mut write_back: Vec<(Symbol, Value)> = Vec::new();
         for (k, v) in writes.iter() {
             let k = *k;
-            let in_outer = env.contains_key_sym(k) && !declared.contains(&k);
+            // `$_`, `$/` and `$!` are the enclosing frame's, also when nothing
+            // has written them yet.
+            let frame_special = matches!(k.as_str(), "_" | "/" | "!");
+            let in_outer = (frame_special || env.contains_key_sym(k)) && !declared.contains(&k);
             // The metadata record of a variable the body declares
             // (`__mutsu_type::p` of `my Int $p`) is the body's own, as the
             // variable is: it is not a package-qualified write, and copying it

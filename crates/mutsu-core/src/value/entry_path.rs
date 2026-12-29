@@ -87,6 +87,19 @@ impl Level {
         match value.view() {
             ValueView::Hash(arc) => Some(Level::Hash(arc.clone())),
             ValueView::Array(arc, _) => Some(Level::Array(arc.clone())),
+            // An object of a class built on `Hash` or `Array`: the container
+            // behind it.
+            ValueView::Instance { attributes, .. } => {
+                let attrs = attributes.as_map();
+                ["__mutsu_hash_storage", "__mutsu_array_storage"]
+                    .into_iter()
+                    .find_map(|storage| attrs.get(storage))
+                    .and_then(|storage| match storage.descalarize().view() {
+                        ValueView::Hash(arc) => Some(Level::Hash(arc.clone())),
+                        ValueView::Array(arc, _) => Some(Level::Array(arc.clone())),
+                        _ => None,
+                    })
+            }
             _ => None,
         }
     }
@@ -294,21 +307,53 @@ impl EntryTerminal {
     /// materializes into a *fresh* cell at the first write. Without picking the
     /// constraint up here that write bypasses the element type check the
     /// equivalent in-range bind and the direct `@a[5] = v` store both perform.
-    pub fn element_constraint(&self) -> Option<(String, &'static str)> {
+    pub fn element_constraint(&self) -> Option<(String, String)> {
         match self {
             // SAFETY: a shared read of the aliased container, mirroring `peek`.
             // The clone ends the borrow before any caller can mutate through
             // `gc_contents_mut`.
             EntryTerminal::Hash(arc, _) => {
                 let data: &HashData = unsafe { &*Gc::as_ptr(arc) };
-                data.value_type.clone().map(|ty| (ty, "%"))
+                data.value_type.clone().map(|ty| (ty, self.owner_name()))
             }
             // SAFETY: as above.
             EntryTerminal::Array(arc, _) => {
                 let data: &ArrayData = unsafe { &*Gc::as_ptr(arc) };
-                data.value_type.clone().map(|ty| (ty, "@"))
+                data.value_type.clone().map(|ty| (ty, self.owner_name()))
             }
         }
+    }
+
+    /// The name of the container this slot is in, or its sigil when it has
+    /// none.
+    // Cost: O(n), n = length of the name.
+    fn owner_name(&self) -> String {
+        let (name, sigil) = match self {
+            EntryTerminal::Hash(arc, _) => (&arc.descriptor_name, "%"),
+            EntryTerminal::Array(arc, _) => (&arc.descriptor_name, "@"),
+        };
+        name.as_deref()
+            .filter(|name| name.starts_with(sigil))
+            .unwrap_or(sigil)
+            .to_string()
+    }
+
+    /// The slot as an error message names it: `%h{'a'}`, `@a[0]`, or
+    /// `element of %h` for a hash whose keys are objects.
+    // Cost: O(n), n = length of the names.
+    pub fn slot_name(&self) -> String {
+        let owner = self.owner_name();
+        match self {
+            EntryTerminal::Hash(arc, _) if arc.key_type.is_some() => format!("element of {owner}"),
+            EntryTerminal::Hash(_, key) => format!("{owner}{{'{key}'}}"),
+            EntryTerminal::Array(_, at) => format!("{owner}[{at}]"),
+        }
+    }
+
+    /// The slot that `step` names in `container`.
+    // Cost: O(n), n = length of the key.
+    pub fn of(container: &Value, step: &EntryStep) -> Option<EntryTerminal> {
+        Level::of(container)?.terminal(step)
     }
 
     /// The raw value currently stored at this slot, without decontainerizing
@@ -491,34 +536,6 @@ impl Value {
             ty = element_type_of(&ty)?;
         }
         Some(super::missing_param::hole_type_object(None, &ty))
-    }
-
-    /// The first slot on a deferred token's way that has to be filled with a
-    /// container of a declared type: the slot, that type, and whether the next
-    /// step is positional (`my Array of Int @a; my $r := @a[0][0]`: the slot
-    /// `@a[0]`, `Array[Int]`, true). `None` when [`Self::hash_entry_terminal`]
-    /// can create every missing level itself.
-    // Cost: O(k), k = path length.
-    pub fn hash_entry_typed_level(&self) -> Option<(EntryTerminal, String, bool)> {
-        let ValueView::HashEntryRef { root, path, .. } = self.view() else {
-            return None;
-        };
-        let mut cur = root.level(path.first()?)?;
-        for pair in path.windows(2) {
-            let slot = cur.terminal(&pair[0])?;
-            let held = slot.peek().map(|v| match v.view() {
-                ValueView::ContainerRef(cell) => cell.load(),
-                _ => v,
-            });
-            match held.filter(|held| !is_container_hole(held)) {
-                Some(held) => cur = Level::of(&held).filter(|l| l.accepts(&pair[1]))?,
-                None => {
-                    let (ty, _) = slot.element_constraint()?;
-                    return Some((slot, ty, matches!(pair[1], EntryStep::Index(_))));
-                }
-            }
-        }
-        None
     }
 
     /// Walk-CREATE the intermediate levels of a deferred token's `path` and

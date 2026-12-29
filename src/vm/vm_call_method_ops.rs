@@ -627,7 +627,7 @@ impl Interpreter {
             Some(prefix) => prefix,
             None => target,
         };
-        let target = self.consume_seq_for_call(target, method, &mut args, false)?;
+        let mut target = self.consume_seq_for_call(target, method, &mut args, false)?;
         // A plain gather argument of a built-in method is read the way
         // Rakudo's method reads it (ADR-11678 §8.3).
         let mut args = self.method_gather_args(&target, method, args)?;
@@ -779,32 +779,25 @@ impl Interpreter {
         .then(|| target.clone());
         // The deferred token of a missing element is vivified by
         // `hash_entry_invocant`, which stores without the element's type check;
-        // the check a cell store makes belongs here (`my Int @z; @z[0].push(1)`
-        // refuses the Array). A typed-container element constraint is handled by
-        // the subscript producer, which stores the typed container itself.
+        // the levels a typed container has a say in are made here (`my Int @z;
+        // @z[0].push(1)` refuses the Array).
         if let Some(cell) = &receiver_cell
             && crate::builtins::method_table::vivifies_undefined_receiver(method)
-            && let Some((ty, sigil)) = cell
-                .hash_entry_locate()
-                .and_then(|t| t.element_constraint())
-            && !ty.starts_with("Array[")
-            && !ty.starts_with("Hash[")
-            && {
-                let current = cell.deref_container();
-                match current.view() {
-                    ValueView::Nil => true,
-                    ValueView::Package(p) => !self.has_user_method(p.as_str(), method),
-                    _ => false,
-                }
-            }
         {
-            let fresh = if crate::builtins::method_table::vivifies_as_hash(method) {
-                Value::hash(crate::value::ValueMap::default())
-            } else {
-                Value::real_array(Vec::new())
-            };
-            if !self.declared_type_accepts(&ty, &fresh)? {
-                return Err(self.type_check_assignment_failure(sigil, &ty, &fresh));
+            let current = cell.deref_container();
+            let below = match current.view() {
+                ValueView::Nil => true,
+                ValueView::Package(p) => !self.has_user_method(p.as_str(), method),
+                _ => false,
+            }
+            .then(|| !crate::builtins::method_table::vivifies_as_hash(method));
+            self.vivify_typed_levels(cell, below)?;
+            // The type of the missing element has a method of that name.
+            if below.is_none()
+                && matches!(cell.view(), ValueView::HashEntryRef { .. })
+                && current.is_package_value()
+            {
+                target = current;
             }
         }
         // Receiver classification (ADR-21132 D5): which value the call is
