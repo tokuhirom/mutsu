@@ -53,10 +53,13 @@ impl Interpreter {
             }
             // `a => $buf[0]`: the value is the element's own reference, whose
             // STORE writes the element (#23213).
-            if current_value.is_proxy_value() {
-                return self
-                    .assign_proxy_lvalue((*current_value).clone(), value)
-                    .map(Some);
+            // So it is of an element bound to a Proxy (`%h<a> := $proxy`).
+            let held = match current_value.as_ref().view() {
+                ValueView::HashEntryRef { .. } => current_value.hash_entry_read(),
+                _ => current_value.deref_container(),
+            };
+            if held.is_proxy_value() {
+                return self.assign_proxy_lvalue(held, value).map(Some);
             }
             // A Pair whose value is a live `HashEntryRef` (a `for %h -> $p`
             // loop pair) writes `.value` straight through to the shared hash
