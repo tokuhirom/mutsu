@@ -51,6 +51,12 @@ impl Scan {
         };
         scan.absorb_code(&code);
         scan.absorb(&fns);
+        // The values of an enum are evaluated when it is registered: the
+        // compiled code does not hold them.
+        let values = enum_value_code(stmts);
+        if !values.is_empty() {
+            scan.merge(Scan::of(&values));
+        }
         scan
     }
 
@@ -205,6 +211,19 @@ impl Scan {
             self.absorb_ops(nested);
         }
     }
+}
+
+/// The value expressions of the enums `stmts` declares.
+// Cost: O(n), n = size of the values (cloned).
+fn enum_value_code(stmts: &[Stmt]) -> Vec<Stmt> {
+    let variants = stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::EnumDecl { variants, .. } => Some(variants),
+        _ => None,
+    });
+    variants
+        .flatten()
+        .filter_map(|(_, value)| value.clone().map(Stmt::Expr))
+        .collect()
 }
 
 /// Whether a called routine is one of the core routines, which run no code the

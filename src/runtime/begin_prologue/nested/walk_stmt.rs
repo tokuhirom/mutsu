@@ -331,8 +331,15 @@ impl Walker<'_> {
                 }
                 self.declare_type_or_import(stmt);
             }
-            Stmt::EnumDecl { .. }
-            | Stmt::Package { .. }
+            Stmt::EnumDecl { .. } => {
+                if self.lift_enum_values(stmt) {
+                    let plain = super::enum_values::without_values(stmt);
+                    self.declare_type_or_import(&plain);
+                } else {
+                    self.declare_type_or_import(stmt);
+                }
+            }
+            Stmt::Package { .. }
             | Stmt::Use { .. }
             | Stmt::No { .. }
             | Stmt::Need { .. }

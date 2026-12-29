@@ -1221,6 +1221,13 @@ impl Interpreter {
                 // to the accessor write: normalize against the inner value and
                 // (below) write through the cell instead of replacing it.
                 let current = updated.get(&attr_key).cloned().map(|v| v.deref_container());
+                // `$!y := $proxy`: the Proxy is the attribute's container.
+                if attr_sigil == '$'
+                    && let Some(proxy) = current.as_ref().filter(|held| held.is_proxy_value())
+                {
+                    self.store_proxy_lvalue(proxy, value)?;
+                    return Ok(proxy.clone());
+                }
                 let mut assigned_value = crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value.clone(),

@@ -209,7 +209,8 @@ pub(super) fn lean_plain_named_ok(
     if crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).is_some() {
         return !pd.is_invocant
             && (pd.default.is_none() || deferred)
-            && pd.type_constraint.is_none()
+            && (pd.type_constraint.is_none()
+                || crate::opcode::FastParamCheck::typed_named_aggregate(pd).is_some())
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
             && pd.sub_signature.is_none()

@@ -106,12 +106,13 @@ impl Interpreter {
                 self.stack.push(val);
             }
         }
-        // If the current local is a Proxy, invoke STORE instead of overwriting
-        if let ValueView::Proxy { storer, .. } = self.locals[idx].view()
+        // If the current local is a Proxy, or shares one with another variable
+        // (`my $g := $proxy`), invoke STORE instead of overwriting
+        if let Some(proxy_val) = crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
+            && let ValueView::Proxy { storer, .. } = proxy_val.view()
             && !storer.is_nil()
         {
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let proxy_val = self.locals[idx].clone();
             // STORE only: the value pushed below is the container, FETCHed
             // when something reads it (#18337).
             loan_env!(self, store_proxy_lvalue(&proxy_val, val.clone()))?;
