@@ -13,18 +13,21 @@ use Test;
 
 plan 17;
 
+# The :f checks need a regular file even on hosts without /etc/hostname.
+my $path = 'Cargo.toml';
+
 # --- 1. `T.new($value)` completes the coercion protocol for a NATIVE class ---
 # Rakudo's coercion protocol ends in `TargetType.new($value)`. mutsu only tried
 # it for classes in its own class registry with a user-written `new`, so every
 # native target (`IO::Path`) raised X::Coerce::Impossible.
 {
     sub takes-path(IO::Path(Str) $p) { $p.^name }
-    is takes-path('/etc/hostname'), 'IO::Path',
+    is takes-path($path), 'IO::Path',
         'a Str coerces to a native IO::Path parameter';
 }
 {
     sub takes-path(IO::Path(Str) $p) { $p.Str }
-    is takes-path('/etc/hostname'), '/etc/hostname',
+    is takes-path($path), $path,
         'the coerced value carries the original string';
 }
 # A USER class with no positional `new` still cannot be coerced into — the
@@ -49,13 +52,13 @@ plan 17;
 {
     multi sub only-file(IO::Path(Str) $p where :f) { 'file:' ~ $p.^name }
     multi sub only-file(IO::Handle $p) { 'handle' }
-    is only-file('/etc/hostname'), 'file:IO::Path',
+    is only-file($path), 'file:IO::Path',
         'the where predicate sees the coerced IO::Path';
 }
 {
     multi sub pick(IO::Path(Str) $p where :f) { 'path' }
     multi sub pick(Str $p) { 'str' }
-    is pick('/etc/hostname'), 'path',
+    is pick($path), 'path',
         'the where-constrained coercion candidate wins for an existing file';
     is pick('this-file-does-not-exist-98765'), 'str',
         'and yields to the plain Str candidate when the predicate fails';
@@ -67,9 +70,9 @@ plan 17;
 {
     multi sub pick2(IO::Path(Str) $p) { 'path:' ~ $p.^name }
     multi sub pick2(IO::Handle $p) { 'handle' }
-    is pick2('/etc/hostname'.IO), 'path:IO::Path',
+    is pick2($path.IO), 'path:IO::Path',
         'an IO::Path binds the IO::Path(Str) parameter without coercion';
-    is pick2('/etc/hostname'), 'path:IO::Path',
+    is pick2($path), 'path:IO::Path',
         'and a Str still coerces into it';
 }
 {
