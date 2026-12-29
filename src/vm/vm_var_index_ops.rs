@@ -457,6 +457,16 @@ impl Interpreter {
         } else {
             self.array_position_on_top()?;
         }
+        // `@l[4][0].push(1)` of a shorter `List`: there is no element to create.
+        if !terminal
+            && is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && super::vm_shaped_bounds::is_past_list(target, index)
+        {
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(Value::NIL);
+            return Ok(());
+        }
         if self.take_one_item_container(is_positional, terminal)? {
             return Ok(());
         }
@@ -928,7 +938,7 @@ impl Interpreter {
     /// native typed array (e.g. `array[num]`) preserves the native element type,
     /// returning a fresh native array; slices of ordinary arrays decontainerize to
     /// a `List` (real-array kind) or `Seq` (non-real kind), matching Raku.
-    fn slice_result_value(&mut self, source: &Value, items: Vec<Value>) -> Value {
+    pub(super) fn slice_result_value(&mut self, source: &Value, items: Vec<Value>) -> Value {
         if let Some(meta) = self.types.container_type_metadata(source)
             && crate::runtime::native_types::is_native_array_element_type(&meta.value_type)
         {

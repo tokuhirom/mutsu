@@ -567,9 +567,41 @@ impl Interpreter {
             }
             return Err(err);
         }
+        if is_positional {
+            self.answer_native_slice(code, name_idx, target_slot);
+        }
         self.attr_elem_op_epilogue(code, name_idx, pre);
         self.answer_bind_expression_value(bound);
         Ok(())
+    }
+
+    /// `(@a[1, 2] = 8, 9)` of a native array answers a native array, as the
+    /// slice read does. The value of the store is on top of the stack.
+    // Cost: O(1), O(k) for a slice of k elements of a native array.
+    fn answer_native_slice(&mut self, code: &CompiledCode, name_idx: u32, slot: Option<u32>) {
+        // One element of a native array is no list.
+        let Some(ValueView::Array(items, crate::value::ArrayKind::List)) =
+            self.stack.last().map(Value::view)
+        else {
+            return;
+        };
+        let root = match slot {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self
+                .env()
+                .get(crate::vm::vm_value_helpers::const_str(code, name_idx)),
+        };
+        let Some(root) = root
+            .filter(|root| root.with_deref(super::vm_shaped_bounds::is_native_array))
+            .map(Value::deref_container)
+        else {
+            return;
+        };
+        let items = items.iter().map(Value::deref_container).collect();
+        let answer = self.slice_result_value(&root, items);
+        if let Some(top) = self.stack.last_mut() {
+            *top = answer;
+        }
     }
 
     /// [`Self::try_carray_store_intrinsic`] for a store whose target is a

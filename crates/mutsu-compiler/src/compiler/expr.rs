@@ -899,7 +899,24 @@ impl Compiler {
                 let slip_cells = !std::mem::take(&mut self.slip_elements_copied)
                     && !self.suppress_list_var_alias;
                 self.with_escape(true, |c| {
+                    let mut seed = None;
                     for (elem_idx, elem) in elems.iter().enumerate() {
+                        // `$x ,= 4`: the container of `$x`, or `()` in place
+                        // of an undefined value.
+                        if let Some(identity) = seed.take() {
+                            c.code.emit(OpCode::MetaAssignIdentity(identity));
+                        }
+                        let elem = match elem {
+                            Expr::Unary {
+                                op: TokenKind::MetaAssignIdentity(identity),
+                                expr,
+                                ..
+                            } if *identity == crate::token_kind::MetaAssignIdentity::EmptyList => {
+                                seed = Some(*identity);
+                                expr
+                            }
+                            elem => elem,
+                        };
                         if c.compile_deferred_slip(&deferred_slips, elem_idx, elem) {
                             continue;
                         }
