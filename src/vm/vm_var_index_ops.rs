@@ -321,6 +321,9 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if !is_positional && self.take_hash_entry() {
+            return Ok(());
+        }
         if self.take_one_item_container(is_positional, true)? {
             return Ok(());
         }
@@ -437,7 +440,13 @@ impl Interpreter {
         if terminal && is_positional && raw_list_elem && self.take_raw_list_element() {
             return Ok(());
         }
-        if terminal && is_positional && self.take_array_element_cell() {
+        if terminal
+            && if is_positional {
+                self.take_array_element_cell()
+            } else {
+                self.take_hash_entry()
+            }
+        {
             return Ok(());
         }
         self.seq_subscript_on_top()?;
