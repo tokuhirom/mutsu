@@ -75,7 +75,11 @@ pub(super) fn min_max(min: bool, a: &Value, b: &Value) -> Option<Value> {
         (Some(x), Some(y)) => (x <= y) == min,
         _ => {
             let (x, y) = float_pair(a, b)?;
-            (x < y || x > y).then_some((x < y) == min)?
+            // (`None` with a NaN.)
+            match x.partial_cmp(&y)? {
+                std::cmp::Ordering::Equal => return None,
+                order => order.is_lt() == min,
+            }
         }
     };
     Some(if first { a.clone() } else { b.clone() })
