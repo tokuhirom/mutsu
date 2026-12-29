@@ -1169,7 +1169,8 @@ impl Compiler {
         // the same named-callee producer a `g(@a[1])` call uses. Not under a
         // meta-operator (`R` swaps the operands at run time, so the syntactic
         // position is not the parameter's).
-        let has_location = |e: &Expr| matches!(e, Expr::Index { .. }) || Self::is_accessor_shaped_arg(e);
+        let has_location =
+            |e: &Expr| matches!(e, Expr::Index { .. }) || Self::is_accessor_shaped_arg(e);
         let infix_callee = (modifier.is_none()
             && (has_location(left) || right.iter().any(has_location)))
         .then(|| format!("infix:<{name}>"));
