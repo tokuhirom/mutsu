@@ -16,7 +16,11 @@ impl Compiler {
     // Cost: O(s), s = statements of `body`, plus a copy of `body` for a block
     // that has a `use` or declares a type.
     pub(super) fn phaser_scoped_body(body: &[Stmt], bare: bool) -> Cow<'_, [Stmt]> {
-        if !bare && (Self::import_region_start(body).is_some() || declares_lexical_type(body)) {
+        if !bare
+            && (Self::import_region_start(body).is_some()
+                || declares_lexical_type(body)
+                || declares_dynamic_variable(body))
+        {
             Cow::Owned(vec![Stmt::Block(body.to_vec())])
         } else {
             Cow::Borrowed(body)
@@ -41,5 +45,15 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
                 ..
             }
         )
+    })
+}
+
+/// Whether one of `body`'s own statements is a `my $*x`: code that runs after
+/// the phaser finds no such variable (#25432).
+// Cost: O(s), s = statements of `body`.
+fn declares_dynamic_variable(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| {
+        matches!(stmt, Stmt::VarDecl { is_dynamic: true, is_our: false, name, .. }
+            if name.trim_start_matches(['$', '@', '%', '&']).starts_with('*'))
     })
 }
