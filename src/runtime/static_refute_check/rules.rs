@@ -58,7 +58,17 @@ fn is_optional(param: &ParamDef) -> bool {
 }
 
 fn is_rw(param: &ParamDef) -> bool {
-    !param.named && param.traits.iter().any(|t| t == "rw")
+    param.traits.iter().any(|t| t == "rw")
+}
+
+/// Whether `param` is `&f`, `:&f` or `:f(&g)`.
+// Cost: O(1).
+fn takes_code(param: &ParamDef) -> bool {
+    let renamed = param.sub_signature.as_deref().filter(|_| param.named_alias);
+    match renamed {
+        Some([inner]) => takes_code(inner),
+        _ => param.name.starts_with('&'),
+    }
 }
 
 /// The type `ty` without its smiley, when it has one.
@@ -81,10 +91,11 @@ fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
     takes_many(param)
         || param.is_invocant
         || param.default.is_some()
-        || param.name.starts_with('&')
+        || takes_code(param)
         || is_rw(param)
         || param.type_constraint.as_deref().is_some_and(|ty| {
-            without_smiley(ty).is_some()
+            ty.ends_with(":D")
+                || ty.ends_with(":U")
                 // The type of an `Int() @a` is its elements'.
                 || coercion(ty).is_some() && !param.name.starts_with(['@', '%'])
                 || captures.contains(&ty)
@@ -100,8 +111,12 @@ pub(in crate::runtime) fn left_to_the_binder(
     params: &[ParamDef],
     args: &[Value],
 ) -> bool {
-    let positionals = || params.iter().filter(|param| !param.named && !slurps_named(param));
-    let judged = if error.contains("Too few positionals passed") {
+    // The named parameters follow the positional ones, and rakudo gives each
+    // of them the argument in its place, too.
+    let places = || params.iter().filter(|param| !slurps_named(param));
+    let judged = if error.contains("Too few positionals passed")
+        || error.contains("Required named parameter '")
+    {
         let passed = args
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
@@ -114,14 +129,14 @@ pub(in crate::runtime) fn left_to_the_binder(
         .and_then(|(_, rest)| rest.split_once('\''))
     {
         // An unnamed parameter cannot be told from the message.
-        match positionals().position(|param| param_display_name(param) == name) {
+        match places().position(|param| param_display_name(param) == name) {
             Some(place) if name != "<anon>" => place + 1,
             _ => return false,
         }
     } else {
         return false;
     };
-    positionals().take(judged).any(|param| stops_the_judgement(param, &[]))
+    places().take(judged).any(|param| stops_the_judgement(param, &[]))
 }
 
 impl Interpreter {
@@ -143,9 +158,10 @@ impl Interpreter {
                 continue;
             }
             if param.named {
-                // As for a positional with a default, rakudo judges nothing
-                // after it (`sub f($n, :$a = 42, :$c!) { }; f(10)`).
-                if param.default.is_some() {
+                // As for a positional with a default or a coercion type,
+                // rakudo judges neither it nor what follows it
+                // (`sub f($n, :$a = 42, :$c!) { }; f(10)`).
+                if stops_the_judgement(param, &captures) {
                     return false;
                 }
                 // `sub f(:$a!) { }`: `f()` is refuted, and `f(1)` is not.
