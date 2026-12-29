@@ -20,7 +20,8 @@ use crate::compiler::CLASS_LEXICAL;
 impl Interpreter {
     /// Bind each of `lexicals` (newline-joined `VarDecl` names) from
     /// `package`'s static store into the env. `$?CLASS` (named for a class
-    /// body) is bound to the class itself.
+    /// body) is bound to the class itself, and the keys of the body's enums
+    /// are terms again.
     // Cost: O(k), k = lexicals named.
     pub(super) fn bind_package_body_lexicals(
         &mut self,
@@ -42,12 +43,13 @@ impl Interpreter {
         for (name, value) in values {
             self.env_mut().insert(name.to_string(), value);
         }
+        if !lexicals.split('\n').any(|name| name == CLASS_LEXICAL) {
+            return None;
+        }
+        self.bind_type_body_enum_keys(package);
         // `$?CLASS` is the class's frame record while the body runs
         // (ADR-14843); the caller closes the scope.
-        lexicals
-            .split('\n')
-            .any(|name| name == CLASS_LEXICAL)
-            .then(|| self.begin_class_scope(Symbol::intern(package)))
+        Some(self.begin_class_scope(Symbol::intern(package)))
     }
 
     /// Write each of `lexicals` the store holds back to it, then put back
@@ -61,6 +63,7 @@ impl Interpreter {
     ) {
         for name in lexicals.split('\n') {
             if name == CLASS_LEXICAL {
+                self.unbind_type_body_enum_keys(package, saved_env);
                 continue;
             }
             // Only a name the store holds was bound from it; anything else

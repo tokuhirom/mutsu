@@ -406,6 +406,9 @@ impl Interpreter {
         }
         let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
         let env = self.env();
+        if let Some(cell) = self.lexsub_own_alias(name).and_then(|a| env.get_sym(a)) {
+            return Some(cell);
+        }
         let owner = (frame.package, frame.def_file);
         let aliases = list
             .iter()
@@ -435,6 +438,11 @@ impl Interpreter {
             return None;
         }
         let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
+        if let Some(alias) = self.lexsub_own_alias(name)
+            && self.env().get_sym(alias).is_some()
+        {
+            return Some(alias);
+        }
         let owner = (frame.package, frame.def_file);
         let aliases = list
             .iter()
@@ -534,6 +542,33 @@ impl Interpreter {
                     .map(|entry| &mut entry.cell)
             }
         }
+    }
+
+    /// Whether two declarations of a sub `callee` have a live alias for `name`:
+    /// a TRIR chunk, which knows its routine by name only, cannot tell which
+    /// one is its own.
+    // Cost: O(a * d), a = aliases of the name, d = env chain depth.
+    pub(crate) fn lexsub_alias_ambiguous(
+        &self,
+        callee: Symbol,
+        owner: LexSubOwner,
+        name: &str,
+    ) -> bool {
+        self.lexicals
+            .lexsub_free_aliases
+            .get(&callee)
+            .is_some_and(|list| {
+                list.len() > 1
+                    && list
+                        .iter()
+                        .filter(|(var, alias)| {
+                            var.as_str() == name
+                                && self.lexsub_alias_is_of(*alias, owner)
+                                && self.env().get_sym(*alias).is_some()
+                        })
+                        .nth(1)
+                        .is_some()
+            })
     }
 
     /// The binding a TRIR chunk of the routine-nested sub `callee` reads for

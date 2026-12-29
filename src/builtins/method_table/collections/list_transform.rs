@@ -362,10 +362,14 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
         }
         ValueView::Hash(_) => {
             let mut items = target.hash_pairs()?;
-            if items
-                .iter()
-                .any(|item| identity_needs_user_dispatch(item, 0))
-                || crate::runtime::utils::sort_needs_dispatched_cmp(items.iter())
+            // The pairs hold the element cells: what is compared is what the
+            // cells hold.
+            let object = |held: &Value| identity_needs_user_dispatch(&held.deref_container(), 1);
+            if items.iter().any(|item| match item.view() {
+                ValueView::Pair(_, held) => object(held),
+                ValueView::ValuePair(key, held) => object(key) || object(held),
+                _ => true,
+            }) || crate::runtime::utils::sort_needs_dispatched_cmp(items.iter())
             {
                 return None;
             }

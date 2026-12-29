@@ -40,6 +40,7 @@ impl Interpreter {
             | OpCode::GetPseudoStashKeyed(..)
             | OpCode::GetShadowableTerm { .. }
             | OpCode::GetTypeCapture(..)
+            | OpCode::IsSlip
             | OpCode::PushLastRegisteredClass
             | OpCode::PushLastRegisteredRole
             | OpCode::RoleGroupToCandidate

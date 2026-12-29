@@ -17,9 +17,9 @@ impl Interpreter {
     ///
     /// A `return` signal is not an exception: a `whenever` body is a block, so
     /// its `return` leaves the routine enclosing the `react` and passes through
-    /// untouched.
+    /// untouched. So does its `fail`.
     pub(crate) fn wrap_react_died(&mut self, inner: RuntimeError) -> RuntimeError {
-        if inner.is_return() {
+        if inner.is_return() || self.is_fail_to_live_routine(&inner) {
             return inner;
         }
         // A broken promise's bare reason (`$p.break('nope')`) arrives as the

@@ -1090,7 +1090,7 @@ impl Interpreter {
                 return self.spec_array_refill(run, (k, at, keep), to, stores, effected);
             }
             SOp::MapDecl { m } | SOp::MapValue { m } => {
-                self.spec_map_decl(run, m, stack, locals)?
+                self.spec_map_decl(run, m, stack, (locals, stores))?
             }
             SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
                 self.spec_upvalue_index(run, op, stack, locals)?;
@@ -1160,7 +1160,12 @@ impl Interpreter {
             SOp::AttrHashAssign(k) => {
                 self.spec_attr_hash_assign(run, k, stack, stores, effected)?
             }
-            SOp::RoCell(_) | SOp::NoRwBind(_) | SOp::NoAttrRw | SOp::BareWord(_) | SOp::Defined => {
+            SOp::RoCell(_)
+            | SOp::NoRwBind(_)
+            | SOp::NoAttrRw
+            | SOp::NoSlip
+            | SOp::BareWord(_)
+            | SOp::Defined => {
                 self.spec_guard(run.body, op, stack)?;
             }
         }

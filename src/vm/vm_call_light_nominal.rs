@@ -18,7 +18,8 @@
 //! call takes the general binder, which answers it and fills what is missing.
 //!
 //! A core container type (`Positional:D $w`) and a coercion to a core scalar
-//! type (`Real() $v`) go the same way, with the argument's shape in place of
+//! type (`Real() $v`), and a subset of one integer comparison (`subset P of
+//! Int where * > 0`), go the same way, with the argument's shape in place of
 //! the memo ([`InlineParamAdmission`]). On the named light path
 //! ([`Interpreter::light_nominal_named_args_admitted`]) the same admission
 //! covers the positionals among the named arguments and the named parameters
@@ -96,13 +97,17 @@ impl Interpreter {
     /// The per-call half of the light gate for `cf`'s user-typed positionals:
     /// the routine's cache entry is current and the instance memo answers
     /// `True` for each such argument in `args` (positional, in order). Pure
-    /// reads; `true` for a routine with none.
+    /// reads; `true` for a routine with none. `convert`: the caller's bind
+    /// converts an argument a coercing parameter takes
+    /// ([`Self::convert_light_args`]), so one that is still to be converted
+    /// is admitted too.
     // Cost: O(p) for the scan; for a routine with user-typed positionals one
     // lock and one memo probe per such parameter.
     pub(super) fn light_nominal_args_admitted(
         &self,
         cf: &CompiledFunction,
         args: &[Value],
+        convert: bool,
     ) -> bool {
         if !has_nominal_params(cf) {
             return true;
@@ -126,6 +131,10 @@ impl Interpreter {
                 return false;
             };
             self.light_nominal_arg_admitted(key, arg)
+                || (convert
+                    && key.inline.is_some_and(|inline| {
+                        super::vm_core_coercion::converts(inline, &arg_binding_value(arg))
+                    }))
         })
     }
 
@@ -186,11 +195,14 @@ impl Interpreter {
         arg: &Value,
     ) -> bool {
         let val = arg_binding_value(arg);
-        key.inline.is_some_and(|inline| inline.admits(&val))
-            || key.memo.is_some_and(|memo| {
-                self.remembered_keyed_match(&key.resolved, &val, memo) == Some(true)
-                    || self.remembered_type_object_match(&val, memo)
-            })
+        key.inline.is_some_and(|inline| {
+            inline.admits(&val)
+                && !(matches!(inline, InlineParamAdmission::IntCompare(_))
+                    && super::vm_jit::user_infix_declared())
+        }) || key.memo.is_some_and(|memo| {
+            self.remembered_keyed_match(&key.resolved, &val, memo) == Some(true)
+                || self.remembered_type_object_match(&val, memo)
+        })
     }
 
     /// The value the named parameter `param_idx` of `cf`, a
@@ -355,7 +367,13 @@ impl Interpreter {
     pub(super) fn inline_param_admission(&mut self, tc: &str) -> Option<InlineParamAdmission> {
         let Some(inline) = InlineParamAdmission::of(tc) else {
             let base = tc.strip_suffix(":D").unwrap_or(tc);
-            let key = Symbol::intern(&self.resolve_enum_type_key(base)?);
+            let Some(key) = self.resolve_enum_type_key(base) else {
+                let (of, cmp) = self.int_compare_subset(base)?;
+                let every_int_is = matches!(&*of, "Int" | "Real" | "Numeric" | "Cool" | "Any")
+                    && self.core_type_names_itself(Symbol::intern(&of));
+                return every_int_is.then_some(InlineParamAdmission::IntCompare(cmp));
+            };
+            let key = Symbol::intern(&key);
             return Some(InlineParamAdmission::Enum {
                 key,
                 type_object: base.len() == tc.len(),

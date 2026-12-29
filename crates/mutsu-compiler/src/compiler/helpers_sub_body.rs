@@ -508,6 +508,7 @@ impl Compiler {
                 is_bare_block: false,
                 decont_result: !(is_rw || is_raw || crate::opcode::body_uses_return_rw(body)),
                 routine_body: true,
+                asks_result: Self::has_keep_or_undo(body),
             });
             // PRE phasers (forward order, before ENTER)
             sub_compiler.in_routine_entry_phaser = true;
@@ -1885,6 +1886,7 @@ impl Compiler {
                 is_bare_block: false,
                 decont_result: false,
                 routine_body: is_routine,
+                asks_result: Self::has_keep_or_undo(body),
             });
             sub_compiler.in_routine_entry_phaser = is_routine;
             Self::compile_pre_phasers(&mut sub_compiler, body);

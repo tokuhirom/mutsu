@@ -1649,12 +1649,9 @@ impl Interpreter {
         // the routine that wrote the gather, not whoever is forcing it) —
         // silently truncating that caller instead of surfacing
         // `X::ControlFlow::Return` to the nearest real `CATCH`.
-        if let Err(e) = &mut r
-            && e.is_return()
-            && e.return_target_callable_id().is_none()
-            && let Some(id) = crate::runtime::return_target::return_target_in_env(&list.env)
-        {
-            e.set_return_target_callable_id(Some(id));
+        // A `fail` leaves that routine too.
+        if let Err(e) = &mut r {
+            crate::runtime::return_target::stamp_exit_target(e, &list.env);
         }
         self.dispatch.pop_captured_samewith_context(pushed_samewith);
         self.lexicals.restore_readonly_state(saved_readonly);

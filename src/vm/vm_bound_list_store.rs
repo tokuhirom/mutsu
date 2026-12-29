@@ -171,13 +171,8 @@ impl Interpreter {
                 ValueView::HashEntryRef { .. } => {
                     // The deferred entry is created by its first write, and the
                     // List then holds the entry's cell.
-                    let value = values
-                        .next()
-                        .filter(|v| !v.is_nil())
-                        .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
-                    let cell =
-                        crate::gc::Gc::new(crate::value::ContainerCell::new(element.clone()));
-                    Value::store_through_cell(&cell, &value);
+                    let value = values.next().unwrap_or(Value::NIL);
+                    let cell = self.store_into_missing_element(&element, value)?;
                     list.array_set_in_place(i, Value::container_ref(cell));
                 }
                 ValueView::Proxy { .. } => {

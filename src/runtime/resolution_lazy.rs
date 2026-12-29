@@ -225,12 +225,8 @@ impl Interpreter {
         // rationale (an untargeted `CX::Return` is silently "caught" by the
         // first enclosing routine call frame instead of surfacing
         // `X::ControlFlow::Return`).
-        if let Err(e) = &mut r
-            && e.is_return()
-            && e.return_target_callable_id().is_none()
-            && let Some(id) = crate::runtime::return_target::return_target_in_env(&list.env)
-        {
-            e.set_return_target_callable_id(Some(id));
+        if let Err(e) = &mut r {
+            crate::runtime::return_target::stamp_exit_target(e, &list.env);
         }
         r
     }

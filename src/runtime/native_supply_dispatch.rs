@@ -604,7 +604,7 @@ impl Interpreter {
                     Err(err) => Ok(super::methods_supply_dispatch::static_supply_from_stage(
                         Vec::new(),
                         attributes,
-                        Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?),
+                        Some(self.supply_stage_quit_reason(err)?),
                     )),
                 }
             }

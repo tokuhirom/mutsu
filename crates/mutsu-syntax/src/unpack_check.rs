@@ -9,7 +9,7 @@
 use crate::ast::{Expr, Literal, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-/// The name of the check's call, `(value, signature, min, max)`, which the
+/// The name of the check's call, `(value, signature, min, max, rw)`, which the
 /// compiler turns into `OpCode::UnpackCheck`.
 pub const UNPACK_CHECK: &str = "__mutsu_unpack_check";
 
@@ -36,9 +36,21 @@ pub fn check_stmt(target_name: &str, sub_params: &[ParamDef]) -> Stmt {
             crate::parser::signature_literal_expr(checked, None),
             int(min),
             int(max),
+            int(sub_params.iter().any(takes_container).into()),
         ],
         listop: false,
     })
+}
+
+/// Whether the part `param` takes a list item by its container: a value
+/// without one is refused.
+// Cost: O(t), t = the parameter's traits.
+fn takes_container(param: &ParamDef) -> bool {
+    !param.named
+        && !param.is_variadic()
+        && param.sub_signature.is_none()
+        && !param.name.starts_with(['@', '%', '&'])
+        && param.traits.iter().any(|t| t == "rw")
 }
 
 /// Whether `param` puts no condition on the value it binds.
@@ -108,12 +120,13 @@ fn names_pair_parts(sub_params: &[ParamDef]) -> bool {
 // Cost: O(p), p = nested sub-parameters.
 fn checked_param(param: &ParamDef) -> ParamDef {
     let mut checked = param.clone();
+    let keeps_rw = takes_container(param);
     if checked.default.take().is_some() {
         checked.optional_marker = true;
     }
     checked
         .traits
-        .retain(|t| !matches!(t.as_str(), "rw" | "raw" | "copy"));
+        .retain(|t| keeps_rw && t == "rw" || !matches!(t.as_str(), "rw" | "raw" | "copy"));
     if checked
         .type_constraint
         .as_deref()
@@ -130,20 +143,36 @@ fn checked_param(param: &ParamDef) -> ParamDef {
     checked
 }
 
-/// The value, the signature and the two counts of a [`check_stmt`] call.
+/// What a [`check_stmt`] call checks.
+pub struct CheckParts<'a> {
+    pub value: &'a Expr,
+    pub signature: &'a Expr,
+    pub min: i32,
+    pub max: i32,
+    /// A part is `is rw`.
+    pub rw: bool,
+}
+
+/// The arguments of a [`check_stmt`] call.
 // Cost: O(1).
-pub fn check_parts<'a>(name: &Symbol, args: &'a [Expr]) -> Option<(&'a Expr, &'a Expr, i32, i32)> {
+pub fn check_parts<'a>(name: &Symbol, args: &'a [Expr]) -> Option<CheckParts<'a>> {
     if *name != crate::sym!(UNPACK_CHECK) {
         return None;
     }
-    let [value, sig, min, max] = args else {
+    let [value, signature, min, max, rw] = args else {
         return None;
     };
     let count = |e: &Expr| match e {
         Expr::Literal(n) => n.as_int().and_then(|n| i32::try_from(n).ok()),
         _ => None,
     };
-    Some((value, sig, count(min)?, count(max)?))
+    Some(CheckParts {
+        value,
+        signature,
+        min: count(min)?,
+        max: count(max)?,
+        rw: count(rw)? != 0,
+    })
 }
 
 /// The calls `(value, "name")` that read one named argument of a value's

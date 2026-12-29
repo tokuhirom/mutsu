@@ -270,7 +270,9 @@ impl Interpreter {
             Err(err) => {
                 // A `return` inside the callback targets its lexically
                 // enclosing routine: propagate unchanged, not a supply failure.
-                if err.is_return() || err.return_value.is_some() {
+                if self.leaves_running_routine(&err)
+                    || (err.return_value.is_some() && !err.is_return())
+                {
                     return Err(err);
                 }
                 // `last` inside a whenever body ends the enclosing supply;
@@ -346,6 +348,7 @@ impl Interpreter {
     ///   with the exception it carries.
     /// - `Handled`: a `when`/`default` matched (or `succeed`) but it did not
     ///   call `done`, so the caller still completes the supply with done.
+    /// - `Err`: it leaves the routine around the block with `return` or `fail`.
     /// - `HandledViaDone`: it called `done`, which rewrites to
     ///   `$emitter.done()` + return — the emitter completion already fired the
     ///   downstream done, so the caller must NOT fire it again.
@@ -353,7 +356,7 @@ impl Interpreter {
         &mut self,
         quit_cb: Value,
         reason: Value,
-    ) -> QuitOutcome {
+    ) -> Result<QuitOutcome, RuntimeError> {
         let saved_when = self.topic_state.when_matched();
         self.topic_state.set_when_matched(false);
         // Per-thread, not per-process: the phaser body runs synchronously here,
@@ -367,19 +370,15 @@ impl Interpreter {
         // downstream done a second time. The `done` rewrite returns from the
         // phaser sub normally, so this is the reliable signal.
         if thread_supplier_done_count() > done_before {
-            return QuitOutcome::HandledViaDone;
+            return Ok(QuitOutcome::HandledViaDone);
         }
-        match result {
+        Ok(match result {
             Ok(_) if matched => QuitOutcome::Handled,
             Ok(_) => QuitOutcome::Unhandled(reason),
             Err(err) if err.is_react_done() || err.is_succeed() => QuitOutcome::Handled,
-            Err(err) => QuitOutcome::Unhandled(
-                err.exception
-                    .as_deref()
-                    .cloned()
-                    .unwrap_or_else(|| Value::str(err.message.to_string())),
-            ),
-        }
+            Err(err) if self.leaves_running_routine(&err) => return Err(err),
+            Err(err) => QuitOutcome::Unhandled(super::supply_promise::quit_reason_of(&err)),
+        })
     }
 }
 

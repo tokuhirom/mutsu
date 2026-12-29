@@ -1,4 +1,5 @@
 pub mod arg_descriptor;
+pub mod attr_capture_code;
 mod attribute_decl;
 mod borrow_call_sites;
 mod by_name_reason;
@@ -1129,6 +1130,11 @@ pub const LEXICAL_STASH_EXPORT_SLOT: i64 = -3;
 /// container starts with (#25198).
 pub const LEXICAL_STASH_LATER_SLOT: i64 = -4;
 
+/// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a name of a
+/// class or role body: no pad slot or cell has it, so the code before the op
+/// reads it, and the op takes the values of these entries off the stack.
+pub const LEXICAL_STASH_STACKED_SLOT: i64 = -5;
+
 /// Which jump target of an [`OpCode::LoopExitGuard`] to patch.
 #[derive(Debug, Clone, Copy)]
 pub enum LoopExitGuardField {
@@ -1492,6 +1498,15 @@ pub enum ListAssignStep {
     /// past the first `offset`, and what follows them. `at_most_one`: the
     /// width is another target's, and this one takes a value if that did.
     Take { offset: u32, at_most_one: bool },
+    /// `[list] → [values]`: the first this many values, read before any target
+    /// is written, as an Array. A lazy list runs as far as that.
+    Values(u32),
+    /// `[list] → [value, ...]`: the same values, each on the stack, the first
+    /// on top.
+    Spread(u32),
+    /// `[value, ...] → [value, ...]`: this many values off their containers
+    /// and in reverse, so that the first is on top.
+    Settle(u32),
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
@@ -2119,6 +2134,11 @@ pub enum OpCode {
     /// the LHS container or its bare value when it keeps the current value
     /// (`Interpreter::var_has_container`).
     VarHasContainer(u32),
+    /// Whether the value is a `Slip`. Stack: `[v] → [Bool]`.
+    ///
+    /// `my ($x, $y) = $a, $b` assigns the items one by one and asks this of
+    /// what the targets hold: a Slip among them spreads into the list.
+    IsSlip,
     /// [`Self::GetBareWord`] for a bare word that spells a `$`-scalar of the
     /// SAME scope (`my $bar = 3; say bar`). Stack: `[] → [value]`.
     ///
@@ -2177,6 +2197,8 @@ pub enum OpCode {
     /// Unlike `GetPseudoStash`, this names exactly one lexical frame, so an
     /// inner `MY::` cannot accidentally expose captured outer variables.
     /// `routines` says which routines the pad holds besides those entries.
+    /// Pops one value for each [`LEXICAL_STASH_STACKED_SLOT`] entry, the last
+    /// entry's first.
     GetLexicalStash {
         spec_idx: u32,
         routines: LexicalStashRoutines,
@@ -2332,11 +2354,12 @@ pub enum OpCode {
     DeSlip,
     /// Check a value against a pointy block's sub-signature before the reads
     /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
-    /// are the positional counts of `mutsu_syntax::unpack_check`.
-    UnpackCheck { min: i32, max: i32 },
+    /// are the positional counts of `mutsu_syntax::unpack_check`, `rw` says that
+    /// a part takes its item's container.
+    UnpackCheck { min: i32, max: i32, rw: bool },
     /// Whether [`OpCode::UnpackCheck`] would certainly pass `v`, so that its
     /// Signature need not be made. Stack: `[v] → [Bool]`.
-    UnpackFits { min: i32, max: i32 },
+    UnpackFits { min: i32, max: i32, rw: bool },
     /// The named argument `name_idx` of `v`'s Capture, as a destructuring
     /// pattern (`-> (:$key, :$value)`) takes it: the part, `Mu` when it is
     /// absent; with `exists`, whether it is there. Stack: `[v] → [part]`.
@@ -3871,6 +3894,10 @@ pub enum OpCode {
         /// success, while one that leaves any other block runs that block's
         /// UNDO.
         routine_body: bool,
+        /// True when the block has a KEEP or an UNDO of its own. Choosing
+        /// between them asks the block's value whether it is defined, which
+        /// handles a `Failure`; a LEAVE runs either way and asks nothing.
+        asks_result: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -6717,6 +6744,7 @@ mod const_pool_dedup {
             is_bare_block: true,
             decont_result: false,
             routine_body: false,
+            asks_result: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {

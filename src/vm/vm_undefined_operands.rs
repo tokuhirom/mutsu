@@ -136,6 +136,17 @@ impl Interpreter {
         refuse_lazy_operand(&right)?;
         let left = self.seq_operand_count(left)?;
         let right = self.seq_operand_count(right)?;
+        if right.is_instance_value() && op != "div" {
+            // The operator answers for text that is no number on its left
+            // whatever the right operand is: the object is not asked.
+            if crate::runtime::utils::str_numeric_operand_failure(&left).is_some() {
+                return Ok((left, Value::int(1)));
+            }
+            // `.Numeric` of both operands comes before `.Int` of the left one.
+            if crate::runtime::infix_operand_coercion(op) == "Numeric" {
+                self.require_instance_number(&right, "Numeric")?;
+            }
+        }
         for operand in [&left, &right] {
             let parsed = imaginary_text(operand);
             let operand = parsed.as_ref().unwrap_or(operand);
@@ -234,7 +245,7 @@ impl Interpreter {
             }
             // The left operand fails first: `"abc" % Buf.new(1)` is about the
             // string.
-            let fails = if op == "%" {
+            let fails = if matches!(op, "%" | "%%") {
                 fails_as_number(operand)
             } else {
                 crate::runtime::utils::str_numeric_operand_failure(operand).is_some()
@@ -246,12 +257,85 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The Failure of a numeric operator beside text that is no number
+    /// ([`crate::runtime::utils::operand_pair_failure`]). An operator converts
+    /// its left operand first, so an object there that is no number is refused
+    /// before the text on the right is, and an ordering refuses an imaginary
+    /// left operand before it looks at an object on the right.
+    // Cost: as `operand_pair_failure`, plus `require_instance_number` beside
+    // an object.
+    pub(super) fn left_first_pair_failure(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        coercion: &str,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if coercion == "Real" && right.is_instance_value() {
+            refuse_imaginary(left)?;
+        }
+        let failure = crate::runtime::utils::operand_pair_failure(left, right);
+        if failure.is_some() && left.is_instance_value() {
+            self.require_instance_number(left, coercion)?;
+        }
+        Ok(failure)
+    }
+
+    /// `$object div 0` and `$object %% 0`: the divisor is judged before the
+    /// object is asked for its number, and the message shows the object's text.
+    /// `None` unless `left` is an object of a user class that has no number for
+    /// `op`, or any such object for `div`, and `right` counts as zero.
+    // Cost: O(1) for a left operand that is no object; else the memoized probes
+    // of its class, plus its `Str` when the divisor is zero.
+    pub(super) fn object_by_zero_failure(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::Instance { class_name, .. } = left.view() else {
+            return Ok(None);
+        };
+        let (named, takes_object) = match op {
+            "div" => (
+                "div",
+                self.types
+                    .user_declared_classes
+                    .contains(class_name.as_str()),
+            ),
+            _ => (
+                "infix:<%%>",
+                self.require_instance_number(left, "Real").is_err(),
+            ),
+        };
+        // Text that is no number is no zero for `%%`, which reports it.
+        if !takes_object
+            || matches!(right.view(), ValueView::Complex(..))
+            || op != "div" && matches!(right.view(), ValueView::Str(_))
+        {
+            return Ok(None);
+        }
+        if !is_undefined_operand(right) && (right.is_instance_value() || right.to_f64() != 0.0) {
+            return Ok(None);
+        }
+        if is_undefined_operand(right) {
+            let (_, right) = self.defined_integer_operands(op, Value::int(0), right.clone())?;
+            if right.to_f64() != 0.0 {
+                return Ok(None);
+            }
+        }
+        let text = self.text_of_object(left)?;
+        Ok(Some(RuntimeError::divide_by_zero_failure(
+            Some(text),
+            Some(named),
+        )))
+    }
+
     /// `Err` when `value` is an object of a user class without `coercion`
     /// (`Real` or `Int`): `Mu` declares it for type objects only, and a
     /// `Numeric` method of the class is not consulted.
     // Cost: O(1) unless `value` is an instance; then the memoized method and
     // role probes.
-    pub(super) fn require_instance_number(
+    pub(crate) fn require_instance_number(
         &mut self,
         value: &Value,
         coercion: &str,
@@ -587,6 +671,17 @@ pub(crate) fn refuse_lazy_operand(value: &Value) -> Result<(), RuntimeError> {
     match crate::runtime::utils::lazy_operand_failure(value) {
         Some(failure) => crate::vm::vm_var_ops::throw_if_failure(&failure),
         None => Ok(()),
+    }
+}
+
+/// `Err` for a `Complex` that is no real number.
+// Cost: O(1).
+pub(super) fn refuse_imaginary(value: &Value) -> Result<(), RuntimeError> {
+    match value.view() {
+        ValueView::Complex(re, im) if im != 0.0 => Err(
+            crate::builtins::methods_0arg::complex_not_real_error(re, im, "Real", value),
+        ),
+        _ => Ok(()),
     }
 }
 

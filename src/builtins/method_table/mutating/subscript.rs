@@ -265,7 +265,10 @@ fn baghash_assign_key(
         Err(error) => return Some(Err(error)),
     };
     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&named);
-    let count = match Interpreter::bag_assignment_count(&args[1]) {
+    let count = match interp
+        .settle_weight(&bag, args[1].clone())
+        .and_then(|weight| Interpreter::bag_assignment_count(&weight))
+    {
         Ok(count) => count,
         Err(error) => return Some(Err(error)),
     };
@@ -331,7 +334,10 @@ fn mixhash_assign_key(
         Err(error) => return Some(Err(error)),
     };
     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&named);
-    let weight = match Interpreter::mix_assignment_weight(&args[1]) {
+    let weight = match interp
+        .settle_weight(&mix, args[1].clone())
+        .and_then(|weight| Interpreter::mix_assignment_weight(&weight))
+    {
         Ok(weight) => weight,
         Err(error) => return Some(Err(error)),
     };

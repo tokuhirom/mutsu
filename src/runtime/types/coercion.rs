@@ -55,7 +55,7 @@ pub(crate) fn coerce_impossible_error(target: &str, got: &Value) -> RuntimeError
 }
 
 /// Coerce a value to the target type.
-pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
+pub(crate) fn coerce_value(target: &str, value: Value) -> Value {
     // An argument read from an array element or a variable reaches a raw
     // (sigilless) coercion parameter as its container; the coercion is of what
     // the container holds, and the result is a fresh value, not the container.

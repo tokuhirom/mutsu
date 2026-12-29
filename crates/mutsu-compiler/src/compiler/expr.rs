@@ -608,6 +608,10 @@ impl Compiler {
                     self.code.emit(OpCode::LoadConst(idx));
                     return;
                 }
+                if let Some(full) = self.split_body_enum_key(name) {
+                    self.compile_expr(&Expr::BareWord(full));
+                    return;
+                }
                 // A lexical type an enclosing block declared, read from a
                 // closure or method body (#17711, #18327): the type-only
                 // binding, read by name so the closure captures the declaring
@@ -1260,15 +1264,20 @@ impl Compiler {
                 }
             }
             Expr::Call { name, args, .. }
-                if let Some((value, sig, min, max)) =
-                    mutsu_syntax::unpack_check::check_parts(name, args) =>
+                if let Some(mutsu_syntax::unpack_check::CheckParts {
+                    value,
+                    signature,
+                    min,
+                    max,
+                    rw,
+                }) = mutsu_syntax::unpack_check::check_parts(name, args) =>
             {
                 // The Signature is made only for a value the counts alone do
                 // not settle.
                 let certain = max != mutsu_syntax::unpack_check::BINDER_ONLY;
                 let settled = certain.then(|| {
                     self.compile_expr(value);
-                    self.code.emit(OpCode::UnpackFits { min, max });
+                    self.code.emit(OpCode::UnpackFits { min, max, rw });
                     let bind = self.code.emit(OpCode::JumpIfFalse(0));
                     self.code.emit(OpCode::LoadNil);
                     let done = self.code.emit(OpCode::Jump(0));
@@ -1276,8 +1285,8 @@ impl Compiler {
                     done
                 });
                 self.compile_expr(value);
-                self.compile_expr(sig);
-                self.code.emit(OpCode::UnpackCheck { min, max });
+                self.compile_expr(signature);
+                self.code.emit(OpCode::UnpackCheck { min, max, rw });
                 if let Some(done) = settled {
                     self.code.patch_jump(done);
                 }

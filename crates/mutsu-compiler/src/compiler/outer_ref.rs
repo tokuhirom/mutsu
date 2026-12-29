@@ -216,6 +216,11 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
                         // further down.
                         self.names.entry(name).or_default();
                     }
+                } else if matches!(target.as_ref(), Expr::PseudoStash(stash)
+                    if stash.starts_with("OUTER::"))
+                {
+                    // `OUTER::{$k}` may read any variable.
+                    self.names.entry(ANY_NAME.to_string()).or_default();
                 }
             }
             _ => {}
@@ -442,11 +447,13 @@ impl Compiler {
 
     /// The scope of the class or role whose body, and no block or routine in
     /// it, is compiled here.
-    // Cost: O(1).
+    // Cost: O(s), s = scopes here that no block opens.
     pub(super) fn type_body_right_here(&self) -> Option<&super::lex_scope::ScopeFrame> {
-        let scope = match self.local_scopes.as_slice() {
-            [] | [_] if self.runs_in_type_body => self.enclosing_scopes.last(),
-            scopes => scopes.last(),
+        let block = self.local_scopes.iter().rev().find(|scope| !scope.no_block);
+        let scope = match block {
+            None if self.runs_in_type_body => self.enclosing_scopes.last(),
+            None => self.local_scopes.last(),
+            block => block,
         };
         scope
             .map(std::rc::Rc::as_ref)

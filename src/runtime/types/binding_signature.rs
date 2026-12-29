@@ -5107,7 +5107,7 @@ impl Interpreter {
         // Check for unexpected named arguments when no hash/capture slurpy is present
         let has_hash_slurpy = param_defs
             .iter()
-            .any(|pd| pd.slurpy && (pd.name.starts_with('%') || pd.sigilless));
+            .any(|pd| pd.slurpy && (pd.name.starts_with('%') || (pd.sigilless && !pd.onearg)));
         // Only skip for positional sub-signatures (unpacking dispatch), not named renaming
         let has_positional_sub_sig = param_defs
             .iter()

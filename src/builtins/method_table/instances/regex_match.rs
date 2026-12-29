@@ -338,8 +338,7 @@ pub(crate) fn prematch(target: &Value) -> Value {
     if let Some(pre) = target.match_side_text(true) {
         return Value::str(pre);
     }
-    if let Some(orig) = target.match_orig() {
-        let orig = orig.to_string_value();
+    if let Some(orig) = target.match_subject_text() {
         let from = target.match_from().unwrap_or(0).max(0) as usize;
         let chars: Vec<char> = orig.chars().collect();
         return Value::str(chars[..from.min(chars.len())].iter().collect::<String>());
@@ -354,8 +353,7 @@ pub(crate) fn postmatch(target: &Value) -> Value {
     if let Some(post) = target.match_side_text(false) {
         return Value::str(post);
     }
-    if let Some(orig) = target.match_orig() {
-        let orig = orig.to_string_value();
+    if let Some(orig) = target.match_subject_text() {
         let to = target.match_to().unwrap_or(0).max(0) as usize;
         let chars: Vec<char> = orig.chars().collect();
         return Value::str(chars[to.min(chars.len())..].iter().collect::<String>());
@@ -559,12 +557,12 @@ pub(crate) fn replace_with(target: &Value, replacement: &Value) -> Option<Value>
         return Some(Value::NIL);
     }
     let before = target.match_side_text(true).or_else(|| {
-        let orig = target.match_orig()?.to_string_value();
+        let orig = target.match_subject_text()?;
         let from = target.match_from()?.max(0) as usize;
         Some(orig.chars().take(from).collect())
     })?;
     let after = target.match_side_text(false).or_else(|| {
-        let orig = target.match_orig()?.to_string_value();
+        let orig = target.match_subject_text()?;
         let to = target.match_to()?.max(0) as usize;
         Some(orig.chars().skip(to).collect())
     })?;

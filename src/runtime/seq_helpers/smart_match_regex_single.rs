@@ -152,6 +152,9 @@ impl Interpreter {
         let mut updates: Vec<(&str, Value)> = Vec::new();
         if !left.is_str_value() {
             updates.push(("orig", left.clone()));
+            if left.is_instance_value() {
+                updates.push(("target", Value::str(text.to_string())));
+            }
         }
         if let Some(made_val) = self.env.get_sym(crate::symbol::wk::made()).cloned() {
             updates.push(("ast", made_val));
