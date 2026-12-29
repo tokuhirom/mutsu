@@ -3,7 +3,7 @@ use Test;
 # An Array or a Hash written through a name, a parameter or an element that is
 # not its own variable.
 
-plan 7;
+plan 8;
 
 subtest 'a hyper step on a parameter' => {
     my @a = 1, 2, 3;
@@ -83,4 +83,14 @@ subtest 'a Hash has no positions to bind' => {
     my $h = { a => 1 };
     throws-like { $h[0] := 1 }, X::Bind, '$h[0] := 1';
     is-deeply $h, { a => 1 }, 'nothing changed';
+}
+
+subtest 'an element that is the array itself' => {
+    my @a = 1, 2;
+    @a = @a, 3;
+    ok @a[0] === @a, 'the array holds itself';
+    nok @a[0] =:= @a, '... in a Scalar';
+    my $turns = 0;
+    $turns++ for @a[0];
+    is $turns, 1, '... which is one item';
 }
