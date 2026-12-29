@@ -170,4 +170,26 @@ impl Interpreter {
             .omitted
             .clone()
     }
+
+    /// The value of the default of parameter `idx` of `def`, checked as an
+    /// argument is. A user type is asked by its key first, as
+    /// [`Self::checked_light_default`] does for a sub.
+    // Cost: O(1) expected for a value the memo knows; else a full type match,
+    // and a coercion or a subset runs user code.
+    pub(super) fn checked_method_default(
+        &mut self,
+        def: &MethodDef,
+        owner: Symbol,
+        idx: usize,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if def.user_typed(idx) {
+            let value = self.materialize_default_parametric_role(value)?;
+            if self.method_user_arg_ok(def, owner, idx, &value) {
+                return Ok(value);
+            }
+            return self.checked_default_param_value(&def.param_defs[idx], value);
+        }
+        self.checked_default_param_value(&def.param_defs[idx], value)
+    }
 }

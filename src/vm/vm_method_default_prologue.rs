@@ -82,7 +82,7 @@ impl Interpreter {
                     }
                 }
             };
-            let value = self.checked_default_param_value(pd, value)?;
+            let value = self.checked_method_default(method_def, owner_sym, d.param_idx, value)?;
             let value = if aggregate {
                 self.default_aggregate_value(&pd.name, d.sym, value)
             } else if !pd.traits.iter().any(|t| t == "copy") {

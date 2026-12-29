@@ -97,7 +97,14 @@ impl Interpreter {
             if !matches!(check, crate::opcode::FastParamCheck::Nominal { .. }) {
                 return true;
             }
-            let (Some(Some(key)), Some(arg)) = (keys.get(i), args.get(i)) else {
+            let Some(arg) = args.get(i) else {
+                // The prologue runs and checks the default. A dispatch that
+                // has run it already leaves the call to the general binder,
+                // which knows whether that value is this call's.
+                return self.dispatch.matched_defaults.is_empty()
+                    && cf.param_defs.get(i).is_some_and(|pd| pd.default.is_some());
+            };
+            let Some(Some(key)) = keys.get(i) else {
                 return false;
             };
             self.light_nominal_arg_admitted(key, arg)
