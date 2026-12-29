@@ -36,7 +36,7 @@ const INLINE_RECEIVER_FULL_PATH: [&str; 5] =
 
 /// Whether `name` called on `@!x` or `%!h` may leave the attribute a container
 /// to take back: it writes the aggregate, hands out the containers of its
-/// elements ([`ELEMENT_PRODUCERS`]), or asks for the variable itself.
+/// elements (`ELEMENT_PRODUCERS`), or asks for the variable itself.
 // Cost: O(|name|).
 fn attribute_takes_back(name: &str) -> bool {
     super::vm_element_producers::ELEMENT_PRODUCERS.contains(&name)
