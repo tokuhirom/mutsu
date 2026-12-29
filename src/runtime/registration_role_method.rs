@@ -306,7 +306,7 @@ impl Interpreter {
         // composing the role forks it.
         let method_cell =
             crate::value::RoutineCell::default().for_method_owner(Symbol::intern(name));
-        if decl.multi && (!decl.is_my || decl.is_submethod) {
+        if decl.multi && !decl.is_my {
             method_cell.note_method_family(Symbol::intern(name), Symbol::intern(&resolved_method_name));
         }
         method_cell.note_declared_traits(
@@ -382,9 +382,7 @@ impl Interpreter {
         self.types.registry_mut()
             .note_method_value_prototype(Symbol::intern(name), &def);
         // `my method` in roles are role-private, skip method table.
-        // Submethods (is_submethod) DO get composed even though
-        // is_my is true.
-        let is_role_private = decl.is_my && !decl.is_submethod;
+        let is_role_private = decl.is_my;
         // Exported as a sub, as a class's method is (`class_body_method_decl`).
         if decl.is_export && !decl.is_private && !self.module.suppress_exports {
             let tags = if decl.export_tags.is_empty() {
