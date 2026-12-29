@@ -254,6 +254,7 @@ impl Interpreter {
             Err(err) if !method_args.is_empty() => return Err(err),
             Err(_) => return Ok(None),
         };
+        self.check_assigned_method_proxy(&result, &target, method, method_args)?;
         // The write half, shared with the sub form: store through a container or
         // into an `@`/`%` aggregate the tail named (there is no Scalar around an
         // `@`/`%` variable to hand back), and otherwise refuse with rakudo's

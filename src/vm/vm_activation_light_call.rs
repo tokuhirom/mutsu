@@ -62,8 +62,6 @@ impl Interpreter {
         // The routine runs under its declaring method's record.
         let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
         self.rearm_task_root_call_as_routine();
-        // A container context of the caller is not the routine's (#21250).
-        let saved_rw_context = std::mem::replace(&mut self.rw_return_context, false);
         let saved_view = self.enter_routine_view(&cf.code);
         let site = crate::runtime::call_site::CallSite::with_static(
             crate::runtime::StaticCallSite::of(code, static_arg_types),
@@ -71,7 +69,6 @@ impl Interpreter {
         let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         let result = self.run_activation_light_call((&site, &cf), start, fns, &data);
         self.leave_routine_view(saved_view);
-        self.rw_return_context = saved_rw_context;
         if let Some(mark) = fixtures_mark {
             self.end_scoped_fixtures(mark);
         }

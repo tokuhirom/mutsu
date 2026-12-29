@@ -69,6 +69,13 @@ impl Interpreter {
         _compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let no_routine = self.collect_main_candidates().is_empty();
+        // A module's `proto MAIN` that was not imported is left without its
+        // candidates, which went when the module was loaded. It is no `MAIN`
+        // of the program.
+        if no_routine {
+            self.types
+                .drop_foreign_global_main_proto(self.io.program_path_sym);
+        }
         let main = self.resolve_code_var("MAIN");
         // `constant &MAIN = sub { ... }` and `my &MAIN = ...` are a `MAIN` too.
         if no_routine && !matches!(main.deref_container().view(), ValueView::Sub(_)) {

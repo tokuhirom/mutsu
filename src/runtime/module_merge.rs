@@ -820,10 +820,26 @@ impl crate::runtime::module_state::ModuleState {
         keys: impl IntoIterator<Item = &'a String>,
     ) {
         for key in keys {
-            let Some((bare, _)) = key.split_once('\u{0}') else {
+            let Some((bare, site)) = key.split_once('\u{0}') else {
                 continue;
             };
-            if bare.is_empty() || crate::qualified::is_qualified_str(bare) {
+            if bare.is_empty() {
+                continue;
+            }
+            if crate::qualified::is_qualified_str(bare) {
+                // `my enum Pk::Endian` is a lexical of that whole name.
+                // In a `unit module M` its key is `M::Pk::Endian`; the code
+                // writes the declared name.
+                if !crate::qualified::is_qualified_str(site) {
+                    let declared = crate::value::enum_display_name(key)
+                        .filter(|name| crate::qualified::is_qualified_str(name));
+                    let mut module_visibility_w = self.world.module_visibility.write_guard();
+                    crate::runtime::cow_table_mut(&mut module_visibility_w.unit_lexical_types)
+                        .insert(
+                            (unit, Symbol::intern(declared.as_deref().unwrap_or(bare))),
+                            Symbol::intern(key),
+                        );
+                }
                 continue;
             }
             // The head's own storage name: a type nested in a lexical package

@@ -54,6 +54,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("set_build", 1, Handler::Interp(set_build)),
     row!("get_value", 1, Handler::Interp(get_value)),
     row!("set_value", 2, Handler::Interp(set_value)),
+    MethodRow {
+        owner: "Attribute",
+        name: "compose",
+        arity: 1,
+        handler: Handler::Interp(compose),
+        flags: RowFlags::ANY_ARGS.or(RowFlags::OBJECT_ARGS),
+        named: &["compiler_services"],
+    },
 ];
 
 /// Runs `f` on the metaobject's facts; `None` for a receiver that is no
@@ -358,11 +366,34 @@ fn set_build(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<
 }
 
 /// `Attribute.get_value($obj)`.
-// Cost: O(1).
+// Cost: O(1); the first read of a slot also O(m), m = classes in the MRO.
 fn get_value(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<'_>) -> Answer {
-    with_meta(target, |meta| {
+    let (value, new_cell) = match with_meta(target, |meta| {
         i.types.attribute_meta_get_value(meta, &args[0])
-    })
+    })? {
+        Ok(read) => read,
+        Err(error) => return Some(Err(error)),
+    };
+    // The container just made of the slot takes the attribute's type and
+    // default along, so a store through it is checked and `Nil` resets it.
+    if new_cell && let ValueView::ContainerRef(cell) = value.view() {
+        let owner = with_meta(target, |meta| fact_str(meta, "__mutsu_attr_owner"))??;
+        let name = with_meta(target, |meta| fact_str(meta, "__mutsu_attr_name"))??;
+        i.describe_attr_cell(&cell, &owner, &name);
+    }
+    Some(Ok(value))
+}
+
+/// `Attribute.compose($package)`: the accessor becomes a method of the type.
+// Cost: O(n), n = attributes of the class that are not composed yet.
+fn compose(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<'_>) -> Answer {
+    let name = with_meta(target, |meta| fact_str(meta, "name"))??;
+    let owner = i.mop_receiver_owner(&args[0]);
+    i.compose_attribute(
+        &owner,
+        name.trim_start_matches(['$', '@', '%', '&', '!', '.']),
+    );
+    Some(Ok(Value::NIL))
 }
 
 /// `Attribute.set_value($obj, $value)`.

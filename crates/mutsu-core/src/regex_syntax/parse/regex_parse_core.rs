@@ -3587,8 +3587,10 @@ impl RegexParser<'_> {
                                                     | "graph"
                                                     | "print"
                                                     | "ws"
-                                                    | "ident"
-                                            );
+                                                    | "ident" // A token of the grammar comes before the
+                                                              // built-in rule of its name.
+                                            ) && !self
+                                                .grammar_defines_token(clean_name);
                                             if !is_known && is_subrule_lookahead_name(negated_name)
                                             {
                                                 // <!subrule> — general zero-width *negative*
@@ -4062,7 +4064,7 @@ impl RegexParser<'_> {
                                                     | "print"
                                                     | "ws"
                                                     | "ident"
-                                            )
+                                            ) && !self.grammar_defines_token(n)
                                         })
                                     {
                                         // <?alpha>, <?digit>, <?alnum>, ... — zero-width positive

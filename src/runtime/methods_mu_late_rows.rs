@@ -26,9 +26,7 @@ impl Interpreter {
                     return Value::str_from("()");
                 }
                 let shown = crate::value::user_facing_type_name(&resolved);
-                let short =
-                    crate::qualified::last_segment(crate::qualified::known_symbol(&shown))
-                        .as_str();
+                let short = crate::value::short_type_name(&shown);
                 Value::str(format!("({})", short))
             }
             _ => Value::str(target.to_string_value()),

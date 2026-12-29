@@ -70,8 +70,9 @@ impl Interpreter {
                 .user_method_public_presence(Symbol::intern(&owner), name)
                 == Some(true);
             let proto_method = registry.method_entry_proto(&owner, &method_name).is_some();
-            let public_accessor =
-                registry.accessor_is_public_sym(Symbol::intern(&owner), name) == Some(true);
+            let public_accessor = registry.accessor_is_public_sym(Symbol::intern(&owner), name)
+                == Some(true)
+                && !self.types.accessor_waits(&owner, &method_name);
             let class_level_accessor = registry.classes.get(&owner).is_some_and(|class_def| {
                 class_def.class_level_attrs.contains_key(&method_name)
             });
@@ -151,8 +152,9 @@ impl Interpreter {
                     return Ok(method);
                 }
             }
+            let parent = self.asked_past_accessor(invocant, &method_name);
             Ok(self
-                .classhow_lookup(invocant, &method_name)
+                .classhow_lookup(parent.as_ref().unwrap_or(invocant), &method_name)
                 .unwrap_or_else(mop_absent_method))
     }
 
@@ -193,7 +195,9 @@ impl Interpreter {
             {
                 return Ok(mop_absent_method());
             }
-            if let Some(method) = self.classhow_find_method(invocant, &method_name) {
+            let parent = self.asked_past_accessor(invocant, &method_name);
+            let asked = parent.as_ref().unwrap_or(invocant);
+            if let Some(method) = self.classhow_find_method(asked, &method_name) {
                 return Ok(method);
             }
             // A class with a `FALLBACK` answers every missing name.

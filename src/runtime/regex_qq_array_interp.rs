@@ -210,15 +210,24 @@ impl Interpreter {
     }
 }
 
+use super::registration_class_body_exit::share_body_static_scalar;
+
 impl Interpreter {
     /// A class-body `token`/`rule`/`regex` closes over the body's own `my`
     /// lexicals (`class C { my $e = 'P|D'; my regex fe { <$e> } }`, #11292):
     /// the declaration outlives the body's env, and a caller in another
     /// compunit has no `$e`, so the names its pattern interpolates are
-    /// snapshotted from the live body env now, exactly as
-    /// `OpCode::LoadRegexClosure` does for a `/regex/` literal.
-    // Cost: O(b * v), b = body statements, v = names the pattern interpolates.
-    pub(crate) fn token_body_with_body_lexicals(&self, body: &[Stmt]) -> Option<Vec<Stmt>> {
+    /// taken from the live body env now, exactly as
+    /// `OpCode::LoadRegexClosure` does for a `/regex/` literal. A scalar of
+    /// `declared`, the body's own variables, is taken as the cell the body
+    /// shares: a statement of the body may assign to it later, and all of
+    /// them run later when the prologue has moved the declarations ahead.
+    // Cost: O(b * v * d), b = body statements, v = names the pattern interpolates, d = `declared`.
+    pub(crate) fn token_body_with_body_lexicals(
+        &mut self,
+        body: &[Stmt],
+        declared: &[crate::symbol::Symbol],
+    ) -> Option<Vec<Stmt>> {
         let mut out: Option<Vec<Stmt>> = None;
         for (i, stmt) in body.iter().enumerate() {
             let Some(v) = stmt.expr_constant() else {
@@ -236,8 +245,21 @@ impl Interpreter {
                 if name == "_" || name == "/" || name.chars().all(|c| c.is_ascii_digit()) {
                     continue;
                 }
-                if let Some(val) = self.env.get(name.as_str()).filter(|v| !v.is_nil()) {
-                    scope.insert(name, val.clone());
+                let Some(val) = self.env.get(name.as_str()).cloned() else {
+                    continue;
+                };
+                let own = declared.contains(&crate::symbol::Symbol::intern(&name));
+                let val = if own && !val.is_container_ref() {
+                    let shared = share_body_static_scalar(&name, val.clone());
+                    if shared.is_container_ref() {
+                        self.env.insert(name.clone(), shared.clone());
+                    }
+                    shared
+                } else {
+                    val
+                };
+                if !val.is_nil() {
+                    scope.insert(name, val);
                 }
             }
             if scope.is_empty() {

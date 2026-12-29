@@ -339,7 +339,9 @@ impl Interpreter {
                     // Text::CSV t/80_diag.t). Multi-element forms keep the
                     // instance whole, matching raku. (A Buf/Blob instance has
                     // no user `iterator`, so it takes its dedicated arm above.)
+                    // One held in a `$` is one element.
                     if matches!(val.view(), ValueView::Instance { .. })
+                        && !val.instance_is_itemized()
                         && let Some(items) = self.try_iterable_instance_items(&val)?
                     {
                         elems.extend(items);

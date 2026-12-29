@@ -545,7 +545,11 @@ impl Interpreter {
         let Some(caller_class) = caller_class else {
             return false;
         };
-        if canonical_owner == caller_class {
+        // The code of a role runs as the role and as its pun
+        // (`R\0pun<id>`), which is the same type.
+        if canonical_owner == caller_class
+            || super::role_plain_pun::plain_role_pun_source(canonical_owner) == Some(caller_class)
+        {
             return true;
         }
         let registry = self.types.registry();
@@ -946,6 +950,36 @@ pub(super) fn method_positional_signature(def: &MethodDef) -> Vec<String> {
         .collect()
 }
 
+/// The `where` clause of a parameter as a hash of its AST, to compare the
+/// signatures of candidates by.
+// Cost: O(e), e = size of the clause.
+fn where_clause_hash(pd: &ParamDef) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    pd.where_constraint.as_ref().map(|expr| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        expr.hash(&mut hasher);
+        hasher.finish()
+    })
+}
+
+/// How each parameter of `def` takes its argument: `is rw`, `is copy`, and raw
+/// (`is raw`, `\x`). The named ones come by their names.
+// Cost: O(p log p), p = parameters.
+fn passing_modes(def: &MethodDef) -> Vec<(&str, [bool; 3])> {
+    let mut modes: Vec<_> = def
+        .param_defs
+        .iter()
+        .filter(|pd| !pd.is_invocant && !pd.slurpy)
+        .map(|pd| {
+            let has = |name: &str| pd.traits.iter().any(|t| t == name);
+            let name = if pd.named { pd.name.as_str() } else { "" };
+            (name, [has("rw"), has("copy"), has("raw") || pd.sigilless])
+        })
+        .collect();
+    modes.sort_by_key(|(name, _)| *name);
+    modes
+}
+
 pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDef) -> bool {
     // Delegation methods can satisfy any stub requirement since they
     // transparently forward all arguments to the delegate.
@@ -989,14 +1023,7 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
             def.param_defs
                 .iter()
                 .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                .map(|pd| {
-                    pd.where_constraint.as_ref().map(|expr| {
-                        use std::hash::{Hash, Hasher};
-                        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                        expr.hash(&mut hasher);
-                        hasher.finish()
-                    })
-                })
+                .map(where_clause_hash)
                 .collect()
         };
         if where_clauses(required) != where_clauses(candidate) {
@@ -1026,15 +1053,36 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
         if item_traits(required) != item_traits(candidate) {
             return false;
         }
+        // So are the way a parameter takes its argument (`is rw` beside
+        // `is copy`, PDF::COS) and the declared return type: Rakudo compares
+        // the candidates' signatures with `eqv`.
+        if passing_modes(required) != passing_modes(candidate) {
+            return false;
+        }
+        let returns = |def: &MethodDef| def.return_type.clone().filter(|spec| spec != "Mu");
+        if returns(required) != returns(candidate) {
+            return false;
+        }
         // Named parameters are part of a multi's dispatch signature too:
         // a composing class's `multi method set(:$b!)` must not replace
         // the role's `multi method set(:$ip!)` (IP::Addr's handler role).
-        let named_signature = |def: &MethodDef| -> Vec<(String, Option<String>, bool, bool)> {
+        // Rakudo compares the first name alone (`w` of `:a(:$w)`). A `where`
+        // clause counts too (`:%when! where { .elems == 1 }`, Red's CASE).
+        let named_signature = |def: &MethodDef| -> Vec<_> {
             let mut named: Vec<_> = def
                 .param_defs
                 .iter()
                 .filter(|pd| pd.named)
-                .map(|pd| (pd.name.clone(), pd.type_constraint.clone(), pd.required, pd.prefers_item()))
+                .map(|pd| {
+                    (
+                        pd.name.chars().next().filter(|c| "@%&".contains(*c)),
+                        crate::runtime::main_capture::param_all_names(pd).into_iter().next(),
+                        pd.type_constraint.clone(),
+                        pd.required,
+                        pd.prefers_item(),
+                        where_clause_hash(pd),
+                    )
+                })
                 .collect();
             named.sort();
             named

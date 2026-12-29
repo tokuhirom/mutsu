@@ -2,8 +2,8 @@
 //!
 //! A bail runs the iteration again from its start on the generic path. An
 //! element store may stand (ADR-19288 A1): the rerun writes the same value at
-//! the same place. `@a.push($v)` and `%h{$k}++` may not: the rerun would push a
-//! second element and count a second time. The helpers of those ops log what
+//! the same place. `@a.push($v)`, `@a[$i]++` and `%h{$k}++` may not: the rerun would
+//! push a second element and count a second time. The helpers of those ops log what
 //! they did, and a bail takes the iteration's log back, last step first.
 //!
 //! An element store that ran between two logged steps needs no entry: the
@@ -21,6 +21,8 @@ const MAX_STEPS: usize = 4096;
 enum Step {
     /// `count` elements pushed onto the array in `slot`, the first at `at`.
     Push { slot: u32, at: usize, count: usize },
+    /// The element at `at` of the array in `slot`, an `Int` that held `old`.
+    Elem { slot: u32, at: usize, old: i64 },
     /// An element of the hash in `slot` stepped by one, up or down.
     Count {
         slot: u32,
@@ -95,6 +97,14 @@ impl UndoLog {
         steps.push(Step::Push { slot, at, count: 1 });
     }
 
+    /// Log a step of the element at `at` of the array in `slot`, which held
+    /// `old`.
+    // Cost: O(1) amortized.
+    #[inline(always)]
+    pub(super) fn stepped(&mut self, slot: u32, at: usize, old: i64) {
+        self.current().push(Step::Elem { slot, at, old });
+    }
+
     /// Log a step of the element under `key` of the hash in `slot`, `inserted`
     /// when the step made the element.
     // Cost: O(1) amortized.
@@ -118,6 +128,7 @@ impl UndoLog {
         while let Some(step) = self.steps.pop() {
             match step {
                 Step::Push { slot, at, count } => arrays.unpush(slot, at, count),
+                Step::Elem { slot, at, old } => arrays.restore(slot, at, old),
                 Step::Count {
                     slot,
                     key,

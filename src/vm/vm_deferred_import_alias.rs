@@ -161,6 +161,7 @@ impl Interpreter {
             declared_unit_package: alias.import.declared_unit_package,
             unit_global_subs: &alias.import.unit_global_subs,
             bare_file_module: false,
+            imported_before: false,
         };
         let monkey = self.import_routine_family(
             &ctx,

@@ -327,6 +327,11 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
         list_field(node, ADVERBS).unwrap_or_default()
     };
     if !adverbs.is_empty() {
+        if !is_declared(names, &name)
+            && let Some(refused) = crate::parser::refusal_of_call(&name)
+        {
+            return Some(Err(refused));
+        }
         // The adverbs go to the outermost call, as the parser attaches them. A
         // core operator is called too: it declares no named parameter, so the
         // call is rejected at run time exactly as on the ordinary frontend.
