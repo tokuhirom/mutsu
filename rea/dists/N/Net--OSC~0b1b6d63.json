@@ -10,22 +10,169 @@
     "unresolved": []
   },
   "dist": "Net::OSC",
-  "files": [],
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/OSC/Bundle.t",
+      "raku": {
+        "first_failure": "Bundle package correctly",
+        "nok": 1,
+        "ok": 4,
+        "plan": 5,
+        "secs": 1.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/OSC/Message.t",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 1.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/OSC/Server.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 1.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 0.7,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/OSC/Server/UDP.t",
+      "raku": {
+        "nok": 0,
+        "ok": 5,
+        "plan": 5,
+        "secs": 1.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 1.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/tcp.t",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 1.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.06,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/test-meta.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.74,
+        "skip": 1,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
-    "Net::OSC": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'",
+    "Net::OSC": "ok",
     "Net::OSC::Bundle": "ok",
-    "Net::OSC::Message": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'",
-    "Net::OSC::Server": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'",
-    "Net::OSC::Server::UDP": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'",
-    "Net::OSC::Transport::TCP": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'",
-    "Net::OSC::Types": "Could not find symbol '&DEFAULT' in 'GLOBAL::EXPORT'"
+    "Net::OSC::Message": "ok",
+    "Net::OSC::Server": "ok",
+    "Net::OSC::Server::UDP": "ok",
+    "Net::OSC::Transport::TCP": "ok",
+    "Net::OSC::Types": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-27",
+    "date": "2026-12-29",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "dc216449",
+    "mutsu_commit": "d941bbc0",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -36,12 +183,12 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/N/Net%3A%3AOsc/Net%3A%3AOSC%3Aver%3C0.2.2%3E%3Aauth%3Cgithub%3Asamgwise%3E.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 42,
+    "baseline_files": 6,
+    "mutsu_assertions": 42,
+    "parity_files": 6,
     "regressed_files": 0
   },
   "version": "0.2.2"
