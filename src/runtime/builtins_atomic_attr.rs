@@ -22,6 +22,10 @@ impl Interpreter {
             )));
         };
         let bare = name.to_string_value();
+        let bound = crate::vm::vm_rw_attr_container::attr_bound_value(&attributes.as_map(), &bare);
+        if let Some(held) = bound {
+            return Err(self.assignment_ro_error_for(held.clone()).refusing(held));
+        }
         let key = {
             let map = attributes.as_map();
             if map.contains_key(&bare) {
