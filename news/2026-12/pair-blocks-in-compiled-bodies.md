@@ -8,3 +8,12 @@ $k => 1 }`) is compiled as well.
 
 Calls that follow each other, as in `@a.grep({ $_ > 1 }).map({ $_ * 2 }).sum`,
 run there too, up to four in a row; one alone already did.
+
+Microseconds per call, lists of 4 elements, before and after:
+
+| Body | before | after |
+|---|---|---|
+| `@!l.grep({ $_ > $k }).map({ $_ * 10 }).sum` | 14.5 | 1.8 |
+| `@!l.map({ $_ * 3 }).sort({ -$_ }).join(',')` | 10.7 | 2.1 |
+| `my %h = @!l.map({ $_ => 1 })` | 7.1 | 2.8 |
+| `my %h = @!l.grep({ $_ > 1 }).map({ $_ => $_ + 1 })` | 15.0 | 2.5 |
