@@ -114,7 +114,8 @@ pub(super) fn rat_cmp(cmp: NumCmp, a: &Value, b: &Value) -> Option<bool> {
     let (a, b) = (&*uncelled(a), &*uncelled(b));
     let Some((an, ad, bn, bd)) = crate::builtins::arith::plain_rat_pair(a, b) else {
         // (Two Nums, or a Num and an Int, are `kv::num_cmp`'s.)
-        if a.as_rat_parts().is_none() && b.as_rat_parts().is_none() {
+        let rat = |v: &Value| v.as_rat_parts().is_some() || big_rat_float(v).is_some();
+        if !rat(a) && !rat(b) {
             return None;
         }
         let (x, y) = float_pair(a, b)?;
@@ -148,10 +149,24 @@ fn float_pair(a: &Value, b: &Value) -> Option<(f64, f64)> {
     let float = |v: &Value| {
         v.as_num().or_else(|| match v.as_rat_parts() {
             Some((n, d)) => (d > 0).then(|| crate::value::rat_to_f64(n, d)),
-            None => v.as_int().map(|i| i as f64),
+            None => v.as_int().map(|i| i as f64).or_else(|| big_rat_float(v)),
         })
     };
     (a.as_num().is_some() || b.as_num().is_some())
         .then(|| Some((float(a)?, float(b)?)))
         .flatten()
+}
+
+/// A Rat or FatRat of more digits than two `i64`s hold (a long decimal
+/// literal), as the Num it is next to a Num. `None` for any other value, or
+/// with a zero denominator.
+// Cost: O(d), d = its digits.
+#[cold]
+fn big_rat_float(v: &Value) -> Option<f64> {
+    match v.view() {
+        ValueView::BigRat(n, d) if !num_traits::Zero::is_zero(d) => {
+            Some(crate::value::bigrat_to_f64(n, d))
+        }
+        _ => None,
+    }
 }
