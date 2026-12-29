@@ -1200,6 +1200,38 @@ impl Interpreter {
         self.stack.push(held);
     }
 
+    /// For `my $t := a` of a sigilless name `a` that stands for an Array or a
+    /// Hash, or for a Scalar that holds one: leave on the stack what the name
+    /// is bound to, and answer `true`. The bind would find the variable by
+    /// name otherwise, and give the aggregate a Scalar of its own.
+    // Cost: O(c), c = binding cells in front of the container.
+    pub(super) fn hand_on_term_aggregate(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+    ) -> bool {
+        if !code.const_sym(name_idx).as_str().starts_with('\\') {
+            return false;
+        }
+        let Some(bound) = self.locals.get(slot as usize).filter(|bound| {
+            bound
+                .with_deref(|held| matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)))
+        }) else {
+            return false;
+        };
+        // The cell of a name declared for `@a` or `%h` is no Scalar.
+        let held = bound.deref_container();
+        let bound = if Self::is_sigilless_assignable_aggregate(&held) {
+            held
+        } else {
+            Self::bound_container(bound.clone())
+        };
+        self.stack.pop();
+        self.stack.push(bound);
+        true
+    }
+
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,

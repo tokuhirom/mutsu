@@ -382,6 +382,15 @@ fn instant_of(parts: &DateTimeParts) -> Value {
     Value::make_instance(crate::sym!("Instant"), attrs)
 }
 
+/// A `DateTime` as the `Real` it is: its `Instant`. Any other value as it is.
+// Cost: O(l) for a `DateTime`, l = leap seconds (a table of 28); O(1) otherwise.
+pub(crate) fn datetime_as_instant(value: Value) -> Value {
+    match instance_datetime_parts(&value) {
+        Some(parts) => instant_of(&parts),
+        None => value,
+    }
+}
+
 /// A `DateTime` as an operand of `*`, `/`, `%`, `**` or a prefix `-`: the Num
 /// its `Instant` bridges to. Any other value as it is.
 // Cost: O(l) for a `DateTime`, l = leap seconds (a table of 28); O(1) otherwise.

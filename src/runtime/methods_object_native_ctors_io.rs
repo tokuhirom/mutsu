@@ -240,6 +240,40 @@ impl Interpreter {
         class
     }
 
+    /// `Instant.from-posix-nanos(Int:D $nanos)` and `Duration`'s: that many
+    /// nanoseconds. An `Instant` counts them in TAI, as rakudo does.
+    // Cost: O(a), a = arguments.
+    fn moment_of_nanos(class: Symbol, args: &[Value]) -> Result<Value, RuntimeError> {
+        let given: Vec<&Value> = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .collect();
+        let [nanos] = given.as_slice() else {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &Value::package(class),
+                "from-posix-nanos",
+                args,
+            ));
+        };
+        let nanos = nanos.deref_container();
+        if !matches!(
+            nanos.view(),
+            ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
+        ) {
+            let shown = super::utils::value_short_repr(&nanos);
+            return Err(super::utils::typecheck_binding_parameter_with_hint(
+                "$nanos", "Int", &nanos, &shown, None,
+            ));
+        }
+        let nanos = crate::runtime::coerce_to_numeric(nanos);
+        let seconds = crate::builtins::arith_div(nanos, Value::int(1_000_000_000))?;
+        Ok(if class == crate::sym!("Duration") {
+            crate::builtins::arith::make_duration_real(&seconds)
+        } else {
+            crate::builtins::arith::make_instant(seconds)
+        })
+    }
+
     /// VM-native dispatch for a built-in *class* method (a method on a type
     /// object other than `.new`) whose result is pure data assembly — no env /
     /// registry / user code. Currently `Instant.from-posix(secs)`, which maps a
@@ -254,6 +288,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let cn = class_name.resolve();
+        if method == "from-posix-nanos" && matches!(cn.as_ref(), "Instant" | "Duration") {
+            return Some(Self::moment_of_nanos(class_name, args));
+        }
         if cn == "Instant" && method.replace('-', "_") == "from_posix" {
             let given: Vec<&Value> = args
                 .iter()
@@ -315,6 +352,11 @@ impl Interpreter {
             }
             // The `floor` is read as a native integer, which that of a `Complex`
             // is not.
+            if let ValueView::Num(seconds) = posix.deref_container().view()
+                && !seconds.is_finite()
+            {
+                return Some(Err(RuntimeError::cannot_convert_number(seconds, "Int")));
+            }
             if crate::runtime::count_argument::reads_as_complex(&posix) {
                 return Some(Err(RuntimeError::new(
                     "This type cannot unbox to a native integer: P6opaque, Complex",

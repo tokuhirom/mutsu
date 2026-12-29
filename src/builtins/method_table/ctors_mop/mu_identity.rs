@@ -242,6 +242,8 @@ pub(crate) fn where_(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
 // Cost: O(1) for a scalar; O(n) for an aggregate, n = elements.
 fn clone(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
+        // `Dateish` declares its own, for a value.
+        ValueView::Package(name) if crate::sym_in!(name, "Date" | "DateTime") => None,
         ValueView::Package(_) | ValueView::Nil => Some(Ok(target.clone())),
         ValueView::LazyList(ll) => {
             let mut copy = (**ll).clone();

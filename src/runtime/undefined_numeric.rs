@@ -128,6 +128,16 @@ pub(crate) fn uncounted_type_refusal(type_name: &str) -> Option<RuntimeError> {
     Some(wants_defined(owner, type_name, method))
 }
 
+/// The number of a type object is `self.new`, after the warning: `Instant` has
+/// no `new` to answer with.
+// Cost: O(|type_name|).
+pub(crate) fn refuse_made_number(type_name: &str) -> Result<(), RuntimeError> {
+    if type_name == "Instant" {
+        return Err(crate::runtime::native_ctor::arguments::cannot_new(crate::sym!("Instant")));
+    }
+    Ok(())
+}
+
 fn no_match(method: &str, type_name: &str, profile: &str) -> RuntimeError {
     make_multi_no_match_error_detailed(method, type_name, false, profile, &[])
 }

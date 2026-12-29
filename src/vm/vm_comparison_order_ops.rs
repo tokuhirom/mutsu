@@ -1149,11 +1149,21 @@ fn has_mark(v: &Value, is_kind: fn(&crate::value::AttrMap) -> bool) -> bool {
         if is_kind(&attributes.as_map()))
 }
 
+/// Whether `value` is a `Date`, not a `DateTime`.
+// Cost: O(1).
+pub(super) fn is_date_value(value: &Value) -> bool {
+    has_mark(value, crate::value::temporal_core::is_date)
+}
+
 /// Whether one operand is a `Date` or a `DateTime` and the other is not of the
-/// same kind.
+/// same kind, or one is an `Instant` and the other a string.
 // Cost: O(1).
 fn temporal_beside_another(left: &Value, right: &Value) -> bool {
     use crate::value::temporal_core::{is_date, is_datetime};
+    let instant = |v: &Value| crate::builtins::arith::instance_instant_value(v).is_some();
+    if instant(left) && right.is_str_value() || left.is_str_value() && instant(right) {
+        return true;
+    }
     has_mark(left, is_date) != has_mark(right, is_date)
         || has_mark(left, is_datetime) != has_mark(right, is_datetime)
 }

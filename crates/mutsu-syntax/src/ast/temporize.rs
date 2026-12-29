@@ -101,12 +101,19 @@ pub fn no_container(operand: Expr, is_temp: bool) -> Stmt {
 }
 
 /// What a `temp` / `let` over `operand` saves: a parenthesised variable is
-/// that variable.
+/// that variable, a parenthesised element that element.
 // Cost: O(n), n = size of `operand`.
 pub fn operand_target(operand: Expr) -> Target {
     match operand.peel_parens().container_var_key() {
         Some(name) => Target::Variable(name),
-        None => Target::Operand(operand),
+        None => match operand.peel_parens() {
+            element @ Expr::Index { target, .. }
+                if !matches!(target.as_ref(), Expr::PseudoStash(_)) =>
+            {
+                Target::Element(element.clone())
+            }
+            _ => Target::Operand(operand),
+        },
     }
 }
 
@@ -125,6 +132,37 @@ fn may_answer_container(operand: &Expr) -> bool {
                 || super::call_result::is_container_call(expr)
         }
     }
+}
+
+/// Whether `operand` calls a built-in method that answers the container of an
+/// element of its invocant, or a list of them, and changes nothing: calling it
+/// twice reaches the same element.
+// Cost: O(d), d = calls in the chain.
+pub fn answers_element(operand: &Expr) -> bool {
+    let mut operand = operand.peel_parens();
+    let mut picked = false;
+    while let Expr::MethodCall {
+        target,
+        name,
+        args,
+        modifier: None,
+        quoted: false,
+        ..
+    } = operand
+    {
+        let picks = name.with_str(|name| {
+            matches!(
+                name,
+                "head" | "tail" | "first" | "item" | "AT-POS" | "AT-KEY" | "grep" | "skip"
+            ) || args.is_empty() && matches!(name, "sort" | "reverse" | "values" | "list")
+        });
+        if !picks {
+            return false;
+        }
+        picked = true;
+        operand = target.peel_parens();
+    }
+    picked && operand.container_var_key().is_some()
 }
 
 /// The variable `name` when it is spelled through a pseudo-package
@@ -176,7 +214,9 @@ fn bind_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Result<Stmt
     }
     // A compound assignment reads the operand again, which must be the same
     // variable.
-    if matches!(assigned, Assigned::Compound(_)) && super::call_result::is_container_call(&operand)
+    if matches!(assigned, Assigned::Compound(_))
+        && super::call_result::is_container_call(&operand)
+        && !answers_element(&operand)
     {
         return Err(operand);
     }
