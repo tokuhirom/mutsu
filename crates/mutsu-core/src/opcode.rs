@@ -1,4 +1,5 @@
 pub mod arg_descriptor;
+pub mod attr_capture_code;
 mod attribute_decl;
 mod borrow_call_sites;
 mod by_name_reason;

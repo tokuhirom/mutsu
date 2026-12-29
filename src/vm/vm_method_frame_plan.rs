@@ -167,6 +167,13 @@ impl MethodFramePlan {
         }
     }
 
+    /// Where the attribute whose local is `name` is stored for this plan's
+    /// class.
+    // Cost: O(n), n = the name's length.
+    pub(super) fn attribute_init(&self, name: &str) -> LocalInit {
+        Self::plan_local(self.owner, name, &[])
+    }
+
     /// The decision the per-call loop used to make by name, in the same order.
     // Cost: O(p + n), p = parameters, n = the local name's length.
     fn plan_local(owner: Symbol, name: &str, binding_names: &[&str]) -> LocalInit {

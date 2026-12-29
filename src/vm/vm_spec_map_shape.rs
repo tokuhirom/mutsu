@@ -17,8 +17,8 @@ pub(super) enum MapEnd {
     Min,
     /// A `[+]` or `[*]` that folds the results next.
     Reduction,
-    /// `.join` with this constant.
-    Join(u32),
+    /// `.join`, with this constant.
+    Join(Option<u32>),
     /// `so`.
     Bool,
     /// The value is the one element of a `.first`; without one it is `Nil`
@@ -56,6 +56,16 @@ pub(super) fn after_containerize(body: &CompiledCode, at: usize) -> usize {
     at + usize::from(matches!(body.ops.get(at), Some(OpCode::ContainerizePair)))
 }
 
+/// `cc`, or its twin with the attributes it reads as captures.
+// Cost: O(l), l = its locals; O(n) for a twin, n = its ops.
+fn captured_attrs(cc: &Arc<CompiledCode>) -> Option<Arc<CompiledCode>> {
+    use crate::opcode::attr_capture_code::is_private_attr_local;
+    if !cc.locals.iter().any(|name| is_private_attr_local(name)) {
+        return Some(cc.clone());
+    }
+    cc.derive_attr_capture_code().map(Arc::new)
+}
+
 /// The code of the pure block of `arity` parameters that body op `at` makes: a
 /// pointy block's or a WhateverCode's own, a `{ $_ }`'s topic twin.
 // Cost: O(n), n = the block's ops and AST nodes.
@@ -71,17 +81,17 @@ pub(super) fn map_block(body: &CompiledCode, at: usize, arity: usize) -> Option<
             crate::ast::RoutineDeclarator::PointyBlock,
         )
         | OpCode::MakeLambda(idx, Some(cc), _) => {
-            let cc = code(cc)?;
-            plain_block(decl(idx)?, cc, arity).then(|| cc.clone())
+            let cc = captured_attrs(code(cc)?)?;
+            plain_block(decl(idx)?, &cc, arity).then_some(cc)
         }
         OpCode::MakeAnonSub(idx, Some(cc), true) if arity == 1 => {
             let Stmt::Block(stmts) = decl(idx)? else {
                 return None;
             };
-            let own = code(cc)?;
+            let own = captured_attrs(code(cc)?)?;
             // Every reader copies the results (`MapEnd`), or takes elements of
             // the list by the block's verdict.
-            let twin = super::vm_closure_topic_twin::topic_copy_twin(stmts, own)?;
+            let twin = super::vm_closure_topic_twin::topic_copy_twin(stmts, &own)?;
             (pure_shape(&twin, 1) && !has_phaser(stmts)).then_some(twin)
         }
         _ => None,
@@ -98,8 +108,8 @@ pub(super) fn pair_block(body: &CompiledCode, at: usize) -> Option<Arc<CompiledC
     let Stmt::Block(stmts) = body.stmt_pool.get(*idx as usize)? else {
         return None;
     };
-    let own = body.closure_compiled_codes.get(*cc as usize)?;
-    let twin = super::vm_closure_topic_twin::topic_pair_twin(stmts, own)?;
+    let own = captured_attrs(body.closure_compiled_codes.get(*cc as usize)?)?;
+    let twin = super::vm_closure_topic_twin::topic_pair_twin(stmts, &own)?;
     (pure_shape(&twin, 1) && !has_phaser(stmts)).then_some(twin)
 }
 
@@ -136,7 +146,8 @@ pub(super) fn map_end(
         } if hashes.contains(slot) => Some((MapEnd::HashDecl(local_index(declared, *slot)?), at)),
         OpCode::LoadConst(c) if body.constants.get(*c as usize)?.is_str_value() => {
             let call = after_containerize(body, at + 1);
-            (plain_call(body, call, 1)? == crate::sym!("join")).then_some((MapEnd::Join(*c), call))
+            (plain_call(body, call, 1)? == crate::sym!("join"))
+                .then_some((MapEnd::Join(Some(*c)), call))
         }
         OpCode::BoolCoerce => Some((MapEnd::Bool, at)),
         // (The list is the last op's: the fold is an op of its own.)
@@ -148,6 +159,7 @@ pub(super) fn map_end(
             name if name == crate::sym!("min") => Some((MapEnd::Min, at)),
             name if name == crate::sym!("sum") => Some((MapEnd::Sum, at)),
             name if name == crate::sym!("elems") => Some((MapEnd::Elems, at)),
+            name if name == crate::sym!("join") => Some((MapEnd::Join(None), at)),
             _ => None,
         },
     }
@@ -280,11 +292,17 @@ pub(super) fn map_value(body: &CompiledCode, end: MapEnd, out: Vec<Value>) -> Op
         MapEnd::Elems => Some(Value::int(i64::try_from(out.len()).ok()?)),
         MapEnd::Reduction => out.iter().all(number).then(|| Value::real_array(out)),
         MapEnd::Sum | MapEnd::Max | MapEnd::Min => of_numbers(end.method()?, out),
-        MapEnd::Join(c) => {
+        MapEnd::Join(separator) => {
             out.iter().all(plain).then_some(())?;
-            let separator = body.constants.get(c as usize)?;
             let list = Value::real_array(out);
-            crate::builtins::native_method_1arg(&list, crate::sym!("join"), separator)?.ok()
+            let join = crate::sym!("join");
+            match separator {
+                None => crate::builtins::native_method_0arg(&list, join)?.ok(),
+                Some(c) => {
+                    let separator = body.constants.get(c as usize)?;
+                    crate::builtins::native_method_1arg(&list, join, separator)?.ok()
+                }
+            }
         }
     }
 }
