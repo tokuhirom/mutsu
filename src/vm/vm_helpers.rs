@@ -217,6 +217,10 @@ impl Interpreter {
         if let Some(def) = cell.default_value() {
             return def;
         }
+        // The weight of a QuantHash's element counts a `Nil` as 0 (`settle_weight`).
+        if cell.may_have_side_edges() && crate::value::quanthash_weight_ref(cell).is_some() {
+            return Value::NIL;
+        }
         match crate::value::lookup_container_constraint(cell) {
             Some(tc) if tc != "Nil" => {
                 let nominal = loan_env!(self, nominal_type_object_name_for_constraint(&tc));
@@ -330,6 +334,31 @@ impl Interpreter {
         }
     }
 
+    /// Assigns `val` to the element the deferred `token` stands for, which is
+    /// created here with the containers on its way, and answers its container.
+    // Cost: O(k) plus the type check of `val`, k = the token's path length.
+    pub(crate) fn store_into_missing_element(
+        &mut self,
+        token: &Value,
+        val: Value,
+    ) -> Result<crate::gc::Gc<crate::value::ContainerCell>, RuntimeError> {
+        if let Some(terminal) = self.entry_terminal(token)? {
+            // Another name of the element may have created it already.
+            if let Some(cell) = terminal.peek().and_then(|slot| match slot.view() {
+                ValueView::ContainerRef(cell) => Some(cell.clone()),
+                _ => None,
+            }) {
+                let val = self.element_store_through_cell(&cell, val)?;
+                Value::store_through_cell(&cell, &val);
+                return Ok(cell);
+            }
+            return self.materialize_entry_cell(&terminal, val);
+        }
+        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(token.clone()));
+        Value::store_through_cell(&cell, &val);
+        Ok(cell)
+    }
+
     /// Materialize a deferred vivification token's terminal slot into a fresh
     /// shared `ContainerCell` holding `val`, and install it at the slot.
     ///
@@ -344,6 +373,15 @@ impl Interpreter {
         val: Value,
     ) -> Result<crate::gc::Gc<crate::value::ContainerCell>, RuntimeError> {
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+        if let Some(default) = terminal.declared_default() {
+            cell.set_default(default);
+        }
+        // `$r = Nil` restores the element's default.
+        let val = if val.is_nil() {
+            terminal.unwritten_read()
+        } else {
+            val
+        };
         let val = match terminal.element_constraint() {
             Some((ty, owner)) => {
                 crate::value::register_element_constraint(&cell, &ty, owner);

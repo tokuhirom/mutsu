@@ -293,7 +293,9 @@ impl Interpreter {
         if cell.may_have_side_edges()
             && let Some(weight) = crate::value::quanthash_weight_ref(cell)
         {
+            let val = self.settle_weight(&weight.source.deref_container(), val)?;
             Self::quanthash_set_weight_in_cell(&weight.source, &weight.key, &val)?;
+            return Ok(val);
         }
         // The constraint is shared out of the lock (a reference-count bump),
         // not copied: its two `String`s cost an allocation pair per store. A
@@ -311,11 +313,33 @@ impl Interpreter {
             {
                 return self.coerce_container_cell_store(&target, val);
             }
+            // A cell that stands for an element of a typed container that
+            // does not exist yet (`my Array of Int @a; my $l = (@a[0][0], 1)`):
+            // the containers on its way are made here, under their types.
+            if let Some(held) = cell.try_load()
+                && held.is_missing_element()
+                && let Some(terminal) = self.entry_terminal(&held)?
+                && let Some((ty, owner)) = terminal.element_constraint()
+            {
+                let element = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+                crate::value::register_element_constraint(&element, &ty, owner);
+                return self.coerce_container_cell_store(&element, val);
+            }
             return Ok(val);
         };
         let val = match self.types.coercion_of(&c.ty) {
             Some(coercion) if !val.is_nil() => {
-                self.try_coerce_value_for_constraint(&coercion, val)?
+                let failed = crate::value::failure_class::is_failure_value(&val);
+                // `Int(Str)` takes a Str or an Int, nothing else.
+                if !failed && !self.declared_type_accepts(&coercion, &val)? {
+                    return Err(self.cell_store_refusal(&c, &val));
+                }
+                let coerced = self.try_coerce_value_for_constraint(&coercion, val)?;
+                // `my Int(Str) $x = 'q'` holds the Failure the coercion answered.
+                if !failed && crate::value::failure_class::is_failure_value(&coerced) {
+                    return Ok(coerced);
+                }
+                coerced
             }
             _ => val,
         };
@@ -335,16 +359,7 @@ impl Interpreter {
             if let Some(refusal) = self.native_element_refusal(&c.ty, &val, None) {
                 return Err(refusal);
             }
-            // An ELEMENT's cell blames the container, exactly as a direct
-            // `@a[0] = v` store does ("Type check failed for an element of
-            // @a"); a plain typed scalar's cell keeps the assignment wording.
-            return Err(match &c.element_of {
-                Some(owner) => self.type_check_element_failure(owner, &c.ty, &val),
-                // `assign_to` is the name the cell was promoted from, so a write
-                // arriving through an alias or from another frame still reads
-                // "in assignment to $a" like rakudo's descriptor-carried wording.
-                None => self.typecheck_assignment_failure(&c.ty, &val, c.assign_to.as_deref()),
-            });
+            return Err(self.cell_store_refusal(&c, &val));
         }
         if let Some(check) = &c.where_check
             && !val.is_nil()
@@ -363,5 +378,24 @@ impl Interpreter {
             }
         }
         Self::wrap_native_int_by_constraint(&c.ty, val)
+    }
+
+    /// The `X::TypeCheck::Assignment` for storing `val` into a cell with the
+    /// constraint `c`. An ELEMENT's cell blames the container, exactly as a
+    /// direct `@a[0] = v` store does ("Type check failed for an element of
+    /// @a"); a plain typed scalar's cell keeps the assignment wording.
+    // Cost: O(1) plus the `.raku` of `val`.
+    fn cell_store_refusal(
+        &mut self,
+        c: &crate::value::CellConstraint,
+        val: &Value,
+    ) -> RuntimeError {
+        match &c.element_of {
+            Some(owner) => self.type_check_element_failure(owner, &c.ty, val),
+            // `assign_to` is the name the cell was promoted from, so a write
+            // arriving through an alias or from another frame still reads
+            // "in assignment to $a" like rakudo's descriptor-carried wording.
+            None => self.typecheck_assignment_failure(&c.ty, val, c.assign_to.as_deref()),
+        }
     }
 }

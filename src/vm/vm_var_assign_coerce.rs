@@ -924,6 +924,43 @@ impl Interpreter {
         Ok(self.tag_container_metadata(hash, info))
     }
 
+    /// `value` as an element of the mutable QuantHash `quanthash` is assigned
+    /// it: an undefined one counts as 0, with a warning, and a Failure throws.
+    /// A type object with an `Int` method of its own is no count of a BagHash.
+    /// The members of a SetHash ask no more than whether it is true.
+    // Cost: O(1) for a defined value; the warning itself is O(h), h = active
+    // CONTROL handlers.
+    pub(crate) fn settle_weight(
+        &mut self,
+        quanthash: &Value,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        const OWN_INT: [&str; 9] = [
+            "Int", "UInt", "Num", "Rat", "FatRat", "Complex", "Real", "Str", "Bool",
+        ];
+        let bag = match quanthash.view() {
+            ValueView::Bag(_, true) => true,
+            ValueView::Mix(_, true) => false,
+            _ => return Ok(value),
+        };
+        if value.is_nil() {
+            return self.raise_resumable_warning("Use of Nil in numeric context", Value::int(0));
+        }
+        if let ValueView::Package(name) = value.view() {
+            let name = name.resolve();
+            if name == "Mu" || bag && OWN_INT.contains(&name.as_str()) {
+                return Err(RuntimeError::numeric_uninitialized(&name));
+            }
+            let name = crate::value::user_facing_type_name(&name);
+            let message = format!("Use of uninitialized value of type {name} in numeric context");
+            return self.raise_resumable_warning(&message, Value::int(0));
+        }
+        match self.failure_to_runtime_error_if_unhandled(&value) {
+            Some(error) => Err(error),
+            None => Ok(value),
+        }
+    }
+
     /// The weight a value assigned to a MixHash element stores: its `.Real`.
     // Cost: O(1), or O(n) for a Str of n characters or a list of n items.
     pub(crate) fn mix_assignment_weight(

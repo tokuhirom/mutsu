@@ -55,23 +55,33 @@ impl Interpreter {
     /// `is default`, else its `of` type object, else `Any`. `None` when the
     /// name is bound to an aggregate or a Proxy; an alias reached by name decays through
     /// `sigilless_alias_nil_decay` instead.
-    // Cost: O(1).
-    fn sigilless_nil_reset_value(&mut self, name: Symbol, bound: Option<&Value>) -> Option<Value> {
+    // Cost: O(1); O(k) for a missing element, k = the subscripts to it.
+    fn sigilless_nil_reset_value(
+        &mut self,
+        name: Symbol,
+        bound: Option<&Value>,
+    ) -> Result<Option<Value>, RuntimeError> {
         if self
             .env()
             .get_sym(crate::runtime::sigilless_alias_key(name.as_str()))
             .is_some_and(|v| matches!(v.view(), ValueView::Str(_)))
         {
-            return None;
+            return Ok(None);
         }
-        match bound.map(Value::view)? {
+        let Some(bound) = bound else {
+            return Ok(None);
+        };
+        if let Some(default) = self.missing_element_nil(bound)? {
+            return Ok(Some(default));
+        }
+        Ok(match bound.view() {
             ValueView::ContainerRef(cell) => Some(self.cell_nil_reset_value(&cell)),
             // Aggregates and Proxies take the `Nil` by rules of their own.
             ValueView::Proxy { .. } | ValueView::Array(..) | ValueView::Hash(_) => None,
             // The topic of the caller (`f($_)`), written back by name once the
             // call returns: an untyped container (#25198).
             _ => Some(Value::package(crate::symbol::wk::any())),
-        }
+        })
     }
 
     /// `OpCode::SigillessAggregateStore`: when the sigilless name (local
@@ -129,7 +139,7 @@ impl Interpreter {
         }
         if self.stack.last().is_some_and(Value::is_nil)
             && let Some(reset) =
-                self.sigilless_nil_reset_value(code.const_sym(name_idx), bound.as_ref())
+                self.sigilless_nil_reset_value(code.const_sym(name_idx), bound.as_ref())?
         {
             self.stack.pop();
             self.stack.push(reset);

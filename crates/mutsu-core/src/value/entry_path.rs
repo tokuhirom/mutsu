@@ -180,6 +180,29 @@ pub fn is_container_hole(value: &Value) -> bool {
     matches!(value.view(), ValueView::Nil | ValueView::Package(..))
 }
 
+/// The element type of the parameterized `Array` or `Hash` type `ty`:
+/// `Array[Int]` of `Array[Array[Int]]`, `Int` of `Hash[Int,Str]`.
+// Cost: O(t), t = length of the name.
+fn element_type_of(ty: &str) -> Option<String> {
+    let (base, args) = super::missing_param::strip_type_smiley(ty)
+        .0
+        .split_once('[')?;
+    if !matches!(base, "Array" | "Hash") {
+        return None;
+    }
+    let args = args.strip_suffix(']')?;
+    let mut depth = 0usize;
+    let end = args.find(|c| {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        c == ',' && depth == 0
+    });
+    Some(args[..end.unwrap_or(args.len())].trim().to_string())
+}
+
 /// A fresh, empty container of the kind `step` descends into.
 ///
 /// ADR-0040: the walk-create stores this container into an element slot of the
@@ -339,6 +362,20 @@ impl EntryTerminal {
         }
     }
 
+    /// The `is default(...)` of the container this terminal writes into.
+    // Cost: O(1).
+    pub fn declared_default(&self) -> Option<Value> {
+        // SAFETY: a shared read of the aliased container, mirroring `peek`.
+        // The clone ends the borrow before any caller can mutate through
+        // `gc_contents_mut`.
+        let default = match self {
+            EntryTerminal::Hash(arc, _) => unsafe { &*Gc::as_ptr(arc) }.default.as_ref(),
+            // SAFETY: as above.
+            EntryTerminal::Array(arc, _) => unsafe { &*Gc::as_ptr(arc) }.default.as_ref(),
+        };
+        default.map(|d| (**d).clone())
+    }
+
     /// Whether both terminals name the same physical slot of the same
     /// container — the container-identity (`=:=`) test for a deferred token.
     pub fn same_slot(&self, other: &EntryTerminal) -> bool {
@@ -412,6 +449,76 @@ impl Value {
             },
             _ => false,
         }
+    }
+
+    /// The type object an element reads as whose container does not exist yet
+    /// (`my Array of Int @a; my $r := @a[0][0]` reads `Int`), when the types of
+    /// the containers on the way say so.
+    // Cost: O(k + t), k = path length, t = length of the type's name.
+    pub fn hash_entry_missing_type(&self) -> Option<Value> {
+        let ValueView::HashEntryRef { root, path, .. } = self.view() else {
+            return None;
+        };
+        // The type written for what the steps so far lead to, and the step the
+        // walk goes on from.
+        let (mut ty, rest) = match root.level(path.first()?) {
+            None => {
+                let EntryRoot::Cell(cell) = root else {
+                    return None;
+                };
+                let ValueView::Package(name) = cell.load().view() else {
+                    return None;
+                };
+                (name.resolve(), 0)
+            }
+            Some(mut level) => {
+                let mut at = 0;
+                loop {
+                    let slot = level.terminal(path.get(at)?)?;
+                    at += 1;
+                    let held = slot.peek().map(|v| match v.view() {
+                        ValueView::ContainerRef(cell) => cell.load(),
+                        _ => v,
+                    });
+                    match held.filter(|held| !is_container_hole(held)) {
+                        Some(held) => level = Level::of(&held)?,
+                        None => break (slot.element_constraint()?.0, at),
+                    }
+                }
+            }
+        };
+        for _ in rest..path.len() {
+            ty = element_type_of(&ty)?;
+        }
+        Some(super::missing_param::hole_type_object(None, &ty))
+    }
+
+    /// The first slot on a deferred token's way that has to be filled with a
+    /// container of a declared type: the slot, that type, and whether the next
+    /// step is positional (`my Array of Int @a; my $r := @a[0][0]`: the slot
+    /// `@a[0]`, `Array[Int]`, true). `None` when [`Self::hash_entry_terminal`]
+    /// can create every missing level itself.
+    // Cost: O(k), k = path length.
+    pub fn hash_entry_typed_level(&self) -> Option<(EntryTerminal, String, bool)> {
+        let ValueView::HashEntryRef { root, path, .. } = self.view() else {
+            return None;
+        };
+        let mut cur = root.level(path.first()?)?;
+        for pair in path.windows(2) {
+            let slot = cur.terminal(&pair[0])?;
+            let held = slot.peek().map(|v| match v.view() {
+                ValueView::ContainerRef(cell) => cell.load(),
+                _ => v,
+            });
+            match held.filter(|held| !is_container_hole(held)) {
+                Some(held) => cur = Level::of(&held).filter(|l| l.accepts(&pair[1]))?,
+                None => {
+                    let (ty, _) = slot.element_constraint()?;
+                    return Some((slot, ty, matches!(pair[1], EntryStep::Index(_))));
+                }
+            }
+        }
+        None
     }
 
     /// Walk-CREATE the intermediate levels of a deferred token's `path` and

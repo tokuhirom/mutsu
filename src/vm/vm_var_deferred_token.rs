@@ -150,6 +150,27 @@ impl Interpreter {
         Some(Ok(()))
     }
 
+    /// What a `Nil` assigned through `bound` resets to when `bound` stands for
+    /// an element that does not exist yet (`my $r := @a[5]; $r = Nil`): the
+    /// default of the Array or Hash. `None` for anything else.
+    // Cost: O(1) for anything else; O(k), k = path length.
+    pub(crate) fn missing_element_nil(
+        &mut self,
+        bound: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let token = match bound.view() {
+            ValueView::ContainerRef(cell) => cell.load(),
+            ValueView::HashEntryRef { .. } => bound.clone(),
+            _ => return Ok(None),
+        };
+        if !matches!(token.view(), ValueView::HashEntryRef { eager: false, .. }) {
+            return Ok(None);
+        }
+        Ok(self
+            .entry_terminal(&token)?
+            .map(|terminal| terminal.unwritten_read()))
+    }
+
     /// The element `key` of `target`, when it was bound to an element that did
     /// not exist (`@b[1] := %h<z>`, `my $l = (@a[5], 3)`), gets the container
     /// of that element before a store reads and writes it. A store through any

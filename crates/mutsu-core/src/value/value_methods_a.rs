@@ -2040,9 +2040,12 @@ impl Value {
         };
         // A path whose intermediate levels are missing (or are not the
         // container kind their step addresses) has no terminal yet — the
-        // deferred bind reads as `Any` without creating anything.
+        // deferred bind reads as its declared type, else as `Any`, without
+        // creating anything.
         let Some(terminal) = self.hash_entry_locate() else {
-            return Value::Package(crate::symbol::wk::any());
+            return self
+                .hash_entry_missing_type()
+                .unwrap_or_else(|| Value::Package(crate::symbol::wk::any()));
         };
         // An unconnected slot reads as what an unwritten slot of that container
         // holds: `Any` for a hash entry, the element hole (`Int`, an
