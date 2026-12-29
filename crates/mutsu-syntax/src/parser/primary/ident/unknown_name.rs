@@ -42,9 +42,9 @@ pub(in crate::parser) fn claimant<'a>(input: &'a str, rest: &str) -> Option<&'a 
 
 /// Whether nothing declares `name` where it stands.
 ///
-/// An `EVAL` does not know all names of its caller (an enum, say), and a
-/// program can add to `GLOBAL::` before the parse goes on, so such names are
-/// left to the check behind the parse and to the run.
+/// An `EVAL` knows the types and packages of its caller, not the other names, and a program
+/// can add to `GLOBAL::` before the parse goes on, so such names are left to the
+/// check behind the parse and to the run.
 // Cost: as `names_known_term`; O(u) more, u = the unit's text, for a name that
 // is not known.
 fn is_unknown(name: &str) -> bool {
@@ -52,6 +52,10 @@ fn is_unknown(name: &str) -> bool {
     use crate::parser::stmt::simple;
     let (package, last) = name.rsplit_once("::").unwrap_or(("", name));
     let head = name.split("::").next().unwrap_or(name);
+    // `EXPORT::ALL::` is a stash.
+    if last.is_empty() || head == "EXPORT" {
+        return false;
+    }
     let exception = matches!(head, "X" | "CX") && !package.is_empty();
     if !(simple::type_index_is_complete() || exception)
         || is_pseudo_package(head) && (package.is_empty() || head != "GLOBAL")
@@ -69,14 +73,15 @@ fn is_unknown(name: &str) -> bool {
     {
         return false;
     }
-    if simple::parses_eval() {
-        return exception;
-    }
     if package.is_empty() {
-        return true;
+        return !simple::parses_eval();
     }
     // A member of a package that this unit does not spell out itself.
-    let member_elsewhere = crate::builtin_enum_consts::is_variant(last)
+    let member_elsewhere = simple::parses_eval()
+        && (simple::is_user_declared_type(package)
+            || simple::has_type_in_package(package)
+            || crate::parser::eval_caller_knows_package(package))
+        || crate::builtin_enum_consts::is_variant(last)
         || matches!(last, "True" | "False")
         || source_mentions(&[
             &format!("constant {last}"),
@@ -146,6 +151,13 @@ pub(super) fn call_with_infix_word<'a>(
 /// The error for the term `::name` at `input` when nothing declares the name.
 // Cost: as `is_unknown`.
 pub(super) fn unknown_symbol(name: &str, input: &str) -> Option<PError> {
+    // The parameter of a role is not declared yet in the role's traits:
+    // `role R[::T] does Q[::T]`.
+    let captured = [format!("[::{name}"), format!(", ::{name}")];
+    let captured = captured.each_ref().map(String::as_str);
+    if crate::parser::primary::source_mentions(&captured) {
+        return None;
+    }
     is_unknown(name).then(|| {
         crate::parser::stmt::decl::refusal(
             "X::NoSuchSymbol",

@@ -842,7 +842,8 @@ pub fn has_type_in_package(name: &str) -> bool {
             scope.user_type_names().any(|known| {
                 known
                     .strip_prefix(name)
-                    .is_some_and(|member| member.starts_with("::"))
+                    // The caller's `my enum E` is `E\0<id>`.
+                    .is_some_and(|member| member.starts_with("::") || member.starts_with('\0'))
             })
         })
     })
