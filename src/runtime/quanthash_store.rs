@@ -33,7 +33,12 @@ impl Entry {
     // Cost: O(1), or as the element's `.WHICH`.
     fn new(elem: &Value, weight: Value) -> Self {
         let (key, elem) = quanthash_elem_entry(elem);
-        Entry { key, elem, weight }
+        // A hash's Pair holds the element's container.
+        Entry {
+            key,
+            elem,
+            weight: weight.deref_container(),
+        }
     }
 }
 

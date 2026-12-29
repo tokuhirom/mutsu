@@ -1300,31 +1300,40 @@ impl Compiler {
             let written: Vec<Expr> = targets.clone();
             let sized = self.size_list_assign_targets(&flatten_variable_lists(targets));
             let targets = &sized.targets;
+            let prefix_count = sized.value_count();
+            // Nothing reads the list past the values of the targets.
+            let values_only = sized.takes_values_only() && prefix_count > 0;
+            if values_only
+                && sunk_result
+                && let Some(names) = super::list_assign_values::plain_scalars(targets)
+            {
+                self.assign_list_to_scalars(&names, call.value);
+                let nil_idx = self.code.add_constant(Value::NIL);
+                self.code.emit(OpCode::LoadConst(nil_idx));
+                return;
+            }
             // 1. Compile the RHS and flatten to a list
-            self.compile_expr(call.value);
-            // The assignment iterates a Seq, which consumes it; a comma list or
-            // a literal is never one.
-            if !matches!(call.value, Expr::ArrayLiteral(_) | Expr::Literal(_)) {
-                self.code.emit(OpCode::ConsumeReifiedSeq);
-            }
-            // `($a, $b) = 5`: a value that does not iterate is a one-element
-            // list, a hash the list of its pairs.
-            if !matches!(call.value, Expr::ArrayLiteral(_)) {
-                self.code.emit(OpCode::ListAssignRhs);
-            }
+            let values = if values_only {
+                Some(self.store_list_assign_values(call.value, prefix_count))
+            } else {
+                self.compile_list_assign_source(call.value);
+                None
+            };
             // Store RHS in a temp variable for indexing
             let tmp_name = format!(
                 "__mutsu_destructure_assign_tmp_{}",
                 self.code.constants.len()
             );
             let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
-            self.code.emit(OpCode::Dup);
-            self.emit_store_by_name(tmp_idx);
-            // SetGlobal preserves the value for expression context. The
-            // assignment loop reads the snapshot through tmp_name, so the
-            // duplicate must not remain below the later call arguments. It is
-            // not a sunk value: a lazy one runs as the targets read it.
-            self.code.emit(OpCode::SinkPopAssign);
+            if values.is_none() {
+                self.code.emit(OpCode::Dup);
+                self.emit_store_by_name(tmp_idx);
+                // SetGlobal preserves the value for expression context. The
+                // assignment loop reads the snapshot through tmp_name, so the
+                // duplicate must not remain below the later call arguments. It is
+                // not a sunk value: a lazy one runs as the targets read it.
+                self.code.emit(OpCode::SinkPopAssign);
+            }
             // List assignment copies RHS *values* into the LHS containers, and
             // the whole RHS is decontainerized into a value buffer BEFORE any LHS
             // is written (`($p, $q) = ($q, $p)` swaps, `($a, $b) = ($x, ++$x)`
@@ -1337,7 +1346,6 @@ impl Compiler {
             // global up front; the write loop then reads scalar/index values
             // from `snap` while the greedy `@`/`%` slurpy still reads the raw
             // lazy tail from `tmp` (so `($a, $b) = 1..Inf` stays lazy).
-            let prefix_count = sized.value_count();
             let snap_name = format!("__mutsu_destructure_snap_{}", self.code.constants.len());
             let snap_idx = self.code.add_constant(Value::str(snap_name.clone()));
             // With a target only the run time can size, the values are taken
@@ -1349,10 +1357,12 @@ impl Compiler {
                     .emit(OpCode::ListAssignStep(ListAssignStep::Snapshot));
                 self.emit_store_by_name(tmp_idx);
                 (tmp_name.clone(), tmp_name, tmp_idx)
+            } else if let Some(values) = values.clone() {
+                (tmp_name, values, snap_idx)
             } else {
                 (tmp_name, snap_name, snap_idx)
             };
-            if prefix_count > 0 && !run_time_widths {
+            if values.is_none() && prefix_count > 0 && !run_time_widths {
                 let slice = Expr::Index {
                     target: Box::new(Expr::Var(tmp_name.clone())),
                     index: Box::new(Expr::ArrayLiteral(
@@ -1443,7 +1453,7 @@ impl Compiler {
                             // Read the decontainerized value from the prefix
                             // snapshot (see the snapshot note above), not the raw
                             // aliased `tmp`.
-                            self.emit_read_by_name(snap_idx);
+                            self.compile_expr(&Expr::Var(snap_name.clone()));
                             let idx = self.code.add_constant(Value::int(offset as i64));
                             self.code.emit(OpCode::LoadConst(idx));
                             self.code.emit(OpCode::Index {

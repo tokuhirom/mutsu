@@ -82,6 +82,14 @@ impl Interpreter {
             return Ok(());
         }
         let main = if no_routine { main.deref_container() } else { main };
+        // A program's own `RUN-MAIN` takes the place of the core one.
+        if let Some(own) = self.own_routine_value("RUN-MAIN") {
+            let mut args = vec![main, Value::NIL];
+            if !crate::parser::current_language_version_starts_with("6.c") {
+                args.push(Value::pair("in-as-argsfiles".to_string(), Value::TRUE));
+            }
+            return self.vm_call_on_value(own, args, None).map(|_| ());
+        }
         self.run_main(main, Value::NIL)
     }
 
@@ -146,19 +154,17 @@ impl Interpreter {
             (None, None) => self.call_function(name, args),
         };
         // rakudo's `RUN-MAIN` SINKS whatever `MAIN` returns
-        // (`roast/S06-other/main.t`'s "MAIN return value is sunk"), so a `MAIN`
-        // whose tail is a `map` still runs its callback. Since ADR-0058 that
-        // tail is a not-yet-run Seq rather than an already-evaluated List, and
-        // dropping it here dropped the side effects with it.
-        match result {
-            Ok(v) => self.sink_map_grep_seq(&v)?,
-            Err(e) if e.return_value.is_some() => {
-                if let Some(v) = e.return_value {
-                    self.sink_map_grep_seq(&v)?;
-                }
-            }
-            Err(e) if e.message.is_empty() => {}
+        // (`roast/S06-other/main.t`'s "MAIN return value is sunk"): a `map` in
+        // its tail runs, and an unhandled `Failure` or an unsuccessful `Proc`
+        // ends the program.
+        let answer = match result {
+            Ok(answer) => Some(answer),
+            Err(e) if e.return_value.is_some() => e.return_value,
+            Err(e) if e.message.is_empty() => None,
             Err(e) => return Err(e),
+        };
+        if let Some(answer) = answer {
+            self.sink_callback_value(&answer)?;
         }
         Ok(MainDispatch::Called)
     }

@@ -51,7 +51,93 @@ impl Interpreter {
                 self.stack.push(rest);
                 self.stack.push(values);
             }
+            ListAssignStep::Values(count) => {
+                let list = self.stack.pop().unwrap_or(Value::NIL);
+                let values = self.leading_values(list, count as usize)?;
+                self.stack.push(Value::real_array(values));
+            }
+            ListAssignStep::Spread(count) => {
+                let list = self.stack.pop().unwrap_or(Value::NIL);
+                let values = self.leading_values(list, count as usize)?;
+                self.stack.extend(values.into_iter().rev());
+            }
+            ListAssignStep::Settle(count) => self.settle_values(count as usize)?,
         }
+        Ok(())
+    }
+
+    /// The first `count` values of `list`, off their containers.
+    // Cost: O(count) for a list of plain elements; else a slice subscript and
+    // one element read per value.
+    fn leading_values(&mut self, list: Value, count: usize) -> Result<Vec<Value>, RuntimeError> {
+        let list = list.into_deref();
+        let own_comma = !self.dispatch.user_declared_infix_ops.is_empty()
+            && self
+                .dispatch
+                .user_declared_infix_ops
+                .contains_key("infix:<,>");
+        if !own_comma && let Some(values) = plain_leading_values(&list, count) {
+            return Ok(values);
+        }
+        self.stack.push(list);
+        let keys = (0..count as i64).map(Value::int);
+        if own_comma {
+            // The program's own comma operator lists the targets as well.
+            self.stack.extend(keys);
+            if !self.try_comma_overload(count as u32)? {
+                let from = self.stack.len().saturating_sub(count);
+                let keys = self.stack.split_off(from);
+                self.stack.push(Value::array(keys));
+            }
+        } else {
+            self.stack.push(Value::array(keys.collect()));
+        }
+        self.exec_index_op_with_positional(true)?;
+        self.decont_native_pos_ref_on_top()?;
+        self.exec_decont_list_elems_op()?;
+        let taken = self.stack.pop().unwrap_or(Value::NIL);
+        // A value the list does not have is what the subscript says it is.
+        (0..count as i64)
+            .map(|at| {
+                self.stack.push(taken.clone());
+                self.stack.push(Value::int(at));
+                self.exec_index_op_with_positional(true)?;
+                Ok(self.stack.pop().unwrap_or(Value::NIL))
+            })
+            .collect()
+    }
+
+    /// [`ListAssignStep::Settle`].
+    /// A Slip among them gives its elements, as in the list they were written
+    /// as.
+    // Cost: O(count + s), s = elements of Slips, plus the FETCH of each Proxy.
+    fn settle_values(&mut self, count: usize) -> Result<(), RuntimeError> {
+        let from = self.stack.len().saturating_sub(count);
+        let mut values = self.stack.split_off(from);
+        for value in &mut values {
+            let plain = std::mem::replace(value, Value::NIL)
+                .into_deref()
+                .into_descalarized();
+            *value = if plain.is_proxy_value() {
+                self.auto_fetch_proxy(&plain)?
+            } else {
+                plain
+            };
+        }
+        if values
+            .iter()
+            .any(|value| matches!(value.view(), ValueView::Slip(_)))
+        {
+            let mut items = Vec::with_capacity(count);
+            for value in values {
+                match value.view() {
+                    ValueView::Slip(slipped) => items.extend(slipped.iter().cloned()),
+                    _ => items.push(value),
+                }
+            }
+            values = self.leading_values(Value::array(items), count)?;
+        }
+        self.stack.extend(values.into_iter().rev());
         Ok(())
     }
 
@@ -133,4 +219,24 @@ impl Interpreter {
 fn stays_lazy(list: &Value) -> bool {
     let list = list.deref_container();
     Interpreter::is_lazy_pipe_source(list.descalarize())
+}
+
+/// The first `count` elements of `list`, off their containers, when it is an
+/// Array or a List that has them all as ordinary values.
+// Cost: O(count).
+fn plain_leading_values(list: &Value, count: usize) -> Option<Vec<Value>> {
+    let list = list.descalarize();
+    let ValueView::Array(items, kind) = list.view() else {
+        return None;
+    };
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
+    if items.len() < count {
+        return None;
+    }
+    (0..count as i64)
+        .map(|at| {
+            let value = items.plain_positional_read(kind, at)?.into_descalarized();
+            (!value.is_proxy_value() && !value.is_container_ref()).then_some(value)
+        })
+        .collect()
 }

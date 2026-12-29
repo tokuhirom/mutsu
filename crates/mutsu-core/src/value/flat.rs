@@ -295,10 +295,8 @@ pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
         // contributes nothing). An itemized hash (`$h`), or a hash stored as a
         // real-Array element (`@aoh.flat` — flatten_arrays=false marks the
         // itemizing container), stays a single element.
-        ValueView::Hash(map) if flatten_arrays && !v.hash_is_itemized() => {
-            for (k, val) in map.iter() {
-                out.push(map.typed_pair(k, val.clone()));
-            }
+        ValueView::Hash(_) if flatten_arrays && !v.hash_is_itemized() => {
+            out.extend(v.hash_pairs().unwrap_or_default());
         }
         // A role-mixed value flattens according to its INNER value's shape: a
         // container inner (Array/Seq/Slip/Range/Hash) flattens through

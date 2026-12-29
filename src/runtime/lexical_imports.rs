@@ -631,7 +631,9 @@ impl Interpreter {
         }
     }
 
-    /// Note a multi candidate of family `name` the running import installed.
+    /// Note a multi candidate of family `name` the running import installed. A
+    /// family the importing scope extends itself keeps the registry, where its
+    /// own candidates are (#25466).
     // Cost: O(1) amortized.
     pub(crate) fn note_lexical_import_candidate(
         &mut self,
@@ -643,6 +645,7 @@ impl Interpreter {
             && capture.unit == importer
             && !capture.families_on_registry
             && !capture.block_multis.contains(&Symbol::intern(name))
+            && !capture.block_ops.contains(&Symbol::intern(name))
         {
             capture
                 .multi_defs

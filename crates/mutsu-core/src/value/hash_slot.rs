@@ -164,4 +164,47 @@ impl Value {
                 .collect(),
         )
     }
+
+    /// The Pairs of this hash as `Any`'s list methods (`.sort`, `.head`,
+    /// `.min`, `my @p = %h`) hand them out: each holds the element's own
+    /// container, so a later `%h<k> = v` shows in the Pair (#25471). An
+    /// immutable `Map` and a bare-valued hash have no containers to share, so
+    /// their Pairs hold the values. `None` on a non-hash.
+    // Cost: O(e + k), e = entries (at most one cell allocation each), k =
+    // total key bytes.
+    pub fn hash_pairs(&self) -> Option<Vec<Value>> {
+        let ValueView::Hash(data) = self.view() else {
+            return None;
+        };
+        if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+            let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
+            return Some(
+                data.iter()
+                    .map(|(k, v)| data.typed_pair(k, v.clone()))
+                    .collect(),
+            );
+        }
+        let cells = self.hash_element_cells(|key, cell| (key.to_string(), cell))?;
+        Some(
+            cells
+                .into_iter()
+                .map(|(key, cell)| Value::value_pair(data.typed_key(&key), cell))
+                .collect(),
+        )
+    }
+
+    /// The Pair of one entry of this hash, as [`Self::hash_pairs`] builds it.
+    /// `None` on a non-hash and for a missing key.
+    // Cost: O(k), k = key bytes.
+    pub fn hash_pair_at(&self, key: &str) -> Option<Value> {
+        let ValueView::Hash(data) = self.view() else {
+            return None;
+        };
+        if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+            return Some(data.typed_pair(key, data.get(key)?.clone()));
+        }
+        let cell = self.hash_slot_ref(key, true)?;
+        cell.is_container_ref()
+            .then(|| Value::value_pair(data.typed_key(key), cell))
+    }
 }

@@ -43,8 +43,8 @@ pub(super) fn roll_one(target: &Value) -> Option<Result<Value, RuntimeError>> {
         if idx >= items.len() {
             idx = items.len() - 1;
         }
-        let (key, value) = items.iter().nth(idx).expect("index in range");
-        return Some(Ok(items.typed_pair(key, value.clone())));
+        let key = items.keys().nth(idx)?.clone();
+        return target.hash_pair_at(&key).map(Ok);
     }
     // Try efficient range sampling first
     if let Some(v) = sample_one_from_range(target) {
