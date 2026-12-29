@@ -201,12 +201,8 @@ pub(crate) fn flatten_into_slurpy(values: &[Value], out: &mut Vec<Value>) {
             }
             // A Hash/Map that is not itemized (a `{...}`/`%h` argument, not a
             // `$h` scalar) flattens into its Pairs, like any other Iterable.
-            ValueView::Hash(map) if !val.hash_is_itemized() => {
-                out.extend(
-                    map.map
-                        .iter()
-                        .map(|(k, v)| Value::pair(k.to_string(), v.clone())),
-                );
+            ValueView::Hash(_) if !val.hash_is_itemized() => {
+                out.extend(val.hash_pairs().unwrap_or_default());
             }
             // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
             ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
@@ -810,7 +806,7 @@ fn sub_signature_matches_value_unbound(
     // named map held the wrapper's magic keys.
     if let ValueView::Capture { named, .. } = value.unwrap_varref().view() {
         let has_named_slurpy = sub_params.iter().any(|p| {
-            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || p.sigilless)
+            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
         });
         if !has_named_slurpy {
             for key in named.keys() {
@@ -1566,7 +1562,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     // "does some param address this key" from scratch) keeps the alias case
     // correct for free.
     let has_named_slurpy = sub_params.iter().any(|p| {
-        p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || p.sigilless)
+        p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
     });
     if !has_named_slurpy {
         let unwrapped = value.unwrap_varref();

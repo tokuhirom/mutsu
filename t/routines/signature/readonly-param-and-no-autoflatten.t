@@ -35,7 +35,8 @@ plan 12;
     sub three($x, $y, $z) { "$x|$y|$z" }
     my @te = <a b c>;
 
-    dies-ok { three(@te) },
+    # A compile-time error: only an EVAL keeps the rest of the file running.
+    dies-ok { EVAL 'three(@te)' },
         'a single @array does not flatten to fill 3 scalar params';
     is three(|@te), 'a|b|c',
         'an explicit slip |@array does flatten';

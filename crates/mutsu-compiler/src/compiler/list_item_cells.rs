@@ -23,7 +23,7 @@
 
 use super::deferred_slip::slip_operand;
 use crate::ast::{ContextKind, Expr, ParamDef, RoutineDeclarator, Stmt};
-use crate::ast_visit::{Visit, walk_expr};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::opcode::HeldCells;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -1244,6 +1244,7 @@ pub(super) fn cut_lists_written_by(target: &Expr, args: &[Expr]) -> Option<Expr>
             body,
             ..
         } => writes_element_of(body, "_"),
+        Expr::Lambda { param, body, .. } => writes_element_of(body, param.trim_start_matches('@')),
         Expr::AnonSubParams {
             param_defs, body, ..
         } => param_defs.iter().any(|def| {
@@ -1274,7 +1275,8 @@ fn answers_cut_lists(expr: &Expr) -> bool {
 }
 
 /// Whether `body` steps or assigns an element of the variable `name`, given
-/// without its sigil (`$p[0]++`, `@p[1] = 9`).
+/// without its sigil (`$p[0]++`, `@p[1] = 9`), also through a loop or a `.map`
+/// over it.
 // Cost: O(n), n = AST nodes of the body.
 pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
     struct Writes<'a> {
@@ -1288,6 +1290,27 @@ pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
         fn is_named(&self, expr: &Expr) -> bool {
             matches!(expr.index_root(), Expr::Var(n) | Expr::ArrayVar(n) if n == self.name)
         }
+        /// The variable itself, or a method that hands on its items.
+        fn lists_named(&self, expr: &Expr) -> bool {
+            let mut held = expr.peel_parens();
+            loop {
+                held = match held {
+                    Expr::Var(n) | Expr::ArrayVar(n) => return n == self.name,
+                    Expr::Contextualizer {
+                        kind: ContextKind::List,
+                        inner,
+                    } => inner.peel_parens(),
+                    Expr::MethodCall {
+                        target, name, args, ..
+                    } if args.is_empty()
+                        && matches!(name.as_str(), "list" | "values" | "eager" | "cache") =>
+                    {
+                        target.peel_parens()
+                    }
+                    _ => return false,
+                };
+            }
+        }
     }
     impl<'ast> Visit<'ast> for Writes<'_> {
         fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -1297,10 +1320,42 @@ pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
                 Expr::Unary { op, expr: e, .. } | Expr::PostfixOp { op, expr: e } => {
                     matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && self.is_element(e)
                 }
+                // `.map({ $_ = 5 })`, `$p.grep({ .++ })`.
+                Expr::MethodCall {
+                    target, name, args, ..
+                } => {
+                    matches!(
+                        name.as_str(),
+                        "map" | "grep" | "first" | "deepmap" | "duckmap"
+                    ) && self.lists_named(target)
+                        && matches!(args.as_slice(), [block] if block_writes_items(block))
+                }
                 _ => false,
             };
             if !self.found {
                 walk_expr(self, expr);
+            }
+        }
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            // `for .list { $_ = 5 }`, `for $p -> $x is rw { $x = 5 }`.
+            if let Stmt::For {
+                iterable,
+                param_def,
+                params_def,
+                body,
+                rw_block,
+                ..
+            } = stmt
+                && self.lists_named(iterable)
+            {
+                self.found |= *rw_block
+                    || super::body_scans::writes_topic(body)
+                    || param_def.iter().chain(params_def).any(|def| {
+                        def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw")
+                    });
+            }
+            if !self.found {
+                walk_stmt(self, stmt);
             }
         }
     }

@@ -1383,6 +1383,17 @@ impl Interpreter {
         };
         let val = if let Some(cell) = &bound_cell {
             self.element_store_through_cell(cell, val)?
+        } else if !bind_mode
+            && let Some(quanthash) = index_target_deref
+                .as_ref()
+                .filter(|held| crate::runtime::quanthash_elem_ref::is_mutable_quanthash(held))
+        {
+            // A slice store settles the weight of each key below.
+            if super::vm_subscript_invocant_ref::selects_a_slice(&idx) {
+                val
+            } else {
+                self.settle_weight(quanthash, val)?
+            }
         } else if crate::value::native_store_refuses(&val) && !bind_mode {
             let container = self
                 .place_get_sym(place, &var_name, var_sym)
@@ -1853,9 +1864,8 @@ impl Interpreter {
                         _ => None,
                     });
                     if let Some(token) = token {
-                        self.vivify_typed_levels(&token, None)?;
-                        token.hash_entry_write(val.clone());
-                        self.stack.push(val);
+                        let cell = self.store_into_missing_element(&token, val)?;
+                        self.stack.push(cell.load());
                         return Ok(());
                     }
                     // Write through the element's container in place.
@@ -2213,7 +2223,12 @@ impl Interpreter {
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
                 // (`@a[0,1] = Nil, 5` stores `Any`, not `Nil`).
-                let vals = if !bind_mode && vals.iter().any(Value::is_nil) {
+                let vals = if !bind_mode
+                    && vals.iter().any(Value::is_nil)
+                    && !index_target_deref
+                        .as_ref()
+                        .is_some_and(crate::runtime::quanthash_elem_ref::is_mutable_quanthash)
+                {
                     let container = self
                         .place_get_sym(place, &var_name, var_sym)
                         .filter(holds_a_container)
@@ -2555,6 +2570,10 @@ impl Interpreter {
                         let mut results: Vec<Value> = Vec::with_capacity(keys.len());
                         for (i, key_val) in keys.iter().enumerate() {
                             let v = vals.get(i).cloned().unwrap_or(Value::NIL);
+                            let v = match &index_target_deref {
+                                Some(quanthash) => self.settle_weight(quanthash, v)?,
+                                None => v,
+                            };
                             // QuantHash stores are `.WHICH`-keyed.
                             let (str_key, key_val) = runtime::utils::quanthash_elem_entry(key_val);
                             let key_val = &key_val;

@@ -2198,7 +2198,7 @@ impl crate::runtime::type_state::TypeState {
             return false;
         }
         let has_named_slurpy = param_defs.iter().any(|pd| {
-            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || pd.sigilless))
+            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || (pd.sigilless && !pd.onearg)))
         });
         if !has_named_slurpy {
             for arg in args {

@@ -69,10 +69,8 @@ fn flatten_with_depth(
             out.extend(crate::runtime::utils::value_to_list(value));
         }
         // Its pairs; a Pair is no list, so no deeper level reaches into one.
-        ValueView::Hash(map) if hammer || !value.hash_is_itemized() => {
-            for (key, item) in map.iter() {
-                out.push(map.typed_pair(key, item.clone()));
-            }
+        ValueView::Hash(_) if hammer || !value.hash_is_itemized() => {
+            out.extend(value.hash_pairs().unwrap_or_default());
         }
         _ => out.push(value.clone()),
     }

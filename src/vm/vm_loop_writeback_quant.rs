@@ -46,9 +46,11 @@ impl Interpreter {
         // (#9488).
         if let ValueView::ContainerRef(cell) = source_val.view() {
             let inner = cell.load();
+            let value = &self.settle_weight(&inner, value.clone())?;
             store_quanthash_weight(&inner, key, elem, value)?;
             return Ok(());
         }
+        let value = &self.settle_weight(&source_val, value.clone())?;
         store_quanthash_weight(&source_val, key, elem, value)?;
         Ok(())
     }

@@ -357,6 +357,10 @@ impl Interpreter {
             // An alias of another container: its default, carried on the cell,
             // is what the Nil decays to (#9831).
             val = def;
+        } else if val.is_nil()
+            && let Some(default) = self.missing_element_nil(&self.locals[idx].clone())?
+        {
+            val = default;
         }
         if name.starts_with('@') || name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);

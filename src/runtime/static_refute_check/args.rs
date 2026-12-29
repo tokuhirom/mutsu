@@ -7,6 +7,7 @@ use crate::ast::{CallArg, Expr, ParamDef, Stmt};
 use crate::value::Value;
 
 use super::Survey;
+use super::containers::{sigil_arg, sigil_shaped};
 
 /// The static value of a call argument, when it is one a refutation can be
 /// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Nil`), a core
@@ -14,6 +15,8 @@ use super::Survey;
 /// variable `typed_vars` gives one
 /// of these types, which stands for its type object (every value it can hold is
 /// of that type).
+/// So does a variable whose sigil is not `$` ([`super::containers`]), and,
+/// when `core_subs`, a core routine (`&say`).
 /// `None` for anything else: `True` is a name, which rakudo leaves to the run
 /// time.
 // Cost: O(1); O(a) for a type of the unit, a = its ancestors.
@@ -21,6 +24,7 @@ pub(super) fn static_arg(
     arg: &Expr,
     typed_vars: &HashMap<&str, &str>,
     survey: &Survey<'_>,
+    core_subs: bool,
 ) -> Option<Value> {
     let type_object = |name: &str| {
         core_type_object(name).or_else(|| {
@@ -50,7 +54,8 @@ pub(super) fn static_arg(
         Expr::Var(name) => typed_vars
             .get(name.as_str())
             .and_then(|ty| type_object(ty).or_else(|| native_type_object(ty))),
-        _ => None,
+        Expr::Grouped(inner) => sigil_arg(inner.peel_parens(), survey, core_subs),
+        _ => sigil_arg(arg, survey, core_subs),
     }
 }
 
@@ -152,6 +157,8 @@ pub(super) struct UnitTypes<'a> {
     kinds: HashMap<&'a str, Vec<Value>>,
     /// The roles with type parameters, declared once.
     generic_roles: HashSet<&'a str>,
+    /// Every role.
+    roles: HashSet<&'a str>,
     /// The types judged that a package of the unit holds, by their qualified
     /// name (`M::C`), with their own.
     qualified: HashMap<&'a str, (&'a str, Vec<Value>)>,
@@ -165,6 +172,7 @@ impl<'a> UnitTypes<'a> {
             declared,
             kinds: HashMap::new(),
             generic_roles: HashSet::new(),
+            roles: HashSet::new(),
             qualified: HashMap::new(),
         }
     }
@@ -174,6 +182,15 @@ impl<'a> UnitTypes<'a> {
     // Cost: O(1).
     pub(super) fn parents_of(&self, name: &str) -> Option<&[Value]> {
         self.kinds.get(name).map(|kinds| &kinds[1..])
+    }
+
+    /// Whether the type written `ty` is a role, by its own or its qualified
+    /// name.
+    // Cost: O(t), t = length of `ty`.
+    pub(super) fn is_role(&self, ty: &str) -> bool {
+        let ty = ty.split('[').next().unwrap_or(ty);
+        self.roles.contains(ty)
+            || self.qualified.get(ty).is_some_and(|(own, _)| self.roles.contains(own))
     }
 
     /// The own name of the type written `ty`, and what it is a kind of besides
@@ -212,6 +229,7 @@ impl Survey<'_> {
         UnitTypes {
             declared: &self.type_decls,
             kinds,
+            roles: self.roles.iter().copied().collect(),
             generic_roles: self.generic_roles.iter().copied().filter(once).collect(),
             qualified: self
                 .qualified_types
@@ -295,7 +313,7 @@ impl Survey<'_> {
 
 /// The type object of the core type `name`, unless it is a smiley or native.
 // Cost: O(1).
-fn core_type_object(name: &str) -> Option<Value> {
+pub(super) fn core_type_object(name: &str) -> Option<Value> {
     (!name.contains(':')
         && crate::known_types::is_known_type_constraint(name)
         && !crate::native_types::is_native_type_name(name))
@@ -309,7 +327,7 @@ fn static_shaped(arg: &Expr) -> bool {
     matches!(
         arg,
         Expr::Literal(_) | Expr::BareWord(_) | Expr::Var(_) | Expr::StringInterpolation(_)
-    )
+    ) || sigil_shaped(arg.peel_parens())
 }
 
 /// Whether `arg` is the line marker the parser adds to a call (not an argument).

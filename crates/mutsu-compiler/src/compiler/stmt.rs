@@ -589,10 +589,13 @@ impl Compiler {
                 crate::lvalue_call::classify(form.name(), args),
                 Some(crate::lvalue_call::LvalueCall::AssignMethod(_))
             ),
-            // `$x .= meth` is a scalar assignment too (the parser marks its
-            // expansion as a `CompoundAssign`, see `wrap_dot_assign`): the
-            // stored Failure of `$x .= pred` stays unthrown, as for `$x = ...`.
-            Expr::CompoundAssign { op, .. } => op == ".=",
+            // `$x .= meth` and `$x //= v` are assignments too: the Failure
+            // stored by `$x .= pred` or `$x &&= Failure.new` stays unthrown, as
+            // for `$x = ...`.
+            Expr::CompoundAssign { .. } => true,
+            Expr::Grouped(inner) => {
+                matches!(inner.as_ref(), Expr::CompoundAssign { .. })
+            }
             Expr::DoStmt(inner) => match inner.as_ref() {
                 Stmt::Expr(e) => Self::stmt_value_is_assignment(e),
                 Stmt::If {

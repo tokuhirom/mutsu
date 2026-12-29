@@ -48,6 +48,7 @@ impl Interpreter {
             // QuantHash is stored into that container, which the variable
             // itself holds, so nothing is written back by name (ADR-19693).
             if let Some(source) = pair_target.quanthash_weight_source() {
+                let value = self.settle_weight(&source.deref_container(), value)?;
                 Self::quanthash_set_weight_in_cell(&source, &key_elem, &value)?;
                 return Ok(Some(value));
             }
