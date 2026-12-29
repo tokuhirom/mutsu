@@ -936,13 +936,13 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 build_type_node(names, &name.resolve())?,
             )],
         })),
-        // `augment class/role C { ... }` keeps its package kind and the
+        // `augment class C { ... }` keeps its package kind and the
         // `scope => "augment"` declarator.
         Stmt::AugmentClass {
             name,
             body,
             does_roles,
-            is_role,
+            kind,
         } => {
             let mut fields = vec![
                 leaf_field(Some("scope"), Item::str_from("augment")),
@@ -965,11 +965,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             fields.push(node_field(Some("body"), block_node(names, &unhoist(body))?));
             Ok(Some(statement_expression(RakuAstNode {
                 origin: Default::default(),
-                class: if *is_role {
-                    RakuAstClass::Role
-                } else {
-                    RakuAstClass::Class
-                },
+                class: super::package_header::augmented_class(*kind),
                 fields,
             })))
         }

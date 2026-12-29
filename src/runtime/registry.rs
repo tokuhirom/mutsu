@@ -1512,6 +1512,19 @@ impl Registry {
 /// guard for the whole operation — replacing the previous chains of separate
 /// `registry()` / `registry_mut()` acquisitions on the Interpreter side.
 impl Registry {
+    /// The MRO of the base type of the enum with the key `key`: the catalog
+    /// chain of its first value's type. `None` when `key` is no enum, or its
+    /// base type has no catalog entry.
+    // Cost: O(1).
+    pub(crate) fn enum_base_mro(&self, key: &str) -> Option<&'static [&'static str]> {
+        let base: String = match &self.enum_types.get(key)?.first()?.1 {
+            EnumValue::Int(_) => "Int".to_string(),
+            EnumValue::Str(_) => "Str".to_string(),
+            EnumValue::Generic(value) => crate::value::what_type_name(value),
+        };
+        Some(crate::builtin_types::catalog::builtin_type_info(&base)?.mro)
+    }
+
     /// Compute the C3 linearization (method resolution order) for `class_name`
     /// from the registered class hierarchy. Pure read over `self.classes` —
     /// recursion stays within the registry. Does not consult or fill the cached
@@ -1546,6 +1559,13 @@ impl Registry {
                 mro.push("Mu".to_string());
             }
             return Ok(mro);
+        }
+        // An enum inherits from the type of its values (`E Int Cool Any Mu`).
+        if let Some(base) = self.enum_base_mro(class_name) {
+            return Ok(std::iter::once(class_name)
+                .chain(base.iter().copied())
+                .map(str::to_string)
+                .collect());
         }
         stack.push(class_name.to_string());
         let explicit_parents = self

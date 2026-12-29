@@ -7,62 +7,9 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    pub(crate) fn augment_role_error(&self, name: &str) -> RuntimeError {
-        // Built-in roles that are closed but not present in the user registry.
-        const BUILTIN_ROLES: &[&str] = &[
-            "Positional",
-            "Associative",
-            "Callable",
-            "Iterable",
-            "Numeric",
-            "Real",
-            "Stringy",
-            "Mixy",
-            "Setty",
-            "Baggy",
-            "Blob",
-            "Buf",
-        ];
-        // A role declared under a non-GLOBAL package registers package-qualified
-        // (`M::R`), so `augment role R` inside that package has to resolve the
-        // bare name the same way every other bare type reference does --
-        // otherwise an existing role reports X::Augment::NoSuchType instead of
-        // the X::Syntax::Augment::Illegal that a *closed* role earns.
-        let exists = self.types.registry().roles.contains_key(name)
-            || self.types.registry().classes.contains_key(name)
-            || self.resolve_bare_type_name(name).is_some()
-            || crate::runtime::utils::is_known_type_constraint(name)
-            || BUILTIN_ROLES.contains(&name);
-        if exists {
-            let message = format!("Cannot augment {} because it is closed", name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let ex = Value::make_instance(
-                crate::sym!("X::Syntax::Augment::Illegal"),
-                attrs,
-            );
-            let mut err = RuntimeError::new(message);
-            err.exception = Some(Box::new(ex));
-            err
-        } else {
-            let message = format!("You tried to augment role {}, but it does not exist", name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            attrs.insert("package-kind".to_string(), Value::str("role".to_string()));
-            attrs.insert("package".to_string(), Value::str(name.to_string()));
-            let ex = Value::make_instance(
-                crate::sym!("X::Augment::NoSuchType"),
-                attrs,
-            );
-            let mut err = RuntimeError::new(message);
-            err.exception = Some(Box::new(ex));
-            err
-        }
-    }
-
-
     /// Augment an existing class by adding methods (and attributes) from the body.
-    /// This implements `augment class ClassName { ... }` (monkey-patching).
+    /// This implements `augment class ClassName { ... }` (monkey-patching);
+    /// `name` is the key `augment_target` answered.
     pub(crate) fn augment_class(
         &mut self,
         name: &str,
@@ -71,95 +18,17 @@ impl Interpreter {
         lexical_import_chain: &[Symbol],
     ) -> Result<(), RuntimeError> {
         self.caches.clear_private_zeroarg_method_cache();
-        // `augment class C` inside a non-GLOBAL package names the qualified
-        // declaration `M::C`, the same as every other bare type reference.
-        let qualified = self.resolve_bare_type_name(name);
-        let name: &str = qualified.as_deref().unwrap_or(name);
-        // Check if the class exists (user-defined or builtin)
-        let is_builtin = !self.types.registry().classes.contains_key(name);
-        if is_builtin {
-            // For builtin types, create a minimal class def so we can add methods
-            const BUILTIN_TYPES: &[&str] = &[
-                "Mu",
-                "Any",
-                "Cool",
-                "Int",
-                "Num",
-                "Str",
-                "IntStr",
-                "NumStr",
-                "RatStr",
-                "ComplexStr",
-                "Allomorph",
-                "Bool",
-                "Rat",
-                "FatRat",
-                "Complex",
-                "Array",
-                "Hash",
-                "List",
-                "Map",
-                "Set",
-                "Bag",
-                "Mix",
-                "Range",
-                "Pair",
-                "IO",
-                "IO::Path",
-                "IO::Handle",
-                "Regex",
-                "Match",
-                "Junction",
-                "Exception",
-                "Failure",
-                "Version",
-                "Nil",
-                "Block",
-                "Code",
-                "Routine",
-                "Sub",
-                "Method",
-                "Seq",
-                "Slip",
-                "Whatever",
-                "WhateverCode",
-                "HyperWhatever",
-                "Callable",
-                "Numeric",
-                "Real",
-                "Stringy",
-                "Positional",
-                "Associative",
-                "Order",
-                "Endian",
-                "Proc",
-                "Capture",
-                "DateTime",
-                "Date",
-                "Dateish",
-                "Instant",
-                "Duration",
-            ];
-            if !BUILTIN_TYPES.contains(&name) {
-                let message = format!("You tried to augment class {}, but it does not exist", name);
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("message".to_string(), Value::str(message.clone()));
-                attrs.insert("package-kind".to_string(), Value::str("class".to_string()));
-                attrs.insert("package".to_string(), Value::str(name.to_string()));
-                let ex = Value::make_instance(
-                    crate::sym!("X::Augment::NoSuchType"),
-                    attrs,
-                );
-                let mut err = RuntimeError::new(message);
-                err.exception = Some(Box::new(ex));
-                return Err(err);
-            }
-            // Create a minimal entry for the builtin type
+        // Methods are looked up on a registered class; a core type and an enum
+        // get a minimal one. An enum has the methods of its own that rakudo
+        // gives every enum, and neither a `multi` nor a role of the augment
+        // reaches its members: rakudo composes those into a class only.
+        if !self.types.registry().classes.contains_key(name) {
             self.types.registry_mut()
                 .classes
                 .entry(name.to_string())
                 .or_default();
         }
+        let enum_methods = self.types.enum_own_methods(name);
 
         let saved_package = self.current_package();
         // The augmented class owns the method for dispatch, but imports used
@@ -306,6 +175,22 @@ impl Interpreter {
                     let is_lexical_only = decl.is_my;
                     let is_our_only = decl.is_our;
                     let mut candidate_idx = 0;
+                    if let Some(own) = &enum_methods
+                        && !is_lexical_only
+                        && !is_our_only
+                        && !decl.is_private
+                    {
+                        if decl.multi {
+                            continue;
+                        }
+                        if own.contains(&resolved_method_name.as_str()) {
+                            return Err(super::duplicate_method::duplicate_method_error(
+                                name,
+                                "method",
+                                &resolved_method_name,
+                            ));
+                        }
+                    }
                     // #10234: the core type itself declares `only` this method.
                     if !is_lexical_only
                         && !is_our_only
@@ -317,7 +202,15 @@ impl Interpreter {
                                 decl.multi,
                             )
                     {
-                        return Err(RuntimeError::new(message));
+                        return Err(if decl.multi {
+                            RuntimeError::new(message)
+                        } else {
+                            super::duplicate_method::duplicate_method_error(
+                                name,
+                                "method",
+                                &resolved_method_name,
+                            )
+                        });
                     }
                     // ADR-0019 F4c-9b: single write through the registry
                     // mutator API -- augment mutates the already-registered
@@ -357,10 +250,11 @@ impl Interpreter {
                                     m.role_origin.is_none() && m.is_private == new_is_private
                                 });
                                 if conflicts {
-                                    return Err(RuntimeError::new(format!(
-                                        "Package '{}' already has a method '{}' (did you mean to declare a multi method?)",
-                                        name, resolved_method_name
-                                    )));
+                                    return Err(super::duplicate_method::duplicate_method_error(
+                                        name,
+                                        "method",
+                                        &resolved_method_name,
+                                    ));
                                 }
                             }
                             self.types.registry_mut()
@@ -664,8 +558,10 @@ impl Interpreter {
             Stmt::DoesDecl { name, .. } => Some(name.resolve()),
             _ => None,
         });
-        for role_name in does_roles.iter().cloned().chain(body_roles) {
-            self.compose_role_into_augmented_class(name, &role_name);
+        if enum_methods.is_none() {
+            for role_name in does_roles.iter().cloned().chain(body_roles) {
+                self.compose_role_into_augmented_class(name, &role_name);
+            }
         }
 
         // Augmentation is a declaration boundary just like an ordinary class
