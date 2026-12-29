@@ -685,6 +685,11 @@ impl Interpreter {
         if let ValueView::Mixin(inner, mixins) = target.view() {
             let mixin_attr_key = MetaNs::Attr.owned_key_for_str(method);
             if mixins.contains_key(&mixin_attr_key) && self.types.mixin_has_public_attr(mixins, method) {
+                if crate::vm::vm_type_object_attributes::is_mixed_in_type_object(&target) {
+                    return Err(crate::vm::vm_type_object_attributes::mixed_in_accessor_refusal(
+                        &target, method,
+                    ));
+                }
                 if !self.types.mixin_attr_is_rw(mixins, method) {
                     return Err(RuntimeError::new(format!(
                         "X::Assignment::RO: method '{}' is not rw",

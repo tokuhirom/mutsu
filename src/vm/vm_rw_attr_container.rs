@@ -418,6 +418,10 @@ impl Interpreter {
         let ValueView::Mixin(_, mixins) = target.view() else {
             return None;
         };
+        // A type object's accessor is refused where it is called.
+        if super::vm_type_object_attributes::is_mixed_in_type_object(target) {
+            return None;
+        }
         let (role, attr) = self.types.mixin_public_attr(mixins, method)?;
         if !attr.is_rw || matches!(attr.sigil, '@' | '%') {
             return None;
@@ -488,7 +492,7 @@ impl Interpreter {
     /// mixed into a routine has no consuming class to copy it onto,
     /// `registration_class_compose.rs`), evaluated now.
     // Cost: O(1) registry probes, plus evaluating a role's default expression.
-    fn role_attr_cell_default(&mut self, owner: &str, attr: &str) -> Option<Value> {
+    pub(crate) fn role_attr_cell_default(&mut self, owner: &str, attr: &str) -> Option<Value> {
         if let Some(def) = self.class_attribute_default_with_role_fallback(owner, attr) {
             return Some(def);
         }

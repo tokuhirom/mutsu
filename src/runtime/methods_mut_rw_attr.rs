@@ -327,6 +327,23 @@ impl Interpreter {
 
     /// What assigning `Nil` to attribute `attr` actually stores.
     ///
+    /// The `is default(...)` of the attribute `attr` of an object of the class
+    /// `class_name`: that of the nearest class declaring one of that name.
+    // Cost: O(d * a), d = ancestors up to that class, a = attributes each
+    // declares; plus the evaluation of a deferred role default.
+    fn declared_attr_default(&mut self, class_name: &str, attr: &str) -> Option<Value> {
+        for class in self.types.class_mro(class_name).iter() {
+            if let Some(def) = self.class_attribute_default_with_role_fallback(class.as_str(), attr)
+            {
+                return Some(def);
+            }
+            if self.types.class_declares_own_attribute(*class, attr) {
+                return None;
+            }
+        }
+        None
+    }
+
     /// Raku's `=` restores a container's *default* when handed `Nil`: the
     /// `is default(...)` value when the declaration has one, otherwise the
     /// declared type object (`A` for `has A $.a`) — and `Any` for an untyped
@@ -349,7 +366,7 @@ impl Interpreter {
         if !value.is_nil() {
             return value;
         }
-        if let Some(def) = self.class_attribute_default_with_role_fallback(class_name, attr) {
+        if let Some(def) = self.declared_attr_default(class_name, attr) {
             return def;
         }
         // An attribute of a built-in class (`Proc.pid`) says `is default(Nil)`

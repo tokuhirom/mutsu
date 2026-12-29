@@ -1,3 +1,4 @@
+use super::vm_type_object_attributes::is_mixed_in_type_object;
 use super::*;
 use crate::meta_ns::MetaNs;
 use std::cell::RefCell;
@@ -296,52 +297,6 @@ impl Interpreter {
         )
     }
 
-    /// Refuse the attribute `sym` (`$!a`, `@!a`, `%!a`, `&!a`) of a `self` that
-    /// is a type object: it has no attribute storage to read or change
-    /// (#23519). A name without the `!` twigil is never refused.
-    // Cost: O(1) for a name that is no attribute; one env probe otherwise.
-    #[inline]
-    pub(crate) fn refuse_type_object_attribute(
-        &self,
-        sym: crate::symbol::Symbol,
-    ) -> Result<(), RuntimeError> {
-        if !crate::value::is_attr_twigil_sym(sym) {
-            return Ok(());
-        }
-        self.refuse_private_attr_of_type_object(sym.as_str())
-    }
-
-    // Cost: one env probe.
-    #[cold]
-    #[inline(never)]
-    pub(crate) fn refuse_private_attr_of_type_object(
-        &self,
-        name: &str,
-    ) -> Result<(), RuntimeError> {
-        if !name.trim_start_matches(['@', '%', '&']).starts_with('!') {
-            return Ok(());
-        }
-        let Some(self_val) = self.get_env_self() else {
-            return Ok(());
-        };
-        let class = self_val.with_deref(|value| match value.view() {
-            ValueView::Package(class) => {
-                Some(crate::value::user_facing_type_name(class.as_str()).to_string())
-            }
-            // `Int but R`: still a type object.
-            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)) => {
-                Some(crate::runtime::utils::value_type_name(value).to_string())
-            }
-            _ => None,
-        });
-        match class {
-            Some(class) => Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {class} type object. Did you forget a '.new'?",
-            ))),
-            None => Ok(()),
-        }
-    }
-
     /// Slot form of [`Self::read_self_attr_cell`]: the attribute `Symbol` comes
     /// pre-resolved from the chunk's local-slot table, so the hot `$!x` / `$.x`
     /// read parses no twigil, interns no string and allocates nothing. `None` for
@@ -415,6 +370,10 @@ impl Interpreter {
             crate::symbol::Symbol,
         ) -> R,
     ) -> Option<R> {
+        // The attributes of a role mixed into a type object are declarations.
+        if self_val.is_mixin_value() && is_mixed_in_type_object(self_val) {
+            return None;
+        }
         let (owner, owner_is_role) = self.attr_access_owner(site);
         let owner_str = owner.map_or("", |o| o.as_str());
         let (role_cell, inner_cell) = method_attr_cells_for(self_val, owner_str, owner_is_role);

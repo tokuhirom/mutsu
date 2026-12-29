@@ -30,8 +30,9 @@ impl RuntimeError {
     pub fn attribute_required(name: &str, why: Option<&str>) -> Self {
         let mut attrs = HashMap::new();
         attrs.insert("name".to_string(), Value::str(name.to_string()));
-        let why_str = why.unwrap_or("Required").to_string();
-        attrs.insert("why".to_string(), Value::str(why_str));
+        // The argument of the trait: `is required` alone is `is required(1)`.
+        let why_given = why.map_or(Value::int(1), |why| Value::str(why.to_string()));
+        attrs.insert("why".to_string(), why_given);
         // A custom reason (`is required("it is a good idea")`) is woven into the
         // message; a bare `is required` uses the plain form. Matches Rakudo's
         // X::Attribute::Required, including the newline before "but you did...".

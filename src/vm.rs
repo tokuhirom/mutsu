@@ -1063,6 +1063,7 @@ mod vm_try_catch_gather;
 mod vm_try_catch_ops;
 mod vm_try_region;
 pub(crate) mod vm_type_default_param;
+pub(crate) mod vm_type_object_attributes;
 mod vm_type_object_concreteness;
 mod vm_type_subscript;
 mod vm_type_term;

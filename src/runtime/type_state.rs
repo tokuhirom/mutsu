@@ -178,9 +178,11 @@ pub(crate) struct TypeState {
     /// Consulted by `package_type_alias` from `has_type` / `GetBareWord`.
     pub(crate) package_type_aliases: std::sync::Arc<PackageKeyed<String>>,
     /// Attribute `is default(...)` values, keyed by the twigil names a method
-    /// body reads them by (`!x`, `.x`, `@!x`, ...). A lexical's default is NOT
-    /// here: it lives in the env under `MetaNs::VarDefault` (#10796).
-    pub(crate) attr_var_defaults: ValueMap,
+    /// body reads them by (`!x`, `.x`, `@!x`, ...), each with the class or
+    /// role it was registered for: attributes of one name in two classes have
+    /// nothing in common. A lexical's default is NOT here: it lives in the env
+    /// under `MetaNs::VarDefault` (#10796).
+    pub(crate) attr_var_defaults: rustc_hash::FxHashMap<String, Vec<(crate::symbol::Symbol, Value)>>,
     /// Bumped on every change to `attr_var_defaults`; see
     /// `Interpreter::attr_var_defaults_are_current`.
     pub(crate) attr_var_defaults_epoch: u64,
@@ -449,7 +451,7 @@ impl TypeState {
             subset_predicate_cache: HashMap::new(),
             inline_subset_constraints: HashMap::new(),
             package_type_aliases: std::sync::Arc::new(PackageKeyed::default()),
-            attr_var_defaults: ValueMap::default(),
+            attr_var_defaults: Default::default(),
             attr_var_defaults_epoch: 0,
             attr_var_defaults_current: Default::default(),
             instance_type_metadata: Arc::new(RwLock::new(Arc::new(HashMap::new()))),
