@@ -880,6 +880,19 @@ impl Interpreter {
         }
     }
 
+    /// Whether `e` is a `return` or a `fail` on its way out of a block to a
+    /// routine that is still running. A `supply` whose code raises it does not
+    /// quit: the routine is left. Once the routine has ended, the supply quits.
+    // Cost: O(r), r = routine-stack depth.
+    pub(crate) fn leaves_running_routine(&self, e: &RuntimeError) -> bool {
+        if e.is_return() {
+            return e
+                .return_target_callable_id()
+                .is_none_or(|target| self.return_target_is_live(target));
+        }
+        self.is_fail_to_live_routine(e)
+    }
+
     /// Whether `e` is a `fail` on its way out of a block to a routine that is
     /// still running.
     // Cost: O(r), r = routine-stack depth.

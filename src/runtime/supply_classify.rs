@@ -135,7 +135,7 @@ impl Interpreter {
                     }
                 }
                 Err(err) => {
-                    quit = Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?);
+                    quit = Some(self.supply_stage_quit_reason(err)?);
                     break;
                 }
             }
