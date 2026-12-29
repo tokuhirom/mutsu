@@ -106,6 +106,32 @@ fn methods_unobservable(body: &[Stmt], list_items: bool) -> bool {
     true
 }
 
+/// Whether `body` cannot observe whether its implicit topic is a container or
+/// a copy of its value, when whoever runs it copies the results and runs no
+/// user code from it: the allow-list above plus every call, of methods and of
+/// routines with the bare topic as an argument.
+// Cost: O(n), n = AST nodes of the body.
+pub fn copied_topic_unobservable(body: &[Stmt]) -> bool {
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+        // No parameter has this name: any argument is admitted.
+        calls_for: Some(""),
+        named_args: Vec::new(),
+        tail: std::ptr::null(),
+        list_items: false,
+        state_decls: false,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if !scan.ok {
+            return false;
+        }
+    }
+    true
+}
+
 /// Whether `body`, a `.map` callback that ends in a Pair (`{ $_[0] => $_ }`)
 /// whose value the reader copies and which it then drops
 /// (`MapGrepPlanSlot::pair_values_copied`), cannot observe whether its implicit
