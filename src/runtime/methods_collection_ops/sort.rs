@@ -1,9 +1,10 @@
 use super::*;
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
-use super::sort_merge::merge_sort_with_cmp;
 use crate::value::compare::float_order;
-use super::sort_merge::{merge_sort_indices, pure_sort, pure_sort_keys};
+use super::sort_merge::{
+    apply_permutation, merge_sort_indices, merge_sort_with_cmp, pure_sort, pure_sort_keys,
+};
 
 /// A value that `<=>` coerces to its *element count* (`.Numeric` = `.elems`)
 /// rather than comparing structurally: aggregates and ranges. `compare_values`
@@ -579,8 +580,7 @@ fn schwartzian_by_keys(
 ) -> Result<(), RuntimeError> {
     let mut indices: Vec<usize> = (0..items.len()).collect();
     sort_perm_by_keys(caller, &mut indices, keys)?;
-    let sorted: Vec<Value> = indices.iter().map(|&i| items[i].clone()).collect();
-    items.clone_from_slice(&sorted);
+    apply_permutation(items, &indices);
     Ok(())
 }
 
@@ -593,7 +593,11 @@ fn sort_perm_by_keys(
     keys: &[Value],
 ) -> Result<(), RuntimeError> {
     if !keys.iter().any(|key| caller.needs_dispatched_cmp(key)) {
-        perm.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
+        if keys.iter().all(|key| key.as_int().is_some()) {
+            perm.sort_by_key(|&i| keys[i].as_int());
+        } else {
+            perm.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
+        }
         return Ok(());
     }
     let mut failure = FirstError::default();
@@ -657,8 +661,7 @@ pub(crate) fn sort_items_generic(
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
                         inline_cmp(is_string_cmp, &keys[l], &keys[r])
                     });
-                    let sorted: Vec<Value> = indices.iter().map(|&i| items[i].clone()).collect();
-                    items.clone_from_slice(&sorted);
+                    apply_permutation(items, &indices);
                     return Ok(());
                 }
             }
@@ -706,7 +709,7 @@ pub(crate) fn sort_items_generic(
             failure.into_result(())
         }
         None => {
-            items.sort_by(|a, b| compare_values(a, b).cmp(&0));
+            crate::value::compare::sort_by_default_order(items);
             Ok(())
         }
     }
