@@ -1,3 +1,4 @@
+use super::vm_method_body_package::attribute_owner;
 use super::vm_method_call_attrs::CallAttrs;
 use super::vm_method_call_plan::{MethodFastHints, MethodFrameFacts};
 use super::*;
@@ -248,8 +249,10 @@ impl Interpreter {
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
         let owner_is_role = self.types.is_role(owner_class);
+        let (attr_owner, attr_owner_is_role) =
+            attribute_owner(&base, owner_sym, owner_is_role, method_def);
         self.types
-            .push_method_class_sym(owner_sym, Some(owner_is_role));
+            .push_method_class_sym(attr_owner, Some(attr_owner_is_role));
         // Keep the method name and invocant available to native deferral
         // fallbacks when this body can invoke a dispatcher builtin. The outer
         // call path owns the method dispatch frame, including an empty boundary
@@ -1405,14 +1408,18 @@ impl Interpreter {
             Some(facts) => facts.owner_is_role,
             None => self.types.is_role(owner_class),
         };
+        let (attr_owner, attr_owner_is_role) = match facts {
+            Some(_) => (owner_sym, owner_is_role),
+            None => attribute_owner(&base, owner_sym, owner_is_role, method_def),
+        };
         // One walk for both cells: the primary is the role cell when `self`
         // composes the owner role, else the instance cell, which then also
         // serves as the fallback for keys the role cell lacks.
         let (role_attrs_cell, inner_attrs_cell) =
             crate::vm::vm_var_assign_computed_attr::method_attr_cells_for(
                 &base,
-                owner_class,
-                owner_is_role,
+                attr_owner.as_str(),
+                attr_owner_is_role,
             );
         let attrs_cell = role_attrs_cell.or_else(|| inner_attrs_cell.clone());
         let fallback_attrs_cell = inner_attrs_cell.filter(|cell| {
@@ -1520,7 +1527,7 @@ impl Interpreter {
             no_role_binding_names()
         };
         self.types
-            .push_method_class_sym(owner_sym, Some(owner_is_role));
+            .push_method_class_sym(attr_owner, Some(attr_owner_is_role));
         // See the matching comment in `call_compiled_method`.
         if cc.uses_dispatcher {
             self.push_method_samewith_context(
@@ -2226,10 +2233,11 @@ impl Interpreter {
         {
             let attrs_guard = attrs_cell.as_ref().map(|c| c.as_map());
             let fallback_attrs_guard = fallback_attrs_cell.as_ref().map(|c| c.as_map());
-            let role_state = if owner_is_role {
+            let role_state = if attr_owner_is_role {
                 match base.view() {
                     ValueView::Mixin(_, mixins)
-                        if mixins.contains_key(MetaNs::Role.str_key_for_str(owner_class)) =>
+                        if mixins
+                            .contains_key(MetaNs::Role.str_key_for_str(attr_owner.as_str())) =>
                     {
                         Some(mixins.clone())
                     }
@@ -2246,7 +2254,7 @@ impl Interpreter {
                 let role_key = role_state.as_ref().map(|state| {
                     let bare = key.as_str();
                     let bare = bare.rsplit('\0').next().unwrap_or(bare);
-                    state.role_attribute_key(owner_class, bare)
+                    state.role_attribute_key(attr_owner.as_str(), bare)
                 });
                 role_key
                     .and_then(|key| attrs_guard.as_ref().and_then(|g| g.get(key).cloned()))
