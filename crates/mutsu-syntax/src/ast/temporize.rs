@@ -101,12 +101,19 @@ pub fn no_container(operand: Expr, is_temp: bool) -> Stmt {
 }
 
 /// What a `temp` / `let` over `operand` saves: a parenthesised variable is
-/// that variable.
+/// that variable, a parenthesised element that element.
 // Cost: O(n), n = size of `operand`.
 pub fn operand_target(operand: Expr) -> Target {
     match operand.peel_parens().container_var_key() {
         Some(name) => Target::Variable(name),
-        None => Target::Operand(operand),
+        None => match operand.peel_parens() {
+            element @ Expr::Index { target, .. }
+                if !matches!(target.as_ref(), Expr::PseudoStash(_)) =>
+            {
+                Target::Element(element.clone())
+            }
+            _ => Target::Operand(operand),
+        },
     }
 }
 

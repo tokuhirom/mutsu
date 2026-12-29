@@ -89,7 +89,13 @@ impl Compiler {
                 // An attribute that holds an aggregate, and a dynamic variable, are
                 // written back by name.
                 Expr::Var(name) => {
-                    crate::value::attr_twigil_base(name).is_none() && !name.starts_with('*')
+                    crate::value::attr_twigil_base(name).is_none()
+                        && !name.starts_with('*')
+                        && !name.contains("::")
+                }
+                Expr::Index { target, .. } => {
+                    !matches!(&**target, Expr::HashVar(name) | Expr::ArrayVar(name)
+                        if name.starts_with('*'))
                 }
                 Expr::Itemize(inner) => {
                     matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
@@ -100,9 +106,19 @@ impl Compiler {
                 | Expr::Hash(..)
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
-                | Expr::Index { .. }
                 | Expr::PostfixOp { .. }
-                | Expr::Unary { .. } => true,
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::BareWord(_)
+                | Expr::CallOn { .. }
+                | Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. } => true,
+                // These calls answer a container in rakudo and a value here.
+                Expr::Call { name, .. } => !matches!(name.as_str(), "EVAL" | "item"),
+                Expr::MethodCall { target, name, .. } => {
+                    !matches!(name.as_str(), "item" | "AT-POS" | "AT-KEY")
+                        && !matches!(&**target, Expr::BareWord(name) if name == "self")
+                }
                 other => Self::is_choice_topic(other),
             };
         let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));

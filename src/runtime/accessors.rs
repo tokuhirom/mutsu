@@ -675,34 +675,6 @@ impl Interpreter {
             return self.enforce_coercion_return(spec, checked);
         }
 
-        // A parameterized Positional/Array/List return type checks the array's
-        // DECLARED element type strictly: an untyped array does not satisfy
-        // `Positional[Int]` even if its current values happen to be Int. (Elsewhere
-        // `~~` is lenient for empty/untyped arrays; the return contract is strict.)
-        if let Some(open) = spec.find('[')
-            && spec.ends_with(']')
-            && matches!(&spec[..open], "Positional" | "Array" | "List")
-            && matches!(checked.view(), ValueView::Array(..))
-        {
-            let inner = &spec[open + 1..spec.len() - 1];
-            let (inner_base, _) = super::types::strip_type_smiley(inner);
-            // A pin names the package's type, whose own name is the plain one.
-            let inner_base = inner_base.strip_prefix("CORE::").unwrap_or(inner_base);
-            let ok = match self.types.container_type_metadata(&checked) {
-                Some(meta) if !meta.value_type.is_empty() => {
-                    let (mvt_base, _) = super::types::strip_type_smiley(&meta.value_type);
-                    Self::type_matches(inner_base, mvt_base)
-                        || inner_base == "Mu"
-                        || inner_base == "Any"
-                }
-                _ => inner_base == "Mu" || inner_base == "Any",
-            };
-            if !ok {
-                return Err(self.throw_type_check_return(spec, &checked));
-            }
-            return Ok(value);
-        }
-
         // `--> int` takes no type object, whose matcher admits one.
         if matches!(checked.view(), ValueView::Package(_))
             && super::native_types::is_native_array_element_type(spec)

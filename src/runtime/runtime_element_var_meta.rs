@@ -228,6 +228,9 @@ impl Interpreter {
         // which rakudo names after its subscript: `@b[5]`, `%h{'a'}`.
         let descriptor_name = match missing_element_suffix(container.as_ref(), subscript) {
             Some(suffix) => format!("{base}{suffix}"),
+            None if missing_typed_key(container.as_ref(), subscript) => {
+                format!("element of {base}")
+            }
             None => base.to_string(),
         };
         attributes.insert("name".to_string(), Value::str(descriptor_name));
@@ -346,6 +349,24 @@ fn missing_element_suffix(container: Option<&Value>, subscript: Option<&Value>) 
         }
         _ => None,
     }
+}
+
+/// Whether `subscript` is a key that `container`, a hash with a declared key
+/// type, does not hold yet. Rakudo names such an element `element of %h`.
+// Cost: O(k), k = length of the key.
+fn missing_typed_key(container: Option<&Value>, subscript: Option<&Value>) -> bool {
+    let (Some(container), Some(subscript)) = (container, subscript) else {
+        return false;
+    };
+    let ValueView::Hash(map) = container.view() else {
+        return false;
+    };
+    if map.key_type.is_none() {
+        return false;
+    }
+    let key = subscript.descalarize();
+    matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
+        && !map.contains_key(crate::runtime::utils::value_which_key(key).as_str())
 }
 
 /// The positional-ref type raku uses for one element of a NATIVE array,
