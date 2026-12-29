@@ -1277,12 +1277,15 @@ impl Compiler {
                 self.compile_stmt(save);
             }
             self.sunk_list_assign_result = sunk_result;
-            let args = [
-                Expr::ArrayLiteral(targets),
-                args[1].clone(),
-                args[2].clone(),
-            ];
-            self.compile_expr_call(name, &args);
+            self.compile_expr(&Expr::Call {
+                name: *name,
+                listop: false,
+                args: vec![
+                    Expr::ArrayLiteral(targets),
+                    args[1].clone(),
+                    args[2].clone(),
+                ],
+            });
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
