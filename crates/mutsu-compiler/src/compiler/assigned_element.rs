@@ -274,6 +274,8 @@ impl Compiler {
             || Self::assigns_to_container(expr)
             || Self::is_element_method_call(expr)
             || matches!(expr, Expr::MethodCall { .. }) && Self::is_accessor_shaped_arg(expr)
+            || matches!(expr.peel_parens(), Expr::Ternary { .. }) && self.is_container_choice(expr)
+            || super::topic_container::is_block_topic(expr)
     }
 
     /// [`Self::names_tail_container`] for the tail of a branch, which in a

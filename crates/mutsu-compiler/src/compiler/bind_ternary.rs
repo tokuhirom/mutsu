@@ -125,7 +125,37 @@ impl Compiler {
                 stmt.as_ref(),
                 Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_)
             ),
-            _ => false,
+            _ => Self::quiet_operand(arg).is_some(),
+        }
+    }
+
+    /// The operand of `quietly EXPR`, which runs in place and answers what
+    /// `EXPR` does. `quietly { ... }` is not one.
+    // Cost: O(1).
+    pub(super) fn quiet_operand(expr: &Expr) -> Option<&Expr> {
+        match expr {
+            Expr::Call { name, args, .. } if *name == crate::sym!("quietly") => {
+                match args.as_slice() {
+                    [Expr::AnonSub { .. } | Expr::AnonSubParams { .. }] => None,
+                    [operand] => Some(operand),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `expr` is a statement in expression position (`do $x`,
+    /// `($x if $c)`, `do given $c { $x }`) or `quietly EXPR`: it answers what
+    /// the statement or the operand does, the container included.
+    // Cost: O(1).
+    pub(super) fn answers_through_statement(expr: &Expr) -> bool {
+        match expr {
+            Expr::DoStmt(stmt) => matches!(
+                stmt.as_ref(),
+                Stmt::Expr(_) | Stmt::If { .. } | Stmt::Given { .. }
+            ),
+            _ => Self::quiet_operand(expr).is_some(),
         }
     }
 
@@ -162,6 +192,24 @@ impl Compiler {
         escaping: bool,
         suppress_multidim_bind_ref: bool,
     ) -> bool {
+        if let Some(operand) = Self::quiet_operand(arg) {
+            self.code.emit(OpCode::WarnSuppressPush);
+            self.compile_return_rw_arg(operand);
+            self.code.emit(OpCode::WarnSuppressPop);
+            return true;
+        }
+        // `($x with 1)`: a statement whose value is a statement's.
+        if let Expr::DoStmt(stmt) = arg
+            && let Stmt::Expr(inner) = stmt.as_ref()
+            && Self::is_block_argument(inner.peel_parens())
+        {
+            // ast-walkers: allow -- it follows only the tail position
+            return self.compile_bind_through_block(
+                inner.peel_parens(),
+                escaping,
+                suppress_multidim_bind_ref,
+            );
+        }
         match arg {
             Expr::Grouped(inner) => {
                 self.bind_target_direct = true;
