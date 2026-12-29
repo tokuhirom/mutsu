@@ -120,6 +120,9 @@ pub(crate) struct MethodCallPlan {
     /// (`LeanShapes::DefaultedMethod`). No kernel, slot frame or compiled body
     /// takes such a call: they have no prologue.
     pub(crate) lean_but_defaults: bool,
+    /// Every user-typed positional parameter names the class it spells
+    /// (`vm_method_lean_frame::spelled_user_type`).
+    pub(crate) spelled_types: bool,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
     /// building the per-call argument-source list.
@@ -607,8 +610,17 @@ impl Interpreter {
                 gate.can_skip_merge || gate.merge_is_name_carry_only,
                 super::vm_method_lean_frame::LeanShapes::DefaultedMethod,
             );
+        let spelled_types = def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            pd.named
+                || !def.user_typed(idx)
+                || pd
+                    .type_constraint
+                    .as_deref()
+                    .is_none_or(|tc| super::vm_method_lean_frame::spelled_user_type(self, pd, tc))
+        });
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
+            spelled_types,
             def: std::sync::Arc::clone(def),
             can_skip_merge: gate.can_skip_merge,
             lean,
@@ -668,6 +680,16 @@ impl MethodCallPlan {
     #[inline]
     pub(super) fn runs_lean(&self) -> bool {
         self.lean || self.lean_but_slurpy || self.lean_but_defaults
+    }
+
+    /// How this plan's lean frame checks its user-typed arguments.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn arg_types(&self) -> super::vm_method_lean_frame::LeanArgTypes {
+        super::vm_method_lean_frame::LeanArgTypes::Method {
+            owner: self.owner,
+            spelled: self.spelled_types,
+        }
     }
 
     /// `args` with the omitted optional parameters' values after them.

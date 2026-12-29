@@ -222,6 +222,14 @@ impl Interpreter {
                 {
                     return true;
                 }
+                if method_def.user_typed(idx) {
+                    return self.method_user_named_ok(
+                        method_def,
+                        Symbol::intern(owner_class),
+                        idx,
+                        args,
+                    );
+                }
                 crate::vm::vm_call_eligibility::named_param_fast_eligible(
                     pd,
                     args,

@@ -200,7 +200,7 @@ impl Interpreter {
                     .iter()
                     .map(|&num| if num { Value::num(0.5) } else { Value::int(1) })
                     .collect();
-                if !self.lean_args_ok(&plan.def, &samples) {
+                if !self.lean_args_ok(&plan.def, plan.arg_types(), &samples) {
                     return None;
                 }
                 let kops = kernel.ops.clone();

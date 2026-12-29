@@ -255,7 +255,10 @@ pub(super) fn lean_plain_named_ok(
                     || plan.fill.is_some()
                     || super::vm_type_default_param::type_default_site(def, idx).is_some()
             }
-            None => (pd.default.is_none() || deferred) && pd.type_constraint.is_none(),
+            None => {
+                (pd.default.is_none() || deferred)
+                    && (pd.type_constraint.is_none() || def.user_typed(idx))
+            }
         }
 }
 
