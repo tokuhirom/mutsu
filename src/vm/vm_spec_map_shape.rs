@@ -243,8 +243,10 @@ fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
         })
 }
 
-/// Whether a block compiled as `cc` takes `arity` values and calls nothing: then
-/// only its value can show that it ran.
+/// Whether a block compiled as `cc` takes `arity` values and calls nothing but
+/// methods of them: when its compiled body is a leaf too
+/// (`SpecBody::runs_as_map_block`), which answers built-in rows and generated
+/// accessors alone, only its value can show that it ran.
 // Cost: O(1) after the block's first question, O(n) for that, n = its ops.
 fn pure_shape(cc: &CompiledCode, arity: usize) -> bool {
     cc.light_closure_shape
@@ -259,7 +261,6 @@ fn pure_shape(cc: &CompiledCode, arity: usize) -> bool {
                 && shape.written_params == 0
                 && shape.bare_words.is_empty()
                 && shape.code_var_upvalues.is_empty()
-                && shape.param_method_sites.is_empty()
                 && !shape.needs_names
                 && !shape.lists_topic
                 && shape.deferred_slots == 0
