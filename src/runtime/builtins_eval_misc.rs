@@ -781,7 +781,17 @@ impl Interpreter {
                 selected.into_iter().collect()
             })
             .unwrap_or_default();
-        let names = selected_lexicals.iter().map(|(name, _)| *name).collect();
+        let mut names: HashSet<Symbol> = selected_lexicals.iter().map(|(name, _)| *name).collect();
+        let outer_lexicals = context_arg
+            .as_ref()
+            .map(|ctx| self.context_outer_lexicals(ctx, &names))
+            .unwrap_or_default();
+        for outer in &outer_lexicals {
+            names.insert(outer.name);
+            if let Some(tc) = &outer.scalar_type {
+                context_type_records.push((outer.name, tc.clone()));
+            }
+        }
         let saved_context_lexicals = if explicit_frame_context {
             self.module.eval_context_lexicals.replace(names)
         } else {
@@ -801,9 +811,39 @@ impl Interpreter {
             .as_ref()
             .map(|ctx| self.eval_context_flushed(ctx))
             .unwrap_or_default();
+        if let Some((code, _)) = context_frame.filter(|(code, _)| *code != 0) {
+            // SAFETY: the frame's code outlives the call this EVAL runs inside,
+            // see `write_back_context_flushed`.
+            let code = unsafe { &*(code as *const crate::opcode::CompiledCode) };
+            for (name, _) in &context_flushed {
+                if let Some(slot) = code.locals_sym.iter().position(|local| local == name)
+                    && self.slot_type_record_retired(code, slot)
+                    && let Some(tc) = self.baked_slot_constraint(code, slot)
+                    && let Some(tc) = tc.as_str()
+                {
+                    context_type_records.push((*name, tc.to_owned()));
+                }
+            }
+        }
+        // A variable whose declaration did record its type has the record in
+        // the frame's own env, which the snippet's tier does not reach.
+        if let Some(frame) = context_arg.as_ref().and_then(|ctx| self.eval_context_frame(ctx)) {
+            for (name, _) in selected_lexicals.iter().chain(&context_flushed) {
+                let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(*name);
+                if !context_type_records.iter().any(|(known, _)| known == name)
+                    && let Some(record) = frame.env.get_sym(key)
+                    && let Some(tc) = record.as_str()
+                {
+                    context_type_records.push((*name, tc.to_owned()));
+                }
+            }
+        }
         let env_before_context = explicit_frame_context.then(|| {
             let saved = self.env.clone();
             let mut env = crate::env::Env::scoped_child(saved.clone());
+            for outer in &outer_lexicals {
+                env.insert_sym(outer.name, outer.value.clone());
+            }
             for (sym, value) in &selected_lexicals {
                 env.insert_sym(*sym, value.clone());
             }
@@ -816,6 +856,11 @@ impl Interpreter {
             }
             saved
         });
+        let writebacks_before = if explicit_frame_context {
+            self.coherence.pending_caller_var_writeback.clone()
+        } else {
+            Default::default()
+        };
         let mut result = if context_arg.is_some() {
             crate::env::with_static_links_suppressed(|| run(self))
         } else {
@@ -826,7 +871,23 @@ impl Interpreter {
             // variables, which live in slots.
             let mut changed = self.write_back_context_flushed(&selected_lexicals, context_frame);
             changed.extend(self.write_back_context_flushed(&context_flushed, context_frame));
+            changed.extend(self.write_back_context_outers(&outer_lexicals));
             self.env = saved;
+            // The snippet's writes to these names are settled. One it wrote
+            // and left as it was (a refused assignment) must not make the
+            // owner read the name back from an env its slot outran.
+            let named = selected_lexicals
+                .iter()
+                .chain(&context_flushed)
+                .map(|(name, _)| *name)
+                .chain(outer_lexicals.iter().map(|outer| outer.name));
+            for name in named {
+                if !writebacks_before.contains(&name)
+                    && !changed.iter().any(|(sym, _)| *sym == name)
+                {
+                    self.coherence.pending_caller_var_writeback.remove(&name);
+                }
+            }
             for (sym, value) in changed {
                 self.env.insert_sym(sym, value);
             }

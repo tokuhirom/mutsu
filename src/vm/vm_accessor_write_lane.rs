@@ -192,9 +192,16 @@ impl Interpreter {
         }
         // A slot bound to a container (`:=`, `.VAR` mixin) or a Proxy is
         // written through, which the builtin does.
-        match attributes.as_map().get(method) {
-            Some(current) if !current.is_container_ref() && !current.is_proxy_value() => {}
-            _ => return None,
+        // One bound to a value has no container, which the builtin refuses.
+        {
+            let map = attributes.as_map();
+            match map.get(method) {
+                Some(current) if !current.is_container_ref() && !current.is_proxy_value() => {}
+                _ => return None,
+            }
+            if super::vm_rw_attr_container::attr_bound_value(&map, method).is_some() {
+                return None;
+            }
         }
         if self.accessor_assign_target_refuses(&target_var, method) {
             return None;

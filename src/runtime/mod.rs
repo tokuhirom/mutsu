@@ -19,6 +19,7 @@ mod core_routine_count;
 mod element_callback;
 pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
+mod eval_context_outers;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
 pub(crate) mod hash_type_arguments;

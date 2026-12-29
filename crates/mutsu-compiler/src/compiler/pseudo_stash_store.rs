@@ -273,8 +273,8 @@ impl Compiler {
             return false;
         };
         let declared = self
-            .local_scopes
-            .last()
+            .type_body_right_here()
+            .or_else(|| self.local_scopes.last().map(std::rc::Rc::as_ref))
             .is_some_and(|scope| scope.contains_key(&name));
         let (sigil, bare) = split_sigil(&name);
         let missing = matches!(
@@ -308,8 +308,8 @@ impl Compiler {
             return false;
         }
         let declared = self
-            .local_scopes
-            .last()
+            .type_body_right_here()
+            .or_else(|| self.local_scopes.last().map(std::rc::Rc::as_ref))
             .is_some_and(|scope| scope.contains_key(name));
         let ahead = self.key_shared_ahead(name, 0);
         if !declared && ahead.is_none() && self.innermost_pad_declares(name) {

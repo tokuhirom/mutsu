@@ -106,12 +106,13 @@ impl Interpreter {
                 self.stack.push(val);
             }
         }
-        // If the current local is a Proxy, invoke STORE instead of overwriting
-        if let ValueView::Proxy { storer, .. } = self.locals[idx].view()
+        // If the current local is a Proxy, or shares one with another variable
+        // (`my $g := $proxy`), invoke STORE instead of overwriting
+        if let Some(proxy_val) = crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
+            && let ValueView::Proxy { storer, .. } = proxy_val.view()
             && !storer.is_nil()
         {
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let proxy_val = self.locals[idx].clone();
             // STORE only: the value pushed below is the container, FETCHed
             // when something reads it (#18337).
             loan_env!(self, store_proxy_lvalue(&proxy_val, val.clone()))?;
@@ -376,6 +377,13 @@ impl Interpreter {
         if let Some(constraint) = self
             .slot_type_constraint(code, idx, name, code.local_sym(idx))
             .or(attr_constraint)
+            // An alias of a typed container has no type of its own: the Nil
+            // resets that container.
+            .or_else(|| {
+                (val.is_nil() && !name.starts_with(['!', '.', '&']))
+                    .then(|| Self::held_cell_type(&self.locals[idx]))
+                    .flatten()
+            })
             && !name.starts_with('%')
             && !name.starts_with('@')
         {

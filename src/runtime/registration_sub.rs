@@ -3078,11 +3078,11 @@ impl Interpreter {
         site: EnumSite,
     ) -> Result<Value, RuntimeError> {
         let (is_my, is_shell) = (
-            matches!(site, EnumSite::My(_)),
+            matches!(site, EnumSite::My(_) | EnumSite::Early(_)),
             matches!(site, EnumSite::Shell(_)),
         );
         let my_site = match site {
-            EnumSite::My(id) => Some(id),
+            EnumSite::My(id) | EnumSite::Early(id) => Some(id),
             EnumSite::Package(_) | EnumSite::Shell(_) => None,
         };
         // An earlier same-named `package`/`module` (a sibling block's `my
@@ -3094,7 +3094,10 @@ impl Interpreter {
             self.types.registry_mut().package_kinds.remove(name);
         }
         // What the enum's own traits mixed into it stays: they ran once.
-        let (EnumSite::My(id) | EnumSite::Package(id) | EnumSite::Shell(id)) = site;
+        let (EnumSite::My(id)
+        | EnumSite::Package(id)
+        | EnumSite::Shell(id)
+        | EnumSite::Early(id)) = site;
         let traits_ran = {
             let registry = self.types.registry();
             registry.nested_shell_traits_applied.contains(&id)
@@ -3103,10 +3106,13 @@ impl Interpreter {
             self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`
+        let has_computed_keys = matches!(variants, [(key, Some(_))] if key == "__DYNAMIC__");
         let expanded;
         let computed;
         let known = match site {
-            EnumSite::Package(id) if id != 0 => self.types.enum_shell_values.get(&id),
+            EnumSite::Package(id) | EnumSite::My(id) if id != 0 => {
+                self.types.enum_shell_values.get(&id)
+            }
             _ => None,
         };
         let variants: &[(String, Option<Expr>)] =
@@ -3170,7 +3176,7 @@ impl Interpreter {
                     })
                     .collect::<Vec<_>>();
                 if expanded.is_empty() {
-                    super::enum_without_values::worry(name, expr);
+                    super::enum_without_values::worry(name, expr, self.env.get("?FILE"));
                 }
                 &expanded[..]
             } else {
@@ -3214,12 +3220,13 @@ impl Interpreter {
                 "Using a type object as a value for an enum not yet implemented. Sorry.",
             ));
         }
-        if let EnumSite::Shell(id) = site {
+        if let EnumSite::Shell(id) | EnumSite::Early(id) = site {
             // The declaration reports the type object when it is reached.
             if has_type_object {
                 return Ok(Value::NIL);
             }
-            if id != 0 {
+            // The map a nameless one is, is computed where it stands as well.
+            if id != 0 && !(name.is_empty() && matches!(site, EnumSite::Early(_))) {
                 let shell = EnumShell {
                     package: self.current_package(),
                     variants: enum_variants.clone(),
@@ -3387,6 +3394,11 @@ impl Interpreter {
             if !is_my && !is_anonymous && !self.at_module_toplevel() && !self.has_type(key) {
                 self.record_package_enum_key(key, enum_val.clone());
             }
+            // The compiler knows the written keys of a class body's `my enum`
+            // in the methods, but not computed ones.
+            if is_my && has_computed_keys && !self.at_module_toplevel() {
+                self.record_type_body_enum_key(key, enum_val.clone());
+            }
             if is_my
                 && !self.at_module_toplevel()
                 && self.routine_stack().is_empty()
@@ -3447,8 +3459,11 @@ pub(crate) struct EnumShell {
 pub(crate) enum EnumSite {
     /// A `my enum`, where the program declares it.
     My(u64),
-    /// A package's enum, where the program declares it.
+    /// A package's enum, or a nameless one, where the program declares it.
     Package(u64),
+    /// An enum declared inside code whose values the unit's prologue computes,
+    /// ahead of the program. The declaration in place takes them over.
+    Early(u64),
     /// A package's enum declared inside code, ahead of the program
     /// (`OpCode::RegisterEnumShell`).
     Shell(u64),

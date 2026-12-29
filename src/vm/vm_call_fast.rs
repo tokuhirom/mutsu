@@ -115,6 +115,9 @@ impl Interpreter {
             || has_locals
             || (cf.code.is_routine
                 && (cf.code.has_env_writes || cf.code.uses_routine_state || cf.code.reads_topic));
+        // A reader of deeper caller frames in what this routine calls counts
+        // this call as a frame, as on the light paths.
+        let pushed_caller_frame = self.push_light_call_caller_frame(self.locals.base());
         let caller_env: Option<Env> = if use_scoped {
             // Chain a child over the whole caller env (itself possibly scoped):
             // no flatten, so nested fast calls don't pay the O(env) merge.
@@ -427,6 +430,7 @@ impl Interpreter {
                 self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec)
             });
 
+        self.pop_light_call_caller_frame(pushed_caller_frame);
         self.cur_source_line = saved_line;
         // Sync state variables back to persistent storage. Prefer the env
         // value over locals because methods like .push() mutate the Value

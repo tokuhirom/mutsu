@@ -97,7 +97,8 @@ impl Interpreter {
             by,
             maps_key: by_arity == 1,
         };
-        crate::runtime::minmax_bounds::minmax_by(values.iter(), &mut order)
+        let range = crate::runtime::minmax_bounds::minmax_by(values.iter(), &mut order)?;
+        self.thread_range_ends(range)
     }
 
 

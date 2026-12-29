@@ -270,6 +270,12 @@ impl Interpreter {
         idx: usize,
         slot: &Value,
     ) -> Result<Value, RuntimeError> {
+        // A Proxy in a List, or bound to an Array's element, is the container.
+        if (slot.is_proxy_value() || slot.deref_container().is_proxy_value())
+            && let Some(stored) = self.assign_lvalue_container(slot, call.value.clone())
+        {
+            return stored;
+        }
         if let Err(refused) = check_list_slot_writable(kind, slot) {
             // An Array or a Hash in a List is a container itself.
             let list = slot.clone().into_descalarized();

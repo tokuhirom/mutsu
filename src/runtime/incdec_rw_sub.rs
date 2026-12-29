@@ -147,6 +147,11 @@ impl Interpreter {
             return Ok(if is_prefix { new } else { current });
         }
         if let ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) = operand.view() {
+            // An attribute bound to a Proxy (`$!y := $proxy`, then `$o.y++`).
+            let held = operand.deref_container();
+            if held.is_proxy_value() {
+                return self.builtin_incdec_operand(&[Value::str(label), held]);
+            }
             // An undefined old value is the zero the step starts from, as for
             // a variable operand (`my $a; $a++` is 0): `(BEGIN { $x })++`
             // hands out the static container, which holds `Any` (#20856).
@@ -158,7 +163,12 @@ impl Interpreter {
         }
         // The missing entry `%h.AT-KEY("a")` answers is created by the store.
         if let ValueView::HashEntryRef { .. } = operand.view() {
-            let current = Self::normalize_incdec_source(operand.hash_entry_read());
+            let held = operand.hash_entry_read();
+            // `%h<a> := $proxy`, then `.value++ for %h`.
+            if held.is_proxy_value() {
+                return self.builtin_incdec_operand(&[Value::str(label), held]);
+            }
+            let current = Self::normalize_incdec_source(held);
             let new = step(self, &current)?;
             if let Some(stored) = self.assign_lvalue_container(operand, new.clone()) {
                 stored?;

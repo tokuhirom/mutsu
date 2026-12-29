@@ -775,8 +775,13 @@ impl Interpreter {
         };
         let mut val = if !name.starts_with('@')
             && !name.starts_with('%')
-            && let Some(constraint) = declared_constraint.or(attr_constraint)
-        {
+            && let Some(constraint) = declared_constraint.or(attr_constraint).or_else(|| {
+                // An alias of a typed container (a topic) has no type of its
+                // own: the Nil resets that container.
+                (val.is_nil() && !name.starts_with(['!', '.', '&']))
+                    .then(|| self.env().get(&name).and_then(Self::held_cell_type))
+                    .flatten()
+            }) {
             let val = self
                 .types
                 .native_value_in_object(&constraint, &val)
@@ -859,19 +864,14 @@ impl Interpreter {
                 .position(|n| n == &name)
                 .and_then(|idx| {
                     if idx < self.locals.len() {
-                        let v = &self.locals[idx];
-                        if matches!(v.view(), ValueView::Proxy { .. }) {
-                            Some(v.clone())
-                        } else {
-                            None
-                        }
+                        crate::vm::vm_call_helpers::bound_proxy(&self.locals[idx])
                     } else {
                         None
                     }
                 })
                 .or_else(|| {
                     self.get_env_with_main_alias(&name)
-                        .filter(|v| matches!(v.view(), ValueView::Proxy { .. }))
+                        .and_then(|v| crate::vm::vm_call_helpers::bound_proxy(&v))
                 });
             // A variable bound to the Proxy object `.VAR` hands back has no
             // container to assign into (#16299).
