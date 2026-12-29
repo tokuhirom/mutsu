@@ -376,10 +376,11 @@ impl Interpreter {
             }
             return self.ctor_kernel_type_ok(plan, attr_idx, check, &value).then_some(value);
         }
+        let value = value.deref_container();
+        // The Proxy itself, or the cell of a variable bound to one.
         if value.is_proxy_value() {
             return None;
         }
-        let value = value.deref_container();
         let plain = match sigil {
             // `Nil` resets the Scalar to its declared default, a lazy
             // list may need reifying: both are the general path's.

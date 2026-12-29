@@ -650,6 +650,25 @@ impl Interpreter {
     /// the instance, so a later method call sees it.
     // Cost: O(1) (one attribute lookup and one map write).
     pub(super) fn note_bound_private_attr(&self, name: &str, val: &Value) {
+        self.mark_private_attr_binding(name, !val.is_container_ref() && !val.is_proxy_value());
+    }
+
+    /// `$!attr := $param`: a read-only variable hands over its value, whether
+    /// or not a closure moved the variable into a cell.
+    // Cost: O(1) (one attribute lookup and one map write).
+    pub(super) fn note_bound_private_attr_source(&self, name: &str, source: Option<&str>) {
+        match source {
+            Some(source) if self.name_is_readonly_binding(source) => {
+                self.mark_private_attr_binding(name, true);
+            }
+            Some(_) => self.note_bound_private_attr_container(name),
+            None => {}
+        }
+    }
+
+    /// Record whether the private `$` attribute `name` is bound to a value.
+    // Cost: O(1) (one attribute lookup and one map write).
+    fn mark_private_attr_binding(&self, name: &str, bound_value: bool) {
         let Some((bare, true)) = Self::attr_twigil_base(name) else {
             return;
         };
@@ -659,7 +678,6 @@ impl Interpreter {
         let Some(self_val) = self.get_env_self() else {
             return;
         };
-        let bound_value = !val.is_container_ref() && !val.is_proxy_value();
         let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
         if let Some(attributes) = self.with_self_attr(
             &self_val,
@@ -670,6 +688,7 @@ impl Interpreter {
             |attributes, _, _| attributes.clone(),
         ) {
             if bound_value {
+                super::vm_rw_attr_container::note_attr_bound_to_value();
                 attributes.insert(marker, Value::TRUE);
             } else {
                 attributes.with_map_mut(|map| map.remove(marker));

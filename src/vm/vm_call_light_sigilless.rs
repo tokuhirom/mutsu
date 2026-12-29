@@ -63,11 +63,11 @@ impl Interpreter {
         args: &[Value],
         caller_code: Option<&CompiledCode>,
     ) -> bool {
-        if !cf.has_sigilless_positional_param {
+        if !cf.has_raw_positional_param {
             return true;
         }
         cf.param_defs.iter().enumerate().all(|(i, pd)| {
-            if !pd.sigilless || pd.named {
+            if pd.named || !(pd.sigilless || pd.is_raw_scalar()) {
                 return true;
             }
             // `|c` ends the signature and takes every argument left over.
@@ -81,7 +81,7 @@ impl Interpreter {
             let Some(arg) = args.get(i) else {
                 return true;
             };
-            self.light_sigilless_bind(arg, caller_code, &cf.code)
+            self.light_container_bind(pd, arg, caller_code, &cf.code)
                 .is_some()
         })
     }
@@ -323,11 +323,11 @@ impl Interpreter {
         let mut topic = 0u64;
         let mut topic_slot = None;
         for (param_idx, pd) in cf.param_defs.iter().enumerate().take(actual_count) {
-            if !pd.sigilless || pd.named {
+            if pd.named || !(pd.sigilless || pd.is_raw_scalar()) {
                 continue;
             }
             let pos = args_base + param_idx;
-            let bind = self.light_sigilless_bind(&self.stack[pos], caller_code, &cf.code);
+            let bind = self.light_container_bind(pd, &self.stack[pos], caller_code, &cf.code);
             match bind {
                 Some(bind) => {
                     if bind == LightSigillessBind::TopicValue {

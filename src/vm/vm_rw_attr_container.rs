@@ -41,6 +41,36 @@ pub(super) fn is_its_own_container(held: &Value) -> bool {
     }
 }
 
+/// Whether an attribute of any object was ever bound to a value, so that a
+/// store through an accessor has to ask. Never cleared.
+static ANY_ATTR_BOUND_TO_VALUE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Record that some object's `$` attribute is being bound to a value.
+// Cost: O(1).
+pub(crate) fn note_attr_bound_to_value() {
+    ANY_ATTR_BOUND_TO_VALUE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The value that the `$` attribute `name` was bound to (`$!n := 7`): such an
+/// attribute has no container, so its `is rw` accessor hands out the value
+/// (#25441). `None` for an attribute with a container.
+// Cost: O(1), a flag read while no attribute was bound to a value.
+pub(crate) fn attr_bound_value(map: &crate::value::AttrMap, name: &str) -> Option<Value> {
+    if !ANY_ATTR_BOUND_TO_VALUE.load(std::sync::atomic::Ordering::Relaxed)
+        || !map.contains_key(crate::meta_ns::MetaNs::BoundAttr.key_for_str(name))
+    {
+        return None;
+    }
+    let held = map
+        .get(name)
+        .or_else(|| map.get(format!("{name}!").as_str()))?;
+    match held.view() {
+        ValueView::Proxy { .. } => None,
+        _ => Some(held.deref_container()),
+    }
+}
+
 impl Interpreter {
     /// The instance an `AttrContainerRef` is relative to: this frame's `self`.
     ///
@@ -282,6 +312,9 @@ impl Interpreter {
             && !current.container_ref_is_itemized()
             && Self::cell_binds_a_non_scalar(&cell)
         {
+            return None;
+        }
+        if attr_bound_value(&attributes.as_map(), attr).is_some() {
             return None;
         }
         // An attribute already promoted holds its cell, with the constraint
@@ -585,6 +618,14 @@ impl Interpreter {
             return None;
         }
         let type_constraint = self.rw_accessor_type_constraint(class_name, method)?;
+        // No container: a cell that says so, for a value that reads the same
+        // in one.
+        let bound = attr_bound_value(&attributes.as_map(), method);
+        if let Some(value) = bound {
+            let kind = Self::rebound_value_kind(&value)?;
+            let sealed = Self::readonly_value_binding(value, kind);
+            return sealed.is_container_ref().then_some(sealed);
+        }
         let cell_val = attributes.promote_attr_to_container(key.as_str());
         // A typed rw attribute's constraint travels with the cell, so a later
         // write through the container (`$ref = v`, `f() = v`) type-checks

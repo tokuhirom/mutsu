@@ -203,7 +203,7 @@ fn family_binds_values(value: &Value) -> bool {
 fn binds_values(def: &FunctionDef) -> bool {
     def.compiled_fn().is_some_and(|cf| {
         !cf.has_rw_positional_param
-            && !cf.has_sigilless_positional_param
+            && !cf.has_raw_positional_param
             && cf.param_defs.iter().all(|pd| !pd.sigilless)
     })
 }

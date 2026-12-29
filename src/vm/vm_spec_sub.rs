@@ -420,7 +420,7 @@ impl Interpreter {
             && !cf.uses_return_rw
             && !cf.keeps_returned_proxy
             && !cf.has_rw_positional_param
-            && !cf.has_sigilless_positional_param
+            && !cf.has_raw_positional_param
             && !cf.has_inner_subs
             && !cf.declares_inner_routines
             && cf.deprecated_info.is_none()

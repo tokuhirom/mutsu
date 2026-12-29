@@ -334,6 +334,10 @@ impl Ctx {
         if written && !generated {
             self.refuse_imported_variable(&symbol);
         }
+        if written && self.found.is_none() && self.has_enum_value(&symbol) {
+            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, line, end));
+            return Redeclares::No;
+        }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
             return Redeclares::No;

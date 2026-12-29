@@ -4687,6 +4687,11 @@ impl Compiler {
         } else {
             self.alloc_local(name)
         };
+        let in_block = self.in_inline_block();
+        if let Some(desc) = self.code.binding_descs.get_mut(slot as usize) {
+            desc.flags
+                .note_declaration_scope(prev != Some(slot), in_block);
+        }
         if is_ancestor_shadow
             && let Some(outer) = prev
             && outer != u32::MAX

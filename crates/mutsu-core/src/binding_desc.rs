@@ -52,6 +52,8 @@ impl BindingFlags {
     const MARKED_READONLY: u16 = 0b10_0000_0000;
     /// See [`BindingFlags::typed_readonly_param`].
     const TYPED_READONLY_PARAM: u16 = 0b100_0000_0000;
+    /// See [`BindingFlags::block_scoped`].
+    const BLOCK_SCOPED: u16 = 0b1000_0000_0000;
 
     #[inline]
     pub fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -63,6 +65,25 @@ impl BindingFlags {
             bits |= Self::SIMPLE_SCALAR_LOCAL;
         }
         BindingFlags(bits)
+    }
+
+    /// Whether every declaration of the slot's variable stands in a block
+    /// inside the chunk's body (`{ my $x }`, compiled inline): only code of
+    /// that block sees it (`StaticCodeInfo::outer_block_names`).
+    #[inline]
+    pub fn block_scoped(self) -> bool {
+        self.0 & Self::BLOCK_SCOPED != 0
+    }
+
+    /// Record where a declaration of the slot's variable stands: `new` for
+    /// the first one, `in_block` for one inside an inline block.
+    #[inline]
+    pub fn note_declaration_scope(&mut self, new: bool, in_block: bool) {
+        if !in_block {
+            self.0 &= !Self::BLOCK_SCOPED;
+        } else if new {
+            self.0 |= Self::BLOCK_SCOPED;
+        }
     }
 
     /// Mark the slot as a plain `@` lexical (see [`Self::simple_array_local`]).

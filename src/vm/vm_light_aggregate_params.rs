@@ -398,7 +398,8 @@ fn named_aggregate_args_walk(
 }
 
 /// A plain `:@x` / `:%x` / `:&x` parameter
-/// ([`crate::opcode::FastParamCheck::plain_named_sigil`]). The
+/// ([`crate::opcode::FastParamCheck::plain_named_sigil`]), or an `Int :@x`
+/// ([`crate::opcode::FastParamCheck::typed_named_aggregate`]). The
 /// named light bind gives it the caller's container or code object, as
 /// [`crate::opcode::FastParamCheck::light_aggregate_sigil`] parameters get
 /// theirs, and an omitted one a container of the call's own (or `Callable`),
@@ -406,6 +407,7 @@ fn named_aggregate_args_walk(
 // Cost: O(1).
 pub(super) fn is_light_named_aggregate(pd: &crate::ast::ParamDef) -> bool {
     crate::opcode::FastParamCheck::plain_named_sigil(pd).is_some()
+        || crate::opcode::FastParamCheck::typed_named_aggregate(pd).is_some()
 }
 
 /// Whether every `:@x` / `:%x` / `:&x` parameter of a routine the named light
@@ -434,11 +436,13 @@ pub(super) fn light_named_aggregates_admitted(cf: &CompiledFunction, args: &[Val
             .find_map(|arg| match arg.unwrap_varref().view() {
                 ValueView::Pair(k, v) if k.as_str() == key => Some(match sigil {
                     '&' => v.is_sub_value(),
-                    _ => light_aggregate_arg_admitted(sigil, v),
+                    _ => aggregate_arg_admitted_for(pd, v),
                 }),
                 _ => None,
             })
-            .unwrap_or(true)
+            // The container of an omitted `Int :@x` gets its element type from
+            // the general binder.
+            .unwrap_or(sigil == '&' || pd.type_constraint.is_none())
     })
 }
 
@@ -458,13 +462,13 @@ pub(super) fn spec_names_light_aggregate(
 
 /// Whether the `@x`/`%x` parameter `pd` may bind `arg` as it is: a container
 /// of its kind and, for an `Int @x`
-/// ([`crate::opcode::FastParamCheck::typed_aggregate`]), one declared with
-/// that element type.
+/// ([`crate::opcode::FastParamCheck::element_typed_aggregate`]), one declared
+/// with that element type.
 // Cost: O(t), t = the length of the element type's name.
 pub(super) fn aggregate_arg_admitted_for(pd: &crate::ast::ParamDef, arg: &Value) -> bool {
     let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
     light_aggregate_arg_admitted(sigil, arg)
-        && crate::opcode::FastParamCheck::typed_aggregate(pd).is_none_or(|(_, element)| {
+        && crate::opcode::FastParamCheck::element_typed_aggregate(pd).is_none_or(|(_, element)| {
             let arg = arg.unwrap_varref();
             match arg.as_array() {
                 Some((items, _)) => items.value_type.as_deref() == Some(element),

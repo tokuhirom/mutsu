@@ -76,6 +76,13 @@ const GLOBAL_OWNER: &str = "GLOBAL";
 /// is named so.
 const UNIT_OWNER: &str = "\u{0}UNIT";
 
+/// The owner key of the keys a `my enum` of the class or role `package` holds,
+/// which are no symbols of the package. No package is named so.
+// Cost: O(|package|).
+fn type_body_owner(package: &str) -> String {
+    format!("\u{0}my {package}")
+}
+
 /// The `env` key an enum key `name` is stored under.
 pub(crate) fn enum_bare_key(name: &str) -> String {
     format!("{ENUM_BARE_PREFIX}{name}")
@@ -166,6 +173,24 @@ impl Interpreter {
     // Cost: as `record_package_enum_key`.
     pub(crate) fn record_unit_enum_key(&mut self, name: &str, value: Value) {
         self.record_enum_key_of(UNIT_OWNER.to_string(), name, value);
+    }
+
+    /// Record a key of a `my enum` that the class or role body being run
+    /// declares, for the code of that body alone. No-op elsewhere.
+    // Cost: O(|name| + |package|), plus one amortized O(1) insert.
+    pub(crate) fn record_type_body_enum_key(&mut self, name: &str, value: Value) {
+        let owner = self.current_package();
+        if !(self.types.has_class(&owner) || self.types.is_role(&owner))
+            || !self.routine_stack().is_empty()
+        {
+            return;
+        }
+        self.module.module_toplevel.enum_keys.write(|table| {
+            table
+                .entry(type_body_owner(&owner))
+                .or_default()
+                .insert(name.to_string(), value);
+        });
     }
 
     // Cost: O(|name|), plus one amortized O(1) insert.
@@ -354,6 +379,12 @@ impl Interpreter {
         for candidate in self.running_package_candidates().into_iter().flatten() {
             let mut pkg = candidate;
             loop {
+                if let Some(found) = table
+                    .get(&type_body_owner(pkg))
+                    .and_then(|entries| entries.get(name))
+                {
+                    return Some(found);
+                }
                 if let Some(found) = table.get(pkg).and_then(|entries| entries.get(name)) {
                     let owner_unit = self
                         .module

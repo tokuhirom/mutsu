@@ -830,11 +830,17 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
 /// Whether `stmt` declares an enum by a name, with a value that is no literal.
 // Cost: O(v), v = values of the enum.
 fn is_computed_enum(stmt: &Stmt) -> bool {
-    matches!(stmt, Stmt::EnumDecl { name, variants, .. }
-        if !name.as_str().is_empty()
-            && variants
-                .iter()
-                .any(|(_, value)| value.as_ref().is_some_and(|value| !is_written_value(value))))
+    matches!(stmt, Stmt::EnumDecl { name, .. } if !name.as_str().is_empty())
+        && has_computed_values(stmt)
+}
+
+/// Whether `stmt` declares an enum with a value that is no literal.
+// Cost: O(v), v = values of the enum.
+fn has_computed_values(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::EnumDecl { variants, .. }
+        if variants
+            .iter()
+            .any(|(_, value)| value.as_ref().is_some_and(|value| !is_written_value(value))))
 }
 
 /// The unit's own `trait_mod:<is>` routines and declared types, to tell which
