@@ -239,7 +239,7 @@ pub fn base_name(expr: &Expr) -> Option<String> {
 }
 
 /// What `operand` is an element of, at any depth of subscripts, when a store
-/// through it reaches a container: a variable, `self`, a pseudo-package's
+/// through it reaches a container: a variable, a bareword, a pseudo-package's
 /// entry, or what a call answers.
 // Cost: O(d + |name|), d = subscript and paren depth.
 fn subscripted_root(operand: &Expr) -> Option<&Expr> {
@@ -254,7 +254,8 @@ fn subscripted_root(operand: &Expr) -> Option<&Expr> {
         root = target.peel_parens();
     }
     let holds_elements = match root {
-        Expr::BareWord(name) => name == "self",
+        // `self`, a sigilless variable, or a routine called without parentheses.
+        Expr::BareWord(_) => true,
         root => {
             root.container_var_key().is_some()
                 || super::call_result::contextualized_sigil(root).is_some()

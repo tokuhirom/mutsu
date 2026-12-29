@@ -1055,12 +1055,23 @@ impl Interpreter {
 
         // `my $x does TYPE`: `trait_mod:<does>(Variable, TYPE)` (#25008).
         let does_type = crate::ast::routine_trait::does_type(&trait_name).map(str::to_string);
-        let handler = match does_type {
-            Some(_) => crate::ast::var_does::HANDLER,
-            None => "trait_mod:<is>",
+        // `my $x will NAME BLOCK`: `trait_mod:<will>(Variable, BLOCK, :NAME)`.
+        let will_phase = crate::ast::routine_trait::will_phase(&trait_name).map(str::to_string);
+        let handler = match (&does_type, &will_phase) {
+            (Some(_), _) => crate::ast::var_does::HANDLER,
+            (_, Some(_)) => "trait_mod:<will>",
+            _ => "trait_mod:<is>",
+        };
+        let unknown = || match &will_phase {
+            Some(phase) => Some(crate::runtime::unknown_traits::unknown_trait_error(
+                "will",
+                phase,
+                " variable",
+            )),
+            None => unknown_variable_trait(&trait_name),
         };
         if does_type.is_none() && !self.has_trait_mod_handler(handler) {
-            match unknown_variable_trait(&trait_name) {
+            match unknown() {
                 Some(err) => return Err(err),
                 None => {
                     if has_arg {
@@ -1125,9 +1136,10 @@ impl Interpreter {
         {
             attributes.insert("__mutsu_var_value", cell);
         }
-        let trait_argument = match does_type {
-            Some(_) => trait_value.clone(),
-            None => Value::pair(trait_name.clone(), trait_value.clone()),
+        let trait_arguments = match (&does_type, &will_phase) {
+            (Some(_), _) => vec![trait_value.clone()],
+            (_, Some(phase)) => vec![trait_value.clone(), Value::pair(phase.clone(), Value::TRUE)],
+            _ => vec![Value::pair(trait_name.clone(), trait_value.clone())],
         };
         let core_mixin = does_type.is_some().then(|| (var_obj.clone(), trait_value));
         // Arm the trait_mod writeback relay (`runtime::mod`'s
@@ -1146,7 +1158,8 @@ impl Interpreter {
         let package = self.current_package();
         let saved_package_var = self.bind_trait_package(&package);
         let call_result = self.at_trait_time(|vm| {
-            let args = vec![var_obj, trait_argument];
+            let mut args = vec![var_obj];
+            args.extend(trait_arguments);
             let answer = match vm.try_imported_trait_mod(handler, &args) {
                 Some(result) => Some(result),
                 None if core_mixin.is_none() || vm.has_trait_mod_handler(handler) => {
@@ -1189,12 +1202,10 @@ impl Interpreter {
             // A dispatch failure raised from *inside* a handler that did match
             // is a real error and still propagates — this only catches the
             // no-candidate verdict for `trait_mod:<is>` itself.
-            Err(e) if Self::is_trait_mod_no_candidate(&e) => {
-                match unknown_variable_trait(&trait_name) {
-                    Some(err) => Err(err),
-                    None => Ok(()),
-                }
-            }
+            Err(e) if Self::is_no_candidate_of(&e, handler) => match unknown() {
+                Some(err) => Err(err),
+                None => Ok(()),
+            },
             Err(e) => Err(e),
         }
     }
@@ -1323,11 +1334,25 @@ impl Interpreter {
     /// Whether `e` is the "none of these signatures matches" verdict for
     /// `trait_mod:<is>` itself, rather than an error from inside a handler.
     pub(crate) fn is_trait_mod_no_candidate(e: &RuntimeError) -> bool {
-        let msg = &e.message;
-        msg.contains("No matching candidates for proto sub: trait_mod:<is>")
-            || msg.contains("Cannot resolve caller trait_mod:<is>")
-            // Registered somewhere, but no candidate is visible to this unit.
-            || msg.contains("Unknown function: trait_mod:<is>")
+        Self::is_no_candidate_of(e, "trait_mod:<is>")
+    }
+
+    /// [`Self::is_trait_mod_no_candidate`] for the trait handler `handler`.
+    // Cost: O(m), m = length of the message.
+    pub(crate) fn is_no_candidate_of(e: &RuntimeError, handler: &str) -> bool {
+        // The last: registered somewhere, but no candidate is visible to this
+        // unit.
+        [
+            "No matching candidates for proto sub: ",
+            "Cannot resolve caller ",
+            "Unknown function: ",
+        ]
+        .iter()
+        .any(|verdict| {
+            e.message
+                .match_indices(verdict)
+                .any(|(at, _)| e.message[at + verdict.len()..].starts_with(handler))
+        })
     }
 
     /// `my Str @a is Array[Int]` and `my %h{Int} is Hash[Int]`: the type of the

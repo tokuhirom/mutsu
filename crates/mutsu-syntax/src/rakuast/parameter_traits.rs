@@ -21,10 +21,11 @@ pub(super) fn parameter_traits(
     let values = traits
         .iter()
         .map(|t| {
-            if crate::ast::will_complain::is_entry(t)
+            if let Some(phase) = crate::ast::routine_trait::will_phase(t)
                 && let Some((_, block)) = pd.trait_args.iter().find(|(name, _)| name == t)
             {
-                return super::will_trait::complain_node(names, block);
+                let node = super::will_trait::will_node(names, phase, Some(block))?;
+                return Ok(Item::rakuast(Box::new(node)));
             }
             if let Some(role) = crate::ast::routine_trait::does_type(t) {
                 let node = super::routine_traits::does_node(names, role)?;
@@ -62,7 +63,7 @@ fn is_parameter_is_trait(name: &str) -> bool {
 // Cost: O(n), n = length of the name.
 pub(super) fn is_parameter_trait_name(name: &str) -> bool {
     is_parameter_is_trait(name)
-        || crate::ast::will_complain::is_entry(name)
+        || crate::ast::routine_trait::will_phase(name).is_some()
         || crate::ast::routine_trait::does_type(name).is_some()
         || (!name.starts_with("__")
             && !name.is_empty()

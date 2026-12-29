@@ -85,10 +85,9 @@ impl Compiler {
         if self.body_statement_unit {
             return self.types_beside_scalars.contains(name);
         }
-        self.runtime_current_package() != "GLOBAL"
-            && self
-                .local_scopes
-                .last()
-                .is_some_and(|scope| scope.declares(name))
+        // A name read at run time (`EVAL '$Dir'`, `::('$Dir')`) finds the
+        // scalar of an outer block by the key, too (#25252).
+        !self.names_sigilless_binding(name)
+            && self.local_scopes.iter().any(|scope| scope.declares(name))
     }
 }

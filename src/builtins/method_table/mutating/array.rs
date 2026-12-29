@@ -29,7 +29,7 @@ use crate::runtime::Interpreter;
 use crate::runtime::methods_signature_errors::{
     builtin_method_no_match, make_no_candidates_error, make_x_immutable_error,
 };
-use crate::runtime::utils::{is_shaped_array, make_empty_array_failure_what};
+use crate::runtime::utils::make_empty_array_failure_what;
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
 mod operations;
@@ -175,13 +175,7 @@ fn apply(
             make_x_immutable_error(method, "List")
         });
     }
-    // A shaped (multidimensional) array has fixed dimensions, and so does a
-    // jagged one whose first dimension has a set length (`my @a[2;*]`).
-    let receiver = place.value().descalarize();
-    if is_shaped_array(receiver)
-        || crate::value::shaped_array::jagged_array_shape(receiver)
-            .is_some_and(|shape| shape[0].is_some())
-    {
+    if crate::value::shaped_array::has_fixed_size(place.value().descalarize()) {
         return Err(RuntimeError::illegal_on_fixed_dimension_array(method));
     }
     match op {

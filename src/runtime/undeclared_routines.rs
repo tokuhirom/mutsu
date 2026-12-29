@@ -408,8 +408,9 @@ fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan<'
     }
     scan.declare_block_params();
     scan.declared_routines.extend(unit_variables(stmts));
-    scan.resolve_body_scoped_calls();
     scan.adopt_code_vars();
+    scan.resolve_body_scoped_calls();
+    scan.adopt_operator_vars();
     scan
 }
 

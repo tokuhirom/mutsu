@@ -967,16 +967,35 @@ impl Interpreter {
         let mut name = name_val.to_string_value();
         if let Some(idx) = types_idx
             && let ValueView::Array(types, ..) = code.constants[idx as usize].view()
-            && let Some([_, registered]) = types
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .find(|pair| pair[0].as_str() == Some(name.as_str()))
         {
-            let registered = registered.to_string_value();
-            self.stack
-                .push(Value::package(crate::symbol::Symbol::intern(&registered)));
-            return;
+            // `Dir::In` is the `In` of the `Dir` the code sees.
+            let head = crate::qualified::outermost_package(crate::symbol::Symbol::intern(&name))
+                .map(|head| head.as_str().to_string())
+                .unwrap_or_default();
+            let member = name.get(head.len() + 2..);
+            let mut known = types.as_chunks::<2>().0.iter();
+            let registered = known
+                .find(|pair| pair[0].as_str() == Some(head.as_str()))
+                .map(|[_, registered]| registered.to_string_value());
+            let registered = match (registered, member) {
+                (Some(owner), Some(member)) => {
+                    Some(crate::qualified::qualified_text(&owner, member).to_string())
+                }
+                (registered, _) => registered,
+            };
+            if let Some(registered) = registered {
+                if self.has_type_direct(&registered) {
+                    self.stack
+                        .push(Value::package(crate::symbol::Symbol::intern(&registered)));
+                    return;
+                }
+                if member.is_none()
+                    && let Some(key) = self.written_enum_key_value(&registered)
+                {
+                    self.stack.push(key);
+                    return;
+                }
+            }
         }
         // `::('DYNAMIC::$*x')` is `::('$*x')`.
         if super::vm_misc_codevar::dynamic_variable_name("", &name).is_some() {

@@ -5,13 +5,13 @@ use super::*;
 use std::borrow::Cow;
 
 impl Compiler {
-    /// `body`, a `BEGIN`/`INIT`/`ENTER` phaser's, as the phaser compiles it.
+    /// `body`, a `BEGIN`/`CHECK`/`INIT`/`ENTER` phaser's, as the phaser compiles it.
     /// A block form (`BEGIN { use M; ... }`) whose body has a `use` becomes
     /// a block of its own: the import is lexical to it, as in any block, and
     /// the block's scope is what rolls it back out of the routine registry
     /// when the phaser ends. A statement form (`BEGIN use M;`, `bare`)
     /// imports into the enclosing scope, where its `BEGIN my $x` declares.
-    /// So does a block that declares a `my class` or `my role`: the name may
+    /// So does a block that declares a `my class`, `my role`, `my enum` or `my constant`: the name may
     /// be taken outside of it (`my class C { }; BEGIN { my class C { } }`).
     // Cost: O(s), s = statements of `body`, plus a copy of `body` for a block
     // that has a `use` or declares a type.
@@ -24,7 +24,8 @@ impl Compiler {
     }
 }
 
-/// Whether one of `body`'s own statements declares a lexical class or role.
+/// Whether one of `body`'s own statements declares a lexical class, role,
+/// enum or constant.
 /// An exported class does not count: a `use` of the unit finds it by the
 /// binding its `BEGIN` leaves.
 // Cost: O(s), s = statements of `body`.
@@ -38,6 +39,15 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
                 ..
             } | Stmt::RoleDecl {
                 is_lexical: true,
+                ..
+            } | Stmt::EnumDecl {
+                is_my: true,
+                is_export: false,
+                ..
+            } | Stmt::VarDecl {
+                constant: Some(_),
+                is_our: false,
+                is_export: false,
                 ..
             }
         )

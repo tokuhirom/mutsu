@@ -929,27 +929,10 @@ impl Compiler {
                     slot,
                     SubscriptKind::from_is_positional(*delete_positional),
                 ));
-            } else if let Expr::MethodCall {
-                target: method_target,
-                name: method_name,
-                args: method_args,
-                ..
-            } = &**delete_target
-                && method_args.is_empty()
-                && let Some(var_name) = Self::method_call_target_var_name(method_target)
-            {
-                // `$obj.attr<key>:delete` — delete through an accessor and write
-                // the modified container back to the attribute (mirrors the
-                // `$obj.attr<key> = v` lvalue path).
-                self.compile_expr(&crate::lvalue_call::index_delete_method(
-                    (**method_target).clone(),
-                    &method_name.resolve(),
-                    (**delete_index).clone(),
-                    var_name,
-                ));
             } else {
-                // Last resort: the delete target is an arbitrary expression, most
-                // often an `is rw`/`return-rw` CALL whose result is the very
+                // The delete target is an arbitrary expression: an accessor
+                // (`$obj.attr<a b>:delete`), or
+                // an `is rw`/`return-rw` CALL whose result is the very
                 // container to delete from (`Crane::At.at($root, @path){$step}
                 // :delete`, and `at-rw(%h)<do>:delete` reduced). Pushing that
                 // result on the stack and running `DeleteIndexExpr` over it
