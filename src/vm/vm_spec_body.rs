@@ -784,10 +784,12 @@ impl SpecBody {
                     // On an attribute's object (`$!row.push: $f`) the call
                     // writes nothing back: `spec_call` runs a planned method
                     // of an instance or type object only. An aggregate's
-                    // own mutators are the frame's.
+                    // own mutators are the frame's; a method that only reads
+                    // it is its row (`spec_aggregate_row`).
                     && target_slot.is_none_or(|t| {
                         body.local_attr_key(t as usize)
                             .is_none_or(|(_, _, sigil)| sigil == '$')
+                            || super::vm_method_site_static::method_site_static_ok(body, i)
                     })
                     // `Type.new(...)` is the construction lane's (`SOp::New`).
                     && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>

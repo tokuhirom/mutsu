@@ -17,8 +17,8 @@
 //!
 //! - the site is static-eligible: at most two arguments, all positional (its
 //!   argument-source descriptor names no named argument and no `|` spread),
-//!   no `.^`/`.!` modifier, not a quoted name, and the receiver is not an
-//!   `@!`/`%!` attribute (whose writeback runs around the call);
+//!   no `.^`/`.!` modifier, not a quoted name, and on an `@!`/`%!` attribute
+//!   the method only reads it (a writeback runs around any other call);
 //! - every argument is a plain scalar (`method_table::plain_args`): a
 //!   `Junction` must autothread, a `Failure` may have to explode under
 //!   `use fatal`, a lazy `Seq` must be reified, and the full path does each

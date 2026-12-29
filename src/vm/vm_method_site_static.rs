@@ -34,9 +34,28 @@ pub(super) const MAX_LANE_ARITY: usize = 2;
 const INLINE_RECEIVER_FULL_PATH: [&str; 5] =
     ["perl", "throw", "of", "package_at_key", "ASSIGN-KEY"];
 
-/// Methods that read an aggregate and answer a value of their own: on `@.x` or
-/// `%!h` they leave no container for the attribute to take back.
-const ATTRIBUTE_READS: [&str; 5] = ["elems", "end", "sum", "Int", "Numeric"];
+/// Whether `name` called on `@!x` or `%!h` may leave the attribute a container
+/// to take back: it writes the aggregate, hands out the containers of its
+/// elements ([`ELEMENT_PRODUCERS`]), or asks for the variable itself.
+// Cost: O(|name|).
+fn attribute_takes_back(name: &str) -> bool {
+    super::vm_element_producers::ELEMENT_PRODUCERS.contains(&name)
+        || matches!(
+            name,
+            "push"
+                | "pop"
+                | "shift"
+                | "unshift"
+                | "append"
+                | "prepend"
+                | "splice"
+                | "STORE"
+                | "VAR"
+        )
+        || ["ASSIGN-", "BIND-", "DELETE-"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
 
 /// Whether the static half of the lane admits the method call at
 /// `code.ops[ip]` (see the module doc). `false` for any other op.
@@ -92,9 +111,10 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
         // A property of the receiver variable, not of the method.
         && !(target_name_idx
             .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))
+            && attribute_takes_back(name)
             && !(arity == 0
-                && (ATTRIBUTE_READS.contains(&name)
-                    || matches!(name, "sort" | "reverse") && copied_into_array(code, ip))))
+                && matches!(name, "sort" | "reverse")
+                && (only_values_read(code, ip) || copied_into_array(code, ip))))
         && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
         && (arity != 0
             || !matches!(name, "sort" | "reverse" | "Seq")
