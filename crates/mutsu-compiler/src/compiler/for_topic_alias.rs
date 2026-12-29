@@ -416,6 +416,14 @@ fn is_hash_element(expr: &Expr) -> bool {
 }
 
 fn safe_binary(op: &TokenKind) -> bool {
+    // The comparisons and integer operations that are words. (`min`, `max` and
+    // `x` are not here: they can answer with an operand itself.)
+    if let TokenKind::Ident(word) = op {
+        return matches!(
+            word.as_str(),
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "leg" | "div" | "mod" | "gcd" | "lcm"
+        );
+    }
     matches!(
         op,
         TokenKind::Plus
@@ -742,6 +750,9 @@ mod tests {
         assert!(unobservable("my %h; for @a { %h{$_ ~ 'x'} = $_ + 1 }"));
         assert!(unobservable("my $n = 0; for @a { $n++ if $_ %% 3 }"));
         assert!(unobservable("my $n = 0; for @a { $n++ if $_ !%% 3 }"));
+        assert!(unobservable("my $n = 0; for @a { $n++ if $_ eq 'x' }"));
+        assert!(unobservable("my $n = 0; for @a { $n += $_ div 2 }"));
+        assert!(!unobservable("my $n = 0; for @a { $n = $_ min 2 }"));
     }
 
     #[test]

@@ -821,6 +821,10 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(r)?;
             }
+            SOp::Negate => {
+                let r = super::vm_spec_exec_arith::negate(stack.peek(0)?)?;
+                stack.set_top(r)?;
+            }
             SOp::NumCmp(cmp) => {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
                 let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
@@ -1084,7 +1088,9 @@ impl Interpreter {
                 let to = (stack, local);
                 return self.spec_array_refill(run, (k, at, keep), to, stores, effected);
             }
-            SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
+            SOp::MapDecl { m } | SOp::MapValue { m } => {
+                self.spec_map_decl(run, m, stack, locals)?
+            }
             SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
                 self.spec_upvalue_index(run, op, stack, locals)?;
             }
