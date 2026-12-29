@@ -1550,23 +1550,7 @@ impl Interpreter {
                         .iter()
                         .all(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
                 {
-                    // The user method itself: `call_method_with_values` finds
-                    // `Mu.bless`'s late table row first and would skip it.
-                    let dispatched = if let Some(result) =
-                        self.try_dispatch_compiled_method_direct(&target, "bless", &args)
-                    {
-                        result.map(|v| (v, AttrMap::new()))
-                    } else {
-                        self.run_instance_method_at(
-                            "newdispatch",
-                            class_key,
-                            AttrMap::new(),
-                            "bless",
-                            args.clone(),
-                            None,
-                        )
-                    };
-                    return dispatched.map(|(result, _updated)| result);
+                    return self.run_own_bless(class_key, &target, args.clone());
                 }
                 let declared = Symbol::intern(class_key);
                 if let Some(base) = self.native_ctor_plan(declared).boxing_base {

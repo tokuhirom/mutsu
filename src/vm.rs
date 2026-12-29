@@ -287,7 +287,7 @@ mod vm_array_attr_clear_lane;
 mod vm_bind_local_aggregate;
 mod vm_bind_local_scalar;
 mod vm_bind_local_value;
-mod vm_bless_lane;
+pub(crate) mod vm_bless_lane;
 mod vm_block_alias_sync;
 pub(crate) mod vm_block_env;
 mod vm_call_method_compiled_mut;
