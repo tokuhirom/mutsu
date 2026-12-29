@@ -13,9 +13,9 @@ use super::lower::{list_field, named_child};
 use super::routine_traits::{IsTraits, export_argument, trait_is};
 use super::view::{leaf_field, node_field, unsupported};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
-use crate::ast::Expr;
 use crate::ast::package_header::Header;
 use crate::ast::parse_failure::ParseFailure;
+use crate::ast::{AugmentKind, Expr};
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 
@@ -316,4 +316,24 @@ pub(super) fn push_repr(fields: &mut Vec<RakuAstField>, repr: Option<&str>) {
     if let Some(repr) = repr {
         fields.push(super::view::leaf_field(Some("repr"), Item::str_from(repr)));
     }
+}
+
+/// The node class of `augment class C { }` and of its other declarators.
+// Cost: O(1).
+pub(super) fn augmented_class(kind: AugmentKind) -> RakuAstClass {
+    match kind {
+        AugmentKind::Class => RakuAstClass::Class,
+        AugmentKind::Grammar => RakuAstClass::Grammar,
+        AugmentKind::Role => RakuAstClass::Role,
+        AugmentKind::Module => RakuAstClass::Module,
+        AugmentKind::Package => RakuAstClass::Package,
+    }
+}
+
+/// The declarator [`augmented_class`] answers `class` for.
+// Cost: O(1).
+pub(super) fn augment_kind(class: RakuAstClass) -> Option<AugmentKind> {
+    AugmentKind::ALL
+        .into_iter()
+        .find(|kind| augmented_class(*kind) == class)
 }
