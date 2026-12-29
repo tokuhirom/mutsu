@@ -303,7 +303,7 @@ impl Interpreter {
                     // {...} }` leaves `Foo.can('secret')` empty). Submethods
                     // still go in the table even though they also carry
                     // `is_my=true` from the parser.
-                    let is_lexical_only = decl.is_my && !decl.is_submethod;
+                    let is_lexical_only = decl.is_my;
                     let is_our_only = decl.is_our;
                     let mut candidate_idx = 0;
                     // #10234: the core type itself declares `only` this method.
@@ -429,7 +429,7 @@ impl Interpreter {
                         );
                         self.invalidate_fn_resolution();
                     }
-                    if decl.is_my && !decl.is_submethod {
+                    if decl.is_my {
                         let (my_params, my_param_defs) =
                             self.class_method_sub_form(name, &effective_params, &effective_param_defs);
                         let func_def = crate::ast::FunctionDef {

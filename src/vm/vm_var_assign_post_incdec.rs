@@ -154,6 +154,7 @@ impl Interpreter {
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
                 let new_val = self.apply_compound_base_op(op, old, rhs)?;
+                self.vivify_typed_levels(&held, None)?;
                 held.hash_entry_write(new_val.clone());
                 self.stack.push(new_val);
                 return Ok(());

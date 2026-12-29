@@ -1383,6 +1383,17 @@ impl Interpreter {
         };
         let val = if let Some(cell) = &bound_cell {
             self.element_store_through_cell(cell, val)?
+        } else if !bind_mode
+            && let Some(quanthash) = index_target_deref
+                .as_ref()
+                .filter(|held| crate::runtime::quanthash_elem_ref::is_mutable_quanthash(held))
+        {
+            // A slice store settles the weight of each key below.
+            if super::vm_subscript_invocant_ref::selects_a_slice(&idx) {
+                val
+            } else {
+                self.settle_weight(quanthash, val)?
+            }
         } else if crate::value::native_store_refuses(&val) && !bind_mode {
             let container = self
                 .place_get_sym(place, &var_name, var_sym)
@@ -1853,8 +1864,8 @@ impl Interpreter {
                         _ => None,
                     });
                     if let Some(token) = token {
-                        token.hash_entry_write(val.clone());
-                        self.stack.push(val);
+                        let cell = self.store_into_missing_element(&token, val)?;
+                        self.stack.push(cell.load());
                         return Ok(());
                     }
                     // Write through the element's container in place.
@@ -2212,7 +2223,12 @@ impl Interpreter {
                 // A Nil assigned to a slice slot resets it to the container's
                 // default, exactly like the single-element store above
                 // (`@a[0,1] = Nil, 5` stores `Any`, not `Nil`).
-                let vals = if !bind_mode && vals.iter().any(Value::is_nil) {
+                let vals = if !bind_mode
+                    && vals.iter().any(Value::is_nil)
+                    && !index_target_deref
+                        .as_ref()
+                        .is_some_and(crate::runtime::quanthash_elem_ref::is_mutable_quanthash)
+                {
                     let container = self
                         .place_get_sym(place, &var_name, var_sym)
                         .filter(holds_a_container)
@@ -2554,6 +2570,10 @@ impl Interpreter {
                         let mut results: Vec<Value> = Vec::with_capacity(keys.len());
                         for (i, key_val) in keys.iter().enumerate() {
                             let v = vals.get(i).cloned().unwrap_or(Value::NIL);
+                            let v = match &index_target_deref {
+                                Some(quanthash) => self.settle_weight(quanthash, v)?,
+                                None => v,
+                            };
                             // QuantHash stores are `.WHICH`-keyed.
                             let (str_key, key_val) = runtime::utils::quanthash_elem_entry(key_val);
                             let key_val = &key_val;
@@ -6095,17 +6115,15 @@ impl Interpreter {
             ValueView::Hash(map) => (
                 map.value_type.clone()?,
                 map.get(inner_key).cloned(),
-                format!(
-                    "{var_name}{{'{}'}}",
-                    inner_key
-                        .strip_prefix("Str|")
-                        .filter(|_| map.key_type.is_some())
-                        .unwrap_or(inner_key)
-                ),
+                if map.key_type.is_some() {
+                    format!("element of {var_name}")
+                } else {
+                    format!("{var_name}{{'{inner_key}'}}")
+                },
             ),
             _ => return None,
         };
-        if matches!(ty.as_str(), "Any" | "Mu") {
+        if ty == "Any" {
             return None;
         }
         // An element that is already a container is descended into, not
@@ -6129,7 +6147,11 @@ impl Interpreter {
         drop(root);
         drop(structure);
         // `my Hash[Hash[Int]] $s; $s<a><b> = 1` makes the element's own type.
-        if let Some(made) = Self::fresh_typed_element(&ty, outer_positional) {
+        let made = match self.fresh_level_of_type(&ty, outer_positional, &slot_name) {
+            Ok(made) => made,
+            Err(refused) => return Some(refused),
+        };
+        if let Some(made) = made {
             let mut root = self.place_env_get(place, var_name)?.deref_container();
             let stored = root
                 .with_array_mut(|arc, _| {
@@ -6148,18 +6170,7 @@ impl Interpreter {
                 });
             return stored.and_then(Result::err);
         }
-        if !outer_positional && matches!(ty.as_str(), "Set" | "Bag" | "Mix") {
-            return Some(RuntimeError::assignment_ro_type_object(&ty));
-        }
-        let probe = if outer_positional {
-            Value::real_array(Vec::new())
-        } else {
-            Value::hash(ValueMap::default())
-        };
-        if loan_env!(self, declared_type_matches(&ty, &probe)) {
-            return None;
-        }
-        Some(self.type_check_element_failure(&slot_name, &ty, &probe))
+        None
     }
 
     /// The ADR-0068 structure guard over the root of a chained subscript store,

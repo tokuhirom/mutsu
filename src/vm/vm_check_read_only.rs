@@ -41,7 +41,9 @@ impl Interpreter {
         (!crate::value::readonly_binding_cells_possible()
             || code
                 .sole_local_slot_of_const(name_idx)
-                .is_some_and(|slot| self.local_slot_holds_no_cell_at(slot)))
+                .is_some_and(|slot| self.local_slot_holds_no_cell_at(slot))
+                && !(crate::vm::vm_rw_attr_container::attr_bound_to_value_possible()
+                    && crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('!')))
             && self.read_only_check_clear_rest(code, sym)
     }
 
@@ -141,6 +143,9 @@ impl Interpreter {
                 [slot] => self.slot_rebind_decision(*slot),
                 _ => None,
             };
+            let decision = decision.or_else(|| {
+                self.attr_bound_decision(crate::vm::vm_value_helpers::const_str(code, name_idx))
+            });
             match decision {
                 Some(FreeVarBinding::Readonly(kind, bound)) => {
                     // A sigilless name of a bare element is the value itself.

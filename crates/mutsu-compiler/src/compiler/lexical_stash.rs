@@ -617,9 +617,7 @@ impl Compiler {
         if let Some(term) = crate::term_names::term_spelling(var_name) {
             // A sigil-less constant is listed under its spelling (#9962).
             term.to_string()
-        } else if var_name.starts_with(['$', '@', '%', '&'])
-            || var_name.chars().next().is_some_and(|c| c.is_uppercase())
-        {
+        } else if var_name.starts_with(['$', '@', '%', '&']) {
             var_name.to_string()
         } else {
             format!("${var_name}")

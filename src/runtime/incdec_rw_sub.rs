@@ -147,6 +147,12 @@ impl Interpreter {
             return Ok(if is_prefix { new } else { current });
         }
         if let ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) = operand.view() {
+            // An attribute bound to a missing element (`$!y := %h<new>`): the
+            // step creates the element.
+            let place = cell.load();
+            if matches!(place.view(), ValueView::HashEntryRef { .. }) {
+                return self.builtin_incdec_operand(&[Value::str(label), place]);
+            }
             // An attribute bound to a Proxy (`$!y := $proxy`, then `$o.y++`).
             let held = operand.deref_container();
             if held.is_proxy_value() {

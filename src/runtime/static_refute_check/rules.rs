@@ -11,6 +11,7 @@ use crate::value::{Value, ValueView};
 
 use super::Interpreter;
 use super::args::UnitTypes;
+use super::containers::sigil_argument;
 use crate::runtime::types::param_display_name;
 
 /// Which of rakudo's static checks judges a callee: an `only` sub's, a
@@ -249,6 +250,17 @@ impl Interpreter {
             None => arg,
         };
         let declared = param.type_constraint.as_deref();
+        let role;
+        let arg = match sigil_argument(arg) {
+            Some((name, element)) => {
+                if self.sigil_never_fits(param, name, element, user_types) {
+                    return Fit::Never;
+                }
+                role = Value::package(crate::symbol::Symbol::intern(name));
+                &role
+            }
+            None => arg,
+        };
         let ty = match (param.name.chars().next(), declared, &param.literal_value) {
             // The type of an `Int @a` is its elements'.
             (Some('@'), ..) => "Positional",
@@ -274,7 +286,7 @@ impl Interpreter {
             return native_fit(ty, arg);
         }
         if let Some((own, parents)) = user_types.written_type(ty) {
-            return self.unit_type_fit(own, parents, arg);
+            return self.unit_type_fit(own, parents, user_types.is_role(ty), arg);
         }
         if !judgeable(ty, user_types) {
             return Fit::Fits;
@@ -286,15 +298,58 @@ impl Interpreter {
         self.fit(ty, arg)
     }
 
+    /// Whether the element type of an argument with a sigil, whose type is
+    /// `role` of `element`, refuses the parameter: `my Int @v` for `Str @x`.
+    /// An element type that a parameter's may be a kind of is the binder's, as
+    /// are native ones and those the unit declares.
+    // Cost: O(t), two type matches.
+    fn sigil_never_fits(
+        &mut self,
+        param: &ParamDef,
+        role: &str,
+        element: Option<&str>,
+        user_types: &UnitTypes<'_>,
+    ) -> bool {
+        let element_of = |ty: &str| {
+            let ty = without_smiley(ty).unwrap_or(ty);
+            (judgeable(ty, user_types)
+                && !ty.contains(['[', '(', '{', ','])
+                && !crate::native_types::is_native_type_name(ty))
+            .then(|| ty.to_string())
+        };
+        // `Int @a`, or `Array[Int] $a`.
+        let wanted = match (param.name.chars().next(), param.type_constraint.as_deref()) {
+            (Some('@'), Some(ty)) if role == "Positional" => ty,
+            (Some('%'), Some(ty)) if role == "Associative" => ty,
+            (Some('@' | '%' | '&'), _) | (_, None) => return false,
+            (_, Some(ty)) => match ty.strip_suffix(']').and_then(|ty| ty.split_once('[')) {
+                Some((outer, inner)) if matches!(
+                    (outer, role),
+                    ("Positional" | "Array", "Positional") | ("Associative" | "Hash", "Associative")
+                ) => inner,
+                _ => return false,
+            },
+        };
+        let (Some(wanted), Some(given)) = (element_of(wanted), element.and_then(element_of)) else {
+            return false;
+        };
+        let given = Value::package(crate::symbol::Symbol::intern(&given));
+        self.fit(&wanted, &given) == Fit::Never
+    }
+
     /// Whether the unit's own type `ty`, a kind of `parents`, takes the static
     /// argument `arg`. The value of a type that `ty` is a kind of may be a `ty`.
     // Cost: O(p) type matches, p = parents.
-    fn unit_type_fit(&mut self, ty: &str, parents: &[Value], arg: &Value) -> Fit {
+    fn unit_type_fit(&mut self, ty: &str, parents: &[Value], is_role: bool, arg: &Value) -> Fit {
         let given = match arg.view() {
             ValueView::Package(name) if name.as_str() == ty => return Fit::Fits,
             ValueView::Package(name) => name.as_str().to_string(),
             _ => crate::runtime::value_type_name(arg).to_string(),
         };
+        // What the variable holds may have the role mixed in.
+        if is_role && sigil_argument(arg).is_some() {
+            return Fit::Unsure;
+        }
         let may_stand_for = matches!(given.as_str(), "Any" | "Mu" | "Junction")
             || parents.iter().any(|parent| self.type_matches_value(&given, parent));
         if may_stand_for { Fit::Unsure } else { Fit::Never }
@@ -312,6 +367,15 @@ impl Interpreter {
             if name.as_str() == "Junction" {
                 return Fit::Unsure;
             }
+            // What a variable with a sigil holds may be more than its role
+            // tells: an Array is a `Cool` and an `Iterable`.
+            if let Some((role, _)) = sigil_argument(arg)
+                && sigil_values(role)
+                    .iter()
+                    .any(|held| self.type_matches_value(ty, &core_type(held)))
+            {
+                return Fit::Unsure;
+            }
             let param_type = Value::package(crate::symbol::Symbol::intern(ty));
             if self.type_matches_value(name.as_str(), &param_type) {
                 return Fit::Unsure;
@@ -319,6 +383,22 @@ impl Interpreter {
         }
         Fit::Never
     }
+}
+
+/// Core types a variable of the sigil's `role` may hold that say what else its
+/// value can be. Rakudo refuses `f(@v)` for an `Iterable` or a `Seq` parameter,
+/// though the call may bind.
+// Cost: O(1).
+fn sigil_values(role: &str) -> &'static [&'static str] {
+    match role {
+        "Positional" => &["Array", "Seq"],
+        "Associative" => &["Hash"],
+        _ => &["Sub", "Block"],
+    }
+}
+
+fn core_type(name: &str) -> Value {
+    Value::package(crate::symbol::Symbol::intern(name))
 }
 
 /// Whether `param` is one a call has to bind to see if it accepts: a `where`,

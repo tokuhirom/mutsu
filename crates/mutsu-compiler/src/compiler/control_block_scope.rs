@@ -44,6 +44,7 @@ impl Compiler {
             is_bare_block: is_bare,
             decont_result: false,
             routine_body: false,
+            asks_result: false,
         });
         self.code.patch_block_pre_end(idx);
         self.code.patch_block_enter_end(idx);

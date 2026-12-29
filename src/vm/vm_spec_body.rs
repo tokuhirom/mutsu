@@ -432,7 +432,7 @@ impl SpecBody {
                         body,
                         i,
                         (&declared, &arrays, &hashes),
-                        (&plan, inv_offset),
+                        (&plan, inv_offset, target.receiver),
                     ) =>
                 {
                     width = w;

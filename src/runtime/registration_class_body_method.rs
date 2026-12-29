@@ -263,17 +263,11 @@ impl Interpreter {
             routine_cell: method_cell.clone(),
             augment_epoch: 0,
         };
-        // `my method` and `our method` are NOT part of the class
-        // method table — they are only callable as functions.
-        // Submethods (is_submethod=true) DO go in the table even
-        // though they also have is_my=true from the parser.
-        // `my method` and `our method` are NOT part of the class
-        // method table — they are only callable as functions.
-        // Submethods (is_submethod=true) DO go in the table even
-        // though they also have is_my=true from the parser.
+        // `my method` and `our method` (and a submethod so scoped) are NOT
+        // part of the class method table: they are only callable as functions.
         let prototype = def.value_prototype.clone();
         let mut candidate_idx = 0;
-        let is_lexical_only = decl.is_my && !decl.is_submethod;
+        let is_lexical_only = decl.is_my;
         let is_our_only = decl.is_our;
         if !is_lexical_only && !is_our_only {
             // ADR-0019 F4c-9b: the registry's `method_entries` table is the

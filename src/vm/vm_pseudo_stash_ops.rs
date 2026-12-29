@@ -109,14 +109,16 @@ impl Interpreter {
         let mut entries: ValueMap = ValueMap::default();
         for (i, var_name) in code.locals.iter().enumerate() {
             let val = self.locals[i].clone();
-            let key = Self::add_sigil_prefix(var_name);
-            entries.insert(key, val);
+            entries.insert(slot_display_name(var_name), val);
         }
         for (key, val) in self.env().iter() {
             let key_str = key.resolve();
             if self.module.should_hide_from_my_global_stash(&key_str)
                 || self.module_name_hidden_here(&key_str)
             {
+                continue;
+            }
+            if is_capitalized(&key_str) && entries.contains_key(&slot_display_name(&key_str)) {
                 continue;
             }
             let display_key = Self::add_sigil_prefix(&key_str);
@@ -600,8 +602,7 @@ impl Interpreter {
         let mut entries: ValueMap = ValueMap::default();
         for (i, var_name) in code.iter().flat_map(|code| code.locals.iter()).enumerate() {
             let val = self.locals[i].clone();
-            let key = Self::add_sigil_prefix(var_name);
-            entries.insert(key, val);
+            entries.insert(slot_display_name(var_name), val);
         }
         for (key, val) in self.env().iter() {
             let key_str = key.resolve();
@@ -668,5 +669,21 @@ impl Interpreter {
             self.has_type(bare)
                 .then(|| Value::package(Symbol::intern(bare)))
         })
+    }
+}
+
+// Cost: O(1).
+fn is_capitalized(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_uppercase())
+}
+
+/// The key a stash lists the slot `name` under. A slot of a capitalized name
+/// is the variable `$Dir`, and no type.
+// Cost: O(l), l = the length of the name.
+fn slot_display_name(name: &str) -> String {
+    if is_capitalized(name) {
+        format!("${name}")
+    } else {
+        Interpreter::add_sigil_prefix(name)
     }
 }

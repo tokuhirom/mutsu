@@ -745,7 +745,11 @@ impl Interpreter {
             _ => {
                 // Boolifying a Failure marks it as handled
                 val.mark_failure_handled();
-                Value::truth(self.eval_truthy_result(&val)?)
+                let truth = match self.truth_by_own_defined(&val) {
+                    Some(truth) => truth?,
+                    None => self.eval_truthy_result(&val)?,
+                };
+                Value::truth(truth)
             }
         };
         self.stack.push(out);

@@ -1018,6 +1018,9 @@ impl Interpreter {
         if !self.rw_param_rebinds.is_empty() && self.rebind_context().get() && !is_vardecl {
             self.note_rw_param_rebind(idx);
         }
+        let attr_bind_kind = (self.rebind_context().get()
+            && code.locals[idx as usize].starts_with('!'))
+        .then(|| self.attr_bind_source_kind());
         let r = self.exec_set_local_op_inner(code, idx);
         if r.is_ok()
             && let Some(cell) = binding_cell
@@ -1043,6 +1046,9 @@ impl Interpreter {
             }
             self.sync_our_package_var_from_local(code, idx as usize, is_vardecl);
             self.mirror_attr_local_to_cell(code, idx as usize);
+            if let Some(kind) = attr_bind_kind {
+                self.seat_attr_bound_to_value(&code.locals[idx as usize], kind);
+            }
             // A dynamic variable (`my $*x`) takes a shared cell at its
             // declaration too: a routine it calls writes `$*x` by name, and the
             // write has to reach this frame's variable through the cell rather
@@ -2604,6 +2610,13 @@ impl Interpreter {
             || nil_into_definite_attr_cell
             || stores_into_hooked_cell
         {
+        } else if !is_bind
+            && !is_rebind
+            && !scalar_bind
+            && !is_vardecl
+            && let Some(default) = self.missing_element_nil(&self.locals[idx].clone())?
+        {
+            val = default;
         } else if !is_bind
             && !is_rebind
             && !is_vardecl

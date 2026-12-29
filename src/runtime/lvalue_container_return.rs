@@ -94,6 +94,9 @@ impl Interpreter {
                     },
                     _ => value,
                 };
+                if let Err(refused) = self.vivify_typed_levels(container, None) {
+                    return Some(Err(refused));
+                }
                 container.hash_entry_write(value.clone());
                 Some(Ok(value))
             }
