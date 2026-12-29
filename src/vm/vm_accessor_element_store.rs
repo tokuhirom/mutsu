@@ -238,6 +238,7 @@ impl Interpreter {
             let at = self.stack.len().checked_sub(1 + usize::from(index_first))?;
             if !is_positional
                 || !crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(&self.stack[at])
+                || self.user_operator_decides_slices()
             {
                 return None;
             }
@@ -299,7 +300,8 @@ impl Interpreter {
             || outer_positional
                 && crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(
                     &self.stack[base + 1],
-                ))
+                )
+                && !self.user_operator_decides_slices())
         {
             return None;
         }

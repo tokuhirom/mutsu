@@ -86,7 +86,8 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
         ValueView::ParametricRole { .. } => {
             let name = raku_value(target);
             if method == "gist" {
-                Some(Ok(Value::str(format!("({})", name))))
+                let short = crate::value::short_type_name(&name);
+                Some(Ok(Value::str(format!("({})", short))))
             } else {
                 Some(Ok(Value::str(name)))
             }
@@ -172,8 +173,7 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
                 None => crate::value::user_facing_type_name(&resolved),
             };
             if method == "gist" {
-                let short =
-                    crate::qualified::last_segment(crate::symbol::Symbol::intern(&full)).as_str();
+                let short = crate::value::short_type_name(&full);
                 Some(Ok(Value::str(format!("({})", short))))
             } else {
                 // .raku returns the full type name

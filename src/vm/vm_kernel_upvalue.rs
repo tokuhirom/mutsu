@@ -58,9 +58,7 @@ impl Interpreter {
 /// -- and a kernel runs none, so the kernel asks once per entry.
 // Cost: O(1) expected (a function-table probe).
 pub(super) fn upvalue_index_entry_ok(interp: &Interpreter) -> bool {
-    !(interp.rw_return_context
-        || interp.dispatch.skip_postcircumfix_overload
-        || interp.user_subscript_routine_may_answer(true))
+    !(interp.dispatch.skip_postcircumfix_overload || interp.user_subscript_routine_may_answer(true))
 }
 
 /// `GetUpvalue { index }` (`slot` = the upvalue index) for a captured value

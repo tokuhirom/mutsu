@@ -134,9 +134,6 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Option<Result<(), RuntimeError>> {
-        if self.rw_return_context {
-            return None;
-        }
         let elem = self.index_fast_path_element(is_positional)?;
         self.stack.truncate(self.stack.len() - 2);
         self.stack.push(elem);

@@ -86,7 +86,6 @@ impl Interpreter {
             threads: self.threads.fork_for_thread(),
             lexicals: self.lexicals.fork_for_thread(),
             in_lvalue_assignment: false,
-            rw_return_context: false,
             raku_cycle_guards: self.raku_cycle_guards.fork_for_thread(),
 
             // Merged VM execution registers (CP-3 collapse): a thread clone starts

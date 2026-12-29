@@ -2268,7 +2268,7 @@ impl Interpreter {
                 self.native_array_buffer_elements(decl, name, &current, &raw_popped)
             } {
                 elements
-            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_popped)? {
+            } else if let Some(decomposed) = self.decomposed_instance_for(name, &raw_popped)? {
                 // A `does Iterable` instance populates the array through its own
                 // `iterator` (raku: `my @a = $iterable` reifies `.iterator` into
                 // the array), and an `is Array`/`is List` subclass distributes

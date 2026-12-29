@@ -40,6 +40,7 @@ pub(super) fn give_to_operator(input: &str, rest: &str, mut expr: Expr) -> Resul
     }
     match taker(&expr) {
         Taker::Term => Ok(expr),
+        Taker::Refuses(operator) if refused_later() => Ok(keep_refused(&operator, expr)),
         Taker::Refuses(operator) => Err(refusal(&operator, input)),
         Taker::Drop => {
             take_adverbs(&mut expr);
@@ -71,6 +72,71 @@ pub(super) fn give_to_operator(input: &str, rest: &str, mut expr: Expr) -> Resul
             Ok(expr)
         }
     }
+}
+
+thread_local! {
+    static REFUSE_LATER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While alive, `1 && .<a>:exists` parses to an application with an adverb.
+/// Rakudo refuses it when it checks the finished tree, so a slang's action may
+/// take the application apart before (Qwiratry's `when { … && .<a>:exists }`).
+/// What stays in the tree is refused when it is lowered ([`refusal_of_call`]).
+pub(crate) struct RefuseLater(bool);
+
+impl RefuseLater {
+    // Cost: O(1).
+    pub(crate) fn enter() -> Self {
+        RefuseLater(REFUSE_LATER.with(|f| f.replace(true)))
+    }
+}
+
+impl Drop for RefuseLater {
+    fn drop(&mut self) {
+        REFUSE_LATER.with(|f| f.set(self.0));
+    }
+}
+
+/// Whether the parse running is a slang's production. A compilation unit
+/// loaded meanwhile keeps no spellings.
+// Cost: O(1).
+fn refused_later() -> bool {
+    REFUSE_LATER.with(std::cell::Cell::get) && crate::ast::spelled::kept()
+}
+
+/// `expr`, an application of `operator`, as the routine's application with the
+/// adverbs of its last operand.
+// Cost: O(d), d = operators around the last term.
+fn keep_refused(operator: &str, mut expr: Expr) -> Expr {
+    while let Expr::Spelled(spelled) = expr {
+        expr = spelled.expr;
+    }
+    if !matches!(expr, Expr::Binary { .. }) {
+        return expr;
+    }
+    let pairs = take_adverbs(&mut expr);
+    let Expr::Binary { left, right, .. } = expr else {
+        return expr;
+    };
+    let mut operands = vec![*right];
+    operands.extend(pairs);
+    Expr::InfixFunc {
+        name: operator.to_string(),
+        left,
+        right: operands,
+        modifier: None,
+    }
+}
+
+/// The error of an application of the core infix `operator` with an adverb,
+/// where it takes none.
+// Cost: O(n), n = length of `operator`.
+pub(crate) fn refusal_of_call(operator: &str) -> Option<crate::ast::parse_failure::ParseFailure> {
+    let error = refuses_adverbs(operator).then(|| refusal(operator, ""))?;
+    Some(match error.exception {
+        Some(exception) => crate::ast::parse_failure::ParseFailure::typed(*exception),
+        None => crate::ast::parse_failure::ParseFailure::new(error.messages.join(", ")),
+    })
 }
 
 /// The text of `input` up to `rest`, its tail.

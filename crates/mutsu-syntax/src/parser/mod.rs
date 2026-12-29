@@ -4,6 +4,7 @@ pub mod core_type_fold;
 mod dangling_prefix;
 pub mod decl_doc;
 mod expr;
+pub(crate) use expr::precedence::operator_adverb::{RefuseLater, refusal_of_call};
 mod fat_arrow;
 mod fatal_worries;
 pub mod static_outer_latch;

@@ -786,6 +786,7 @@ impl crate::runtime::type_state::TypeState {
     /// [`crate::runtime::Interpreter::resolve_user_method_or_accessor`]: a class-declared attribute
     /// outranks a role method ("Class prioritization", 6.c
     /// `S14-roles/attributes.t`), but a role-contributed one does not.
+    // Cost: O(r * a), r = composed roles, a = attributes of a role or the class.
     fn attribute_is_role_contributed(&self, class_name: &str, attr_name: &str) -> bool {
         let registry = self.registry();
         let Some(roles) = registry.class_composed_roles.get(class_name) else {
@@ -799,6 +800,19 @@ impl crate::runtime::type_state::TypeState {
                 .roles
                 .get(base)
                 .is_some_and(|role| role.attributes.iter().any(|a| a.name == attr_name))
+                // `roles` holds one role of a name; the others (`role R['a']`
+                // beside `role R`) are told by the package that declared the
+                // attribute.
+                || registry
+                    .role_candidates
+                    .get(base)
+                    .is_some_and(|candidates| candidates.len() > 1)
+                    && registry.classes.get(class_name).is_some_and(|class| {
+                        class.attributes.iter().any(|a| {
+                            a.name == attr_name
+                                && a.declaring_package.is_some_and(|package| package.as_str() == base)
+                        })
+                    })
         })
     }
 

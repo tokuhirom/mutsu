@@ -399,6 +399,7 @@ impl Interpreter {
                             self.token_body_with_qq_thunks(&plan.raw_body, &plan.qq_thunk_chunks)?;
                         let with_lexicals = self.token_body_with_body_lexicals(
                             captured_body.as_deref().unwrap_or(&plan.raw_body),
+                            declared_static_names,
                         );
                         let body = with_lexicals
                             .as_deref()
@@ -568,6 +569,7 @@ impl Interpreter {
         &mut self,
         pending: Vec<PendingAttrCompose>,
     ) -> Result<(), RuntimeError> {
+        let mut hooked: Vec<String> = Vec::new();
         for pending in pending {
             // Real Rakudo hides a public attribute's auto-generated accessor
             // from `.^method_table` only up to the point a `compose`
@@ -579,16 +581,8 @@ impl Interpreter {
             // until its `callsame` reaches the native ClassHOW `compose` arm,
             // which lifts the gate (#8836's own case is the conflict/existence
             // checks AttrX::Lazy-shaped modules run ahead of `callsame`). An
-            // attribute's own `compose` hook (Attribute::Lazy's
-            // `Builder.compose`) `callsame`s into Attribute's `compose`, never
-            // ClassHOW's, and reads `.^method_table` AFTER it, expecting the
-            // accessor already installed, so it is not gated at all: skipping
-            // the gate here is what keeps that read seeing the accessor's real
-            // Method object throughout, matching the only observable case in
-            // our corpus (this class's other attributes and methods are already
-            // fully registered in `class_def` by the time ANY deferred
-            // compose runs, per #8845, so nothing else is still "mid
-            // composition" here to hide).
+            // attribute's own hook hides the accessors that are not composed
+            // yet (`attribute_compose.rs`).
             let (owner, receiver, gate_accessors) = match &pending {
                 PendingAttrCompose::How(owner) => {
                     let Some(how_val) = self.types.registry().class_how_values.get(owner).cloned() else {
@@ -612,7 +606,14 @@ impl Interpreter {
             if gate_accessors {
                 self.types.classes_composing_accessors.insert(owner.clone());
             }
+            if let PendingAttrCompose::Attribute(_, attr) = &pending {
+                self.hide_accessors_from(&owner, attr, &hooked);
+                hooked.push(attr.clone());
+            }
             let result = self.call_method_with_values(receiver, "compose", vec![type_obj]);
+            if let PendingAttrCompose::Attribute(..) = &pending {
+                self.types.attributes_to_compose.pop();
+            }
             if gate_accessors {
                 self.types.classes_composing_accessors.remove(&owner);
                 self.types.registry_mut().attr_trait_composed.insert(owner);

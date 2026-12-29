@@ -267,7 +267,7 @@ impl Interpreter {
 
     /// Whether `GetLocal(idx)` in `code` would push exactly a clone of the
     /// slot's word: none of the arms in front of its fast path applies (a
-    /// slot frame's attribute read, an rw-return context, a sigilless
+    /// slot frame's attribute read, a sigilless
     /// parameter shadowing a captured name), the fast path's condition holds,
     /// and the word is not a cell (which the fast path reads through).
     // Cost: O(1).
@@ -284,7 +284,6 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn get_local_fast_slot(&self, code: &CompiledCode, idx: usize) -> Option<&Value> {
         if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
-            || self.rw_return_context
             || code.local_sym(idx).is_some_and(|sym| {
                 code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
             })
@@ -311,7 +310,6 @@ impl Interpreter {
         idx: usize,
     ) -> Option<&Value> {
         if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
-            || self.rw_return_context
             || code.local_sym(idx).is_some_and(|sym| {
                 code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
             })

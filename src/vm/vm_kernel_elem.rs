@@ -114,7 +114,6 @@ pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool 
 // Cost: O(1) (latch loads).
 pub(super) fn core_subscript_answers(interp: &Interpreter, positional: bool) -> bool {
     !(interp.dispatch.skip_postcircumfix_overload
-        || interp.rw_return_context
         || if positional {
             !interp.core_subscripts_plain_arrays()
         } else {

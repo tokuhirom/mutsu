@@ -65,6 +65,7 @@ impl Interpreter {
         if accessors_installed {
             for attr in &class_def.attributes {
                 if attr.is_public
+                    && !self.types.accessor_waits(class_name, &attr.name)
                     && registry
                         .user_method_overloads(class_name, &attr.name)
                         .is_none()
@@ -193,6 +194,7 @@ impl Interpreter {
         if !self.types.classes_composing_accessors.contains(class_name) {
             for attr in &class_def.attributes {
                 if attr.is_public
+                    && !self.types.accessor_waits(class_name, &attr.name)
                     && registry
                         .user_method_overloads(class_name, &attr.name)
                         .is_none()

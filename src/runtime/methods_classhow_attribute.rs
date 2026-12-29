@@ -97,6 +97,17 @@ impl Interpreter {
         if let Some(own) = self.package_type_behind_lexical(&name) {
             return own.resolve();
         }
+        // The element and key type of `has V %.h{K}`.
+        if let Some((element, key)) = name.strip_suffix('}').and_then(|rest| rest.split_once('{'))
+            && !element.is_empty()
+            && !key.contains('{')
+        {
+            return format!(
+                "{}{{{}}}",
+                self.lexical_type_storage_name(element.to_string()),
+                self.lexical_type_storage_name(key.to_string()),
+            );
+        }
         // The type arguments of `Array[P]` name types of this scope too.
         if let Some(open) = name.find('[')
             && name.ends_with(']')
@@ -250,10 +261,13 @@ impl Interpreter {
         };
         let type_name = match sigil {
             '@' | '%' => {
+                // A container that a `container_initializer` builds is not
+                // the attribute's type: that stays `Positional[Int]`.
                 let container = self
                     .types.registry()
                     .class_attribute_is_types
                     .get(&(owner.to_string(), attr_name.clone()))
+                    .filter(|_| !self.initializes_own_containers(owner))
                     .cloned();
                 aggregate_type_name(sigil, container.as_deref(), raw_type_name.as_deref())
             }
@@ -451,11 +465,16 @@ impl Interpreter {
         let smiley = decl.type_smiley.as_deref();
         let full_name = format!("{}!{}", sigil, attr_name);
         // Same owner-chain resolution as `make_attribute_object`: a nested
-        // class's short name must resolve to its qualified registration.
-        let type_constraint =
-            type_constraint.map(|t| self.resolve_type_name_for_owner(owner, t.to_string()));
+        // class's short name must resolve to its qualified registration, and
+        // the short name of an imported type to that type.
+        let type_constraint = type_constraint
+            .map(|t| self.resolve_type_name_for_owner(owner, t.to_string()))
+            .map(|t| self.lexical_type_storage_name(t));
         let type_name = match sigil {
             '@' | '%' => {
+                // `has Int:D %.h`: the element type keeps its smiley.
+                let type_constraint =
+                    type_constraint.map(|t| Self::join_constraint_smiley(&t, smiley.unwrap_or("_")));
                 aggregate_type_name(sigil, decl.is_type.as_deref(), type_constraint.as_deref())
             }
             '&' => type_constraint

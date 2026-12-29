@@ -106,12 +106,8 @@ impl Interpreter {
         let mut get_ip = 0usize;
         self.exec_get_upvalue_op(code, index, name_idx, &mut get_ip)?;
         self.stack.push(subscript);
-        if self.rw_return_context {
-            self.exec_index_autovivify_lazy_op(true, is_positional)?;
-        } else {
-            self.exec_index_op_with_positional(is_positional)?;
-            self.decont_native_pos_ref_on_top()?;
-        }
+        self.exec_index_op_with_positional(is_positional)?;
+        self.decont_native_pos_ref_on_top()?;
         self.with_shared_upvalue_cell(index, |cell| {
             cell.note_slow_indexed_read(if is_positional {
                 crate::value::cell_snapshot_stats::Kind::Array
@@ -154,7 +150,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     fn index_upvalue_snapshot_element(&self, index: u32) -> Option<Value> {
-        if self.rw_return_context || self.dispatch.skip_postcircumfix_overload {
+        if self.dispatch.skip_postcircumfix_overload {
             return None;
         }
         let ValueView::Int(i) = self.stack.last()?.view() else {
@@ -174,7 +170,7 @@ impl Interpreter {
     // Cost: O(1) expected.
     #[inline]
     fn key_upvalue_snapshot_value(&self, index: u32) -> Option<Value> {
-        if self.rw_return_context || self.dispatch.skip_postcircumfix_overload {
+        if self.dispatch.skip_postcircumfix_overload {
             return None;
         }
         let key = self.stack.last()?;
@@ -201,7 +197,7 @@ impl Interpreter {
         index: u32,
         key: crate::opcode::UpvalueKey,
     ) -> Option<Value> {
-        if self.rw_return_context || self.dispatch.skip_postcircumfix_overload {
+        if self.dispatch.skip_postcircumfix_overload {
             return None;
         }
         let key = match key {

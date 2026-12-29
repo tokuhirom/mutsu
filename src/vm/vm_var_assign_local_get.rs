@@ -445,17 +445,6 @@ impl Interpreter {
             self.slot_frame_attr_read(code, idx);
             return Ok(());
         }
-        if self.rw_return_context
-            && code
-                .locals
-                .get(idx)
-                .is_some_and(|name| !name.starts_with(['@', '%', '&', '*', '!', '?']))
-        {
-            let name = code.locals[idx].as_str();
-            let sym = code.locals_sym.get(idx).copied();
-            self.exec_get_scalar_container_named(code, name, Some(idx as u32), sym);
-            return Ok(());
-        }
         // A sigilless parameter can share its canonical name with an enclosing
         // scalar lexical. Its slot is the parameter namespace; do not let the
         // captured scalar's env aliases redirect this `GetLocal` read.

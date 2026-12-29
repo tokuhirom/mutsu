@@ -414,6 +414,23 @@ impl Interpreter {
         self.try_resolved_type_capture_name_known(constraint, false)
     }
 
+    /// The type `::?CLASS` / `::?ROLE` names in the running frame, for a
+    /// `pseudo` (`CLASS:D`) written without the `::?`; a smiley or a coercion
+    /// behind it stays.
+    // Cost: O(n), n = length of `pseudo`.
+    fn enclosing_type_name(&self, pseudo: &str) -> Option<String> {
+        let end = pseudo.find([':', '(']).unwrap_or(pseudo.len());
+        let sym = match &pseudo[..end] {
+            "CLASS" => crate::symbol::wk::class_decl(),
+            "ROLE" => crate::symbol::wk::role_decl(),
+            _ => return None,
+        };
+        match self.frame_fixture_value(sym)?.view() {
+            ValueView::Package(name) => Some(format!("{}{}", name.as_str(), &pseudo[end..])),
+            _ => None,
+        }
+    }
+
     /// [`Self::try_resolved_type_capture_name`] for a caller that already
     /// knows whether `has_type_direct(constraint)` holds for its smiley-free
     /// `constraint` (`known_direct`): the type-check memo's admission table
@@ -436,6 +453,9 @@ impl Interpreter {
         }
         if self.constraint_names_itself(constraint, known_direct) {
             return None;
+        }
+        if let Some(pseudo) = constraint.strip_prefix("::?") {
+            return self.enclosing_type_name(pseudo);
         }
         if let Some(inner) = constraint
             .strip_prefix("::(")

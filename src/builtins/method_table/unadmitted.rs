@@ -92,7 +92,8 @@ fn numeric_arguments(interp: &mut Interpreter, args: &[Value]) -> Option<Vec<Val
 /// explode) or a user object. A row flagged [`RowFlags::OBJECT_ARGS`] takes a
 /// user object too.
 // Cost: O(a) to check a arguments, plus O(1) to find the row (a bit test, a
-// tag probe and one hash lookup), plus the handler's own cost.
+// tag probe and one hash lookup; O(r) for a receiver with r roles mixed in),
+// plus the handler's own cost.
 pub(crate) fn invoke_unadmitted(
     interp: &mut Interpreter,
     target: &Value,
@@ -108,6 +109,16 @@ pub(crate) fn invoke_unadmitted(
         return Some(answer);
     }
     if args.iter().any(Value::is_string_pair_value) {
+        return None;
+    }
+    // A method of the program comes before the row: a class's own, one of a
+    // role mixed into the receiver.
+    let has_own = match target.view() {
+        ValueView::Mixin(..) => interp.types.mixin_composes_method(target, method.as_str()),
+        ValueView::Instance { class_name, .. } => interp.has_user_method_of(class_name, method),
+        _ => false,
+    };
+    if has_own {
         return None;
     }
     // An allomorph receiver is answered on the part the row reads (§9.101).

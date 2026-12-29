@@ -24,6 +24,25 @@ impl Interpreter {
         {
             return None;
         }
+        // A scalar attribute's container is assigned to, which keeps it a
+        // container; `set_value` would bind the bare value in its place.
+        match self.call_method_with_values(call.target.clone(), "get_value", vec![object.clone()]) {
+            Ok(held) if held.is_container_ref() || held.is_proxy_value() => {
+                if let Some(stored) = self.assign_lvalue_container(&held, call.value.clone()) {
+                    return Some(stored);
+                }
+            }
+            // An `@` or `%` attribute is its own container.
+            Ok(held) if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) => {
+                match self.store_into_aggregate_lvalue(&held, call.value.clone()) {
+                    Ok(None) => {}
+                    Ok(Some(stored)) => return Some(Ok(stored)),
+                    Err(error) => return Some(Err(error)),
+                }
+            }
+            Ok(_) => {}
+            Err(error) => return Some(Err(error)),
+        }
         Some(
             self.call_method_with_values(
                 call.target.clone(),

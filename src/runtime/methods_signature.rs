@@ -82,9 +82,10 @@ impl Interpreter {
             }
             _ => {}
         }
-        // A user class that is `Iterable` through its own `iterator` (and has
-        // no `list`) contributes what that iterator yields: `Any.list` would
-        // answer `(self,)` and the object would become one bogus key. A lazy
+        // A user class that is `Iterable` through its own `iterator`
+        // contributes what that iterator yields, a `list` of its own or not:
+        // Rakudo's `STORE` pulls from `iterator`, and `Any.list` would answer
+        // `(self,)`, so the object would become one bogus key. A lazy
         // iterator is left alone (draining it would not terminate).
         // The user `iterator` is reached through
         // `try_compiled_method_or_interpret`, the compiled-method route.
@@ -93,7 +94,6 @@ impl Interpreter {
         {
             let cn = class_name.resolve();
             if self.has_user_method(&cn, "iterator")
-                && !self.has_user_method(&cn, "list")
                 && let Ok(iterator) =
                     self.try_compiled_method_or_interpret(value.clone(), "iterator", Vec::new())
                 && matches!(self.is_lazy_user_iterator(&iterator), Ok(false))

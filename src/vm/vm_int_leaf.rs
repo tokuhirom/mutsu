@@ -256,7 +256,6 @@ impl Interpreter {
         // A return type the closure inherits is checked on its value, and a
         // name that is read through a table is not in the slot.
         if !leaves_enabled()
-            || self.rw_return_context
             || (crate::local_read_names::any()
                 && cc
                     .locals

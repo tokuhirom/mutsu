@@ -188,7 +188,7 @@ impl Interpreter {
             // built on that would carry `R` before its first NUL, so marking it
             // `my`-scoped below would make `R` itself read as a lexical type
             // and hide it (#18768).
-            let pkg_sym = self.current_package_sym();
+            let pkg_sym = self.declaring_package_sym();
             let pkg_sym = match pkg_sym.as_str().split_once('\u{0}') {
                 Some((source, _)) => Symbol::intern(source),
                 None => pkg_sym,

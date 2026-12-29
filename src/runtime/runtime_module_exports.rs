@@ -1132,6 +1132,10 @@ impl Interpreter {
             } else {
                 &current_pkg
             };
+            let imported_before = self
+                .module
+                .imported_routine_aliases
+                .contains(&crate::qualified::qualified_text(target_pkg, &name));
             self.record_imported_routine_alias(target_pkg, &name);
             // An imported operator sub (e.g. `method infix:<as> is export`'s
             // sub form) must be visible to the EVAL parser so code parsed at
@@ -1151,6 +1155,7 @@ impl Interpreter {
                 declared_unit_package,
                 unit_global_subs: &unit_global_subs,
                 bare_file_module,
+                imported_before,
             };
             // ADR-21203 §2.4: a deferred family's import waits for its first
             // lookup where a replay reproduces it; otherwise the import reads
