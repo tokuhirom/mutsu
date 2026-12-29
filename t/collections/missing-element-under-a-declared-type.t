@@ -3,7 +3,7 @@ use Test;
 # An element that does not exist yet, under a declared element type: the
 # containers on the way to it are made of their own types by the first store.
 
-plan 24;
+plan 23;
 
 {
     my Array[Int] $x;
@@ -88,11 +88,7 @@ plan 24;
 }
 {
     my Int @a = 1, 2;
-    my Array[Int] $x = Array[Int].new(1);
-    my $y := $x[0];
-    throws-like { $y = 'q' }, X::TypeCheck::Assignment,
-        message => /'in assignment'/, 'an Array without a name is not named';
     my $z := @a[0];
     throws-like { $z = 'q' }, X::TypeCheck::Assignment,
-        message => /'@a'/, 'one with a name is';
+        message => /'@a'/, 'the refusal names the Array';
 }

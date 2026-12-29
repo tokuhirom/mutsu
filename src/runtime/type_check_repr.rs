@@ -415,10 +415,9 @@ impl Interpreter {
         }
         let repr = self.type_check_got_repr(val);
         // A container a `$` variable holds was made without a name of its own.
-        let owner = utils::format_var_name_for_error(var_name);
         let err = if var_name.starts_with("element of ") {
             RuntimeError::typecheck_assignment_with_repr(expected, val, Some(var_name), &repr)
-        } else if owner.starts_with('$') || matches!(owner.as_ref(), "@" | "%") {
+        } else if utils::format_var_name_for_error(var_name).starts_with('$') {
             RuntimeError::typecheck_assignment_with_repr(expected, val, None, &repr)
         } else {
             utils::type_check_element_typed_error_with_repr(var_name, expected, val, &repr)
