@@ -37,6 +37,7 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 | [`cut-release`](.agents/skills/cut-release/SKILL.md) | Releasing: picking the version, the bump on the release branch, the `vX.Y.Z` tag, verifying tarballs/npm/Release |
 | [`install-raku`](.agents/skills/install-raku/SKILL.md) | `raku` is missing and the Rakudo oracle needs installing |
 | [`reclaim-disk`](.agents/skills/reclaim-disk/SKILL.md) | Disk is filling up: stale agent worktrees, `target/` caches |
+| [`pr-review`](.agents/skills/pr-review/SKILL.md) | Reviewing a PR or recent merges without building: what to look for, and confirming with CI's binary |
 | [`security-audit`](.agents/skills/security-audit/SKILL.md) | A security audit, or a change touching a trust boundary (code loading, parse-time execution, `unsafe`/threads, runtime-created files, `site/`, `.github/`) |
 
 ### Reference docs
@@ -470,6 +471,10 @@ protocol and the flake history: [docs/flaky-test-policy.md](docs/flaky-test-poli
 3. Enable auto-merge with **merge**, not squash (`gh pr merge --auto --merge <n>`; remotely
    `gh api -X PUT repos/tokuhirom/mutsu/pulls/<n>/ccr/auto_merge -f merge_method=merge`); squash is disabled on this repository and
    fails silently, leaving auto-merge off. Rebase is also allowed.
+   **First run `scripts/pr-overlap.py <n>`: PRs that change the same place land in the order they
+   were opened.** When it names an earlier PR, leave auto-merge off, subscribe to that PR, and once it
+   lands bring `origin/main` in, rerun the focused tests, push, and enable auto-merge. Do not wait for
+   a PR that itself waits on the maintainer or is abandoned; go first and tell its thread.
 4. **Immediately verify it is mergeable.** `DIRTY` (REST `mergeable_state: "dirty"`), or no CI run registering within ~1 min, means a
    conflict with `main` (usually a sibling PR touching the same doc/ledger file): `git fetch origin
    main && git rebase origin/main`, resolve, `git push --force-with-lease`. A `DIRTY` PR never runs
