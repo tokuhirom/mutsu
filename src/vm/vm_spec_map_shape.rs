@@ -11,6 +11,10 @@ pub(super) enum MapEnd {
     Decl(u8),
     Sum,
     Elems,
+    Max,
+    Min,
+    /// A `[+]` or `[*]` that folds the results next.
+    Reduction,
     /// `.join` with this constant.
     Join(u32),
 }
@@ -26,7 +30,9 @@ impl MapEnd {
     // Cost: O(1).
     pub(super) fn method(self) -> Option<Symbol> {
         match self {
-            MapEnd::Decl(_) => None,
+            MapEnd::Decl(_) | MapEnd::Reduction => None,
+            MapEnd::Max => Some(crate::sym!("max")),
+            MapEnd::Min => Some(crate::sym!("min")),
             MapEnd::Sum => Some(crate::sym!("sum")),
             MapEnd::Elems => Some(crate::sym!("elems")),
             MapEnd::Join(_) => Some(crate::sym!("join")),
@@ -86,7 +92,13 @@ pub(super) fn map_end(
             let call = after_containerize(body, at + 1);
             (plain_call(body, call, 1)? == crate::sym!("join")).then_some((MapEnd::Join(*c), call))
         }
+        // (The list is the last op's: the fold is an op of its own.)
+        _ if super::vm_spec_reduce::reduce_shape(body, at).is_some() => {
+            Some((MapEnd::Reduction, at - 1))
+        }
         _ => match plain_call(body, at, 0)? {
+            name if name == crate::sym!("max") => Some((MapEnd::Max, at)),
+            name if name == crate::sym!("min") => Some((MapEnd::Min, at)),
             name if name == crate::sym!("sum") => Some((MapEnd::Sum, at)),
             name if name == crate::sym!("elems") => Some((MapEnd::Elems, at)),
             _ => None,
@@ -206,16 +218,16 @@ fn has_phaser(body: &[Stmt]) -> bool {
 pub(super) fn map_value(body: &CompiledCode, end: MapEnd, out: Vec<Value>) -> Option<Value> {
     // Only numbers and strings: anything else may have a method to call.
     let plain = |v: &Value| v.is_str_value() || v.builtin_scalar_type().is_some();
+    let number = |v: &Value| plain(v) && !v.is_str_value();
+    let of_numbers = |method: Symbol, out: Vec<Value>| {
+        out.iter().all(number).then_some(())?;
+        crate::builtins::native_method_0arg(&Value::real_array(out), method)?.ok()
+    };
     match end {
         MapEnd::Decl(_) => None,
         MapEnd::Elems => Some(Value::int(i64::try_from(out.len()).ok()?)),
-        MapEnd::Sum => {
-            out.iter()
-                .all(|v| plain(v) && !v.is_str_value())
-                .then_some(())?;
-            let list = Value::real_array(out);
-            crate::builtins::native_method_0arg(&list, crate::sym!("sum"))?.ok()
-        }
+        MapEnd::Reduction => out.iter().all(number).then(|| Value::real_array(out)),
+        MapEnd::Sum | MapEnd::Max | MapEnd::Min => of_numbers(end.method()?, out),
         MapEnd::Join(c) => {
             out.iter().all(plain).then_some(())?;
             let separator = body.constants.get(c as usize)?;

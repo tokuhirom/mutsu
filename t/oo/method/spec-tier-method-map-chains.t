@@ -43,6 +43,10 @@ class M {
     method even(@p, $x)      { @p.grep({ $_ %% $x }).elems }
     method uneven(@p, $x)    { @p.grep(* !%% $x).elems }
     method negated(@p)       { my @c = @p.map({ -$_ }); @c }
+    method plus(@p, $x)      { [+] @p.map({ $_ * $x }) }
+    method times(@p, $x)     { 1 + [*] @p.grep(* > $x) }
+    method largest(@p, $x)   { @p.map({ $_ * $x }).max }
+    method smallest(@p, $x)  { @p.map(* * $x).min }
     method outer($_, $x)   { my $s = @!l.map({ $_ + $x }).sum; ($s, $_) }
 }
 
@@ -86,6 +90,17 @@ check hot({ $m.negated([1, -2]) }), [-1, 2], 'a prefix -';
 check $m.negated([1.5, 2e0, 0e0]), [-1.5, -2e0, -0e0], 'a prefix - of a Rat and Nums';
 check $m.negated([-(2 ** 63)]), [2 ** 63], 'and of an Int that widens';
 check $m.negated(['3']), [-3], 'and of a string';
+
+check hot({ $m.plus([1, 2, 3], 2) }), 12, '[+] of a map';
+check $m.plus([], 2), 0, 'of an empty one';
+check $m.plus([0.5, 1e0], 2), 3e0, 'of a Rat and a Num';
+check $m.plus([2 ** 62, 2 ** 62], 2), 2 ** 64, 'a sum that widens';
+check hot({ $m.times([1, 2, 3], 1) }), 7, '[*] of a grep in an expression';
+check $m.times([1], 1), 2, 'of an empty one';
+check hot({ $m.largest([1, 3, 2], 2) }), 6, '.max of a map';
+check $m.largest([], 2), -Inf, 'of an empty one';
+check $m.largest([1, 2.5, 2e0], 2), 5.0, 'of mixed numbers';
+check hot({ $m.smallest([3, 1, 2], -1) }), -3, '.min of a map';
 
 # The same methods over other elements.
 check $m.param([], 2), 0, 'an empty list sums to 0';

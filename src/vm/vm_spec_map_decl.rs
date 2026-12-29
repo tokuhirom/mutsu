@@ -1,6 +1,6 @@
 //! `my @x = @a.map(-> $v { ... })`, `my @x = @a.kv.map(-> $k, $v { ... })`,
-//! the same with `.grep`, and either followed by `.sum`, `.elems` or
-//! `.join(...)`, in the specializing tier (ADR-22989).
+//! the same with `.grep`, and either followed by `.sum`, `.elems`, `.max`,
+//! `.min` or `.join(...)`, or under a `[+]` or `[*]`, in the specializing tier (ADR-22989).
 //!
 //! The assignment, or the method that follows, consumes the whole list at
 //! once, so when the block is pure nothing can see the block value, the `.kv`
