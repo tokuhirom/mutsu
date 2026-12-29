@@ -26,22 +26,7 @@ impl Interpreter {
         if self.typed_container_param_matches(name, &constraint, value, None, None) {
             return Ok(());
         }
-        let message = self.container_binding_message(&format!("Positional[{constraint}]"), value);
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("got".to_string(), value.clone());
-        attrs.insert(
-            "expected".to_string(),
-            Value::package(crate::symbol::Symbol::intern(&format!(
-                "Positional[{}]",
-                constraint
-            ))),
-        );
-        attrs.insert("symbol".to_string(), Value::str(name.to_string()));
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(ex));
-        Err(err)
+        Err(self.container_bind_failure(name, &format!("Positional[{constraint}]"), value))
     }
 
     /// Type-check a `:=` bind to a typed-hash variable.
@@ -116,14 +101,14 @@ impl Interpreter {
         if self.object_does_associative(&expected, value) {
             return Ok(());
         }
-        Err(self.hash_bind_failure(name, &expected, value))
+        Err(self.container_bind_failure(name, &expected, value))
     }
 
     /// Type-check a `:=` bind to the object-hash variable `name`
     /// (`my Int %h{Str}`): the value must itself be keyed by `key_type`, and
     /// its elements fit the `declared` type, which a plain Hash never is.
     // Cost: O(1) expected, two type matches.
-    fn check_object_hash_bind(
+    pub(crate) fn check_object_hash_bind(
         &mut self,
         name: &str,
         declared: &str,
@@ -131,7 +116,9 @@ impl Interpreter {
         value: &Value,
     ) -> Result<(), RuntimeError> {
         let (value_type, _) = crate::runtime::types::split_object_hash_constraint(declared);
-        let held = self.types.container_type_metadata(value);
+        let held = self
+            .types
+            .container_type_metadata(value.deref_container().descalarize());
         let fits = held.is_some_and(|info| {
             info.key_type
                 .is_some_and(|held| held == key_type || Self::type_matches(key_type, &held))
@@ -151,7 +138,7 @@ impl Interpreter {
         if self.object_does_associative(&expected, value) {
             return Ok(());
         }
-        Err(self.hash_bind_failure(name, &expected, value))
+        Err(self.container_bind_failure(name, &expected, value))
     }
 
     /// Whether `value` is an object of a class that does the role `expected`
@@ -166,10 +153,15 @@ impl Interpreter {
         ) && self.type_matches_value(expected, &held)
     }
 
-    /// The `X::TypeCheck::Binding` of the hash variable `name`, which takes an
-    /// `expected`, bound to `value`.
+    /// The `X::TypeCheck::Binding` of the typed array or hash `name`, which takes
+    /// an `expected`, bound to `value`.
     // Cost: O(1) besides the rendering of `value`.
-    fn hash_bind_failure(&mut self, name: &str, expected: &str, value: &Value) -> RuntimeError {
+    pub(crate) fn container_bind_failure(
+        &mut self,
+        name: &str,
+        expected: &str,
+        value: &Value,
+    ) -> RuntimeError {
         let message = self.container_binding_message(expected, value);
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("got".to_string(), value.clone());
