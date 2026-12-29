@@ -112,7 +112,7 @@ impl Interpreter {
             return answer;
         }
         // `(do %h<k>).VAR`: the Scalar of an element that does not exist yet.
-        if operand.is_yet_to_fill() {
+        if operand.is_missing_element() {
             return self.mop_var_answer(operand.into_container_ref());
         }
         if operand.is_proxy_value() {

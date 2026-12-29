@@ -58,6 +58,7 @@ subtest '.VAR' => {
     is (do @a[0]).VAR.^name, 'Scalar', 'an element';
     is (do %h<a>).VAR.^name, 'Scalar', 'a key that does not exist';
     is-deeply %h, {}, 'which stays absent';
+    is (do Int).VAR.^name, 'Int', 'a type object is no container';
 }
 
 subtest 'an element of a List is a value' => {
