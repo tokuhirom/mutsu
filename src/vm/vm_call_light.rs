@@ -342,6 +342,7 @@ impl Interpreter {
         {
             return None;
         }
+        self.convert_light_args(cf, args_base);
         self.try_sub_spec(
             cf,
             args_base,
@@ -785,6 +786,7 @@ impl Interpreter {
                 // memo (`light_nominal_args_admitted`, ADR-22584 §2.4). A
                 // debug build checks it again.
                 Some(crate::opcode::FastParamCheck::Nominal { .. }) => {
+                    self.convert_light_arg(cf, param_idx, args_base + param_idx);
                     #[cfg(debug_assertions)]
                     {
                         let val =

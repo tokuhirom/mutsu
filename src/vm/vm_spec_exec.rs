@@ -1090,7 +1090,7 @@ impl Interpreter {
                 return self.spec_array_refill(run, (k, at, keep), to, stores, effected);
             }
             SOp::MapDecl { m } | SOp::MapValue { m } => {
-                self.spec_map_decl(run, m, stack, locals)?
+                self.spec_map_decl(run, m, stack, (locals, stores))?
             }
             SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
                 self.spec_upvalue_index(run, op, stack, locals)?;

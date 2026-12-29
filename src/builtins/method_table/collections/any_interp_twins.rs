@@ -359,6 +359,13 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
         |interp, target, _args| interp.truth_through_user_bool(&target, true)
     ),
+    // `Mu.Bool` is `self.defined`, which the class may declare.
+    twin!(
+        "Mu",
+        "Bool",
+        TWIN_NULLARY.or(RowFlags::PREEMPTS_PURE),
+        |interp, target, _args| Some(interp.truth_by_own_defined(&target)?.map(Value::truth))
+    ),
     // `gist` of a collection holding a value whose rendering is user code,
     // which the pure rows decline (§9.188).
     twin!("List", "gist", TWIN_NULLARY, |interp, target, _args| interp
@@ -408,6 +415,10 @@ pub(crate) static PREEMPTIVE_ROWS: &[MethodRow] = &[
     list_view_preempt!("Array"),
     list_view_preempt!("List"),
     list_view_preempt!("hash"),
+    list_view_preempt!("any"),
+    list_view_preempt!("all"),
+    list_view_preempt!("one"),
+    list_view_preempt!("none"),
     MethodRow {
         owner: "Any",
         name: "flat",

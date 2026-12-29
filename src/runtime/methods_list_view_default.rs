@@ -34,6 +34,10 @@ impl Interpreter {
                     | "Array"
                     | "List"
                     | "hash"
+                    | "any"
+                    | "all"
+                    | "one"
+                    | "none"
             )
         {
             return Ok(None);
@@ -48,6 +52,10 @@ impl Interpreter {
         // `Range.Seq` / `Seq.Seq` read the carried range or sequence, not a
         // `list` the subclass declares (measured, #16022).
         if method == "Seq" && crate::builtins::native_base::has_iterable_payload(target) {
+            return Ok(None);
+        }
+        // A junction of an `Iterable` object is one of what it iterates over.
+        if matches!(method, "any" | "all" | "one" | "none") && target.is_iterable_instance() {
             return Ok(None);
         }
         // `Any.Seq` is `Seq.new(self.iterator)`: a class that declares its own
@@ -84,8 +92,33 @@ impl Interpreter {
         if matches!(list.view(), ValueView::Instance { .. }) {
             return Ok(None);
         }
+        // `Any.values` is `self.list`.
+        if method == "values" {
+            return Ok(Some(list));
+        }
         self.try_compiled_method_or_interpret(list, method, Vec::new())
             .map(Some)
+    }
+
+    /// What the `list` method of an object's own class answers: `Any.Set`,
+    /// `Any.Bag` and the set operators read `self.list`. `None` for any other
+    /// value, for a class without one, for a class with a built-in parent (which
+    /// owns its coercions), and where `list` answers an object.
+    // Cost: O(1) to decline (a memoized method probe); otherwise the user's
+    // `list` call plus O(d), d = MRO depth.
+    pub(crate) fn own_list_of_object(
+        &mut self,
+        object: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return Ok(None);
+        };
+        let class = class_name.as_str();
+        if !self.has_user_method(class, "list") || !self.types.is_plain_user_class(class) {
+            return Ok(None);
+        }
+        let list = self.try_compiled_method_or_interpret(object.clone(), "list", Vec::new())?;
+        Ok((!matches!(list.view(), ValueView::Instance { .. })).then_some(list))
     }
 
 }
@@ -94,7 +127,7 @@ impl crate::runtime::type_state::TypeState {
     /// Whether every class in `cn`'s MRO (bar `Any`/`Mu`) is user-declared.
     /// The registry holds the `Blob` classes too, which are lists.
     // Cost: O(d), d = MRO depth.
-    fn is_plain_user_class(&mut self, cn: &str) -> bool {
+    pub(crate) fn is_plain_user_class(&mut self, cn: &str) -> bool {
         let mro = self.class_mro(cn);
         let registry = self.registry();
         mro.iter().all(|c| {

@@ -21,10 +21,50 @@ impl Interpreter {
     /// The arguments of `Date.new` or `DateTime.new` as the builders take them:
     /// no `Proxy`, and the day a number.
     // Cost: O(a), a = arguments, plus one call of a callable day.
-    pub(crate) fn date_ctor_args(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+    pub(crate) fn date_ctor_args(
+        &mut self,
+        class: &str,
+        args: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
         let mut args = self.fetch_proxy_ctor_args(args)?;
+        self.judge_object_of_date_ctor(class, &mut args)?;
         self.resolve_day_from_end(&mut args, (1970, 1))?;
         Ok(args)
+    }
+
+    /// The one positional of `Date.new` or `DateTime.new` when it is an object
+    /// of a plain user class: no candidate takes it, whatever its `Str` or its
+    /// `Numeric` answers, but `DateTime.new` takes an object that does `Real`
+    /// as the number of seconds it is.
+    // Cost: O(a), a = arguments; beside an object, O(d), d = MRO depth, plus
+    // its `Bridge`.
+    fn judge_object_of_date_ctor(
+        &mut self,
+        class: &str,
+        args: &mut [Value],
+    ) -> Result<(), RuntimeError> {
+        let mut positionals = (0..args.len()).filter(|&i| !args[i].is_string_pair_value());
+        let (Some(at), None) = (positionals.next(), positionals.next()) else {
+            return Ok(());
+        };
+        let object = args[at].deref_container();
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return Ok(());
+        };
+        if !self.types.user_declared_classes.contains(class_name.as_str())
+            || !self.types.is_plain_user_class(class_name.as_str())
+        {
+            return Ok(());
+        }
+        if class == "DateTime" && self.is_real_role_object(&object) {
+            args[at] = self.coerce_numeric_bridge_value(object)?;
+            return Ok(());
+        }
+        Err(super::methods_signature_errors::builtin_method_no_match(
+            &Value::package(crate::symbol::Symbol::intern(class)),
+            "new",
+            args,
+        ))
     }
 
     /// Replace a day of `args` that counts from the end of the month, the

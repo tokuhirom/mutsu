@@ -412,7 +412,7 @@ impl Interpreter {
             // A sigilless `\x` parameter's (`vm_call_light_sigilless.rs`).
             && self.positional_light_sigilless_args_admitted(cf, args, Some(code))
             // A user-typed parameter's (`vm_call_light_nominal.rs`, ADR-22584).
-            && self.light_nominal_args_admitted(cf, args)
+            && self.light_nominal_args_admitted(cf, args, true)
     }
 
     /// ADR-23021 D4: in debug builds, a front hit re-derives the probes the

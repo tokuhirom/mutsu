@@ -56,11 +56,13 @@ pub(super) fn topic_pair_twin(body: &[Stmt], own: &CompiledCode) -> Option<Arc<C
 }
 
 /// The twin of `own`, a block that may end in its topic (`{ $_ > 1 ?? $_ !! 0 }`),
-/// for a caller that hands it plain scalars and copies its results. Not kept,
-/// as [`topic_pair_twin`].
+/// for a caller that hands it plain scalars, copies its results and runs no user
+/// code from it: a built-in method or function of a copy (`{ .chars }`,
+/// `{ sqrt($_) }`) answers as one of the variable does. Not kept, as
+/// [`topic_pair_twin`].
 // Cost: O(n), n = the block's ops and AST nodes.
 pub(super) fn topic_copy_twin(body: &[Stmt], own: &CompiledCode) -> Option<Arc<CompiledCode>> {
-    crate::compiler::for_topic_alias::topic_alias_unobservable(body)
+    crate::compiler::for_topic_alias::copied_topic_unobservable(body)
         .then(|| own.derive_copied_topic_code())
         .flatten()
 }

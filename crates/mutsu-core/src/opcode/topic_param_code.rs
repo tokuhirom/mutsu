@@ -104,29 +104,35 @@ impl CompiledCode {
         twin.topic_in_last_slot = true;
         twin.locals
             .push(crate::symbol::wk::loop_topic().as_str().to_string());
-        // The memos that describe the ops or the slots start over.
-        twin.light_closure_shape = OnceLock::new();
-        twin.topic_param_code = OnceLock::new();
-        twin.topic_element_code = OnceLock::new();
-        twin.topic_call_code = OnceLock::new();
-        twin.topic_list_code = OnceLock::new();
-        twin.local_read_plain = OnceLock::new();
-        twin.local_attr_keys = OnceLock::new();
-        twin.method_site_static = OnceLock::new();
-        twin.native_int_step_slots = OnceLock::new();
-        twin.env_free_decl_slots = OnceLock::new();
-        twin.local_sym_set = OnceLock::new();
-        twin.mentioned_name_set = OnceLock::new();
-        twin.capture_free_closure_memo = OnceLock::new();
-        twin.upvalue_only_closure_memo = OnceLock::new();
-        twin.capture_probe_keys = OnceLock::new();
-        twin.local_slot_index = OnceLock::new();
-        twin.op_scan_index = OnceLock::new();
-        twin.borrow_call_sites = OnceLock::new();
-        twin.compute_locals_sym();
+        twin.restart_memos();
         twin.needs_env_sync.resize(slot as usize, false);
         twin.needs_env_sync.push(false);
         Some(Arc::new(twin))
+    }
+
+    /// Start the memos over that describe the ops or the slots, after a change
+    /// to either.
+    // Cost: O(l), l = locals.
+    pub(super) fn restart_memos(&mut self) {
+        self.light_closure_shape = OnceLock::new();
+        self.topic_param_code = OnceLock::new();
+        self.topic_element_code = OnceLock::new();
+        self.topic_call_code = OnceLock::new();
+        self.topic_list_code = OnceLock::new();
+        self.local_read_plain = OnceLock::new();
+        self.local_attr_keys = OnceLock::new();
+        self.method_site_static = OnceLock::new();
+        self.native_int_step_slots = OnceLock::new();
+        self.env_free_decl_slots = OnceLock::new();
+        self.local_sym_set = OnceLock::new();
+        self.mentioned_name_set = OnceLock::new();
+        self.capture_free_closure_memo = OnceLock::new();
+        self.upvalue_only_closure_memo = OnceLock::new();
+        self.capture_probe_keys = OnceLock::new();
+        self.local_slot_index = OnceLock::new();
+        self.op_scan_index = OnceLock::new();
+        self.borrow_call_sites = OnceLock::new();
+        self.compute_locals_sym();
     }
 
     /// Whether every truth test of this body asks a value that cannot be a
