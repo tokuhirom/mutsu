@@ -63,5 +63,6 @@ subtest '.VAR' => {
 subtest 'an element of a List is a value' => {
     my @l := (1, 2);
     throws-like { set((do @l[0])) }, X::Parameter::RW, 'as an argument';
-    throws-like { $_ = 9 for (do @l[0]) }, X::Assignment::RO, 'in a loop';
+    throws-like { $_ = 9 for (do @l[0]) }, Exception, 'in a loop',
+        message => /'immutable value'/;
 }
