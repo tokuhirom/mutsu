@@ -334,7 +334,7 @@ pub(super) enum SOp {
     CommaList(u8),
     /// The top value, read from the body's `my` `k` of type constant `tc`
     /// (`u32::MAX`: untyped), in a container of its own
-    /// (`vm_spec_body_nested::lone_list_element`).
+    /// (`vm_spec_body_nested::handed_out_variable`).
     VarCell { k: u8, tc: u32 },
     /// `@out.push(v)` on the declaring routine's array, which is below the
     /// value and stays: body op `at` is the call.

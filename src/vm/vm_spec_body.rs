@@ -35,7 +35,7 @@ use super::vm_spec_body_loop::{
     loop_param_local_ok, stored_before_read, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
-    SpecTopic, destructure, destructure_temp, item_of_container, lone_list_element, native_arith,
+    SpecTopic, destructure, destructure_temp, handed_out_variable, item_of_container, native_arith,
     nested_op, steps_stay_in_type, sunk_step, topic_region,
 };
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
@@ -1039,12 +1039,13 @@ impl SpecBody {
                     SOp::LocalStep(k, up)
                 }
                 OpCode::WrapVarRef { .. }
-                    if let Some(slot) = lone_list_element(body, i)
+                    if let Some((slot, w)) = handed_out_variable(body, i)
                         && let Some(k) = local_index(&declared, slot)
                         && !arrays.contains(&slot)
                         && !hashes.contains(&slot)
                         && !loop_params.contains(&slot) =>
                 {
+                    width = w;
                     SOp::VarCell {
                         k,
                         tc: scalar_type_of(body, &typed, slot)?.unwrap_or(u32::MAX),
