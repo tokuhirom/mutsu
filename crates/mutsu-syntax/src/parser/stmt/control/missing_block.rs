@@ -16,10 +16,12 @@ pub(in crate::parser) enum Gobbler {
 }
 
 /// Whether an undeclared `name` may stand for a class that is not there:
-/// `Foo`, `foo::bar`.
+/// `Foo`, `foo::bar`, but not `DEBUG`. It is rakudo's test, down to ASCII.
 // Cost: O(n), n = length of the name.
 fn may_name_type(name: &str) -> bool {
-    name.starts_with(char::is_uppercase) || crate::qualified::is_qualified_str(name)
+    let tail = name.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    tail.len() < name.len() && tail.starts_with(|c: char| c.is_ascii_lowercase())
+        || name.contains("::")
 }
 
 /// The block of a statement whose header ends in a subscript, `if foo{ }`.
@@ -46,9 +48,13 @@ pub(super) fn require_block(input: &str, header: &Expr, rest: &str) -> Result<()
         return Ok(());
     }
     // The block-term parsers record where the last one ended.
-    let gobbler = crate::parser::stmt_ending_brace::block_term_within(input, rest)
-        .then(|| called_by_name(input, header))
-        .map(|name| name.map_or(Gobbler::Expression, Gobbler::Function));
+    let undeclared = crate::parser::primary::ident::unknown_name::claimant(input, rest);
+    let gobbler = match undeclared {
+        Some(name) => Some(Gobbler::Undeclared(name.to_string())),
+        None => crate::parser::stmt_ending_brace::block_term_within(input, rest)
+            .then(|| called_by_name(input, header))
+            .map(|name| name.map_or(Gobbler::Expression, Gobbler::Function)),
+    };
     let at = match gobbler {
         // Rakudo points right behind what took the block.
         Some(_) => &input[input[..input.len() - rest.len()].trim_end().len()..],
@@ -118,7 +124,7 @@ pub(in crate::parser) fn missing_block_error(gobbler: Option<Gobbler>, rest: &st
         ),
         Some(gobbler) => {
             let hint = match &gobbler {
-                Gobbler::Undeclared(name) if may_name_type(name) => {
+                Gobbler::Function(name) | Gobbler::Undeclared(name) if may_name_type(name) => {
                     " (or perhaps it's a class that's not declared or available in this scope?)"
                 }
                 _ => "",
