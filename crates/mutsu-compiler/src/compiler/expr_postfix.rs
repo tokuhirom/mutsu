@@ -21,6 +21,7 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        self.check_dynamic_target(expr);
         let step = |operand: Expr| Expr::PostfixOp {
             op: TokenKind::PlusPlus,
             expr: Box::new(operand),
@@ -144,6 +145,7 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        self.check_dynamic_target(expr);
         let step = |operand: Expr| Expr::PostfixOp {
             op: TokenKind::MinusMinus,
             expr: Box::new(operand),
