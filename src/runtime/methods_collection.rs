@@ -15,8 +15,9 @@ impl Interpreter {
     /// A user instance that composes `Iterable` coerces to a QuantHash (and
     /// takes part in a set operator) through its elements, as rakudo's
     /// `Any.Set`/`.Bag`/`.Mix` and the set operators read `self.iterator`;
-    /// any other value is returned unchanged. A class with only an `iterator`
-    /// method and no `Iterable` stays one element, as in rakudo.
+    /// so does one whose class has its own `list`. Any other value is returned
+    /// unchanged. A class with only an `iterator` method and no `Iterable`
+    /// stays one element, as in rakudo.
     // Cost: O(1) for a non-instance; O(n) iterator pulls for an Iterable
     // instance, n = its elements.
     pub(crate) fn iterable_instance_elements(&mut self, value: Value) -> Result<Value, RuntimeError> {
@@ -25,7 +26,7 @@ impl Interpreter {
         }
         Ok(match self.try_iterable_instance_items(&value)? {
             Some(items) => Value::array(items),
-            None => value,
+            None => self.own_list_of_object(&value)?.unwrap_or(value),
         })
     }
 

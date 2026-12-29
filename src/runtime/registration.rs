@@ -1,5 +1,6 @@
 use crate::value::LiteralValueExt;
 use super::*;
+use super::builtin_role_multis::role_supplies_multi;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -180,6 +181,7 @@ impl Interpreter {
                         .any(|def| def.original_role.is_some() && def.original_role != def.role_origin)
                 })
         });
+        let composed = self.types.class_composed_roles(class_name).unwrap_or_default();
         for method_name in method_names {
             self.drop_only_methods_under_proto(class_name, &method_name);
             let Some(all_defs) = self
@@ -236,6 +238,18 @@ impl Interpreter {
             };
             if concrete.iter().any(|def| def.role_origin.is_some())
                 && (mixes_only_and_multi(false) || mixes_only_and_multi(true))
+            {
+                return Err(RuntimeError::typed_msg(
+                    "X::Comp::AdHoc",
+                    crate::runtime::types::only_and_multi_message(&method_name, class_name),
+                ));
+            }
+            // Nor beside the candidates a built-in role supplies.
+            if concrete.iter().any(|def| {
+                !def.is_multi && !def.is_private && !def.is_submethod && def.delegation.is_none()
+            }) && composed
+                .iter()
+                .any(|role| role_supplies_multi(role, &method_name))
             {
                 return Err(RuntimeError::typed_msg(
                     "X::Comp::AdHoc",
