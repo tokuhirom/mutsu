@@ -32,7 +32,7 @@ class M {
 
 my $m = M.new(l => <a b c>.Array);
 my $i = M.new(l => [3, 1, 2]);
-for ^60 {
+for ^300 {
     $m.seen; $i.seen; $i.plus(1); $m.all(2); $m.star; $i.prefixed; $m.indexed;
     $m.count; $m.changed; $m.pair('x'); $m.pairs; $m.grown(1);
 }
@@ -77,7 +77,7 @@ class C {
     method any-kept($k)   { so @!l.map({ $_ * 2 }).grep({ $_ > $k }) }
 }
 my $c = C.new(l => [3, 1, 4, 2]);
-for ^60 {
+for ^300 {
     $c.kept-sum(1); $c.kept(1); $c.three; $c.sorted; $c.after-sort;
     $c.first-big(2); $c.best; $c.over-index; $c.into-hash; $c.any-kept(3);
 }

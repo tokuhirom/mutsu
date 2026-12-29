@@ -85,6 +85,21 @@ pub(super) fn map_block(body: &CompiledCode, at: usize, arity: usize) -> Option<
     }
 }
 
+/// [`map_block`] for a `{ $_ => ... }`, which only a hash that copies the Pairs
+/// may take.
+// Cost: O(n), n = the block's ops and AST nodes.
+pub(super) fn pair_block(body: &CompiledCode, at: usize) -> Option<Arc<CompiledCode>> {
+    let OpCode::MakeAnonSub(idx, Some(cc), true) = body.ops.get(at)? else {
+        return None;
+    };
+    let Stmt::Block(stmts) = body.stmt_pool.get(*idx as usize)? else {
+        return None;
+    };
+    let own = body.closure_compiled_codes.get(*cc as usize)?;
+    let twin = super::vm_closure_topic_twin::topic_pair_twin(stmts, own)?;
+    (pure_shape(&twin, 1) && !has_phaser(stmts)).then_some(twin)
+}
+
 /// How body op `at` takes the one element it finds on the stack: only ops that
 /// read it, for the frame hands them the element's container.
 // Cost: O(1).

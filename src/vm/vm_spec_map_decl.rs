@@ -20,7 +20,7 @@ use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
 use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
 use super::vm_spec_map_shape::{
-    MapEnd, after_containerize, item_end, map_block, map_end, map_value, plain_call,
+    MapEnd, after_containerize, item_end, map_block, map_end, map_value, pair_block, plain_call,
 };
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
@@ -81,7 +81,11 @@ pub(super) fn map_decl_shape(
     let mut stages = Vec::new();
     let (end, last) = loop {
         let arity = 1 + usize::from(kv && stages.is_empty());
-        let block = map_block(body, next, arity)?;
+        let (block, pairs) = match map_block(body, next, arity) {
+            Some(block) => (block, false),
+            None if arity == 1 => (pair_block(body, next)?, true),
+            None => return None,
+        };
         let call = after_containerize(body, next + 1);
         let verb =
             MapVerb::of(plain_call(body, call, 1)?).filter(|v| arity == 1 || *v == MapVerb::Map)?;
@@ -93,6 +97,10 @@ pub(super) fn map_decl_shape(
             kv: arity == 2,
             verb,
         });
+        if pairs {
+            break map_end(body, next, (declared, arrays, hashes))
+                .filter(|end| verb == MapVerb::Map && matches!(end.0, MapEnd::HashDecl(_)))?;
+        }
         if verb.picks_one() {
             break (item_end(body, next)?, call);
         }
@@ -257,7 +265,7 @@ impl Interpreter {
         };
         let (first, rest) = map.stages.split_first()?;
         let pairs = |after: usize| after == 0 && matches!(map.end, MapEnd::HashDecl(_));
-        let mut out = self.run_map_stage(run, first, items, pairs(rest.len()), locals)?;
+        let mut out = self.run_map_stage(run, first, &items, pairs(rest.len()), locals)?;
         for (i, stage) in rest.iter().enumerate() {
             out = self.run_map_stage(run, stage, &out, pairs(rest.len() - 1 - i), locals)?;
         }
