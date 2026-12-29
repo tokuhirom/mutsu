@@ -16,6 +16,31 @@ use crate::opcode::{OpCode, RwArgCallee};
 use crate::token_kind::TokenKind;
 
 impl Compiler {
+    /// A comma list owns its slips until it can build a concatenation.
+    // Cost: O(n), n = items.
+    pub(super) fn list_slips(items: &[Expr]) -> Vec<bool> {
+        if !items.iter().any(|e| slip_operand(e).is_some()) {
+            return Vec::new();
+        }
+        items.iter().map(|e| slip_operand(e).is_some()).collect()
+    }
+
+    // Cost: O(n), n = items.
+    pub(super) fn emit_comma_list(&mut self, count: u32, slips: &[bool], arguments: bool) {
+        if arguments {
+            self.emit_deferred_slips(slips);
+        } else if !slips.is_empty() {
+            let slots = slips
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &slip)| slip.then_some(i as u32))
+                .collect();
+            self.code.emit(OpCode::MakeSplicedList { count, slots });
+            return;
+        }
+        self.code.emit(OpCode::MakeArray(count));
+    }
+
     /// Compile a `|EXPR` operand before `MakeSlip` (or `MakeSlipAt`). A finite
     /// subscript slice must carry its elements' cells into the Slip so an
     /// `is rw` parameter can bind them after the argument list is spread.

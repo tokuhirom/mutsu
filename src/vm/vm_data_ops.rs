@@ -86,11 +86,13 @@ impl Interpreter {
         value
     }
 
+    // Cost: O(n + k), n = operands, k = eager elements.
     pub(super) fn exec_make_array_op(
         &mut self,
         code: &CompiledCode,
         n: u32,
         is_real_array: bool,
+        deferred: &[usize],
     ) -> Result<(), RuntimeError> {
         let n = n as usize;
         let start = self.stack.len() - n;
@@ -105,7 +107,14 @@ impl Interpreter {
         // storage, as Rakudo's `infix:<,>` does; one that flattens a Slip in
         // reifies through an `IterationBuffer` (ADR-12700 §3.2).
         let mut spliced_slip = false;
-        for val in raw {
+        let mut sources = deferred.iter().peekable();
+        for (i, val) in raw.into_iter().enumerate() {
+            if sources.peek() == Some(&&i) {
+                sources.next();
+                lazy_slots.push(elems.len());
+                elems.push(val);
+                continue;
+            }
             // `[s]` iterates its one Seq, as `my @a = s` does.
             let val = if is_real_array && n == 1 {
                 self.own_seq_for_store(val, '@')?
@@ -359,7 +368,11 @@ impl Interpreter {
         }
         if !lazy_slots.is_empty() {
             let lazy = Self::lazy_literal_with_slipped_tail(elems, &lazy_slots, is_real_array);
-            self.stack.push(lazy);
+            self.stack.push(if deferred.is_empty() {
+                lazy
+            } else {
+                Self::spliced_list_view(lazy)
+            });
             return Ok(());
         }
         let result = if is_real_array {

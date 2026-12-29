@@ -5201,15 +5201,20 @@ impl Interpreter {
                 // bare value-list before it becomes a List.
                 self.fetch_element_refs_on_top(*n);
                 if !self.try_comma_overload(*n)? {
-                    self.exec_make_array_op(code, *n, false)?;
+                    self.exec_make_array_op(code, *n, false, &[])?;
                 }
+                *ip += 1;
+            }
+            // Cost: O(n + k + b), n = operands, k = eager elements, b = callback bytecode.
+            OpCode::MakeSplicedList { count, slots } => {
+                self.exec_make_spliced_list_op(code, *count, slots)?;
                 *ip += 1;
             }
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeArrayOfRefs(n) => {
                 if !self.try_comma_overload(*n)? {
                     self.box_scalar_list_operands(code, *n);
-                    self.exec_make_array_op(code, *n, false)?;
+                    self.exec_make_array_op(code, *n, false, &[])?;
                 }
                 *ip += 1;
             }
@@ -5218,7 +5223,7 @@ impl Interpreter {
                 self.fetch_element_refs_on_top(*n);
                 let n = if self.try_comma_overload(*n)? { 1 } else { *n };
                 if n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, n, true)?;
+                    self.exec_make_array_op(code, n, true, &[])?;
                 }
                 *ip += 1;
             }
@@ -5230,7 +5235,7 @@ impl Interpreter {
             // Cost: O(1), plus O(k) when the variable holds k elements without a Scalar.
             OpCode::MakeRealArrayOfVar { name_idx, slot } => {
                 if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
-                    self.exec_make_array_op(code, 1, true)?;
+                    self.exec_make_array_op(code, 1, true, &[])?;
                 } else if !self.real_array_of_itemized_slip() {
                     self.exec_make_array_no_flatten_op(1)?;
                 }

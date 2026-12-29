@@ -183,7 +183,7 @@ impl Interpreter {
             return None;
         }
         self.stack.push(arg.clone());
-        self.exec_make_array_op(code, 1, false).ok()?;
+        self.exec_make_array_op(code, 1, false, &[]).ok()?;
         self.stack.pop()
     }
 
