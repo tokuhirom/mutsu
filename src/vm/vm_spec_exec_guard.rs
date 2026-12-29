@@ -12,8 +12,14 @@ use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
 use super::*;
 
+/// Whether `value`, or the container it is, holds a `Slip`.
+// Cost: O(1).
+pub(super) fn holds_slip(value: &Value) -> bool {
+    value.with_deref(|held| matches!(held.descalarize().view(), ValueView::Slip(_)))
+}
+
 impl Interpreter {
-    /// Run the guard `op` (`RoCell`, `NoRwBind`, `NoAttrRw`, `BareWord`, `Defined`) on
+    /// Run the guard `op` (`RoCell`, `NoRwBind`, `NoAttrRw`, `NoSlip`, `BareWord`, `Defined`) on
     /// `stack`; `None` when it does not hold, with the stack untouched.
     // Cost: O(1) (`RoCell`'s answer is memoized per registry generation).
     pub(super) fn spec_guard(
@@ -47,6 +53,12 @@ impl Interpreter {
                 if self.accessor_ref().get() {
                     return None;
                 }
+            }
+            SOp::NoSlip => {
+                if holds_slip(stack.peek(0)?) {
+                    return None;
+                }
+                stack.pop()?;
             }
             SOp::BareWord(idx) => {
                 let v = self.bare_word_memo_answer(body, idx)?;

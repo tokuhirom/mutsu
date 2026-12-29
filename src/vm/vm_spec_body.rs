@@ -830,6 +830,17 @@ impl SpecBody {
                 {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
+                // The spread that a `Slip` calls for is the frame's.
+                OpCode::IsSlip => {
+                    width = match body.ops.get(i + 1)? {
+                        OpCode::Not => 3,
+                        OpCode::JumpIfFalse(t) => {
+                            super::vm_method_slot_frame::forward_target(*t, i, n)? - i
+                        }
+                        _ => return None,
+                    };
+                    SOp::NoSlip
+                }
                 OpCode::ContainerizePair => SOp::PosArg,
                 OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) | OpCode::SinkPopAssign => {
                     SOp::Sink

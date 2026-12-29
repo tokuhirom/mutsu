@@ -7,10 +7,40 @@ impl Compiler {
     /// `destructure`: `stmts` are a [`Stmt::DestructureGroup`]'s.
     pub(super) fn compile_synthetic_stmt(&mut self, stmts: &[Stmt], destructure: bool) {
         // `my ($a, $b) = ($x, $y)`: assign the items directly (#22591).
-        let direct = destructure
-            .then(|| Self::direct_destructure(stmts))
-            .flatten();
-        let stmts = direct.as_deref().unwrap_or(stmts);
+        if destructure && let Some(direct) = self.direct_destructure(stmts) {
+            self.compile_synthetic_stmts(&direct.assigned, true);
+            self.compile_slip_spread(&direct.may_hold_slip, &direct.spread);
+            return self.compile_synthetic_stmts(&direct.rest, true);
+        }
+        self.compile_synthetic_stmts(stmts, destructure);
+    }
+
+    /// The list assignment `spread`, run when one of the variables `targets`
+    /// holds a `Slip`.
+    fn compile_slip_spread(&mut self, targets: &[String], spread: &[Stmt]) {
+        let Some((last, others)) = targets.split_last() else {
+            return;
+        };
+        let mut found = Vec::new();
+        for target in others {
+            self.compile_expr(&Expr::Var(target.clone()));
+            self.code.emit(OpCode::IsSlip);
+            self.code.emit(OpCode::Not);
+            let next = self.code.emit(OpCode::JumpIfFalse(0));
+            found.push(next);
+        }
+        self.compile_expr(&Expr::Var(last.clone()));
+        self.code.emit(OpCode::IsSlip);
+        let none = self.code.emit(OpCode::JumpIfFalse(0));
+        for jump in found {
+            self.code.patch_jump(jump);
+        }
+        self.compile_synthetic_stmts(spread, false);
+        self.code.patch_jump(none);
+    }
+
+    /// The statements of a synthetic block, each with its value discarded.
+    fn compile_synthetic_stmts(&mut self, stmts: &[Stmt], destructure: bool) {
         // Detect `:=` bind context via a bound declaration: the parser wraps `my @a :=
         // expr` (and the `%`/`$` forms) in a SyntheticBlock that starts with
         // it. The VarDecl compilation reads the mark and emits

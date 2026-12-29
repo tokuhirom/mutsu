@@ -2129,6 +2129,11 @@ pub enum OpCode {
     /// the LHS container or its bare value when it keeps the current value
     /// (`Interpreter::var_has_container`).
     VarHasContainer(u32),
+    /// Whether the value is a `Slip`. Stack: `[v] → [Bool]`.
+    ///
+    /// `my ($x, $y) = $a, $b` assigns the items one by one and asks this of
+    /// what the targets hold: a Slip among them spreads into the list.
+    IsSlip,
     /// [`Self::GetBareWord`] for a bare word that spells a `$`-scalar of the
     /// SAME scope (`my $bar = 3; say bar`). Stack: `[] → [value]`.
     ///

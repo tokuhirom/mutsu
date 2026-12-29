@@ -546,8 +546,7 @@ impl Interpreter {
     pub(crate) fn no_associative_indexing(object: &Value) -> RuntimeError {
         RuntimeError::new(format!(
             "Type {} does not support associative indexing.",
-            crate::runtime::utils::message_container_name(object)
-                .unwrap_or_else(|| crate::value::types::what_type_name(object))
+            crate::runtime::utils::got_type_name(object)
         ))
     }
 

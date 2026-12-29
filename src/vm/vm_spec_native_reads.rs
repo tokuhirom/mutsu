@@ -128,6 +128,13 @@ extern "C" fn spec_native_is_pair(word: u64) -> u64 {
     u64::from(v.is_any_pair_value())
 }
 
+/// 1 when `word`, which its holder keeps, holds a `Slip`.
+// Cost: O(1).
+extern "C" fn spec_native_holds_slip(word: u64) -> u64 {
+    let v = std::mem::ManuallyDrop::new(from_word(word));
+    u64::from(super::vm_spec_exec_guard::holds_slip(&v))
+}
+
 /// Run `f` on the run's environment. A panic gives no value: the executor's
 /// arm runs the op again and raises it on its own, guarded path.
 // Cost: that of `f`.
@@ -244,6 +251,17 @@ impl Emit {
 
     /// Go on only when `x` is no Pair, else to `slow`.
     pub(super) fn not_pair(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
+        self.unless(b, x, spec_native_is_pair as *const (), slow);
+    }
+
+    /// Go on only when `x` holds no `Slip`, else to `slow`.
+    pub(super) fn not_slip(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
+        self.unless(b, x, spec_native_holds_slip as *const (), slow);
+    }
+
+    /// Go on only when `test`, false for a value that owns nothing, answers 0
+    /// for `x`, else to `slow`.
+    fn unless(&self, b: &mut FunctionBuilder, x: Word, test: *const (), slow: Block) {
         let Word::Any(word) = x else {
             return;
         };
@@ -252,8 +270,8 @@ impl Emit {
         let free = Self::is_free(b, word);
         b.ins().brif(free, done, &[], owned, &[]);
         b.switch_to_block(owned);
-        let pair = self.call_word(b, spec_native_is_pair as *const (), word);
-        b.ins().brif(pair, slow, &[], done, &[]);
+        let holds = self.call_word(b, test, word);
+        b.ins().brif(holds, slow, &[], done, &[]);
         b.switch_to_block(done);
     }
 
