@@ -2,7 +2,7 @@
 # (`%!h.keys.sort.join(',')`, `@!l.reverse.map({ ... }).sum`).
 use Test;
 
-plan 38;
+plan 53;
 
 class Lists {
     has @.l = 3, 1, 2, 3;
@@ -26,6 +26,11 @@ class Lists {
     method values-map()     { %!h.values.map({ $_ + 1 }).sum }
     method any-left()       { so %!h.keys.sort }
     method index-sum()      { @!l.keys.sum }
+    method most()           { [max] @!l }
+    method least()          { [min] @!l }
+    method glued()          { [~] @!w }
+    method most-doubled()   { [max] @!l.map({ $_ * 2 }) }
+    method glued-keys()     { [~] %!h.keys.sort }
     method list-values()    { @!l.values.sum }
 }
 
@@ -43,11 +48,19 @@ all-of $o,
     reversed => '3,2,1,3', unique-count => 3, unique-sorted => 'abc', sorted => '1233',
     into-array => ['a', 'b', 'b', 'c'], keys-array => ['a', 'b', 'c'], kv-count => 8,
     list-of-map => 4, map-reversed => '6 4 2 6', sorted-map => '2 4 6 6', keys-grep => 2,
-    values-map => 9, any-left => True, index-sum => 6, list-values => 9;
+    values-map => 9, any-left => True, index-sum => 6, list-values => 9,
+    most => 3, least => 1, glued => 'bacb', most-doubled => 6, glued-keys => 'abc';
 
 # Nothing in the lists.
 my $none = Lists.new(l => [], w => [], h => {});
-all-of $none, keys-joined => '', values-sum => 0, reversed => '', unique-count => 0, any-left => False;
+all-of $none, keys-joined => '', values-sum => 0, reversed => '', unique-count => 0, any-left => False, most => -Inf, least => Inf, glued => '';
+
+my $nums = Lists.new(l => [1.5e0, -2e0, 7e0], w => ['x', 1, 2.5]);
+all-of $nums, most => 7e0, least => -2e0, glued => 'x12.5';
+ok hot({ Lists.new(l => [1, NaN]).most }).isNaN, 'NaN among the numbers';
+is hot({ Lists.new(l => [2, 1.5e0]).most }), 2, 'an Int and a Num';
+is hot({ Lists.new(l => <b a>).most }), 'b', 'strings';
+is hot({ Lists.new(w => ["e", "\x[301]"]).glued }).chars, 1, 'parts that compose';
 
 # The attributes change between calls.
 $o.l.push(0);
