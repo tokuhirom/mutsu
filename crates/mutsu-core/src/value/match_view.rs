@@ -303,6 +303,20 @@ impl Value {
         self.match_attr("orig")
     }
 
+    /// The text of the subject the match ran against: `.orig` itself, or what
+    /// an object there answered for its `Str` when it was matched, which
+    /// the match keeps under `target`.
+    // Cost: O(n), n = chars of the subject.
+    pub fn match_subject_text(&self) -> Option<String> {
+        let orig = self.match_orig()?;
+        let kept = if orig.is_instance_value() {
+            self.match_attr("target")
+        } else {
+            None
+        };
+        Some(kept.unwrap_or(orig).to_string_value())
+    }
+
     /// The subject a still-lazy Match ran against, shared rather than
     /// copied. `None` for an eager `Instance` Match or a non-Match.
     // Cost: O(1).

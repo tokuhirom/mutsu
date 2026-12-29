@@ -261,6 +261,20 @@ impl Interpreter {
                 }
                 _ => None,
             };
+            // So is `Set($x)` of an object that lists itself.
+            let elements = match held.descalarize().view() {
+                ValueView::Instance { .. } => {
+                    let object = held.descalarize().clone();
+                    match self.try_iterable_instance_items(&object)? {
+                        Some(items) => Some(Value::array(items)),
+                        None => self.own_list_of_object(&object)?,
+                    }
+                }
+                _ => None,
+            };
+            if let Some(elements) = elements {
+                return self.call_method_with_values(elements, name, Vec::new());
+            }
             if let Some(coerced) = coerced {
                 return Ok(crate::runtime::utils::with_set_mutability(
                     coerced,
@@ -575,6 +589,11 @@ impl Interpreter {
         // `vm_plain_builtin_call.rs`.)
         self.caches.native_arm_answered = Some(crate::symbol::Symbol::intern(method));
         let target = args.first().cloned().unwrap_or(Value::NIL);
+        // `values($x)` of an object is `$x.list.values`.
+        let object = target.deref_container();
+        if let Some(answer) = self.try_any_list_view_method(&object, method, &[])? {
+            return Ok(answer);
+        }
         if self.e2_native_method_exists(&target, method) {
             self.call_method_with_values(target, method, Vec::new())
         } else {

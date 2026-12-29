@@ -59,6 +59,7 @@ use super::vm_closure_light_spread::SpreadArgs;
 use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
+use crate::opcode::inline_param_admission::InlineParamAdmission;
 use crate::value::LightCallLegacy;
 use std::borrow::Cow;
 
@@ -702,7 +703,15 @@ impl Interpreter {
                             && types
                                 .as_ref()
                                 .and_then(|keys| keys.get(i)?.as_ref())
-                                .is_some_and(|key| self.light_nominal_arg_admitted(key, a));
+                                .is_some_and(|key| {
+                                    self.light_nominal_arg_admitted(key, a)
+                                        || key.inline.is_some_and(|inline| {
+                                            super::vm_core_coercion::converts(
+                                                inline,
+                                                &super::vm_call_light::arg_binding_value(a),
+                                            )
+                                        })
+                                });
                     }
                     if p.capture() {
                         return true;
@@ -834,6 +843,16 @@ impl Interpreter {
                     super::vm_light_aggregate_params::light_aggregate_value(arg)
                 }
                 LightBind::Def(params) => {
+                    let arg = params[i]
+                        .user_type()
+                        .and_then(|name| name.with_str(InlineParamAdmission::of))
+                        .and_then(|inline| {
+                            super::vm_core_coercion::converted(
+                                inline,
+                                &super::vm_call_light::arg_binding_value(&arg),
+                            )
+                        })
+                        .unwrap_or(arg);
                     let mode = match params[i].user_type() {
                         Some(name) if self.user_type_skips_item_wrap_sym(name) => {
                             crate::vm::ScalarParamBind::Decont

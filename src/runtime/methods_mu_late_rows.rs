@@ -251,12 +251,57 @@ impl Interpreter {
         };
         match self.resolve_method_with_owner(&class, "Bool", &[]) {
             Ok(Some(_)) => {}
-            Ok(None) => return None,
+            // `Mu.not` tests `self` as a condition does.
+            Ok(None) if negate => return None,
+            Ok(None) => return Some(self.truth_by_own_defined(target)?.map(Value::truth)),
             Err(e) => return Some(Err(e)),
         }
         Some(
             self.eval_truthy_result(target)
                 .map(|truth| Value::truth(truth != negate)),
+        )
+    }
+}
+
+impl Interpreter {
+    /// `Mu.Bool` is `self.defined`: what `.Bool`, `.so`, `?` and `so` answer for
+    /// an object whose class declares its own `defined`. A condition, `!`, `||`
+    /// and `&&` do not call `Bool` for a class that has none, so they do not
+    /// come here: such an object is true there. `None` for any other receiver, and where a built-in
+    /// parent has a `Bool` of its own (`Hash`, `Str`, `Failure`), which does
+    /// not ask `defined`.
+    // Cost: O(1) amortized for a class without `defined` (memoized probe);
+    // otherwise O(m), m = classes in the MRO, plus the user's `defined`.
+    pub(crate) fn truth_by_own_defined(
+        &mut self,
+        target: &Value,
+    ) -> Option<Result<bool, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if !self.has_user_method(class_name.as_str(), "defined") {
+            return None;
+        }
+        let built_in_bool = self
+            .types
+            .class_mro(class_name.as_str())
+            .iter()
+            .take_while(|class| !crate::sym_in!(**class, "Cool" | "Any" | "Mu"))
+            .any(|class| {
+                crate::builtins::method_introspection::native_method_level(class.as_str(), "Bool")
+            });
+        if built_in_bool
+            || crate::builtins::method_table::composed_roles::role_declares(
+                self,
+                class_name.as_str(),
+                crate::symbol::wk::bool_method(),
+            )
+        {
+            return None;
+        }
+        Some(
+            self.call_method_with_values(target.clone(), "defined", vec![])
+                .and_then(|answer| self.eval_truthy_result(&answer)),
         )
     }
 }

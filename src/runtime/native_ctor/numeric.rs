@@ -26,7 +26,12 @@ impl Interpreter {
                 self.type_object_reads_as(held, "Str")?;
                 return Ok(Value::version(Vec::new(), false, false));
             }
-            Ok(Self::version_from_value(arg))
+            let text = if held.is_instance_value() {
+                self.text_of_object(held)?
+            } else {
+                arg
+            };
+            Ok(Self::version_from_value(text))
     }
 
     /// `Duration`.
@@ -115,6 +120,17 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared with the VM's native fast path (pure component build).
+            // An object that does `Real` is the number it bridges to.
+            let args = args
+                .into_iter()
+                .map(|arg| {
+                    if arg.is_instance_value() {
+                        self.coerce_numeric_bridge_value(arg)
+                    } else {
+                        Ok(arg)
+                    }
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_complex_value(&args))
     }
 }

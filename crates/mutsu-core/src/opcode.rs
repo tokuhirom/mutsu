@@ -1,4 +1,5 @@
 pub mod arg_descriptor;
+pub mod attr_capture_code;
 mod attribute_decl;
 mod borrow_call_sites;
 mod by_name_reason;
@@ -2332,11 +2333,12 @@ pub enum OpCode {
     DeSlip,
     /// Check a value against a pointy block's sub-signature before the reads
     /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
-    /// are the positional counts of `mutsu_syntax::unpack_check`.
-    UnpackCheck { min: i32, max: i32 },
+    /// are the positional counts of `mutsu_syntax::unpack_check`, `rw` says that
+    /// a part takes its item's container.
+    UnpackCheck { min: i32, max: i32, rw: bool },
     /// Whether [`OpCode::UnpackCheck`] would certainly pass `v`, so that its
     /// Signature need not be made. Stack: `[v] → [Bool]`.
-    UnpackFits { min: i32, max: i32 },
+    UnpackFits { min: i32, max: i32, rw: bool },
     /// The named argument `name_idx` of `v`'s Capture, as a destructuring
     /// pattern (`-> (:$key, :$value)`) takes it: the part, `Mu` when it is
     /// absent; with `exists`, whether it is there. Stack: `[v] → [part]`.

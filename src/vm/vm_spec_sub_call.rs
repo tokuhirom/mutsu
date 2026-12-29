@@ -371,7 +371,7 @@ impl Interpreter {
             || !super::vm_light_aggregate_params::positional_light_aggregate_args_admitted(
                 &cf, args,
             )
-            || !self.light_nominal_args_admitted(&cf, args)
+            || !self.light_nominal_args_admitted(&cf, args, false)
         {
             return None;
         }

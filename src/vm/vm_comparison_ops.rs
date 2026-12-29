@@ -15,7 +15,7 @@ impl Interpreter {
     /// and counts it as 0, as it does with every other type object.
     // Cost: O(1); O(m) for the type object of a user class, m = its MRO.
     pub(crate) fn check_numeric_operand_pair(
-        &self,
+        &mut self,
         left: &Value,
         right: &Value,
         coercion: &str,
@@ -60,8 +60,13 @@ impl Interpreter {
         };
         let (of_left, of_right) = (undefined(left), undefined(right));
         let refused = match (of_left, of_right) {
-            (Some(name), other) if other.is_some() || is_number(right) => name,
-            (None, Some(name)) if is_number(left) => name,
+            // An object of a user class that does `Real` is a number too.
+            (Some(name), other)
+                if other.is_some() || is_number(right) || self.is_real_role_object(right) =>
+            {
+                name
+            }
+            (None, Some(name)) if is_number(left) || self.is_real_role_object(left) => name,
             _ => return Ok(()),
         };
         Err(RuntimeError::numeric_uninitialized(refused.as_str()))
@@ -137,15 +142,6 @@ fn complex_parts(v: &Value) -> (f64, f64) {
         ValueView::Mixin(inner, _) => complex_parts(inner),
         _ => (value_to_f64(v), 0.0),
     }
-}
-
-/// The lazy X::Str::Numeric `Failure` a numeric comparison (`==`, `<`, `<=`,
-/// `>`, `>=`) evaluates to when either operand is a Str that cannot be
-/// numified -- rakudo's `"a" < 2` is a Failure, not `True` from comparing 0.
-/// The left operand is checked first; `None` for every other operand pair.
-/// Cost: O(n), n = length of a Str operand; O(1) otherwise.
-fn str_numeric_pair_failure(l: &Value, r: &Value) -> Option<Value> {
-    crate::runtime::utils::operand_pair_failure(l, r)
 }
 
 /// The operand whose own `.Numeric` came back a `Failure` (`"a".IO`, a `Cool`
@@ -514,7 +510,7 @@ impl Interpreter {
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Numeric")?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Numeric")? {
                 return Ok(failure);
             }
             // Numeric equality on two positional values compares their
@@ -731,7 +727,7 @@ impl Interpreter {
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Real")?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Real")? {
                 return Ok(failure);
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
@@ -789,7 +785,7 @@ impl Interpreter {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand("<=", &l, &r)?;
         self.check_numeric_operand_pair(&l, &r, "Real")?;
-        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+        if let Some(failure) = self.left_first_pair_failure(&l, &r, "Real")? {
             return Ok(failure);
         }
         let l = self.warn_uninitialized_numeric_operand(l, 0)?;
@@ -849,7 +845,7 @@ impl Interpreter {
             let (l, r) = version_operands(l, r);
             refuse_mu_operand(">", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Real")?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Real")? {
                 return Ok(failure);
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
@@ -907,7 +903,7 @@ impl Interpreter {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand(">=", &l, &r)?;
         self.check_numeric_operand_pair(&l, &r, "Real")?;
-        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+        if let Some(failure) = self.left_first_pair_failure(&l, &r, "Real")? {
             return Ok(failure);
         }
         let l = self.warn_uninitialized_numeric_operand(l, 0)?;

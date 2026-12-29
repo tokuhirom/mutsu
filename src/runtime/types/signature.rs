@@ -806,7 +806,7 @@ fn sub_signature_matches_value_unbound(
     // named map held the wrapper's magic keys.
     if let ValueView::Capture { named, .. } = value.unwrap_varref().view() {
         let has_named_slurpy = sub_params.iter().any(|p| {
-            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || p.sigilless)
+            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
         });
         if !has_named_slurpy {
             for key in named.keys() {
@@ -1562,7 +1562,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     // "does some param address this key" from scratch) keeps the alias case
     // correct for free.
     let has_named_slurpy = sub_params.iter().any(|p| {
-        p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || p.sigilless)
+        p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || (p.sigilless && !p.onearg))
     });
     if !has_named_slurpy {
         let unwrapped = value.unwrap_varref();

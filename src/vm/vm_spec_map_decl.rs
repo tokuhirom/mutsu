@@ -9,15 +9,16 @@
 //! own compiled body per element and stores or folds the results. A
 //! `{ ... $_ ... }` block runs as its topic-in-a-slot twin, as the `.map` loop
 //! runs it. The block's captures are the running body's
-//! variables ([`MapCapture`]). Anything else, a block that is not compiled
+//! variables, or attributes of its receiver ([`MapCapture`]). Anything else, a block that is not compiled
 //! yet included, leaves the statement to the frame, which starts it over:
 //! the block had no effect.
 
-use super::vm_method_frame_plan::{LocalInit, MethodFramePlan};
+use super::vm_method_frame_plan::MethodFramePlan;
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
 use super::vm_spec_loop_source::{loop_item, plain_array_source};
+use super::vm_spec_map_capture::{MapCapture, map_captures};
 use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
 use super::vm_spec_map_shape::{
     MapEnd, after_containerize, item_end, map_block, map_end, map_value, pair_block, plain_call,
@@ -57,15 +58,6 @@ struct Stage {
     captures: Box<[MapCapture]>,
 }
 
-/// Where the running body holds a variable the block captures.
-#[derive(Debug, Clone, Copy)]
-enum MapCapture {
-    /// The body's own `my`.
-    Local(u8),
-    /// The body's positional argument.
-    Arg(u16),
-}
-
 /// The statement or expression whose `.kv`, or whose block without one, is
 /// body op `at`, and the number of body ops up to its last.
 // Cost: O(n + u * k), n = the block's ops and AST nodes, u = its captures, k =
@@ -74,7 +66,7 @@ pub(super) fn map_decl_shape(
     body: &CompiledCode,
     at: usize,
     (declared, arrays, hashes): (&[u32], &[u32], &[u32]),
-    (plan, inv_offset): (&MethodFramePlan, usize),
+    frame: (&MethodFramePlan, usize, bool),
 ) -> Option<(SpecMap, usize)> {
     let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"));
     let mut next = at + usize::from(kv);
@@ -92,7 +84,7 @@ pub(super) fn map_decl_shape(
         next = call + 1;
         stages.push(Stage {
             plain_only: block.is_topic_param_code() || block.is_whatever_code,
-            captures: captures(&block, declared, (plan, inv_offset))?,
+            captures: map_captures((body, &block), declared, frame)?,
             block,
             kv: arity == 2,
             verb,
@@ -117,30 +109,6 @@ pub(super) fn map_decl_shape(
     };
     let stages = stages.into_boxed_slice();
     Some((SpecMap { stages, end }, last + 1 - at))
-}
-
-/// Where the running body holds the variables `cc` captures.
-// Cost: O(u * k), u = its captures, k = the body's variables.
-fn captures(
-    cc: &CompiledCode,
-    declared: &[u32],
-    (plan, inv_offset): (&MethodFramePlan, usize),
-) -> Option<Box<[MapCapture]>> {
-    (0..cc.upvalue_syms.len())
-        .map(|i| {
-            let slot = (*cc.upvalue_parent_slots.get(i)?)?;
-            if let Some(k) = local_index(declared, slot) {
-                return Some(MapCapture::Local(k));
-            }
-            match plan.locals.get(slot as usize)? {
-                LocalInit::Param(p) => (*p as usize)
-                    .checked_sub(inv_offset)
-                    .and_then(|p| u16::try_from(p).ok())
-                    .map(MapCapture::Arg),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// The compiled op of a fused subscript of a captured variable; `params`
@@ -246,7 +214,7 @@ impl Interpreter {
         run: &SpecRun<'_>,
         m: u8,
         stack: &mut SpecStack,
-        locals: &mut [Value; MAX_SPEC_LOCALS],
+        (locals, stores): (&mut [Value; MAX_SPEC_LOCALS], &SpecStores),
     ) -> Option<()> {
         let map = run.spec.maps.get(usize::from(m))?;
         let list = stack.peek(0)?;
@@ -265,9 +233,16 @@ impl Interpreter {
         };
         let (first, rest) = map.stages.split_first()?;
         let pairs = |after: usize| after == 0 && matches!(map.end, MapEnd::HashDecl(_));
-        let mut out = self.run_map_stage(run, first, &items, pairs(rest.len()), locals)?;
+        let mut out =
+            self.run_map_stage(run, first, &items, pairs(rest.len()), (locals, stores))?;
         for (i, stage) in rest.iter().enumerate() {
-            out = self.run_map_stage(run, stage, &out, pairs(rest.len() - 1 - i), locals)?;
+            out = self.run_map_stage(
+                run,
+                stage,
+                &out,
+                pairs(rest.len() - 1 - i),
+                (locals, stores),
+            )?;
         }
         if let (MapEnd::Decl(k), Some(name)) = (map.end, name) {
             let mut array = Value::real_array(out);
@@ -295,7 +270,7 @@ impl Interpreter {
         stage: &Stage,
         items: &[Value],
         pairs: bool,
-        locals: &[Value; MAX_SPEC_LOCALS],
+        (locals, stores): (&[Value; MAX_SPEC_LOCALS], &SpecStores),
     ) -> Option<Vec<Value>> {
         let cc = &stage.block;
         // The arguments of the block for element `i`.
@@ -319,18 +294,7 @@ impl Interpreter {
         let upvalues = stage
             .captures
             .iter()
-            .map(|c| match *c {
-                MapCapture::Local(k) => locals.get(usize::from(k)).cloned().map(Some),
-                MapCapture::Arg(p) => {
-                    let args = run.args.get(..=usize::from(p))?;
-                    let arg = args.last()?;
-                    (!args.iter().any(Value::is_string_pair_value)
-                        && (arg.is_inert_scalar_store_payload()
-                            || arg.as_array().is_some()
-                            || arg.as_hash().is_some()))
-                    .then(|| Some(arg.clone()))
-                }
-            })
+            .map(|c| c.value(run, stores, locals).map(Some))
             .collect::<Option<Vec<Option<Value>>>>()?;
         let mut out = Vec::with_capacity(match stage.verb {
             MapVerb::First => 1,

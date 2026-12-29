@@ -260,7 +260,7 @@ impl Interpreter {
             // A user-typed positional needs its resolution cached by the
             // general binder and the memo's answer for this argument
             // (ADR-22584 §2.4); a keyed winner's types are already checked.
-            && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args))
+            && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args, true))
     }
 
     /// Method analogue of [`Self::named_light_call_needs_binder`]:

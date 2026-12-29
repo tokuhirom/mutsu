@@ -46,6 +46,18 @@ pub struct TopicIntCompare {
 }
 
 impl TopicIntCompare {
+    /// Whether `n <op> <the literal>`, by the built-in operator.
+    // Cost: O(1).
+    pub fn accepts(self, n: i64) -> bool {
+        match self.op {
+            IntCompareOp::Lt => n < self.rhs,
+            IntCompareOp::Le => n <= self.rhs,
+            IntCompareOp::Gt => n > self.rhs,
+            IntCompareOp::Ge => n >= self.rhs,
+            IntCompareOp::Eq => n == self.rhs,
+        }
+    }
+
     /// The comparison `body` consists of, when it is exactly one statement
     /// `$<bind> <op> <Int literal>`; `bind` is the variable the predicate's
     /// value is bound to (`_` for a WhateverCode or a bare block).
