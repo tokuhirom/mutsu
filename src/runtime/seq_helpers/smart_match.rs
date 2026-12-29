@@ -1161,6 +1161,14 @@ impl Interpreter {
                 left_key.to_string_value() == right_key.to_string_value()
                     && self.smart_match_into(left_value, right_value, err)
             }
+            // IO::Path ~~ Str: compare path string representation with string.
+            // In Raku, Str.ACCEPTS(IO::Path) stringifies the IO::Path and compares.
+            // This handles cases like `dir().grep("filename")` after chdir.
+            (ValueView::Instance { class_name: cn, .. }, _)
+                if Self::is_io_path_lexical_class(cn.as_str()) && is_text(right) =>
+            {
+                left.to_string_value() == right.to_string_value()
+            }
             // IO::Path/Str ~~ Pair(:e), :d, :f, :r, :w, :x file tests
             // Also handles negated forms: :!e, :!d, :!f, :!r, :!w, :!x, :!s, :!z.
             // ADR-0021: a bare colonpair on the RHS of `~~` (`$file ~~ :e`) is
@@ -2201,14 +2209,6 @@ impl Interpreter {
                     }
                 }
             }
-            // IO::Path ~~ Str: compare path string representation with string.
-            // In Raku, Str.ACCEPTS(IO::Path) stringifies the IO::Path and compares.
-            // This handles cases like `dir().grep("filename")` after chdir.
-            (ValueView::Instance { class_name: cn, .. }, ValueView::Str(_))
-                if Self::is_io_path_lexical_class(cn.as_str()) =>
-            {
-                left.to_string_value() == right.to_string_value()
-            }
             // Date/DateTime/CompUnit ~~ Str: Str.ACCEPTS(Any:D) compares the
             // value's string representation (a CompUnit's is its short-name,
             // CompUnit::Util's `find-loaded('Test')`) with the matcher.
@@ -2455,6 +2455,22 @@ fn io_path_attrs_for_accepts(
                 .unwrap_or_else(|_| ".".to_string())
         });
     (path, cwd)
+}
+
+/// A string, one with something mixed in, or an instance of a class of the
+/// program that is a `Str`. (An allomorph is a number too.)
+// Cost: O(1).
+fn is_text(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Str(_) => true,
+        ValueView::Mixin(inner, mixins) => {
+            crate::value::types::allomorph_type_name(inner, mixins).is_none() && is_text(inner)
+        }
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .contains_key(crate::sym!("__mutsu_str_value")),
+        _ => false,
+    }
 }
 
 /// Check if a value is list-like (Array, Seq, Slip).

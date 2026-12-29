@@ -3570,6 +3570,9 @@ pub enum OpCode {
     /// and a lone lazy element keeps the list lazy. See
     /// [`Self::MakeRealArray`] for the `[...]` form.
     MakeArray(u32),
+    /// A comma List with explicit `|EXPR` operands. The indices are in
+    /// source order so the list can take a Seq's iterator without pulling it.
+    MakeSplicedList { count: u32, slots: Box<[u32]> },
     /// [`Self::MakeArray`] for the list a `for` loop that writes its items runs
     /// over (`for $buf[0], $buf[1] { $_ = 9 }`): a reference to a `Buf` element
     /// or a QuantHash weight stays one, where every other list literal takes

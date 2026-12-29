@@ -1,5 +1,5 @@
 use super::*;
-use crate::value::SeqView;
+use crate::value::{JunctionKind, SeqView};
 
 impl Interpreter {
     // Cost: O(e), e = elements in a deferred map/grep index; eager sequences
@@ -234,6 +234,26 @@ impl Interpreter {
             && let Some(index) = self.stack.last()
         {
             self.refuse_no_int_index(index)?;
+        }
+        // A Junction deletes under each of its eigenstates.
+        if self.stack.last().is_some_and(Value::is_junction_value) {
+            let target = slot
+                .and_then(|s| self.locals.get(s as usize).cloned())
+                .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned());
+            if !target.as_ref().is_some_and(takes_junction_keys)
+                && let Some(index) = self.stack.pop()
+                && let Some((junction, keys)) = eigenstate_keys(&index, kind)
+            {
+                drop(target);
+                let mut removed = Vec::with_capacity(keys.len());
+                for key in keys {
+                    self.stack.push(key);
+                    self.exec_delete_index_named_op_unpublished(code, name_idx, slot, kind)?;
+                    removed.push(self.stack.pop().unwrap_or(Value::NIL));
+                }
+                self.stack.push(Value::junction(junction, removed));
+                return Ok(());
+            }
         }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
@@ -975,6 +995,19 @@ impl Interpreter {
             idx = self.converted_subscript(idx)?;
         }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
+        if !takes_junction_keys(&target)
+            && let Some((junction, keys)) = eigenstate_keys(&idx, kind)
+        {
+            let mut removed = Vec::with_capacity(keys.len());
+            for key in keys {
+                self.stack.push(target.clone());
+                self.stack.push(key);
+                self.exec_delete_index_expr_op(kind)?;
+                removed.push(self.stack.pop().unwrap_or(Value::NIL));
+            }
+            self.stack.push(Value::junction(junction, removed));
+            return Ok(());
+        }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
             && let Some(answer) = self.user_postcircumfix_for_exists_delete(
@@ -1250,6 +1283,34 @@ fn range_of_keys(idx: &Value) -> Option<Value> {
         Value::array_arc(crate::runtime::utils::value_to_list(idx)),
         crate::value::ArrayKind::List,
     ))
+}
+
+/// The keys that a `:delete` under the Junction `idx` threads over, and its
+/// kind; `None` when it is no Junction. Between braces a list or a range in it
+/// is one key.
+// Cost: O(j), j = eigenstates.
+fn eigenstate_keys(idx: &Value, kind: SubscriptKind) -> Option<(JunctionKind, Vec<Value>)> {
+    let ValueView::Junction {
+        kind: junction,
+        values,
+    } = idx.view()
+    else {
+        return None;
+    };
+    let key = |value: &Value| match kind {
+        SubscriptKind::Associative => super::vm_var_index_ops::one_key(value),
+        _ => value.clone(),
+    };
+    Some((junction, values.iter().map(key).collect()))
+}
+
+/// Whether `target` is an object hash whose key may be a Junction itself.
+// Cost: O(1).
+pub(super) fn takes_junction_keys(target: &Value) -> bool {
+    let target = target.deref_container();
+    let target = target.descalarize();
+    matches!(target.view(), ValueView::Hash(hash)
+        if hash.key_type.as_deref().is_some_and(|key| matches!(key, "Mu" | "Junction")))
 }
 
 /// Whether the subscript `idx` is the empty list, which names no element.

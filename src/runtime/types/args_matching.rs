@@ -1760,8 +1760,17 @@ impl Interpreter {
             || (crate::runtime::types::any_type_capture_seen()
                 && self.has_type_capture_binding(base))
             // A type of the running package is the nearer declaration, which
-            // the compiler does not record.
-            || self.package_type_alias(base).is_some()
+            // the compiler does not record. An import is none, next to the
+            // `my` type that the compiler did record.
+            || self.package_type_alias(base).is_some_and(|alias| {
+                !registered.contains('\u{0}')
+                    || crate::qualified::package_parent(Symbol::intern(&alias)).is_some_and(
+                        |owner| {
+                            crate::qualified::package_ancestors(self.current_package_sym())
+                                .any(|package| package == owner)
+                        },
+                    )
+            })
         {
             return None;
         }

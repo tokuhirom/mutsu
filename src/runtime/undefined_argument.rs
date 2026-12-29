@@ -520,7 +520,7 @@ impl Interpreter {
 
     /// What the coercion method `reader` of the type object `arg` answers.
     // Cost: one warning, or a method of a class of the program.
-    pub(super) fn type_object_reads_as(&mut self, arg: &Value, reader: &str) -> Result<Value, RuntimeError> {
+    pub(crate) fn type_object_reads_as(&mut self, arg: &Value, reader: &str) -> Result<Value, RuntimeError> {
         if !arg.is_nil() {
             return self.call_reader(arg, reader);
         }

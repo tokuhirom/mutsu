@@ -888,7 +888,11 @@ impl Compiler {
                 }
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
-                let deferred_slips = Self::deferred_slips(elems);
+                let deferred_slips = if is_arg_list {
+                    Self::deferred_slips(elems)
+                } else {
+                    Self::list_slips(elems)
+                };
                 let late_hoists = deferred_slips.is_empty() && self.hoist_assigned_elements(elems);
                 let slip_cells = !std::mem::take(&mut self.slip_elements_copied)
                     && !self.suppress_list_var_alias;
@@ -1054,12 +1058,7 @@ impl Compiler {
                 if slip_cells {
                     self.emit_deferred_slip_cells(&deferred_slips);
                 }
-                if is_arg_list {
-                    self.emit_deferred_slips(&deferred_slips);
-                } else {
-                    self.emit_deferred_list_slips(&deferred_slips);
-                }
-                self.code.emit(OpCode::MakeArray(elems.len() as u32));
+                self.emit_comma_list(elems.len() as u32, &deferred_slips, is_arg_list);
             }
             Expr::BracketArray(elems, trailing_comma) => {
                 match elems.as_slice() {

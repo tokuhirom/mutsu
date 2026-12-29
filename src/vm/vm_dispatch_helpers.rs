@@ -917,6 +917,12 @@ impl Interpreter {
                     false
                 }
             },
+            // A regex that a block or a routine answered in a container
+            // (`so $code(/a/)`) is matched all the same.
+            ValueView::ContainerRef(_) if val.deref_container().is_regex_shape() => {
+                let regex = val.deref_container();
+                self.eval_truthy_impl(&regex, error)
+            }
             _ => val.truthy(),
         }
     }

@@ -324,6 +324,10 @@ impl Interpreter {
         {
             return None;
         }
+        // A `my` type nearer than the import of its name is the one meant.
+        if self.bound_lexical_type_storage(name).is_some() {
+            return None;
+        }
         // A directly registered name is its own resolution; the module alias is
         // only ever the fallback for a short name nothing else accounts for.
         if self.has_type_direct(name) {

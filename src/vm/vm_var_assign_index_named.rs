@@ -8302,7 +8302,9 @@ pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
         ValueView::RangeExclBoth(a, b) if b != i64::MAX => ((a + 1)..b).map(Value::int).collect(),
         // `<1>..2`, `1.5..3`: each element names the position its `Int` does.
         ValueView::GenericRange { start, end, .. }
-            if is_finite_number(start) && is_finite_number(end) =>
+            if is_finite_number(start) && is_finite_number(end)
+                || crate::vm::vm_positional_index_key::is_date(start)
+                    && crate::vm::vm_positional_index_key::is_date(end) =>
         {
             crate::runtime::utils::value_to_list(idx)
                 .into_iter()

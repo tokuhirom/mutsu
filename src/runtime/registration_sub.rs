@@ -1443,7 +1443,13 @@ impl Interpreter {
                 // package too. Its dispatch key must retain that identity
                 // after the declaring scope has gone away.
                 let resolved = self.resolve_method_type_name(&current_package, &resolved);
-                if resolved != tc {
+                // One the compiler found to be a `my` type of the scope is no
+                // import of the name. That type may be declared only later.
+                let is_import = !resolved.contains('\u{0}')
+                    && crate::param_code::ParamCode::names_lexical_type(
+                        &effective_param_defs[index].code,
+                    );
+                if resolved != tc && !is_import {
                     std::sync::Arc::make_mut(&mut effective_param_defs)[index]
                         .type_constraint = Some(resolved);
                 }
