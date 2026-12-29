@@ -58,9 +58,9 @@ pub(super) fn named_key(name_idx: u32) -> u32 {
 /// An array one kernel run writes, or reads while other threads exist: its
 /// key (a local slot, or a [`named_key`]), its node, and the binding cell it
 /// was reached through with the word the cell held.
-struct Held {
+pub(super) struct Held {
     key: u32,
-    items: Gc<ArrayData>,
+    pub(super) items: Gc<ArrayData>,
     kind: ArrayKind,
     /// What a store may put into it; `None` = the run only reads it.
     element: Option<ElementType>,
@@ -81,7 +81,7 @@ impl Held {
     /// Whether storing `value` is a plain slot write for the element type.
     // Cost: O(1).
     #[inline(always)]
-    fn takes(&self, value: &Value) -> bool {
+    pub(super) fn takes(&self, value: &Value) -> bool {
         self.element.is_some_and(|element| element.takes(value))
     }
 
@@ -174,7 +174,7 @@ impl StoreTable {
     /// `None` when the array is not in the table or its guard declines.
     // Cost: O(v) plus `f`, v <= ELEM_VIEWS = entries scanned.
     #[inline(always)]
-    fn with<R>(&mut self, key: u32, f: impl FnOnce(&Held) -> R) -> Option<R> {
+    pub(super) fn with<R>(&mut self, key: u32, f: impl FnOnce(&Held) -> R) -> Option<R> {
         let held = self.holds.iter().flatten().find(|h| h.key == key)?;
         if self.stretch.is_some() {
             return Some(f(held));

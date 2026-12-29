@@ -130,6 +130,7 @@ mod vm_amp_var_scope;
 mod vm_arith_int_ops;
 mod vm_arith_ops;
 mod vm_array_grow_lane;
+mod vm_array_incdec_lean;
 mod vm_array_lazy_tail;
 mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
@@ -575,6 +576,8 @@ mod vm_kernel_compile;
 mod vm_kernel_elem;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem_node;
+#[cfg(feature = "jit")]
+mod vm_kernel_elem_step;
 #[cfg(feature = "jit")]
 mod vm_kernel_elem_store;
 #[cfg(feature = "jit")]
