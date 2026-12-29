@@ -126,6 +126,13 @@ fn both_int_or_num(left: &Value, right: &Value) -> bool {
     (is_int(left) && is_int(right)) || (left.isa_check("Num") && right.isa_check("Num"))
 }
 
+/// Whether both values are `Num`s and one is `NaN`.
+// Cost: O(1).
+fn either_num_is_nan(left: &Value, right: &Value) -> bool {
+    let is_nan = |v: &Value| matches!(v.view(), ValueView::Num(n) if n.is_nan());
+    (is_nan(left) || is_nan(right)) && left.isa_check("Num") && right.isa_check("Num")
+}
+
 impl Interpreter {
     /// The user `infix:<~>` candidate that takes two junction-free operands,
     /// or `None` (also when no user `infix:<~>` is in scope).
@@ -406,6 +413,12 @@ impl Interpreter {
         if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&left, &right) {
             return Err(err);
         }
+        // rakudo's candidates for two `Num`s ask whether the right one is
+        // larger (smaller) with `<` (`>`), which nothing is to `NaN`: the left
+        // one stays (#25385). `cmp`, which puts `NaN` last, decides in a list.
+        if !first_wins && either_num_is_nan(&left, &right) {
+            return Ok(left);
+        }
         // Plain numbers and strings are compared in place, anything else (an
         // object, an enum value, a Complex, a list) by the `cmp` operator.
         let plain = |v: &Value| v.is_str_value() || v.is_numeric();
@@ -428,6 +441,40 @@ impl Interpreter {
             std::cmp::Ordering::Equal => first_wins || both_int_or_num(&left, &right),
         };
         Ok(if keep_left { left } else { right })
+    }
+
+    /// The extremes of the prefixes of `items` (`[\max] items`). A prefix of two
+    /// is the binary operator, a longer one the list form of
+    /// [`Self::min_max_values`], which goes on from the list's own extreme of
+    /// the first two, not from what the operator answered.
+    // Cost: O(n) comparisons, n = items.
+    pub(crate) fn extreme_prefixes(
+        &mut self,
+        is_min: bool,
+        items: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let name = if is_min { "infix:<min>" } else { "infix:<max>" };
+        let mut out = Vec::with_capacity(items.len());
+        let Some((first, rest)) = items.split_first() else {
+            return Ok(out);
+        };
+        out.push(first.clone());
+        let mut extreme = first.clone();
+        for (at, item) in rest.iter().enumerate() {
+            if let Some(answer) = self.try_user_infix(name, &extreme, item)? {
+                extreme = answer;
+                out.push(extreme.clone());
+                continue;
+            }
+            let item = self.settle_item_list(item.deref_container())?;
+            let held = self.settle_item_list(extreme.deref_container())?;
+            extreme = self.min_max_values_core(is_min, true, held.clone(), item.clone())?;
+            out.push(match at {
+                0 => self.min_max_values_core(is_min, false, held, item)?,
+                _ => extreme.clone(),
+            });
+        }
+        Ok(out)
     }
 
     /// Whether `op` is one of the operators [`Interpreter::comparison_family_values`]

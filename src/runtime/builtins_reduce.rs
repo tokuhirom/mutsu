@@ -78,6 +78,9 @@ impl Interpreter {
                 .map(|n| self.call_sub_value(callable.clone(), items[..n].to_vec()))
                 .collect();
         }
+        if let Some(is_min) = extreme_infix(&callable) {
+            return self.extreme_prefixes(is_min, &items);
+        }
         if items.len() == 1 {
             return Ok(vec![items[0].clone()]);
         }
@@ -279,7 +282,8 @@ impl Interpreter {
                 None => Value::NIL,
             });
         }
-        if is_list_infix(&callable) {
+        // Two operands are the binary `max`, which the fold below calls.
+        if is_list_infix(&callable) || (items.len() > 2 && extreme_infix(&callable).is_some()) {
             return self.call_sub_value(callable, items);
         }
         if items.len() == 1 {
@@ -846,6 +850,17 @@ fn is_list_infix(func: &Value) -> bool {
             "," | "X" | "Z" | "|" | "&" | "^" | "minmax" | "^^" | "xor"
         )
     })
+}
+
+/// Whether `func` is the core routine `&infix:<min>` (`true`) or `&infix:<max>`
+/// (`false`), whose call with more than two operands compares them as a list.
+// Cost: O(1), a string match.
+fn extreme_infix(func: &Value) -> Option<bool> {
+    match infix_routine_name(func)?.as_str() {
+        "min" => Some(true),
+        "max" => Some(false),
+        _ => None,
+    }
 }
 
 /// The operator a core routine value (`&infix:<op>`) names.
