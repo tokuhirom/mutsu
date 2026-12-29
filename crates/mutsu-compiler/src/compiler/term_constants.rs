@@ -187,7 +187,12 @@ impl Compiler {
             Some(registered) => {
                 BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(&registered)))
             }
-            None => BarewordTerm::ByName,
+            None => match self.written_type_word(name) {
+                Some(registered) => {
+                    BarewordTerm::Written(crate::symbol::Symbol::intern(&registered))
+                }
+                None => BarewordTerm::ByName,
+            },
         }
     }
 

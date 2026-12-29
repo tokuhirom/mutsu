@@ -65,6 +65,11 @@ impl crate::runtime::Interpreter {
         site: &ClassOperandSite,
         compiled_fns: &crate::opcode::CompiledFns,
     ) -> Result<crate::value::Value, crate::value::RuntimeError> {
+        if let Some(written) = site.written
+            && let Some(meant) = self.value_of_written_name(site.name, written.as_str())
+        {
+            return Ok(meant);
+        }
         let caller = (site.scope != ClassOperandScope::Frame
             && crate::symbol::maybe_env_key(site.term_key))
         .then(|| {

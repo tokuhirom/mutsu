@@ -72,6 +72,10 @@ pub(crate) const ENUM_BARE_PREFIX: &str = crate::meta_ns::ENUM_BARE_PREFIX;
 /// The owner key of a package-less module's top-level enum keys.
 const GLOBAL_OWNER: &str = "GLOBAL";
 
+/// The owner key of the `my enum` keys of the program's top level. No package
+/// is named so.
+const UNIT_OWNER: &str = "\u{0}UNIT";
+
 /// The `env` key an enum key `name` is stored under.
 pub(crate) fn enum_bare_key(name: &str) -> String {
     format!("{ENUM_BARE_PREFIX}{name}")
@@ -152,6 +156,20 @@ impl Interpreter {
         } else {
             self.current_package_str().to_string()
         };
+        self.record_enum_key_of(owner, name, value);
+    }
+
+    /// Record a `my enum` key of the program's top level. A block's enum may
+    /// take the env binding over while the block runs; a top-level routine it
+    /// calls, whose frame hides the block's keys
+    /// (`CompiledCode::unit_hidden_lexicals`), finds this one.
+    // Cost: as `record_package_enum_key`.
+    pub(crate) fn record_unit_enum_key(&mut self, name: &str, value: Value) {
+        self.record_enum_key_of(UNIT_OWNER.to_string(), name, value);
+    }
+
+    // Cost: O(|name|), plus one amortized O(1) insert.
+    fn record_enum_key_of(&mut self, owner: String, name: &str, value: Value) {
         // A key the package already holds keeps its value: a module's
         // top-level key the program imported is a lexical of the program's
         // top level in rakudo, which a block's same-named enum shadows only
@@ -294,7 +312,14 @@ impl Interpreter {
         if table.is_empty() || !table.contains_name(name) {
             return None;
         }
-        self.lookup_enum_key_in_running_package(&table, name)
+        let unit_key = || {
+            let own = table.get(UNIT_OWNER)?.get(name)?;
+            self.env
+                .frame_hides_unit_name(crate::symbol::Symbol::intern(&enum_bare_key(name)))
+                .then_some(own)
+        };
+        unit_key()
+            .or_else(|| self.lookup_enum_key_in_running_package(&table, name))
             .or_else(|| table.get(GLOBAL_OWNER).and_then(|keys| keys.get(name)))
             .cloned()
     }
@@ -374,6 +399,15 @@ impl crate::runtime::type_state::TypeState {
 }
 
 impl crate::runtime::Interpreter {
+    /// The enum value the type-only parameter `pd` names where its signature
+    /// is written, if the compiler recorded one.
+    // Cost: O(v), v = the enum's keys, plus hashed probes.
+    pub(crate) fn written_param_enum_value(&self, pd: &crate::ast::ParamDef) -> Option<Value> {
+        use crate::param_code::ParamCode;
+        let own = pd.is_type_only().then(|| pd.code.written_type()).flatten()?;
+        self.written_enum_key_value(own)
+    }
+
     /// The enum value a type-only parameter names (`sub f(a)`, `sub f(E::a)`).
     // Cost: O(|name|) for the key, then O(1) env and registry probes.
     pub(crate) fn enum_param_value(&self, name: &str) -> Option<Value> {
@@ -405,7 +439,9 @@ impl crate::runtime::Interpreter {
             return None;
         }
         let constraint = pd.type_constraint.as_deref()?;
-        let expected = self.enum_param_value(constraint)?;
+        let expected = self
+            .written_param_enum_value(pd)
+            .or_else(|| self.enum_param_value(constraint))?;
         // The name is a type here too when a class of it is declared.
         if self.has_type_direct(constraint) {
             return None;
