@@ -281,6 +281,11 @@ impl Compiler {
                 // that element rw, same as the statement-position Given arm
                 // (stmt.rs). Without this, the topic was pushed as a plain
                 // value and `.=Int`'s mutation of `$_` never reached `@a[i]`.
+                let writes = topic_container::writes_given_topic(topic, body);
+                let topic = writes
+                    .then(|| Self::container_behind_item(topic))
+                    .flatten()
+                    .unwrap_or(topic);
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
                 let element_ref_topic = pointy_rw && self.is_element_loop_source(topic);
@@ -327,6 +332,8 @@ impl Compiler {
                     choice_topic = true;
                 } else if element_ref_topic {
                     self.compile_element_reference(topic);
+                } else if writes && topic_container::is_block_topic(topic) {
+                    self.compile_block_topic(topic);
                 } else {
                     self.compile_expr(topic);
                     if let Some(source_name) = topic.container_var_key() {
@@ -497,6 +504,13 @@ impl Compiler {
                         // A bare value (`with (1, 2)[0]`) refuses a write.
                         self.with_value_temps.insert(name.clone());
                         self.compile_element_reference(expr.peel_parens());
+                    }
+                    // `with do { $y } { $_ = 3 }`, `with $y.item { $_ = 3 }`.
+                    None if holds_element && topic_container::is_block_topic(expr) => {
+                        self.compile_block_topic(expr);
+                    }
+                    None if holds_element && Self::container_behind_item(expr).is_some() => {
+                        self.compile_return_rw_arg(expr.peel_parens());
                     }
                     None => self.compile_expr(expr),
                 }

@@ -3638,6 +3638,11 @@ impl Compiler {
                 // container mutations (`.push`) propagate to the element. Push
                 // the element value and tag the (container, index) source so the
                 // body's final `$_` is written back. `topic_readonly` is false.
+                let writes = !is_copy_topic && topic_container::writes_given_topic(topic, body);
+                let topic = writes
+                    .then(|| Self::container_behind_item(topic))
+                    .flatten()
+                    .unwrap_or(topic);
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
                 let element_source = match topic {
@@ -3726,6 +3731,10 @@ impl Compiler {
                             self.mark_trailing_method_call_as_accessor_ref();
                         }
                         _ if element_ref_topic => self.compile_element_reference(topic),
+                        // `given do { $y } { $_ = 3 }`: the tail of the block.
+                        _ if writes && topic_container::is_block_topic(topic) => {
+                            self.compile_block_topic(topic);
+                        }
                         _ => self.compile_expr(topic),
                     }
                     // `given my $x = EXPR` (a scalar declaration used as the topic)
@@ -5741,8 +5750,10 @@ impl Compiler {
                 });
                 // A read-only variable refuses the new value (`temp $x = 3`),
                 // or the old one that a bare `temp $x` stores back at the end.
+                // The save itself refuses a temporary that holds a value.
                 if (value.is_some() || *is_temp)
                     && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && !crate::ast::call_result::is_call_result_name(name)
                 {
                     self.code.emit(OpCode::CheckReadOnly(name_idx));
                 }

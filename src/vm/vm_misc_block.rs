@@ -267,6 +267,13 @@ impl Interpreter {
                     .unwrap_or(Value::NIL),
             },
         };
+        // `temp %h.AT-KEY("k")` of a key the hash does not have.
+        if old_val.is_hash_entry_ref_value() {
+            let held = old_val.deref_container();
+            self.control
+                .let_saves_push_elem(old_val, Value::NIL, held, is_temp);
+            return Ok(());
+        }
         if (!name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
             && self.holds_no_container(&name, &old_val))
             || (name.starts_with(['@', '%']) && stores_no_list(&old_val))
@@ -303,7 +310,12 @@ impl Interpreter {
         // the element write after the restore, exactly as in raku. Only the
         // `@`/`%` container itself is snapshot as a fresh node. An element temp
         // saves just that element (`exec_let_save_elem_op`).
-        let (save_val, aggregate) = if name.starts_with(['@', '%']) {
+        // The temporary that stands for a sigilless name (`temp a = 5, 6`) may
+        // hold the aggregate itself.
+        let (save_val, aggregate) = if name.starts_with(['@', '%'])
+            || (crate::ast::call_result::is_call_result_name(&name)
+                && self.names_aggregate_itself(slot))
+        {
             (snapshot_container_for_temp(&old_val), Some(old_val))
         } else {
             (old_val, None)
@@ -311,6 +323,16 @@ impl Interpreter {
         self.control
             .let_saves_push(name, save_val, is_temp, slot, aggregate);
         Ok(())
+    }
+
+    /// Whether the local `slot` is bound to an Array or a Hash, not to a Scalar
+    /// that holds one.
+    // Cost: O(c), c = binding cells in front of the aggregate.
+    fn names_aggregate_itself(&self, slot: Option<u32>) -> bool {
+        let Some(slot) = slot else {
+            return false;
+        };
+        Self::is_sigilless_assignable_aggregate(&self.bound_call_result(slot).into_deref())
     }
 
     /// Whether the scalar `name`, which holds `held`, is bound to a value, so
