@@ -63,6 +63,14 @@ impl Compiler {
             {
                 return p.clone();
             }
+            // `my class S is K` beside a `my class K` of a block names that one,
+            // bound under the bare name there, and not a `K` of the package.
+            if self
+                .written_param_type(p.split_once('[').map_or(p, |(base, _)| base))
+                .is_some_and(|registered| registered.contains('\u{0}'))
+            {
+                return p.clone();
+            }
             format!("{}::{}", pkg, p)
         };
         match stmt {

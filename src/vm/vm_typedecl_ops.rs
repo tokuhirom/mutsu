@@ -1199,8 +1199,14 @@ impl Interpreter {
             let source_alias = source_compound_name
                 .clone()
                 .filter(|alias| !self.has_type_direct(alias));
-            let skip_identity_binding =
-                self.qualified_identity_binding_is_redundant(&qualified_name, &storage_name);
+            // `MM::K` stays the module's own `class K` where a block of
+            // `unit module MM` declares a `my class K` (#25414).
+            let hides_package_type = *is_lexical
+                && storage_name != qualified_name
+                && crate::qualified::is_qualified(qualified_sym)
+                && self.has_type_direct(&qualified_name);
+            let skip_identity_binding = hides_package_type
+                || self.qualified_identity_binding_is_redundant(&qualified_name, &storage_name);
             if !*is_lexical {
                 self.record_compound_type_binding(qualified_sym, resolved_sym);
             }
@@ -1399,7 +1405,13 @@ impl Interpreter {
                 // Do not shadow built-in types (e.g. `my class X::Roast::Channel`
                 // must not make the bare name `Channel` resolve to the user class).
                 if !short.is_empty() && short != qualified_name && !Self::is_builtin_type(&short) {
-                    if *is_lexical {
+                    if hides_package_type && !self.at_module_toplevel() {
+                        // The block reads its class by the short name alone.
+                        self.register_lexical_class(short.clone());
+                        self.bind_lexical_type_keys(&storage_name, &[short.as_str()]);
+                        self.env_mut()
+                            .insert(short, Value::package(Symbol::intern(&storage_name)));
+                    } else if *is_lexical {
                         self.env_mut().entry_or_insert_with(short, || {
                             Value::package(Symbol::intern(&storage_name))
                         });
