@@ -102,6 +102,9 @@ pub struct ClassOperandSite {
     pub effect_only: bool,
     /// The scope the name is looked up from.
     pub scope: ClassOperandScope,
+    /// The type or enum key the name means where it is written, by the name
+    /// the registry has it under (as `CompiledCode::written_type_words`).
+    pub written: Option<Symbol>,
     /// The registry write generation the memo was taken under (0: none) and
     /// the type object it answered, read and written as a sequence lock:
     /// `remember` clears the generation, stores the symbol, then publishes
@@ -230,12 +233,18 @@ impl ClassOperandSite {
         Self { scope, ..self }
     }
 
+    /// This site, for a name that means `written` where it is written.
+    pub fn naming(self, written: Option<Symbol>) -> Self {
+        Self { written, ..self }
+    }
+
     fn with(name: Symbol, effect_only: bool, scope: ClassOperandScope) -> Self {
         Self {
             name,
             term_key: crate::term_names::term_key_sym(name),
             effect_only,
             scope,
+            written: None,
             cache_generation: std::sync::atomic::AtomicU64::new(0),
             cache_sym: std::sync::atomic::AtomicU32::new(0),
         }
@@ -275,7 +284,7 @@ impl ClassOperandSite {
 impl Clone for ClassOperandSite {
     /// A copied site starts cold.
     fn clone(&self) -> Self {
-        Self::with(self.name, self.effect_only, self.scope)
+        Self::with(self.name, self.effect_only, self.scope).naming(self.written)
     }
 }
 /// The lazily-taken shared copy of the [`CompiledCode`] that holds this cell.

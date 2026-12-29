@@ -219,6 +219,10 @@ impl Compiler {
             // subset` may take the name over (#24157).
             Stmt::SubsetDecl {
                 name, is_my: false, ..
+            }
+            // So is a package's enum.
+            | Stmt::EnumDecl {
+                name, is_my: false, ..
             } => (*name, Some(None)),
             // Under a core type's name it is registered by its site, too, and
             // checks go by that key (#24373).

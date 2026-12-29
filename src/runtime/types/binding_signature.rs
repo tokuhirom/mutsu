@@ -3346,6 +3346,9 @@ impl Interpreter {
                 }
                 let mut default_checked = false;
                 if !found && let Some(default_expr) = &pd.default {
+                    if omitted_raw_is_value(pd) {
+                        raw_nonlvalue_params.push(pd.name.clone());
+                    }
                     let value = match self.take_matched_default(pd, skip_constraint_recheck) {
                         Some(value) => {
                             default_checked = true;
@@ -3442,6 +3445,9 @@ impl Interpreter {
                     // param name — so binding the default here does not disturb them.
                     let value = self.omitted_optional_param_value(pd);
                     self.check_omitted_optional_value(pd, &value)?;
+                    if omitted_raw_is_value(pd) {
+                        raw_nonlvalue_params.push(pd.name.clone());
+                    }
                     // A named alias binds only its leaf variable (below); skip
                     // binding the parameter's own name in that form.
                     if !pd.named_alias {
@@ -4975,6 +4981,9 @@ impl Interpreter {
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
+                    if omitted_raw_is_value(pd) {
+                        raw_nonlvalue_params.push(pd.name.clone());
+                    }
                     let value = match self.take_matched_default(pd, skip_constraint_recheck) {
                         Some(value) => value,
                         None => self.eval_param_default(pd, default_expr)?,
@@ -5022,6 +5031,9 @@ impl Interpreter {
                     // Optional parameters use typed empties/type objects when omitted.
                     let value = self.omitted_optional_param_value(pd);
                     self.check_omitted_optional_value(pd, &value)?;
+                    if omitted_raw_is_value(pd) {
+                        raw_nonlvalue_params.push(pd.name.clone());
+                    }
                     // An omitted optional still runs its `where` post-constraint,
                     // against the type object it would bind (#8089). An anonymous
                     // optional (`$? where { $*KERNEL.bits == 64 }`) binds nothing
@@ -5210,6 +5222,18 @@ impl Interpreter {
         self.fold_rw_writeback_slots(&rw_bindings, &arg_source_slots);
         Ok(rw_bindings)
     }
+}
+
+/// Whether the omitted `$` parameter `pd` is an `is raw` one that binds a bare
+/// value, a type object or a literal default: with no container behind it, it
+/// is read-only.
+// Cost: O(t), t = traits.
+fn omitted_raw_is_value(pd: &ParamDef) -> bool {
+    pd.traits.iter().any(|t| t == "raw")
+        && !pd.name.starts_with(['@', '%', '&'])
+        && pd.default.as_ref().is_none_or(|default| {
+            crate::opcode::CompiledFunction::constant_default_value(default).is_some()
+        })
 }
 
 /// Evaluate a named parameter's `where` constraint against its currently

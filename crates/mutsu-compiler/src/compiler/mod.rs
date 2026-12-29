@@ -3743,6 +3743,11 @@ impl Compiler {
             .unit_block_lexicals
             .iter()
             .filter(|name| {
+                // Such a key hides one the top level declares, which the
+                // routine finds in the package's or the unit's table.
+                if name.starts_with(crate::meta_ns::ENUM_BARE_PREFIX) {
+                    return true;
+                }
                 (crate::env::is_user_variable_key(name) || block_type_keys.contains(name.as_str()))
                     && !name.starts_with("__")
                     && !top.is_some_and(|frame| {
@@ -5043,6 +5048,12 @@ impl Compiler {
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
+            // The keys of the block's enums, under the key the env has them by.
+            self.unit_block_lexicals.extend(
+                frame
+                    .enum_key_names()
+                    .map(|key| format!("{}{key}", crate::meta_ns::ENUM_BARE_PREFIX)),
+            );
             // ADR-20766: the block's lexical types (`my class`/`my role`)
             // are block-only names too, under the bare spelling and the
             // type-only key, so a unit-level routine does not resolve its

@@ -3382,6 +3382,13 @@ impl Interpreter {
             if !is_my && !is_anonymous && !self.at_module_toplevel() && !self.has_type(key) {
                 self.record_package_enum_key(key, enum_val.clone());
             }
+            if is_my
+                && !self.at_module_toplevel()
+                && self.routine_stack().is_empty()
+                && self.lexicals.block_declared_vars.last().is_none()
+            {
+                self.record_unit_enum_key(key, enum_val.clone());
+            }
             self.insert_enum_bare_value(key, enum_val);
         }
         // Register exports if `is export`

@@ -167,9 +167,14 @@ impl Interpreter {
                     outcome = NamedParamBind::DeferredDefault;
                     crate::runtime::types::missing_optional_param_value(pd)
                 }
-                None => self
-                    .method_user_named_omitted(method_def, owner_sym, idx)
-                    .unwrap_or_else(|| crate::runtime::types::missing_optional_param_value(pd)),
+                None => {
+                    // An omitted `:$x is raw` has no container to store into.
+                    if pd.binds_caller_container() {
+                        outcome = NamedParamBind::RawReadonly;
+                    }
+                    self.method_user_named_omitted(method_def, owner_sym, idx)
+                        .unwrap_or_else(|| crate::runtime::types::missing_optional_param_value(pd))
+                }
             },
         };
         // `:@!t` assigns into the attribute's typed container: the value keeps

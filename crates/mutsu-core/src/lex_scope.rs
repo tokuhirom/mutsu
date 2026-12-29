@@ -139,6 +139,12 @@ impl ScopeFrame {
         self.enum_keys.get(key).map(String::as_str)
     }
 
+    /// The enum keys this scope declares.
+    // Cost: O(1), then O(1) a key.
+    pub fn enum_key_names(&self) -> impl Iterator<Item = &str> {
+        self.enum_keys.keys().map(String::as_str)
+    }
+
     // Cost: O(1) expected.
     pub fn note_package_constant(&mut self, name: crate::symbol::Symbol) {
         self.package_constants.insert(name);

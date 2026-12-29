@@ -303,8 +303,8 @@ impl Interpreter {
                 // A named `is raw` parameter binds the argument the call
                 // supplied for it, classified like a positional one; an
                 // omitted one binds its default, which the default prologue
-                // evaluates (`vm_method_default_prologue`): there is no
-                // caller container to alias.
+                // evaluates (`vm_method_default_prologue`), or the type object
+                // of a built-in type: there is no caller container to alias.
                 if !method_named_container_param_ok(pd) {
                     return false;
                 }
@@ -316,7 +316,7 @@ impl Interpreter {
                             None => return false,
                         }
                     }
-                    None if method_def.default_prologue(idx) => {}
+                    None if method_def.default_prologue(idx) || omitted_type_object_ok(pd) => {}
                     None => return false,
                 }
                 continue;
@@ -550,6 +550,20 @@ pub(crate) fn method_named_container_param_ok(pd: &crate::ast::ParamDef) -> bool
             !tc.contains('(')
                 && !crate::runtime::native_types::is_native_int_type(tc)
                 && !matches!(tc, "str" | "num" | "num32" | "num64")
+        })
+}
+
+/// Whether the omitted named container parameter `pd` binds a type object the
+/// fast binder knows: it is optional, has no default, and names a built-in type
+/// or none (a user type is resolved by the general binder).
+// Cost: O(1), one table lookup.
+fn omitted_type_object_ok(pd: &crate::ast::ParamDef) -> bool {
+    !pd.required
+        && pd.default.is_none()
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            crate::runtime::utils::is_known_type_constraint(crate::type_smiley::strip_type_smiley(
+                tc,
+            ))
         })
 }
 

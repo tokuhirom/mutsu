@@ -399,7 +399,16 @@ impl Interpreter {
             return Some(std::borrow::Cow::Borrowed(ty));
         }
         use crate::param_code::ParamCode;
-        Some(self.copy_container_type(ty, pd.code.written_type()))
+        let nominal = self.copy_container_type(ty, pd.code.written_type());
+        // The base of a subset is not the type the compiler recorded.
+        if ty.contains('[') || crate::type_smiley::strip_type_smiley(ty) != nominal {
+            return Some(nominal);
+        }
+        // The scope that calls the routine may have a type of the spelling.
+        Some(match self.written_param_constraint(pd, &nominal) {
+            Some(written) => std::borrow::Cow::Owned(written),
+            None => nominal,
+        })
     }
 
     /// The nominal type under `ty`, which the container of a `$x is copy`
