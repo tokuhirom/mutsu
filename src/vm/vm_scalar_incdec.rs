@@ -414,10 +414,22 @@ impl Interpreter {
         let old = Self::normalize_incdec_source(fetched);
         let new = self.incdec_step(k, &old)?;
         let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
-        loan_env!(self, store_proxy_lvalue(proxy, new))?;
-        // `++$p` answers the Proxy itself, FETCHed when something reads it.
-        self.stack.push(k.result(old, proxy.clone()));
+        loan_env!(self, store_proxy_lvalue(proxy, new.clone()))?;
+        self.stack
+            .push(k.result(old, Self::stored_proxy_answer(proxy, new)));
         Ok(())
+    }
+
+    /// What a store of `new` into `proxy` answers as an expression: the Proxy,
+    /// FETCHed when something reads it, or the value for a reference to an
+    /// element of native storage.
+    // Cost: O(1).
+    pub(super) fn stored_proxy_answer(proxy: &Value, new: Value) -> Value {
+        if crate::vm::vm_element_reference::fetch_element_ref(proxy).is_some() {
+            new
+        } else {
+            proxy.clone()
+        }
     }
 
     /// Step a value held in a shared `ContainerCell`: atomically under the

@@ -4,7 +4,7 @@ use Test;
 # parameter hand on the caller's container, one of an element that does not
 # exist yet included (#25451).
 
-plan 24;
+plan 27;
 
 {
     my $v = 5;
@@ -95,4 +95,16 @@ class C { has $.x is rw = 1; method own { gather { take-rw $!x } }; method pub {
     is-deeply @a, [1, 7], '... an element';
     sub infix:<baz>($a, $b) { "$a-$b" }
     is ($o.x baz $o.x), '5-5', '... and a read-only parameter takes the value';
+}
+{
+    my @s = [1, 2], [3, 4];
+    my $i = 1;
+    $_ = 9 for gather { take-rw @s[$i - 1][0] // 5 };
+    is-deeply @s, [[9, 2], [3, 4]], 'a computed subscript in front of //';
+    my $n = 0;
+    sub next-index { $n++; 1 }
+    sub set($x is rw) { $x = 8 }
+    set(@s[next-index][next-index] // 5);
+    is-deeply @s, [[9, 2], [3, 8]], '... as an `is rw` argument';
+    is $n, 2, '... each subscript is evaluated once';
 }

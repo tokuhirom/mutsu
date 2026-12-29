@@ -355,8 +355,8 @@ impl Interpreter {
         let fetched = loan_env!(self, auto_fetch_proxy(&proxy))?;
         let fetched = seed_meta_assign_identity(fetched, identity)?;
         let new_val = self.apply_compound_base_op(op, fetched, rhs)?;
-        loan_env!(self, store_proxy_lvalue(&proxy, new_val))?;
-        self.stack.push(proxy);
+        loan_env!(self, store_proxy_lvalue(&proxy, new_val.clone()))?;
+        self.stack.push(Self::stored_proxy_answer(&proxy, new_val));
         Ok(())
     }
 

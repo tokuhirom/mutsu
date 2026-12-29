@@ -10,3 +10,4 @@
   to a Proxy run its `STORE`. They replaced the Proxy before.
 - `submethod BUILD(:$y is raw)` receives a Proxy as it is, and a multi with `is rw` parameters is
   chosen by the value a Proxy FETCHes.
+- `@a[$i - 1][0] // 5` in a `:=`, an `is rw` argument or `take-rw` keeps the container of the element.
