@@ -281,6 +281,15 @@ impl Interpreter {
         })
     }
 
+    /// Whether the word `sym` is the `self` of a method: the invocant, whatever
+    /// an enum outside calls its keys. At the mainline `self` is such a key.
+    // Cost: O(1) unless the word is `self`, then the probe of the running frame's
+    // record and one of the env.
+    pub(crate) fn is_invocant_word(&self, sym: crate::symbol::Symbol) -> bool {
+        sym == crate::symbol::wk::self_()
+            && (self.env.get_sym(sym).is_some() || self.frame_invocant().is_some())
+    }
+
     /// The value of the enum key `name` when `code` lexically sees a `my enum`
     /// (or an enum's bare variant) of that spelling: declared in `code` itself
     /// or in a scope `code` was written in. `None` when it sees none, or no
@@ -294,6 +303,9 @@ impl Interpreter {
     ) -> Result<Option<Value>, crate::value::RuntimeError> {
         if !code.my_declared_enum_sym.contains(&sym) && !code.enclosing_enum_key_syms.contains(&sym)
         {
+            return Ok(None);
+        }
+        if self.is_invocant_word(sym) {
             return Ok(None);
         }
         let Some(value) = self.enum_bare_value(name) else {
