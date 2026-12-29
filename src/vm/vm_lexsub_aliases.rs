@@ -367,10 +367,10 @@ impl Interpreter {
     /// `sub f { $k }` and call each other are both on the chain: the innermost
     /// declaration is the `f` the running code can name.
     // Cost: O(a * d), a = the aliases, d = env chain depth.
-    pub(super) fn innermost_lexsub_alias<'e>(
-        env: &'e crate::env::Env,
+    pub(super) fn innermost_lexsub_alias(
+        env: &crate::env::Env,
         mut aliases: impl Iterator<Item = Symbol>,
-    ) -> Option<(Symbol, &'e Value)> {
+    ) -> Option<(Symbol, &Value)> {
         let (first, cell) = aliases
             .by_ref()
             .find_map(|alias| Some((alias, env.get_sym(alias)?)))?;
