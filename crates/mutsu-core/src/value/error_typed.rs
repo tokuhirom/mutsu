@@ -460,6 +460,8 @@ impl RuntimeError {
         };
         let display_param = if crate::value::signature::is_anonymous_param_name(param) {
             "<anon>".to_string()
+        } else if let Some(sigilless) = param.strip_prefix('\\') {
+            sigilless.to_string()
         } else if param.starts_with(['$', '@', '%', '&']) {
             param.to_string()
         } else {
