@@ -4255,7 +4255,7 @@ impl Interpreter {
     /// Refuses a chained store through a key the variable's Map does not have
     /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
     /// Also one through a key of a plain value (`my $x = 5; $x<b><c> = 1`),
-    /// which has no elements.
+    /// which has no elements, or of a list, which has none by key.
     // Cost: O(k), k = length of the key.
     fn refuse_keyless_step(
         &self,
@@ -4273,7 +4273,17 @@ impl Interpreter {
         } else {
             root.descalarize()
         };
-        if root.is_numeric() || matches!(root.view(), ValueView::Str(_) | ValueView::Bool(_)) {
+        if root.is_numeric()
+            || root.is_range()
+            || matches!(
+                root.view(),
+                ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Array(..)
+                    | ValueView::Slip(_)
+                    | ValueView::Seq(_)
+            )
+        {
             return Err(Self::no_associative_indexing(root));
         }
         if !root.is_immutable_map() || !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
@@ -4285,6 +4295,35 @@ impl Interpreter {
                 Err(RuntimeError::assignment_ro_nil())
             }
             _ => Ok(()),
+        }
+    }
+
+    /// `EXPR[index] = value` for an `EXPR` that answers a hash, whose one
+    /// element is the answer itself: the container it came in, or the hash as a
+    /// whole. Any other index is out of range.
+    // Cost: as `one_item_store_target`, plus one store.
+    fn store_into_one_item_answer(
+        &mut self,
+        answer: &Value,
+        index: &Value,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let held = answer.deref_container().descalarize().clone();
+        match self.one_item_store_target(&held, index)? {
+            OneItemStore::Item => {}
+            OneItemStore::Slice(0) => {
+                return Ok(crate::vm::vm_one_item_subscript::empty_slice_value());
+            }
+            OneItemStore::Slice(_) | OneItemStore::Pairs => {
+                return Err(RuntimeError::new("Cannot assign to an immutable value"));
+            }
+        }
+        if let Some(stored) = self.assign_lvalue_container(answer, value.clone()) {
+            return stored;
+        }
+        match self.store_into_aggregate_lvalue(answer, value)? {
+            Some(stored) => Ok(stored),
+            None => Err(RuntimeError::assignment_ro_value(held)),
         }
     }
 
@@ -4435,8 +4474,16 @@ impl Interpreter {
         {
             return result;
         }
-        if !is_bind_value && !inner_positional {
-            self.refuse_keyless_step(place, var_sym, &inner_idx)?;
+        if !inner_positional {
+            match self.refuse_keyless_step(place, var_sym, &inner_idx) {
+                // rakudo binds in the Failure that the key reads, which nothing
+                // keeps.
+                Err(_) if is_bind_value => {
+                    self.stack.push(val);
+                    return Ok(());
+                }
+                refused => refused?,
+            }
         }
         if !is_bind_value
             && !outer_positional
@@ -6341,6 +6388,17 @@ impl Interpreter {
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             let indices: Vec<&Value> = indices_val.iter().collect();
             super::vm_shaped_bounds::refuse_store_past_list(&root, &indices, &flags_for_token)?;
+            if let Some(list) =
+                super::vm_shaped_bounds::list_stepped_by_key(&root, &indices, &flags_for_token)
+            {
+                // rakudo binds in the Failure that the key reads.
+                if Self::is_bind_index_value(&raw_val_for_junction) {
+                    let (value, _) = Self::unwrap_bind_index_value(raw_val_for_junction);
+                    self.stack.push(value);
+                    return Ok(());
+                }
+                return Err(Self::no_associative_indexing(&list));
+            }
             if let Some(result) = self.store_below_seq(
                 code,
                 root,
@@ -7390,6 +7448,15 @@ hash.insert(
                 Self::element_bind_refusal(&target.deref_container(), is_positional)
         {
             return Err(refusal);
+        }
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && !matches!(idx.view(), ValueView::Str(_) | ValueView::Package(_))
+            && is_keyed_container(target.deref_container().descalarize())
+        {
+            let stored = self.store_into_one_item_answer(&target, &idx, raw_val)?;
+            self.stack.push(stored);
+            return Ok(());
         }
         // A Range (including one held in an itemized Scalar) is Positional but
         // immutable.  Reject a computed-target element write before the generic

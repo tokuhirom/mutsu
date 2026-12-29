@@ -635,7 +635,7 @@ impl Interpreter {
     // Cost: O(1) plus the downstream quit.
     pub(super) fn buffer_stage_quit(&mut self, id: u64, err: RuntimeError, emitter: &Value) -> Result<bool, RuntimeError> {
         super::supply_derive_buffer::buffer_retire(id);
-        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
+        let reason = self.supply_stage_quit_reason(err)?;
         self.call_method_with_values(emitter.clone(), "quit", vec![reason])?;
         Ok(true)
     }

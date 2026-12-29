@@ -158,7 +158,7 @@ impl Interpreter {
         let mut via_done = false;
         let mut passed_on = reason.clone();
         for phaser in take_supplier_whenever_quit_callbacks(supplier_id) {
-            match self.run_whenever_quit_phaser(phaser, reason.clone()) {
+            match self.run_whenever_quit_phaser(phaser, reason.clone())? {
                 QuitOutcome::HandledViaDone => {
                     handled = true;
                     via_done = true;

@@ -127,6 +127,35 @@ pub(crate) fn refuse_store_past_list(
     Ok(())
 }
 
+/// The list below the root that a chained store at `indices` (outermost
+/// container first) would step into by key: a list has no elements by key.
+// Cost: O(d), d = subscripts, one probe each.
+pub(crate) fn list_stepped_by_key(
+    root: &Value,
+    indices: &[&Value],
+    positional: &[bool],
+) -> Option<Value> {
+    let mut held = root.deref_container();
+    let steps = indices.len().saturating_sub(1);
+    for (step, (index, positional)) in indices[..steps].iter().zip(positional).enumerate() {
+        let next = match held.descalarize().view() {
+            ValueView::Array(..) if !*positional => {
+                return (step > 0).then(|| held.descalarize().clone());
+            }
+            ValueView::Array(items, _) => index
+                .as_int()
+                .and_then(|at| usize::try_from(at).ok())
+                .and_then(|at| items.items().get(at).map(Value::deref_container)),
+            ValueView::Hash(map) if !*positional => index
+                .as_str()
+                .and_then(|key| map.get(key).map(Value::deref_container)),
+            _ => None,
+        };
+        held = next?;
+    }
+    None
+}
+
 /// The error of rakudo's class `class` that says `message`.
 // Cost: O(|message|).
 fn typed_error(class: &str, message: String) -> RuntimeError {

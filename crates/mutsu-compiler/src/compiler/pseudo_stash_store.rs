@@ -381,8 +381,8 @@ impl Compiler {
         }
         if own_pad {
             return self
-                .local_scopes
-                .last()
+                .type_body_right_here()
+                .or_else(|| self.local_scopes.last().map(std::rc::Rc::as_ref))
                 .is_some_and(|scope| scope.contains_key(&name))
                 .then(|| variable_named(&name));
         }

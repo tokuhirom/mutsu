@@ -160,6 +160,7 @@ impl CompiledCode {
             | OpCode::Cmp
             | OpCode::Leg
             | OpCode::Not
+            | OpCode::IsSlip
             | OpCode::BoolCoerce
             | OpCode::NumCoerce
             | OpCode::StrCoerce

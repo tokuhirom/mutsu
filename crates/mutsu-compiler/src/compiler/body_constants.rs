@@ -2,6 +2,7 @@
 //! code nested in the body reads them: the bare word means the body's, which
 //! hides a term of the name around the body (#25204).
 
+use super::lex_scope::BodyTerm;
 use super::*;
 
 /// A `constant` of a type body, for the body's other chunks. With neither
@@ -48,6 +49,68 @@ impl Compiler {
             }
             _ => None,
         })
+    }
+
+    /// What a class or role body declares at its own top level besides its
+    /// variables: its sigilless constants, its enums and their keys, its
+    /// subsets, and its `my` rules (`&r`).
+    // Cost: O(n + k), n = the body's top-level statements, k = the enums' keys.
+    pub(super) fn type_body_terms(body: &[Stmt]) -> Vec<BodyTerm> {
+        let plain = |name: String| BodyTerm {
+            name,
+            enum_key: None,
+        };
+        let mut terms: Vec<BodyTerm> = Self::package_body_constants(body)
+            .map(|(name, ..)| crate::term_names::term_spelling(name).unwrap_or(name))
+            .map(|name| plain(name.to_string()))
+            .collect();
+        for stmt in crate::ast::scope_members(body) {
+            match stmt {
+                Stmt::EnumDecl { name, variants, .. } => {
+                    let name = Some(name.resolve()).filter(|name| !name.is_empty());
+                    terms.extend(name.clone().map(plain));
+                    terms.extend(variants.iter().map(|(key, _)| BodyTerm {
+                        name: key.clone(),
+                        enum_key: name.as_ref().map(|name| format!("{name}::{key}")),
+                    }));
+                }
+                Stmt::SubsetDecl { name, .. } => terms.push(plain(name.resolve())),
+                Stmt::TokenDecl {
+                    name, is_my: true, ..
+                }
+                | Stmt::RuleDecl {
+                    name, is_my: true, ..
+                } => {
+                    terms.push(plain(format!("&{name}")));
+                }
+                _ => {}
+            }
+        }
+        terms
+    }
+
+    /// The full spelling (`E::a`) of the enum key `name`, when the nearest
+    /// scope that declares the name is the run-time part of a class body: the
+    /// declaration has ended, and with it the bare name of the key.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn split_body_enum_key(&self, name: &str) -> Option<String> {
+        if crate::qualified::is_qualified_str(name) {
+            return None;
+        }
+        let term = crate::term_names::term_key(name);
+        let nearest = self
+            .enclosing_scopes
+            .iter()
+            .chain(&self.local_scopes)
+            .rev()
+            .find(|frame| {
+                frame.enum_key(name).is_some()
+                    || frame.names_type(name)
+                    || frame.contains_key(&term)
+                    || frame.contains_key(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+            })?;
+        let full = nearest.enum_key(name).filter(|full| *full != name)?;
+        nearest.type_body.is_some().then(|| full.to_string())
     }
 
     /// The `our`-scoped ones of [`Self::package_body_constants`].

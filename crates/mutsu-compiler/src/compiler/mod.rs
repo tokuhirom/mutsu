@@ -1542,6 +1542,10 @@ pub struct Compiler {
     /// variables it declares. Each statement of the body and each method is a
     /// chunk of its own, compiled with this scope around it.
     type_body_scope: Option<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// `ScopeFrame::body_terms` of the class bodies declared here, by
+    /// `ScopeFrame::type_body`: the run-time part of a body that was split
+    /// ([`Stmt::PackageRuntimeBody`]) holds none of its declarations.
+    declared_body_terms: HashMap<String, Vec<lex_scope::BodyTerm>>,
     /// Whether this chunk is a statement of a class body: what it declares
     /// belongs to the body's scope, the innermost of `enclosing_scopes`.
     runs_in_type_body: bool,
@@ -2950,6 +2954,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
             type_body_scope: None,
+            declared_body_terms: HashMap::new(),
             runs_in_type_body: false,
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
