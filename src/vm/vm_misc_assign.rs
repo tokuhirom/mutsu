@@ -809,6 +809,11 @@ impl Interpreter {
             // `$!v` spelling of the same store was already right only because
             // it compiles to a local slot and never reaches here.
             Self::wrap_native_int_by_constraint(&constraint, checked)?
+        } else if val.is_nil()
+            && let Some(bound) = self.env().get(&name).cloned()
+            && let Some(default) = self.missing_element_nil(&bound)?
+        {
+            default
         } else {
             // Untyped scalar: Nil resets to the default type object Any (a no-op
             // for `@`/`%` containers).
