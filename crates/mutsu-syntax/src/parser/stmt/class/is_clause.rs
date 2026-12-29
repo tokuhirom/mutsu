@@ -113,6 +113,7 @@ impl TypeHeader {
         }
         let names_type =
             name.starts_with(|c: char| c.is_ascii_uppercase()) || name.starts_with("::");
+        let brackets = rest;
         let (mut rest, bracket_suffix) = parse_optional_bracket_suffix(rest)?;
         if names_type {
             rest = parent_smiley(rest, &name, type_name, ParentKind::Is)?.0;
@@ -120,6 +121,8 @@ impl TypeHeader {
         let full_name = format!("{name}{bracket_suffix}");
         if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
             self.parent_args.push((full_name.clone(), exprs));
+        } else if let Some(inner) = brackets.strip_prefix('[') {
+            crate::parser::stmt::sub::refuse_broken_argument(inner)?;
         }
         if names_type || self.is_grammar || !bracket_suffix.is_empty() {
             note_parent(

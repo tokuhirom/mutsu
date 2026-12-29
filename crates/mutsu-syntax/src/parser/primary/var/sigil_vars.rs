@@ -220,6 +220,7 @@ pub(in crate::parser) fn doc_var_error(sigil: char, input: &str) -> Option<PErro
 }
 
 pub fn array_var(input: &str) -> PResult<'_, Expr> {
+    super::ident::refuse_dynamic_in_package(input)?;
     let (input, _) = parse_char(input, '@')?;
     // Detect Perl 5 special array variables (@-, @+) and throw X::Syntax::Perl5Var.
     if let Some(err) = perl5_var_error('@', input) {
@@ -433,6 +434,7 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
 
 /// Parse a %hash variable reference.
 pub fn hash_var(input: &str) -> PResult<'_, Expr> {
+    super::ident::refuse_dynamic_in_package(input)?;
     let (input, _) = parse_char(input, '%')?;
     // Detect Perl 5 special hash variables (%-, %+, %!) and throw X::Syntax::Perl5Var.
     if let Some(err) = perl5_var_error('%', input) {
@@ -646,6 +648,7 @@ fn bare_code_sigil_ends(after: &str) -> bool {
 /// package-qualified code refs like `&SETTING::OUTER::name`, and indirect package
 /// lookups like `&::($expr)::name` or `&CALLER::($expr)::name`.
 pub fn code_var(input: &str) -> PResult<'_, Expr> {
+    super::ident::refuse_dynamic_in_package(input)?;
     let (input, _) = parse_char(input, '&')?;
     if let Some(err) = doc_var_error('&', input) {
         return Err(err);

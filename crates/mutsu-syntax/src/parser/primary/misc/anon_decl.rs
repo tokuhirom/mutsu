@@ -58,18 +58,20 @@ pub fn anon_class_expr(input: &str) -> PResult<'_, Expr> {
         } else {
             (input, false)
         };
-    anon_class_expr_scoped(input, is_lexical)
+    anon_class_expr_scoped(input, is_lexical, true)
 }
 
 /// [`anon_class_expr`] after its declarator: `class ...` that a `my` before it
-/// (`is_lexical`) makes a lexical class, as the statement form makes one.
-pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr> {
+/// (`is_lexical`) makes a lexical class, as the statement form makes one. The
+/// name of an `anon class C` is not `installed`.
+pub fn anon_class_expr_scoped(input: &str, is_lexical: bool, installed: bool) -> PResult<'_, Expr> {
     let rest = keyword("class", input).ok_or_else(|| PError::expected("anonymous class"))?;
     let (rest, _) = ws(rest)?;
 
     // Accept `class { ... }`, `class :: ...` (anonymous with optional traits),
     // or `class Name ...` (named class in expression context)
     let mut colons = false;
+    let mut named = false;
     let mut name_span = SrcSpan::NONE;
     let (rest, name, clauses) = if let Some(r) = rest.strip_prefix("::") {
         colons = true;
@@ -89,6 +91,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         // the first `::` would leave `::Foo is Exception` unparsed. Raku class
         // names may also begin with non-ASCII identifier characters.
         let (r, class_name) = parse_qualified_ident_with_hyphens(rest)?;
+        named = true;
         name_span = crate::parser::primary::source_span(rest, r);
         // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`anon class
         // N:ver<1> { }`, #22962); they are read and dropped.
@@ -103,6 +106,10 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
 
     if !rest.starts_with('{') {
         return Err(PError::expected("'{' for anonymous class body"));
+    }
+    if installed && named {
+        // Known in its own body, and behind the expression: `if C { }`.
+        crate::parser::stmt::simple::register_user_type(&name);
     }
 
     crate::parser::stmt::simple::note_type_traits(&clauses.custom_traits, clauses.parents.iter());
@@ -207,28 +214,29 @@ struct AnonClassClauses {
 /// statement form parses `is trait-name(arg)` / `is trait-name<arg>`.
 fn parse_trait_argument(
     input: &str,
-) -> Option<(&str, Expr, crate::ast::routine_trait::TraitArgument)> {
+) -> Result<Option<(&str, Expr, crate::ast::routine_trait::TraitArgument)>, PError> {
     use crate::ast::routine_trait::TraitArgument;
     if input.starts_with('<') {
-        let (rest, arg) = crate::parser::helpers::parse_trait_angle_arg(input).ok()?;
-        return Some((
-            rest,
-            Expr::Literal(crate::ast::Literal::str(arg.clone())),
-            TraitArgument::Words(arg),
-        ));
+        let read = crate::parser::helpers::parse_trait_angle_arg(input).ok();
+        return Ok(read.map(|(rest, arg)| {
+            let value = Expr::Literal(crate::ast::Literal::str(arg.clone()));
+            (rest, value, TraitArgument::Words(arg))
+        }));
     }
     if input.starts_with('{') {
-        let (rest, pairs) = crate::parser::stmt::class::circumfix_argument(input)?;
-        return Some((rest, pairs.clone(), TraitArgument::Parentheses(pairs)));
+        let read = crate::parser::stmt::class::circumfix_argument(input);
+        return Ok(
+            read.map(|(rest, pairs)| (rest, pairs.clone(), TraitArgument::Parentheses(pairs)))
+        );
     }
-    let (after, argument) = crate::parser::stmt::class::trait_argument(input);
-    match argument {
+    let (after, argument) = crate::parser::stmt::class::trait_argument(input)?;
+    Ok(match argument {
         Ok(Some(TraitArgument::Parentheses(Expr::ArrayLiteral(items)))) if items.is_empty() => None,
         Ok(Some(TraitArgument::Parentheses(expr))) => {
             Some((after, expr.clone(), TraitArgument::Parentheses(expr)))
         }
         _ => None,
-    }
+    })
 }
 
 /// Parse the `is` / `does` clauses after a class expression's name (or `::`).
@@ -245,14 +253,14 @@ fn parse_anon_class_clauses(mut r: &str) -> PResult<'_, AnonClassClauses> {
                 clauses.is_rw = true;
                 crate::parser::stmt::class::note_is(&mut clauses.written, &parent, None);
             } else if parent == "repr" {
-                let source = parse_trait_argument(r2).map(|(_, _, source)| source);
+                let source = parse_trait_argument(r2)?.map(|(_, _, source)| source);
                 crate::parser::stmt::class::note_is(&mut clauses.written, &parent, source);
                 let (after, repr) = crate::parser::stmt::class::repr_name(r2)?;
                 clauses.repr = repr.or(clauses.repr);
                 r = after;
                 continue;
             } else if parent.starts_with(|c: char| c.is_ascii_lowercase())
-                && let Some((after, arg, source)) = parse_trait_argument(r2)
+                && let Some((after, arg, source)) = parse_trait_argument(r2)?
             {
                 crate::parser::stmt::class::note_is(&mut clauses.written, &parent, Some(source));
                 clauses.custom_traits.push((parent, Some(arg)));
@@ -310,10 +318,16 @@ fn parse_anon_class_clauses(mut r: &str) -> PResult<'_, AnonClassClauses> {
 /// whenever a postfix follows the closing brace (`grammar G { … }.parse($s)`),
 /// which the statement parser declines for exactly that reason.
 pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
+    grammar_expr(input, true)
+}
+
+/// [`anon_grammar_expr`]; the name of an `anon grammar G` is not `installed`.
+pub fn grammar_expr(input: &str, installed: bool) -> PResult<'_, Expr> {
     let rest = keyword("grammar", input).ok_or_else(|| PError::expected("anonymous grammar"))?;
     let (rest, _) = ws(rest)?;
     let colons = rest.starts_with("::");
     let rest = rest.strip_prefix("::").map_or(rest, |r| r.trim_start());
+    let mut named = false;
     let (rest, name) = if rest.starts_with('{')
         || keyword("does", rest).is_some()
         || keyword("is", rest).is_some()
@@ -325,6 +339,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
         // ASCII-only gate here would reject `anon grammar þ { ... }` (and the
         // postfixed `(grammar þ { ... }).^name`) that the statement path accepts.
         let (r, grammar_name) = parse_qualified_ident_with_hyphens(rest)?;
+        named = true;
         let (r, _) = ws(r)?;
         (r, grammar_name)
     } else {
@@ -335,6 +350,9 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, clauses) = parse_anon_class_clauses(rest)?;
     if !rest.starts_with('{') {
         return Err(PError::expected("'{' for anonymous grammar"));
+    }
+    if installed && named {
+        crate::parser::stmt::simple::register_user_type(&name);
     }
     crate::parser::stmt::simple::note_type_traits(&clauses.custom_traits, clauses.parents.iter());
     let brace = rest;

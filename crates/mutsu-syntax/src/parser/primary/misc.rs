@@ -17,7 +17,7 @@ mod reduction;
 mod topic_scan;
 
 pub(super) use anon_decl::{
-    anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, indirect_method_call,
+    anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, grammar_expr, indirect_method_call,
     mark_anon_package_decl,
 };
 pub use anon_decl::{

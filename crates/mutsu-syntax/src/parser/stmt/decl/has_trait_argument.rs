@@ -19,7 +19,11 @@ pub(super) fn parse(input: &str) -> PResult<'_, Option<Expr>> {
         let end = closing_paren(stripped).ok_or_else(|| {
             crate::parser::parse_result::PError::expected("closing paren in trait argument")
         })?;
-        return Ok((&stripped[end + 1..], call_args(stripped[..end].trim())));
+        let argument = call_args(stripped[..end].trim());
+        if argument.is_none() {
+            crate::parser::stmt::sub::refuse_broken_argument(stripped)?;
+        }
+        return Ok((&stripped[end + 1..], argument));
     }
     // A single quote word is a Str; multiple words are one List argument.
     if let Some(stripped) = input.strip_prefix('<')

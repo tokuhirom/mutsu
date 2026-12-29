@@ -677,6 +677,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     }
 
     let for_original_sigil = rest.as_bytes().first().copied().unwrap_or(b'$');
+    crate::parser::primary::var::refuse_dynamic_parameter(rest)?;
     let (r, name) = var_name(rest)?;
 
     // Shape constraint for array parameters

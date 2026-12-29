@@ -30,8 +30,8 @@ use crate::parser::primary::ident::predicates::{
 use crate::parser::primary::ident::statement_terminator::restore_statement_terminator;
 use crate::parser::primary::ident::supply::supply_block;
 use crate::parser::primary::misc::{
-    anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, anon_role_expr,
-    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body_routine, parse_prefix_block,
+    anon_class_expr_scoped, anon_grammar_expr, anon_role_expr, anon_role_expr_scoped, grammar_expr,
+    mark_anon_package_decl, parse_block_body_routine, parse_prefix_block,
 };
 use crate::parser::stmt::keyword;
 
@@ -1295,7 +1295,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     {
                         let is_my = keyword("my", input).is_some();
                         if let Ok(res) = anon_grammar_expr(after_kw)
-                            .or_else(|_| anon_class_expr_scoped(after_kw, is_my))
+                            .or_else(|_| anon_class_expr_scoped(after_kw, is_my, true))
                             .or_else(|_| anon_role_expr_scoped(after_kw, is_my))
                         {
                             return Ok(res);
@@ -1389,8 +1389,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // installed in the namespace, which the `{...}` form already is.
             // Without this `anon class { ... }` fell through and `anon` was parsed
             // as a BareWord, leaving `sub`/`class` as a separate declaration.
-            if let Ok((r, mut expr)) = anon_grammar_expr(r_ws)
-                .or_else(|_| anon_class_expr(r_ws))
+            if let Ok((r, mut expr)) = grammar_expr(r_ws, false)
+                .or_else(|_| anon_class_expr_scoped(r_ws, false, false))
                 .or_else(|_| anon_role_expr(r_ws))
             {
                 // A NAMED `anon class Foo { ... }` keeps its name (`.^name`,
@@ -2789,6 +2789,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `if Foo::Bar { }`, `Foo::Bar == 3` of a name that nothing declares.
     if !std::ptr::eq(rest, r) && !ws_consumed_unspace {
         if let Some(call) = super::unknown_name::call_with_block(&name, input, r)
+            .or_else(|| super::unknown_name::call_with_term(&name, input, r))
             .or_else(|| super::unknown_name::call_with_infix_word(&name, input, r))
         {
             return call;

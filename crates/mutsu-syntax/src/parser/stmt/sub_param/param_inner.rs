@@ -1391,6 +1391,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         } else if let Some((after, name)) = super::super::unnameable_variable(rest) {
             (after, name.to_string())
         } else {
+            crate::parser::primary::var::refuse_dynamic_parameter(rest)?;
             let (after, name) = super::super::var_name(rest)?;
             // rakudo keeps the backslash of `&infix:<\<>` in the name of a
             // parameter, so that one is not the operator `<`; `&infix:«<»` is.
