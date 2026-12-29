@@ -2337,7 +2337,10 @@ impl Interpreter {
 /// a `X::TypeCheck::Binding::Parameter` message, matching how routine
 /// parameter binding errors display a parameter name elsewhere.
 pub(super) fn for_param_display_name(name: &str) -> String {
-    if name.starts_with(['@', '%', '&']) {
+    if name.starts_with(mutsu_syntax::parser::FOR_UNPACK) {
+        // `<-> ($a, $b)`: the parameter that is taken apart has no name.
+        "<anon>".to_string()
+    } else if name.starts_with(['@', '%', '&']) {
         name.to_string()
     } else {
         format!("${}", name)

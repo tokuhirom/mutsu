@@ -6,9 +6,10 @@ use super::*;
 use crate::unpack_check::{PAIR_PARTS, TAKES_ALL};
 
 /// Whether a pattern of unconstrained parameters that takes `min` to `max`
-/// positionals certainly takes `value`; `false` leaves it to the binder.
+/// positionals certainly takes `value`; `false` leaves it to the binder. With
+/// `rw` one of them takes an item's container, which any item of an Array has.
 // Cost: O(e), e = elements of a list `value`.
-fn plainly_fits(value: &Value, min: i32, max: i32) -> bool {
+fn plainly_fits(value: &Value, min: i32, max: i32, rw: bool) -> bool {
     match value.view() {
         ValueView::Array(data, kind) if max >= TAKES_ALL && !kind.is_lazy() => {
             let _guard =
@@ -21,6 +22,7 @@ fn plainly_fits(value: &Value, min: i32, max: i32) -> bool {
                         .items()
                         .iter()
                         .any(|v| matches!(v.view(), ValueView::Pair(..))))
+                && (!rw || kind.is_real_array() || data.items().iter().all(Value::is_container_ref))
         }
         ValueView::Pair(..) | ValueView::ValuePair(..) => max == PAIR_PARTS,
         _ => false,
@@ -29,8 +31,8 @@ fn plainly_fits(value: &Value, min: i32, max: i32) -> bool {
 
 /// [`plainly_fits`] of what a variable holds.
 // Cost: O(e), e = elements of a list `value`.
-pub(crate) fn unpack_fits(value: &Value, min: i32, max: i32) -> bool {
-    plainly_fits(&value.unwrap_varref().deref_container(), min, max)
+pub(crate) fn unpack_fits(value: &Value, min: i32, max: i32, rw: bool) -> bool {
+    plainly_fits(&value.unwrap_varref().deref_container(), min, max, rw)
 }
 
 impl Interpreter {
@@ -106,9 +108,10 @@ impl Interpreter {
         sig: &Value,
         min: i32,
         max: i32,
+        rw: bool,
     ) -> Result<(), RuntimeError> {
         let value = value.unwrap_varref().deref_container();
-        if plainly_fits(&value, min, max) {
+        if plainly_fits(&value, min, max, rw) {
             return Ok(());
         }
         let defs = crate::value::signature::extract_sig_info(sig)
