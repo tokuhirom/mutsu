@@ -6,3 +6,6 @@
   writes the variable under `given`, `with` and `for $s`.
 - `$h.grep({ ... })` on a hash, a set or a single value runs its matcher when
   the answer is read, as `%h.grep` and `.map` do.
+- The pairs of a `BagHash`, `MixHash` or `SetHash` write its weights when they
+  come from `.list`, `.List`, `@$b`, `|$b`, `.map`, `.grep` or `for %b -> $p`,
+  as those of `.pairs` do.
