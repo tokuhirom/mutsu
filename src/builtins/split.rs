@@ -364,7 +364,8 @@ fn split_ascii_by_string(
     }
 }
 
-/// Split a string by multiple string splitters (list form).
+/// Split a string by multiple string splitters (list form), each a plain
+/// `Str`, delivering every piece to `sink`.
 ///
 /// At each cursor position the earliest occurrence of any splitter wins, the
 /// longest splitter on a tie. Each splitter's next occurrence is cached and
@@ -375,100 +376,96 @@ fn split_ascii_by_string(
 // separators, k = pieces produced (grapheme-boundary-aware search per splitter).
 pub(crate) fn split_by_strings(
     text: &str,
-    splitters: &[String],
+    splitters: &[Value],
     limit: Option<usize>,
-) -> Vec<(Piece, Option<SplitMatch>)> {
+    sink: &mut SplitSink<'_>,
+) {
     // Without a splitter there is nothing to split by, and no piece.
     if limit == Some(0) || splitters.is_empty() {
-        return Vec::new();
+        return;
     }
-    let mut result = Vec::new();
     if text.is_empty() {
-        result.push((Piece::Range(0, 0), None));
-        return result;
+        sink.push(Piece::Range(0, 0), None);
+        return;
     }
 
+    struct Splitter {
+        text: Arc<StrBody>,
+        chars: usize,
+        /// `Some(Some(p))` = next occurrence starts at `p`, `Some(None)` = no
+        /// occurrence at or after the last search start (so none ever
+        /// again), `None` = not searched yet. A cached `p` stays valid while
+        /// `p >= pos`: it is the first occurrence at or after an earlier
+        /// cursor.
+        next: Option<Option<usize>>,
+    }
     let index = crate::builtins::grapheme_index::GraphemeIndex::build(text);
-    let splitter_lengths: Vec<usize> = splitters.iter().map(|s| s.chars().count()).collect();
-    // Each separator as reported by `:v`, built once per call and shared by its
-    // matches rather than copied per match (#19201).
-    let splitter_values: Vec<Value> = splitters.iter().map(|s| Value::str_from(s)).collect();
-    // Per splitter: `Some(Some(p))` = next occurrence starts at `p`,
-    // `Some(None)` = no occurrence at or after the last search start (so none
-    // ever again), `None` = not searched yet. A cached `p` stays valid while
-    // `p >= pos`: it is the first occurrence at or after an earlier cursor.
-    let mut next: Vec<Option<Option<usize>>> = vec![None; splitters.len()];
-    let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
+    let mut seps: Vec<Splitter> = splitters
+        .iter()
+        .map(|splitter| {
+            let text = crate::value::str_iter::shared_text(splitter);
+            let chars = text.chars().count();
+            Splitter {
+                text,
+                chars,
+                next: None,
+            }
+        })
+        .collect();
+    let max_splits = limit.map(|l| l.saturating_sub(1));
     let mut splits_done = 0;
     let mut pos = 0;
 
-    loop {
-        if let Some(max) = max_splits
-            && splits_done >= max
-        {
-            let remaining = Piece::Range(pos, text.len());
-            result.push((remaining, None));
-            return result;
-        }
-
+    while max_splits.is_none_or(|max| splits_done < max) {
+        // Where the next separator starts, its length and which one it is.
         let mut best: Option<(usize, usize, usize)> = None;
-        for (idx, sep) in splitters.iter().enumerate() {
-            let sep_len = splitter_lengths[idx];
-            if sep_len == 0 {
+        for (idx, sep) in seps.iter_mut().enumerate() {
+            if sep.chars == 0 {
                 continue;
             }
-            let found = match next[idx] {
+            let found = match sep.next {
                 Some(Some(p)) if p >= pos => Some(p),
                 Some(None) => None,
                 _ => {
-                    let f = crate::builtins::grapheme_index::find_graphemes(text, &index, pos, sep);
-                    next[idx] = Some(f);
-                    f
+                    let hit = crate::builtins::grapheme_index::find_graphemes(
+                        text, &index, pos, &sep.text,
+                    );
+                    sep.next = Some(hit);
+                    hit
                 }
             };
-            if let Some(start) = found {
-                let is_better = match best {
-                    None => true,
-                    Some((bp, bl, _)) => start < bp || (start == bp && sep_len > bl),
-                };
-                if is_better {
-                    best = Some((start, sep_len, idx));
-                }
+            if let Some(start) = found
+                && best.is_none_or(|(at, len, _)| start < at || (start == at && sep.chars > len))
+            {
+                best = Some((start, sep.chars, idx));
             }
         }
-
-        match best {
-            Some((match_pos, _match_len, splitter_idx)) => {
-                let separator = &splitters[splitter_idx];
-                let match_end = match_pos + separator.len();
-                let from = index
-                    .grapheme_at_boundary(text, match_pos)
-                    .expect("grapheme search returns a boundary");
-                let to = index
-                    .grapheme_at_boundary(text, match_end)
-                    .expect("grapheme search returns a boundary");
-                let segment = Piece::Range(pos, match_pos);
-                result.push((
-                    segment,
-                    Some(SplitMatch {
-                        from,
-                        to,
-                        matched: splitter_values[splitter_idx].clone(),
-                        splitter_index: splitter_idx,
-                        is_regex: false,
-                        match_obj: None,
-                    }),
-                ));
-                pos = match_end;
-                splits_done += 1;
-            }
-            None => {
-                let remaining = Piece::Range(pos, text.len());
-                result.push((remaining, None));
-                return result;
-            }
-        }
+        let Some((match_pos, _, idx)) = best else {
+            break;
+        };
+        let match_end = match_pos + seps[idx].text.len();
+        let from = index
+            .grapheme_at_boundary(text, match_pos)
+            .expect("grapheme search returns a boundary");
+        let to = index
+            .grapheme_at_boundary(text, match_end)
+            .expect("grapheme search returns a boundary");
+        sink.push(
+            Piece::Range(pos, match_pos),
+            Some(SplitMatch {
+                from,
+                to,
+                // The separator itself, shared by its matches (#19201).
+                matched: splitters[idx].clone(),
+                splitter_index: idx,
+                is_regex: false,
+                match_obj: None,
+            }),
+        );
+        pos = match_end;
+        splits_done += 1;
     }
+    sink.push(Piece::Range(pos, text.len()), None);
 }
 
 /// Create a separator value: the engine-built Match object for regex splits,
@@ -562,21 +559,19 @@ impl<'a> SplitSink<'a> {
     }
 }
 
-/// Apply split options to raw split results.
-// Cost: O(k), k = pieces: each piece shares the invocant's buffer (no copy).
-pub(crate) fn apply_split_opts(
-    parts: Vec<(Piece, Option<SplitMatch>)>,
-    opts: &SplitOpts,
-    base: &Arc<StrBody>,
-) -> Vec<Value> {
-    let mut sink = SplitSink::new(opts, base);
-    sink.extend(parts);
-    sink.finish()
+/// The plain `Str` a splitter that is no regex splits by.
+// Cost: O(1) for a `Str`; else O(n), n = bytes of its text.
+pub(crate) fn splitter_text(splitter: &Value) -> Value {
+    if splitter.is_str_value() {
+        splitter.clone()
+    } else {
+        Value::str(splitter.to_string_value())
+    }
 }
 
 /// Get the list of string splitters from a value (single string or array of strings).
 /// Returns None if the splitter is a regex or contains regexes.
-fn get_string_splitters(splitter: &Value) -> Option<Vec<String>> {
+fn get_string_splitters(splitter: &Value) -> Option<Vec<Value>> {
     // A `Mixin` may be a regex with roles, a `Routine` a named regex.
     let not_plain = |value: &Value| {
         matches!(
@@ -600,11 +595,11 @@ fn get_string_splitters(splitter: &Value) -> Option<Vec<String>> {
                 if not_plain(item) {
                     return None;
                 }
-                strings.push(item.to_string_value());
+                strings.push(splitter_text(item));
             }
             Some(strings)
         }
-        _ => Some(vec![splitter.to_string_value()]),
+        _ => Some(vec![splitter_text(splitter)]),
     }
 }
 
@@ -649,12 +644,12 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
         return Some(Ok(uncut));
     }
 
-    let parts = if splitters.len() == 1 {
-        split_by_string(text, &splitters[0], opts.limit)
+    let mut sink = SplitSink::new(&opts, &base);
+    if let [only] = splitters.as_slice() {
+        let only = crate::value::str_iter::shared_text(only);
+        sink.extend(split_by_string(text, &only, opts.limit));
     } else {
-        split_by_strings(text, &splitters, opts.limit)
-    };
-
-    let result = apply_split_opts(parts, &opts, &base);
-    Some(Ok(Value::seq_bare_values(result)))
+        split_by_strings(text, &splitters, opts.limit, &mut sink);
+    }
+    Some(Ok(Value::seq_bare_values(sink.finish())))
 }
