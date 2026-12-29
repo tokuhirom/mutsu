@@ -578,7 +578,7 @@ impl Interpreter {
             _ => vec![0],
         };
         let expected = &args[3];
-        let new_val = args[4].clone();
+        let new_val = self.atomic_elem_store_value(&args[1], args[4].clone());
 
         // Typed container: reject a wrong-typed swap value before the compare
         // (raku checks it even when the compare fails — roadmap T5).
@@ -819,7 +819,7 @@ impl Interpreter {
         // General CAS retry loop over the element cell, with typed-constraint
         // enforcement (shared with the array code form — see
         // `builtins_atomic_cas_code.rs`).
-        self.cas_cell_code_loop(&hash_name, &cell, &code)
+        self.cas_cell_code_loop(&hash_name, &cell, &code, Some(&args[1]))
     }
 }
 
