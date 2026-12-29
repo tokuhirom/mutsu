@@ -46,6 +46,7 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items: false,
+        topic_args: false,
         state_decls: false,
     };
     for stmt in body {
@@ -76,6 +77,33 @@ pub fn topic_lists_unobservable(body: &[Stmt]) -> bool {
     methods_unobservable(body, true)
 }
 
+/// [`topic_methods_unobservable`], but the body may also call routines, and
+/// hand the bare topic to a call as a positional argument (`g($_)`,
+/// `@a.push($_)`): whoever runs the body has to rule out a callee that binds
+/// the argument's variable, and a read of the topic after a call that may have
+/// written it.
+// Cost: O(n), n = AST nodes of the body.
+pub fn topic_calls_unobservable(body: &[Stmt]) -> bool {
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+        calls_for: Some("_"),
+        named_args: Vec::new(),
+        tail: std::ptr::null(),
+        list_items: false,
+        topic_args: true,
+        state_decls: true,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if !scan.ok {
+            return false;
+        }
+    }
+    true
+}
+
 // Cost: O(n), n = AST nodes of the body.
 fn methods_unobservable(body: &[Stmt], list_items: bool) -> bool {
     struct Calls(bool);
@@ -93,6 +121,7 @@ fn methods_unobservable(body: &[Stmt], list_items: bool) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items,
+        topic_args: false,
         state_decls: true,
     };
     let mut calls = Calls(false);
@@ -121,6 +150,7 @@ pub fn copied_topic_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items: false,
+        topic_args: false,
         state_decls: false,
     };
     for stmt in body {
@@ -169,6 +199,7 @@ pub fn copied_pair_topic_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: pair,
         list_items: false,
+        topic_args: false,
         state_decls: false,
     };
     for stmt in body {
@@ -209,6 +240,7 @@ pub fn element_tail_topic_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: value,
         list_items: false,
+        topic_args: false,
         state_decls: false,
     };
     for stmt in body {
@@ -264,6 +296,7 @@ pub fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items: false,
+        topic_args: false,
         state_decls: false,
     };
     let mut writes = ParamWrites {
@@ -397,6 +430,9 @@ struct AliasScan<'p> {
     tail: *const Expr,
     /// Whether a list literal may hold the topic ([`topic_lists_unobservable`]).
     list_items: bool,
+    /// Whether a call's positional argument may be the bare topic
+    /// ([`topic_calls_unobservable`]).
+    topic_args: bool,
     /// Whether a plain `state $x`, `state @x` or `state %x` is admitted. Only for
     /// a body that is called, on a frame that loads what the variable kept.
     state_decls: bool,
@@ -510,12 +546,23 @@ impl AliasScan<'_> {
         }
     }
 
+    /// `push @a, $_` is the method call on `@a`, which may name its receiver.
+    // Cost: O(1).
+    fn admit_pushed_array(&mut self, name: &str, first: Option<&Expr>) {
+        if self.topic_args
+            && matches!(name, "push" | "append" | "unshift" | "prepend")
+            && let Some(target @ Expr::ArrayVar(_)) = first
+        {
+            self.index_target = target;
+        }
+    }
+
     /// Whether a call's arguments are admissible: none passes the bare
     /// parameter. Each `key => value` argument is recorded so the walk
     /// admits its pair node (its key is a literal; its value is walked).
     fn admit_call_args(&mut self, args: &[Expr]) -> bool {
         for arg in args {
-            if self.passes_param(arg) {
+            if self.passes_param(arg) && !(self.topic_args && matches!(arg, Expr::Var(_))) {
                 return false;
             }
             if let Expr::Binary {
@@ -557,6 +604,19 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             Stmt::If {
                 binding_var: None, ..
             } => true,
+            // `g $_`, `push @a, $_`: a call written without parentheses.
+            Stmt::Call { name, args, .. }
+                if self.topic_args
+                    && !binding_observing_name(name.as_str())
+                    && args
+                        .iter()
+                        .all(|arg| matches!(arg, crate::ast::CallArg::Positional(_))) =>
+            {
+                if let Some(crate::ast::CallArg::Positional(first)) = args.first() {
+                    self.admit_pushed_array(name.as_str(), Some(first));
+                }
+                true
+            }
             Stmt::VarDecl {
                 name,
                 is_state,
@@ -661,6 +721,7 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             Expr::Call { name, args, .. }
                 if self.calls_for.is_some() && !binding_observing_name(name.as_str()) =>
             {
+                self.admit_pushed_array(name.as_str(), args.first());
                 self.admit_call_args(args)
             }
             // A call's `key => value` argument (`admit_call_args`).
@@ -751,6 +812,24 @@ mod tests {
         assert!(!methods("for @a { f(.chars) }"));
         assert!(!methods("for @a { $_ = 1; .chars }"));
         assert!(!unobservable("for @a { .chars }"));
+    }
+
+    #[test]
+    fn the_topic_as_an_argument_is_admitted_on_request() {
+        let calls = |src: &str| topic_calls_unobservable(&body_of(src));
+        assert!(calls("for @a { f($_) }"));
+        assert!(calls("for @a { @o.push($_) }"));
+        assert!(calls("for @a { push @o, $_ }"));
+        assert!(calls("for @a { f $_ }"));
+        assert!(!calls("for @a { f(@o, $_) }"));
+        assert!(!calls("for @a { f @o, $_ }"));
+        assert!(!calls("for @a { f k => $_ }"));
+        assert!(calls("for @a { $n += $o.add($_, 1) }"));
+        assert!(!calls("for @a { f(k => $_) }"));
+        assert!(!calls("for @a { f(|$_) }"));
+        assert!(!calls("for @a { EVAL($_) }"));
+        assert!(!calls("for @a { $_ = 1; f($_) }"));
+        assert!(!topic_methods_unobservable(&body_of("for @a { f($_) }")));
     }
 
     #[test]

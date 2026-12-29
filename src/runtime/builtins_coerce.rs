@@ -49,6 +49,20 @@ impl Interpreter {
         {
             return Ok(only.descalarize().clone());
         }
+        // These have a `Hash` of their own.
+        if let [only] = args
+            && name == "Hash"
+            && (only.is_match_instance()
+                || matches!(
+                    only.descalarize().view(),
+                    ValueView::Set(..)
+                        | ValueView::Bag(..)
+                        | ValueView::Mix(..)
+                        | ValueView::Capture { .. }
+                ))
+        {
+            return self.call_method_with_values(only.descalarize().clone(), "Hash", vec![]);
+        }
         // `Hash(...)` consumes its arguments in list context, so an Array or
         // List supplied as the sole argument contributes its elements. This
         // is what makes `Hash(@pairs)` and `Hash(do for ...)` useful for the
@@ -121,15 +135,22 @@ impl Interpreter {
                 let result = self.call_method_with_values(value.clone(), name, vec![]);
                 // An object without the method is no value of the type at all.
                 if let Err(err) = &result
-                    && value.is_instance_value()
-                    && (matches!(name, "Rat" | "FatRat" | "Complex")
-                        && err.is_method_not_found_for(name)
-                        || matches!(name, "Real" | "Numeric")
+                    && matches!(name, "Rat" | "FatRat" | "Complex" | "Real" | "Numeric")
+                    && (err.is_method_not_found_for(name)
+                        || !value.is_instance_value() && is_no_match_for(err, name, &value)
+                        || value.is_instance_value()
+                            && matches!(name, "Real" | "Numeric")
                             && self.require_instance_number(&value, name).is_err())
                 {
                     return Err(super::types::coerce_impossible_error(name, &value));
                 }
                 return self.settle_native_warning(result);
+            }
+            // An allomorph is a Str already.
+            "Str" if matches!(value.view(), ValueView::Mixin(..))
+                && self.type_matches_value("Str", &value) =>
+            {
+                value
             }
             "Str" => {
                 let result = self.call_method_with_values(value, "Str", vec![]);
@@ -141,22 +162,23 @@ impl Interpreter {
             },
             "Uni" => {
                 // `Uni(65, 66)`: one codepoint an argument.
-                let text: String = args
-                    .iter()
-                    .filter_map(|arg| {
-                        char::from_u32(match arg.view() {
-                            ValueView::Int(i) => i as u32,
-                            ValueView::Num(f) => f as u32,
-                            _ => arg.to_string_value().parse::<u32>().unwrap_or(0),
-                        })
-                    })
-                    .collect();
-                Value::uni(String::new(), text)
+                crate::runtime::methods_object_native_ctors_buf_num::build_native_uni_value(args)?
             }
             _ => Value::NIL,
         };
         Ok(coerced)
     }
+}
+
+/// Whether `err` says that the method `name` of `value` itself, not of
+/// something it asked, has no candidate.
+// Cost: O(n), n = length of the message.
+fn is_no_match_for(err: &RuntimeError, name: &str, value: &Value) -> bool {
+    err.is_multi_no_match()
+        && err.message.starts_with(&format!(
+            "Cannot resolve caller {name}({}:",
+            crate::runtime::types::diagnostic_type_name(value)
+        ))
 }
 
 /// Whether `name` is a core type whose call has an arm of its own in
@@ -166,7 +188,8 @@ pub(super) fn is_core_coercer(name: &str) -> bool {
     matches!(
         name,
         "Int" | "Num" | "Str" | "Bool" | "Uni" | "Rat" | "FatRat" | "Complex" | "Real"
-            | "Numeric" | "IO" | "Array" | "List" | "Hash" | "Seq" | "Map"
+            | "Numeric" | "IO" | "Array" | "List" | "Hash" | "Seq" | "Map" | "Slip"
+            | "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
     ) || is_buf_coercer(name)
 }
 

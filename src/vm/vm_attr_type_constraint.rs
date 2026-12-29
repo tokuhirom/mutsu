@@ -71,7 +71,8 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let class = self.attr_declaring_class(self.self_instance_class()?, attr_name);
+        let self_val = self.get_env_self()?;
+        let class = self.attr_declaring_class(self.attr_declaring_start(&self_val)?, attr_name);
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
     }
 
@@ -84,8 +85,22 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let class = self.attr_declaring_class(instance_class_of(self_val)?, attr_name);
+        let class = self.attr_declaring_class(self.attr_declaring_start(self_val)?, attr_name);
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
+    }
+
+    /// Where the lookup of an attribute declaration of `self_val` starts: its
+    /// class, or, for a value that is no object (`5 but R`), the role whose
+    /// method is running, the only one that can name its attributes.
+    // Cost: O(1).
+    fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
+        instance_class_of(self_val).or_else(|| {
+            let mixed_in = self_val.with_deref(|v| matches!(v.view(), ValueView::Mixin(..)));
+            let owner = self.types.method_class_stack.last().filter(|_| mixed_in)?;
+            self.types
+                .is_role(owner.name.as_str())
+                .then_some(owner.name)
+        })
     }
 
     fn attr_type_constraint_of_class(

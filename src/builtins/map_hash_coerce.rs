@@ -139,6 +139,7 @@ pub(crate) fn hash_coercion_odd_error(value: &Value) -> Option<RuntimeError> {
         | ValueView::Rat(..)
         | ValueView::BigRat(..)
         | ValueView::FatRat(..)
+        | ValueView::Enum { .. }
         | ValueView::Bool(_) => Some(make_odd_number_error(std::slice::from_ref(&value))),
         _ => None,
     }
