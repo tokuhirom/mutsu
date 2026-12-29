@@ -508,8 +508,10 @@ impl Interpreter {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind.is_shaped() =>
             {
-                let value = match self.assign_from_shaped(Some(result), &value)? {
-                    Some(copied) => copied,
+                // A shaped array keeps its shape, whichever name it is
+                // assigned through.
+                let value = match self.refill_shaped_array(result, &value)? {
+                    Some(refilled) => refilled,
                     None => value,
                 };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)

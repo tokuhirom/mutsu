@@ -335,7 +335,11 @@ impl Interpreter {
         // node an in-place overwrite would rewrite (`t/hyper-postfix-quanthash.t`
         // "returns the original").
         if var.starts_with(['@', '%'])
-            && let Some(current) = self.loop_source_aggregate(code, var)
+            // A parameter that nothing captures is in its slot alone.
+            && let Some(current) = self.loop_source_aggregate(code, var).or_else(|| {
+                let slot = self.find_local_slot(code, var)?;
+                self.locals.get(slot).cloned()
+            })
             && Self::container_rebuild_in_place(&current.into_deref(), &new_val).is_some()
         {
             return;

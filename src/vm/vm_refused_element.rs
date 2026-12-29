@@ -182,6 +182,38 @@ impl Interpreter {
         }
     }
 
+    /// `.=` on a topic that is an Array or a Hash itself (`given @a { .=reverse }`,
+    /// `for @a, @b { .=sort }`), the method's result on the stack: a list
+    /// assignment to it. `false`, with nothing changed, for any other topic.
+    // Cost: O(n), n = elements stored; O(1) for another topic.
+    pub(super) fn topic_aggregate_dot_assign(&mut self) -> Result<bool, RuntimeError> {
+        let Some(topic) = self.env().get("_") else {
+            return Ok(false);
+        };
+        let topic = topic.deref_container().into_descalarized();
+        let is_container = match topic.view() {
+            ValueView::Array(_, kind) => kind.is_real_array() && !kind.is_itemized(),
+            ValueView::Hash(_) => !topic.is_immutable_map() && !topic.hash_is_itemized(),
+            _ => false,
+        };
+        if !is_container {
+            return Ok(false);
+        }
+        let Some(result) = self.stack.pop() else {
+            return Ok(false);
+        };
+        match self.store_into_aggregate_lvalue(&topic, result.clone().deitemize_element())? {
+            Some(stored) => {
+                self.stack.push(stored);
+                Ok(true)
+            }
+            None => {
+                self.stack.push(result);
+                Ok(false)
+            }
+        }
+    }
+
     /// `.=` on a topic that is a bare value, the method's result on the stack:
     /// a List's STORE writes the containers it holds and refuses at the first
     /// element without one; any other value is refused itself.
