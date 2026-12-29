@@ -6,12 +6,12 @@
 #   raku scripts/builtin-exception-attrs.raku > crates/mutsu-core/src/rakudo_data/builtin_exception_attrs.tsv
 #
 # One row per attribute that construction binds (an accessor or `is built`):
-# `Class<TAB>sigil<TAB>name<TAB>public<TAB>default<TAB>build`, where `public`
+# `Class<TAB>sigil<TAB>name<TAB>public<TAB>default<TAB>build<TAB>required`, where `public`
 # is 1 when the attribute has an accessor, `default` is the type object an
 # unset scalar holds (`Any`, `Mu`, `Bool`, `Nil`), empty for an `@`/`%`
 # attribute, and `build` is a literal initializer (`has $.what = 'symbol'`)
 # as `Str:<text>` or `Bool:True`/`Bool:False`, empty when there is none or it
-# is computed (a block).
+# is computed (a block). `required` is 1 for `is required`.
 # Private bookkeeping attributes (`Exception`'s `$!ex`/`$!bt`, a cached
 # `$!message`) are not listed: no named argument reaches them, and `.raku`
 # does not show them.
@@ -46,7 +46,7 @@ sub emit(\type) {
             }
             default { '' }
         };
-        say (type.^name, $sigil, $name, +$attr.has_accessor, $default, $build).join("\t");
+        say (type.^name, $sigil, $name, +$attr.has_accessor, $default, $build, +?$attr.required).join("\t");
     }
 }
 

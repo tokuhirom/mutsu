@@ -22,6 +22,7 @@ pub(crate) struct Row {
     sigil: char,
     default: &'static str,
     build: &'static str,
+    required: bool,
 }
 
 static TSV: &str = mutsu_core::rakudo_data::EXCEPTION_ATTRS;
@@ -43,6 +44,7 @@ fn table() -> &'static FxHashMap<&'static str, Vec<Row>> {
                 sigil: sigil.chars().next().unwrap_or('$'),
                 default: cols.next().unwrap_or(""),
                 build: cols.next().unwrap_or(""),
+                required: cols.next() == Some("1"),
             });
         }
         table
@@ -97,15 +99,17 @@ pub(crate) fn declare(
             role_param_bindings: None,
             declaring_package: None,
             is_rw: false,
-            is_required: None,
+            is_required: row.required.then_some(None),
             sigil: row.sigil(),
             type_constraint: None,
             where_constraint: None,
             declared_shape: None,
             source_line: None,
             source_file: None,
-            default_is_seed: build.is_none(),
-            default_is_trait: false,
+            // `is default(Nil)`: a seed or an initializer of `Nil` would leave
+            // the type object.
+            default_is_seed: build.is_none() && !row.is_nil_by_default(),
+            default_is_trait: build.is_none() && row.is_nil_by_default(),
         });
     }
     built
@@ -116,6 +120,12 @@ impl Row {
     // Cost: O(1).
     pub(crate) fn sigil(&self) -> char {
         self.sigil
+    }
+
+    /// Whether the attribute is declared `is default(Nil)`.
+    // Cost: O(1).
+    fn is_nil_by_default(&self) -> bool {
+        self.default == "Nil"
     }
 
     /// What an unset scalar slot holds when it is not `Any` (`has Bool

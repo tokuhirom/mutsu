@@ -82,7 +82,10 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         ),
         "X::Cannot::Lazy" => {
             let action = attr_str(attrs, "action");
-            Some(format!("Cannot {} a lazy list", action))
+            Some(match attr_str(attrs, "what").as_str() {
+                "" => format!("Cannot {action} a lazy list"),
+                what => format!("Cannot {action} a lazy list onto a {what}"),
+            })
         }
         // rakudo's `X::Cannot::Empty` formats its message from `:action`/`:what`
         // at read time, so user code that raises the documented
@@ -104,7 +107,7 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         "X::Buf::AsStr" => {
             let what = attrs
                 .get("object")
-                .map(crate::value::types::what_type_name)
+                .map(super::exception_message_core::type_name)
                 .unwrap_or_else(|| "Any".to_string());
             let method = attr_str(attrs, "method");
             let head = match method.as_str() {
@@ -133,19 +136,37 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         // `binding`) or word the message themselves (`X::TypeCheck::Return`),
         // so a hand-built one -- NativeCall's return-constraint check throws
         // `X::TypeCheck::Return.new(:got, :expected)` -- has a message too.
-        "X::TypeCheck::Binding" => Some(format!(
-            "Type check failed in binding; {}",
-            type_check_detail(attrs)
-        )),
+        "X::TypeCheck::Binding" => {
+            let to = match attr_str(attrs, "symbol").as_str() {
+                "" => String::new(),
+                symbol => format!(" to '{symbol}'"),
+            };
+            let detail = type_check_detail_or_itself(attrs, "type", "");
+            Some(format!("Type check failed in binding{to}; {detail}"))
+        }
         "X::TypeCheck::Return" => Some(format!(
             "Type check failed for return value; {}",
-            type_check_detail(attrs)
+            type_check_detail_or_itself(
+                attrs,
+                "return type",
+                " (perhaps returning a :D type object?)"
+            )
         )),
-        "X::ControlFlow::Return" => Some("Attempt to return outside of any Routine".to_string()),
+        "X::ControlFlow::Return" => {
+            let outside = defined_attr(attrs, "out-of-dynamic-scope").is_some_and(Value::truthy);
+            Some(if outside {
+                "Attempt to return outside of immediately-enclosing Routine (i.e. `return` \
+                 execution is outside the dynamic scope of the Routine where `return` was used)"
+                    .to_string()
+            } else {
+                "Attempt to return outside of any Routine".to_string()
+            })
+        }
         "X::OutOfRange" => {
             let what = attr_str_or(attrs, "what", "Argument");
-            let got = attr_str(attrs, "got");
-            let range = attr_str(attrs, "range");
+            let shown =
+                |name| super::exception_message_core::render(attrs.get(name), "gist", "<unknown>");
+            let (got, range) = (shown("got"), shown("range"));
             let mut msg = format!("{} out of range. Is: {}, should be in {}", what, got, range);
             if let Some(comment) = defined_attr(attrs, "comment") {
                 let c = comment.to_string_value();
@@ -159,7 +180,7 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
             let typename = attr_str(attrs, "typename");
             let method = attr_str(attrs, "method");
             if method.is_empty() {
-                Some(format!("Cannot modify an immutable {}", typename))
+                Some(format!("Cannot call '' on an immutable '{typename}'"))
             } else {
                 Some(format!(
                     "Cannot call '{}' on an immutable '{}'",
@@ -184,14 +205,16 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         "X::Redeclaration" => {
             let symbol = attr_str(attrs, "symbol");
             let what = attr_str_or(attrs, "what", "symbol");
-            if what == "routine" {
-                Some(format!(
-                    "Redeclaration of {} '{}'. Did you mean to declare a multi-sub?",
-                    what, symbol
-                ))
-            } else {
-                Some(format!("Redeclaration of {} '{}'.", what, symbol))
-            }
+            let postfix = match attr_str(attrs, "postfix").as_str() {
+                "" => String::new(),
+                postfix => format!(" {postfix}"),
+            };
+            let hint = match what == "routine" {
+                true => " Did you mean to declare a multi-sub?",
+                false => "",
+            };
+            let text = format!("Redeclaration of {what} '{symbol}'{postfix}.{hint}");
+            Some(crate::word_wrap::naive_word_wrap(&text, 72))
         }
         // rakudo: `($.payload ~ " (use the MONKEY-SEE-NO-EVAL pragma ...).")
         // .naive-word-wrapper`; the payload names what was refused.
@@ -258,20 +281,22 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
             Some(message)
         }
         "X::Signature::Placeholder" => {
-            Some("Placeholder variable cannot override an existing signature".to_string())
+            let placeholder = attr_str(attrs, "placeholder");
+            Some(format!(
+                "Placeholder variable '{placeholder}' cannot override existing signature"
+            ))
         }
         "X::IO::Closed" => {
-            let op = attr_str(attrs, "operation");
+            let op = attr_str_or(attrs, "trying", &attr_str(attrs, "operation"));
             Some(format!("Cannot do '{}' on a closed handle", op))
         }
-        "X::IO::Resolve" => Some(format!(
-            "Failed to completely resolve \"{}\"",
-            attr_str(attrs, "path")
+        "X::IO::Resolve" => Some(super::exception_message_core::fill(
+            "Failed to completely resolve {path:raku}[[reason|: {reason}]]",
+            attrs,
         )),
-        "X::IO::NotAChild" => Some(format!(
-            "Path \"{}\" is not a child of path \"{}\"",
-            attr_str(attrs, "child"),
-            attr_str(attrs, "path")
+        "X::IO::NotAChild" => Some(super::exception_message_core::fill(
+            "Path {child:raku} is not a child of path {path:raku}",
+            attrs,
         )),
         // The `X::Proc::Async::*` family. Rakudo gives each of these a real
         // `.message` built from its attributes; mutsu used to stuff the bare
@@ -314,40 +339,91 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
     }
 }
 
+/// What the message names as the expected type and as the got value (rakudo's
+/// `expectedn` and `gotn`): the got value's `.raku` alone when it is of the
+/// expected type, else `Type (raku)`.
+// Cost: O(g), g = chars of the got value's `.raku` (cut to 23).
+pub(super) fn type_check_sides(attrs: &AttrMap) -> (String, String) {
+    let side = |name| {
+        attrs
+            .get(name)
+            .map_or(Value::NIL, |v| v.clone().into_deref())
+    };
+    let (expected, got) = (side("expected"), side("got"));
+    let name = |v: &Value| match v.is_nil() {
+        true => "Nil".to_string(),
+        false => super::exception_message_core::type_name(v),
+    };
+    let mut raku = crate::value::raku_repr::raku_value(&got);
+    if raku.chars().count() > 23 {
+        raku = format!("{}...", raku.chars().take(20).collect::<String>());
+    }
+    let (expected_name, got_name) = (name(&expected), name(&got));
+    if got_name == expected_name {
+        (crate::value::raku_repr::raku_value(&expected), raku)
+    } else {
+        (expected_name, format!("{got_name} ({raku})"))
+    }
+}
+
+/// The `expected T but got U (raku)` tail of rakudo's `X::TypeCheck` messages.
+// Cost: as `type_check_sides`.
+pub(super) fn type_check_detail(attrs: &AttrMap) -> String {
+    let (expected, got) = type_check_sides(attrs);
+    format!("expected {expected} but got {got}")
+}
+
+/// [`type_check_detail`], or for a value checked against itself that a `kind`
+/// cannot be itself, with a `hint`.
+// Cost: as `type_check_sides`.
+pub(super) fn type_check_detail_or_itself(attrs: &AttrMap, kind: &str, hint: &str) -> String {
+    let same = match (attrs.get("expected"), attrs.get("got")) {
+        (Some(expected), Some(got)) => match (expected.view(), got.view()) {
+            (ValueView::Package(a), ValueView::Package(b)) => a == b,
+            (ValueView::Nil, ValueView::Nil) => true,
+            _ => false,
+        },
+        _ => false,
+    };
+    if same {
+        let (expected, _) = type_check_sides(attrs);
+        return format!("expected {kind} {expected} cannot be itself{hint}");
+    }
+    type_check_detail(attrs)
+}
+
+/// The message of the exception type object `class_name`, for a class whose
+/// `message` reads nothing of its invocant: rakudo's type object answers it too.
+// Cost: O(t + n), t = the templates, n = length of the message.
+pub fn type_object_message(class_name: &str) -> Option<String> {
+    if let "CX::Last" | "CX::Next" | "CX::Proceed" | "CX::Redo" | "CX::Succeed" | "CX::Take" =
+        class_name
+    {
+        return control_text(class_name);
+    }
+    // `X::Nominalizable::NoKind` names its invocant's type, which is not kept.
+    if class_name == "X::Nominalizable::NoKind" {
+        return None;
+    }
+    let fixed = matches!(
+        class_name,
+        "X::Promise::Vowed"
+            | "X::Proc::Async::AlreadyStarted"
+            | "X::Proc::Async::MissingColsRows"
+            | "X::Proc::Async::SupplyOrStd"
+            | "X::WhateverCode::SmartMatch::LHS"
+    ) || super::exception_message_core::is_fixed_text(class_name)
+        || super::exception_message_syntax::is_fixed_text(class_name);
+    fixed
+        .then(|| format_exception_message(class_name, &AttrMap::default()))
+        .flatten()
+}
+
 /// The promise status an `X::Promise::*` message reports. Rakudo derives it
 /// from the exception's `promise` attribute (`$.promise.status`), so read
 /// that live status when present and fall back to an explicit `status`
 /// attribute (which a hand-built `X::Promise::Resolved.new(:status<Kept>)`
 /// or a `throws-like ... status => 'Kept'` check supplies instead).
-/// The `expected T but got U (gist)` tail of rakudo's `X::TypeCheck` messages
-/// (its `expectedn` / `gotn`): a got value that already has the expected type
-/// shows as its short gist alone, anything else as `Type (short gist)`; a type
-/// object shows as its name.
-// Cost: O(g), g = chars of the got value's `.raku` (cut to 23).
-pub(super) fn type_check_detail(attrs: &AttrMap) -> String {
-    let type_name = |v: &Value| match v.view() {
-        ValueView::Package(name) => name.resolve().to_string(),
-        _ => crate::value::type_name::value_type_name(v).to_string(),
-    };
-    let expected = attrs.get("expected").map(type_name).unwrap_or_default();
-    let got = attrs.get("got").cloned().unwrap_or(Value::NIL);
-    let got_name = if got.is_nil() {
-        "Nil".to_string()
-    } else {
-        type_name(&got)
-    };
-    let mut gist = crate::value::raku_repr::raku_value(&got);
-    if gist.chars().count() > 23 {
-        gist = format!("{}...", gist.chars().take(20).collect::<String>());
-    }
-    let got_text = if got_name == expected {
-        gist
-    } else {
-        format!("{got_name} ({gist})")
-    };
-    format!("expected {expected} but got {got_text}")
-}
-
 fn promise_status(attrs: &AttrMap) -> String {
     if let Some(p) = attrs.get("promise")
         && let ValueView::Promise(shared) = p.view()
