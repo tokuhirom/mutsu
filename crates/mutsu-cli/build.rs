@@ -8,8 +8,8 @@
 //! front of `.text`, so they share a few dozen windows instead.
 //!
 //! The list has groups. The first, what every program runs, is applied to every
-//! optimized build. The others, what short scripts with subs, classes and loops
-//! run besides, save such a script about 1 ms more, but matching four times the
+//! optimized build. The others, what short scripts, and those that load a module,
+//! run besides, save such a script about 1 ms more, but matching six times the
 //! patterns takes the linker minutes: `MUTSU_STARTUP_LAYOUT=full` asks for
 //! them, and `scripts/pgo-build.sh`, which makes the shipped binaries, does.
 //!
