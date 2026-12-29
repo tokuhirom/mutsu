@@ -149,7 +149,7 @@ fn is_the_method(
         return true;
     }
     let is_other = match name {
-        "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
+        "defined" | "item" | "elems" | "end" | "sum" | "values" => args.len() == 1,
         "split" => true,
         // `reverse(@a)` and `sort(@a)` list anything that is no list.
         "reverse" | "sort" => args.len() == 1 && invocant.is_iterable_instance(),
@@ -172,6 +172,8 @@ fn is_the_method(
                     .user_declared_classes
                     .contains(class_name.as_str())
                 || interp.has_user_method_including_role(class_name.as_str(), name)
+                // `sum($x)` is `$x.sum`, the sum of `$x.list`.
+                || matches!(name, "sum" | "values") && interp.has_user_method(class_name.as_str(), "list")
         }
         ValueView::Mixin(..) => interp.types.mixin_role_has_method(invocant, name),
         _ => false,
@@ -188,6 +190,19 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        // `roots($x, $n)` asks `$x` for its number, `expmod` each argument.
+        let number = match name {
+            "roots" | "roll" => Some((1, "Numeric")),
+            "expmod" => Some((args.len(), "Int")),
+            _ => None,
+        };
+        if let Some((count, coercion)) = number {
+            for arg in args.iter().take(count) {
+                if let Err(err) = self.require_instance_number(&arg.deref_container(), coercion) {
+                    return Some(Err(err));
+                }
+            }
+        }
         // `duckmap(&op, $x)` and `split($needle, $x)` name the invocant last.
         let at = usize::from(matches!(name, "duckmap" | "deepmap" | "split"));
         let own = args.get(at).is_some_and(|invocant| {

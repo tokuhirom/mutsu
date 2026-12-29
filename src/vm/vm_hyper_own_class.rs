@@ -124,7 +124,10 @@ impl Interpreter {
             .strip_prefix("prefix:<")
             .and_then(|op| op.strip_suffix('>'));
         match op.unwrap_or(routine) {
-            "-" | "+" => self.coerce_infix_operand_numeric(operand),
+            "-" | "+" => {
+                self.require_instance_number(&operand, "Numeric")?;
+                self.coerce_infix_operand_numeric(operand)
+            }
             "~" => self.try_compiled_method_or_interpret(operand, "Str", vec![]),
             "?" | "!" => self.try_compiled_method_or_interpret(operand, "Bool", vec![]),
             _ => Ok(operand),

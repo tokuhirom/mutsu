@@ -263,6 +263,20 @@ impl Interpreter {
                 }
                 _ => None,
             };
+            // So is `Set($x)` of an object that lists itself.
+            let elements = match held.descalarize().view() {
+                ValueView::Instance { .. } => {
+                    let object = held.descalarize().clone();
+                    match self.try_iterable_instance_items(&object)? {
+                        Some(items) => Some(Value::array(items)),
+                        None => self.own_list_of_object(&object)?,
+                    }
+                }
+                _ => None,
+            };
+            if let Some(elements) = elements {
+                return self.call_method_with_values(elements, name, Vec::new());
+            }
             if let Some(coerced) = coerced {
                 return Ok(crate::runtime::utils::with_set_mutability(
                     coerced,

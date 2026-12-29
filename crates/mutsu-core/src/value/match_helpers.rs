@@ -67,7 +67,8 @@ fn push_escaped_orig(orig: &str, out: &mut String) {
 fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOrig) {
     use std::fmt::Write;
     let orig = attributes
-        .get("orig")
+        .get("target")
+        .or_else(|| attributes.get("orig"))
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     let from = match attributes.get("from").map(Value::view) {
@@ -84,11 +85,14 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
         _ => 0,
     };
 
-    out.push_str("Match.new(:orig(\"");
+    let is_int = |v: &&Value| v.as_int().is_some();
+    let int = attributes.get("orig").filter(is_int).is_some();
+    out.push_str(if int { "Match.new(:orig(" } else { "Match.new(:orig(\"" });
     esc.push(&orig, out);
     // `.raku` reports the offsets `.from` / `.pos` do.
     let (from, pos) = (esc.visible(from), esc.visible(pos));
-    let _ = write!(out, "\"), :from({from}), :pos({pos})");
+    out.push_str(if int { ")" } else { "\")" });
+    let _ = write!(out, ", :from({from}), :pos({pos})");
 
     // Positional captures (:list)
     if let Some(ValueView::Array(items, ..)) = attributes.get("list").map(Value::view)
@@ -214,10 +218,9 @@ pub fn match_value_to(val: &Value) -> i64 {
 // Cost: O(n), n = chars of `.orig` for the ASCII/CRLF scan; a non-trivial
 // subject also pays an O(p) grapheme count, p = chars of the prefix.
 pub fn match_visible_pos(val: &Value, cp: i64) -> i64 {
-    let Some(orig) = val.match_orig() else {
+    let Some(text) = val.match_subject_text() else {
         return cp;
     };
-    let text = orig.to_string_value();
     if cp <= 0 {
         return cp;
     }
@@ -359,7 +362,8 @@ pub fn match_chunks(attributes: &AttrMap) -> Value {
         _ => 0,
     };
     let orig = attributes
-        .get("orig")
+        .get("target")
+        .or_else(|| attributes.get("orig"))
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     let orig_chars: Vec<char> = orig.chars().collect();

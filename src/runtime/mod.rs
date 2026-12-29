@@ -7,6 +7,7 @@ mod attr_param_assignment;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
 mod boxing_new;
+mod builtin_role_multis;
 pub(crate) mod callback_containers;
 mod carrier_package_routines;
 pub(crate) mod char_byte_cursor;

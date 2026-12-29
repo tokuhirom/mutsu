@@ -466,7 +466,7 @@ impl Interpreter {
     /// Instance->numeric bridge logic is not duplicated between the Interpreter and the
     /// interpreter. Non-Instance values (the hot Int/Num/Rat path) return early
     /// inside the helper without any method dispatch.
-    pub(super) fn coerce_numeric_bridge_value(
+    pub(crate) fn coerce_numeric_bridge_value(
         &mut self,
         value: Value,
     ) -> Result<Value, RuntimeError> {
@@ -691,7 +691,10 @@ impl Interpreter {
         // fallback rather than erroring on the still-uninvoked WhateverCode.
         self.require_infix_operands(op, &left, &right)?;
         self.check_numeric_operand_pair(&left, &right, "Numeric")?;
-        if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
+        if op == "%" {
+            super::vm_undefined_operands::refuse_imaginary(&left)?;
+        }
+        if let Some(failure) = self.left_first_pair_failure(&left, &right, "Numeric")? {
             return Ok(Err(failure));
         }
         // Only a `Real` moves the ends of a Range: beside anything else it is
