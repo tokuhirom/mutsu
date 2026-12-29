@@ -17,6 +17,13 @@ pub(super) enum MapEnd {
     Reduction,
     /// `.join` with this constant.
     Join(u32),
+    /// `so`.
+    Bool,
+    /// The value is the one element of a `.first`; without one it is `Nil`
+    /// when `nil`.
+    Item {
+        nil: bool,
+    },
 }
 
 impl MapEnd {
@@ -30,7 +37,8 @@ impl MapEnd {
     // Cost: O(1).
     pub(super) fn method(self) -> Option<Symbol> {
         match self {
-            MapEnd::Decl(_) | MapEnd::Reduction => None,
+            MapEnd::Decl(_) | MapEnd::Reduction | MapEnd::Item { .. } => None,
+            MapEnd::Bool => Some(crate::sym!("Bool")),
             MapEnd::Max => Some(crate::sym!("max")),
             MapEnd::Min => Some(crate::sym!("min")),
             MapEnd::Sum => Some(crate::sym!("sum")),
@@ -75,6 +83,19 @@ pub(super) fn map_block(body: &CompiledCode, at: usize, arity: usize) -> Option<
     }
 }
 
+/// How body op `at` takes the one element it finds on the stack: only ops that
+/// read it, for the frame hands them the element's container.
+// Cost: O(1).
+pub(super) fn item_end(body: &CompiledCode, at: usize) -> Option<MapEnd> {
+    match body.ops.get(at)? {
+        OpCode::DerefResult | OpCode::JumpIfFalse(..) => Some(MapEnd::Item { nil: true }),
+        OpCode::SetLocalDecl {
+            typechecked: false, ..
+        } => Some(MapEnd::Item { nil: false }),
+        _ => None,
+    }
+}
+
 /// What takes the list that body op `at` finds on the stack, and its last op.
 // Cost: O(k), k = the body's variables.
 pub(super) fn map_end(
@@ -92,6 +113,7 @@ pub(super) fn map_end(
             let call = after_containerize(body, at + 1);
             (plain_call(body, call, 1)? == crate::sym!("join")).then_some((MapEnd::Join(*c), call))
         }
+        OpCode::BoolCoerce => Some((MapEnd::Bool, at)),
         // (The list is the last op's: the fold is an op of its own.)
         _ if super::vm_spec_reduce::reduce_shape(body, at).is_some() => {
             Some((MapEnd::Reduction, at - 1))
@@ -225,6 +247,11 @@ pub(super) fn map_value(body: &CompiledCode, end: MapEnd, out: Vec<Value>) -> Op
     };
     match end {
         MapEnd::Decl(_) => None,
+        MapEnd::Item { nil } => match out.into_iter().next() {
+            None => nil.then_some(Value::NIL),
+            item => item,
+        },
+        MapEnd::Bool => Some(Value::truth(!out.is_empty())),
         MapEnd::Elems => Some(Value::int(i64::try_from(out.len()).ok()?)),
         MapEnd::Reduction => out.iter().all(number).then(|| Value::real_array(out)),
         MapEnd::Sum | MapEnd::Max | MapEnd::Min => of_numbers(end.method()?, out),
