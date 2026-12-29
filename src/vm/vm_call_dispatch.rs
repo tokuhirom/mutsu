@@ -754,6 +754,7 @@ impl Interpreter {
             && cf.trir.is_some()
             && cache_by_name
             && !callee_in_loaded_module
+            && !self.nominal_params_unwarmed(&cf)
             && let Some(result) = self.try_call_trir_values(
                 &cf,
                 raw,
