@@ -6780,6 +6780,25 @@ impl CompiledDeclExpr {
             && self.fns.is_empty()
     }
 
+    /// Whether the chunk is the read of one scalar attribute (`$!x`).
+    // Cost: O(1) after the first call per chunk.
+    pub fn is_attribute_read(&self) -> bool {
+        let code = &*self.code;
+        let ops = match code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        // The check that there is a `self` comes first.
+        let ops = match ops {
+            [OpCode::GetSelfOrNoSelf(_), OpCode::Pop, ops @ ..] => ops,
+            ops => ops,
+        };
+        code.locals.len() == 1
+            && matches!(ops, [OpCode::GetLocal(0)])
+            && matches!(code.local_attr_key(0), Some((_, true, '$')))
+            && code.free_var_writes.is_empty()
+    }
+
     /// Whether the chunk is one expression of built-in operators over
     /// constants and plain `$` variables (`$x + 1`). Such a chunk has no jump,
     /// no slot and no call, so it can run on the stack of the frame that asks
@@ -19044,6 +19063,12 @@ impl FastParamCheck {
     // Cost: O(1).
     pub fn is_plain_code(pd: &ParamDef) -> bool {
         !pd.named && pd.default.is_none() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
+    }
+
+    /// Is `pd` a positional `&x = ...`, plain in every other respect?
+    // Cost: O(1).
+    pub fn is_defaulted_code(pd: &ParamDef) -> bool {
+        !pd.named && pd.default.is_some() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
     }
 
     /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its

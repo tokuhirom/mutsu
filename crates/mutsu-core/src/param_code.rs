@@ -29,6 +29,9 @@ pub enum DefaultRun {
     /// combines constants and variables with built-in operators
     /// (`CompiledDeclExpr::is_operator_expression`).
     Operator,
+    /// By reading the invocant's attribute: the expression is `$!x`
+    /// (`CompiledDeclExpr::is_attribute_read`).
+    Attribute,
 }
 
 impl DefaultRun {
@@ -36,10 +39,11 @@ impl DefaultRun {
     // Cost: O(n + t), n = the chunk's ops and free variables, t = traits.
     pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
         // An `is rw` or `is raw` parameter keeps the container a default gives.
-        if pd.traits.iter().any(|t| t == "raw" || t == "rw")
-            || !chunk.opens_no_scope()
-            || may_read_binding_of(&chunk.code, pd)
-        {
+        if pd.traits.iter().any(|t| t == "raw" || t == "rw") {
+            Self::Scoped
+        } else if chunk.is_attribute_read() {
+            Self::Attribute
+        } else if !chunk.opens_no_scope() || may_read_binding_of(&chunk.code, pd) {
             Self::Scoped
         } else if chunk.is_operator_expression() {
             Self::Operator

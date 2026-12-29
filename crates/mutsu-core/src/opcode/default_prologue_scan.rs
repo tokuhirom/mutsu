@@ -10,7 +10,8 @@ use crate::param_code::ParamCode;
 
 /// Whether `pd`'s shape is one the default prologue binds: a `$` scalar
 /// (positional or named, never an alias or an attributive one), a plain
-/// positional `@`/`%` ([`crate::opcode::FastParamCheck::defaulted_aggregate_sigil`]) or a plain
+/// positional `@`/`%` ([`crate::opcode::FastParamCheck::defaulted_aggregate_sigil`]) or `&`
+/// ([`crate::opcode::FastParamCheck::is_defaulted_code`]), or a plain
 /// named `@`/`%`/`&` ([`crate::opcode::FastParamCheck::plain_named_sigil`]), with a
 /// precompiled or constant default, no trait but `is copy` / `is raw`, and no
 /// constraint the default's binding would have to do more than type-check
@@ -26,6 +27,7 @@ pub fn default_prologue_shape_ok(pd: &ParamDef) -> bool {
         && pd.sub_signature.is_none()
         && (deferrable_param_shape_ok(pd)
             || crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
+            || crate::opcode::FastParamCheck::is_defaulted_code(pd)
             || (!pd.required && crate::opcode::FastParamCheck::plain_named_sigil(pd).is_some()))
 }
 

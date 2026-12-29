@@ -436,7 +436,7 @@ impl Interpreter {
             && cf.code.is_routine
             && (0..cf.code.locals.len()).all(|i| cf.code.local_attr_key(i).is_none())
             && param_defs.iter().all(|pd| {
-                super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true)
+                super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true, false)
                     && !pd.slurpy
                     && !pd.is_invocant
                     && pd.type_constraint.as_deref().is_none_or(|tc| {

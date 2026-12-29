@@ -404,6 +404,7 @@ impl Interpreter {
                 && !has_complex_params
                 && !needs_default_eval
                 && !has_arg_mismatch
+                && code_params_get_code(method_def, args)
                 && !crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(method_def, args)
                 && self.method_named_slurpy_args_light(method_def, args)
                 // A `Proxy` without a subclass cell has no attribute store to
@@ -426,4 +427,28 @@ impl Interpreter {
             fast,
         }
     }
+}
+
+/// Whether each argument that a plain `&x` parameter of `def` takes is a code
+/// object. What else is `Callable` (a type object, an object that does the
+/// role), and what is not, the general binder tells.
+// Cost: O(p + a), p = parameters, a = arguments.
+fn code_params_get_code(def: &crate::runtime::MethodDef, args: &[Value]) -> bool {
+    use crate::opcode::FastParamCheck;
+    if !def.param_defs.iter().any(|pd| pd.name.starts_with('&')) {
+        return true;
+    }
+    let positional = args.iter().map(Value::unwrap_varref);
+    let mut given = positional.filter(|a| !a.is_string_pair_value());
+    def.param_defs
+        .iter()
+        .filter(|pd| !pd.is_invocant && !pd.named && !pd.is_variadic())
+        .all(|pd| match given.next() {
+            Some(arg)
+                if FastParamCheck::is_plain_code(pd) || FastParamCheck::is_defaulted_code(pd) =>
+            {
+                arg.is_sub_value()
+            }
+            _ => true,
+        })
 }
