@@ -47,6 +47,62 @@ pub(crate) fn check_shaped_bounds(shape: &[usize], dims: &[Value]) -> Result<(),
     Ok(())
 }
 
+/// Whether `value` is a finite `List`: it holds what it was made of and no
+/// other element.
+// Cost: O(1).
+fn is_finite_list(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(items, kind)
+        if !kind.is_real_array() && !kind.is_shaped() && !items.is_lazy())
+}
+
+/// Whether the integer `index` leaves the `List` that `target` holds, where a
+/// subscript reads `Nil` and nothing can be stored.
+// Cost: O(1).
+pub(crate) fn is_past_list(target: &Value, index: &Value) -> bool {
+    let Some(at) = index.as_int() else {
+        return false;
+    };
+    target.with_deref(|held| {
+        let held = held.descalarize();
+        is_finite_list(held)
+            && matches!(held.view(), ValueView::Array(items, _)
+                if usize::try_from(at).is_ok_and(|at| at >= items.len()))
+    })
+}
+
+/// Refuse the chained store at `indices` (outermost container first) when one
+/// of its steps, the last one aside, names an element that a `List` does not
+/// have: nothing can be created there.
+// Cost: O(d), d = subscripts, one probe each.
+pub(crate) fn refuse_store_past_list(
+    root: &Value,
+    indices: &[&Value],
+    positional: &[bool],
+) -> Result<(), RuntimeError> {
+    let mut held = root.deref_container();
+    let steps = indices.len().saturating_sub(1);
+    for (index, positional) in indices.iter().zip(positional).take(steps) {
+        if *positional && is_past_list(&held, index) {
+            return Err(RuntimeError::assignment_ro_value(Value::NIL));
+        }
+        let next = match held.descalarize().view() {
+            ValueView::Array(items, _) if *positional => index
+                .as_int()
+                .and_then(|at| usize::try_from(at).ok())
+                .and_then(|at| items.items().get(at).map(Value::deref_container)),
+            ValueView::Hash(map) if !*positional => index
+                .as_str()
+                .and_then(|key| map.get(key).map(Value::deref_container)),
+            _ => None,
+        };
+        let Some(next) = next else {
+            return Ok(());
+        };
+        held = next;
+    }
+    Ok(())
+}
+
 /// The error of rakudo's class `class` that says `message`.
 // Cost: O(|message|).
 fn typed_error(class: &str, message: String) -> RuntimeError {

@@ -781,6 +781,7 @@ impl Interpreter {
             return Ok(());
         }
         let mut own = super::undeclared_routines::unit_variables(stmts);
+        own.extend(super::undeclared_routines::unit_terms(stmts));
         own.extend(self.eval_scope_variables());
         let mut entries: Vec<(String, i64, Vec<String>)> = undeclared
             .iter()

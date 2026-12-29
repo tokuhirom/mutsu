@@ -522,6 +522,26 @@ impl Interpreter {
         None
     }
 
+    /// Whether the scalar attribute `$!attr` of `class` declares nothing its
+    /// cell would carry: no type, no `where` clause and no `is default`.
+    // Cost: O(m), m = classes in the MRO of `class`.
+    pub(super) fn attr_cell_carries_nothing(&mut self, class: &str, attr: &str) -> bool {
+        let ty = self.attr_container_type_constraint(class, attr);
+        ty.is_none_or(|ty| matches!(ty.as_str(), "Mu" | "Any"))
+            && self.class_attr_where_constraint(class, attr, '$').is_none()
+            && !self.types.class_mro(class).iter().any(|cn| {
+                self.types
+                    .class_attribute_default(cn.as_str(), attr)
+                    .is_some()
+                    || self
+                        .types
+                        .registry()
+                        .class_attribute_default_exprs
+                        .get(cn.as_str(), attr)
+                        .is_some()
+            })
+    }
+
     /// The container a public auto-accessor hands back when its caller asked
     /// for one (`MarkAccessorRefContext`: a `:=` bind RHS, a `.VAR` chain, an
     /// `is rw` routine's tail, or a wrapped accessor's terminal reached from

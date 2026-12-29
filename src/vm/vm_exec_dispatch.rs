@@ -9119,6 +9119,16 @@ impl Interpreter {
                 self.stack.push(Value::truth(has));
                 *ip += 1;
             }
+            // Cost: O(n) expected, n = subscripts, plus O(k) for the keys' bytes.
+            OpCode::StepNestedElement {
+                depth,
+                positional,
+                increment,
+                return_new,
+            } => {
+                self.exec_step_nested_element_op(*depth, *positional, *increment, *return_new);
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::LocalHoldsContainer(slot) => {
                 let holds = self.local_holds_container(*slot);
