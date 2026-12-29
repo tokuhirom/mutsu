@@ -269,7 +269,10 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
         // A plain rename (`:color(:$colour)`) is no destructuring:
         // the named plan binds its scalar leaves to the value
         // (`NamedParamBind::rename`).
-        (pd.type_constraint.is_none() || named_fast.is_some() || nominal)
+        (pd.type_constraint.is_none()
+            || named_fast.is_some()
+            || nominal
+            || crate::opcode::FastParamCheck::typed_named_aggregate(pd).is_some())
             && (pd.sub_signature.is_none()
                 || is_plain_scalar_rename(pd)
                 // A typed required rename (`UInt:D :degree(:$d)!`):

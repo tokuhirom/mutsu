@@ -705,9 +705,10 @@ pub(super) fn named_param_fast_eligible(
     // (the lookup below), so the general binder still raises the error for
     // a call that omits it. So is one with a default, which only the default
     // prologue makes (`MethodDef::default_prologue`).
-    if let Some((sigil, key)) = plain_aggregate_named_key(pd) {
+    if let Some((_, key)) = plain_aggregate_named_key(pd) {
         return named_traits_fast_ok(pd)
-            && pd.type_constraint.is_none()
+            && (pd.type_constraint.is_none()
+                || crate::opcode::FastParamCheck::typed_named_aggregate(pd).is_some())
             && pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
             && pd.shape_constraints.is_none()
@@ -717,13 +718,13 @@ pub(super) fn named_param_fast_eligible(
                 .rev()
                 .find_map(|a| match a.unwrap_varref().view() {
                     ValueView::Pair(k, v) if k.as_str() == key => Some(
-                        crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
-                            sigil, v,
-                        ),
+                        crate::vm::vm_light_aggregate_params::aggregate_arg_admitted_for(pd, v),
                     ),
                     _ => None,
                 })
-                .unwrap_or(!pd.required && pd.default.is_none());
+                // The element type of an omitted `Int :@x` is the general
+                // binder's to give.
+                .unwrap_or(!pd.required && pd.default.is_none() && pd.type_constraint.is_none());
     }
     // A plain `:&x` binds the code object it is given, or `Callable`. Another
     // value (a type object, an object that does `Callable`) is the general
