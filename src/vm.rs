@@ -937,6 +937,7 @@ mod vm_smartmatch_shared;
 pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
+mod vm_spec_attr_step;
 mod vm_spec_attr_typed_store;
 mod vm_spec_body;
 mod vm_spec_body_finish;

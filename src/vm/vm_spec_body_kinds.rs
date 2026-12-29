@@ -36,6 +36,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Accessor(..)
         | SOp::NoArrayShare
         | SOp::AttrStore(_)
+        | SOp::AttrStep { .. }
+        | SOp::Join(_)
         | SOp::LocalGet(_)
         | SOp::LocalSet(_)
         | SOp::Decont
@@ -113,7 +115,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::PlainList
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
-        | SOp::ReduceSlip { .. }
+        | SOp::Reduce { .. }
         | SOp::HyperScalar(_)
         | SOp::Concat
         | SOp::ListRepeat { .. }
@@ -266,9 +268,11 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ImportWord { .. }
             | SOp::IndexRecv(_)
             | SOp::SlipRefill(_)
-            | SOp::ReduceSlip { .. }
+            | SOp::Reduce { .. }
             | SOp::HyperScalar(_)
             | SOp::Concat
+            | SOp::AttrStep { .. }
+            | SOp::Join(_)
             | SOp::ListRepeat { .. }
             | SOp::OwnPush { .. }
             | SOp::OwnElemStore(_)

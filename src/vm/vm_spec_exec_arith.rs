@@ -40,6 +40,21 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
             let (x, y) = (a.as_int()?, b.as_int()?);
             (y != 0).then(|| Value::int(crate::builtins::arith::int_mod_i64(x, y)))
         }
+        DivOp::Mod => {
+            if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
+                return (y != 0).then(|| Value::int(crate::builtins::arith::int_mod_i64(x, y)));
+            }
+            // (A Rat's denominator is no zero in either operand.)
+            let real = |v: &Value| match v.as_rat_parts() {
+                Some((n, d)) => (d > 0).then_some(n != 0),
+                None => v
+                    .as_int()
+                    .map(|i| i != 0)
+                    .or_else(|| v.as_num().map(|f| f != 0.0)),
+            };
+            real(a)?;
+            real(b)?.then(|| crate::builtins::arith_mod(a.clone(), b.clone()).ok())?
+        }
         DivOp::Pow => {
             if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
                 return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));

@@ -27,6 +27,7 @@
 
 use super::vm_method_kernel_value::NumCmp;
 use super::vm_operator_values::StrCmp;
+use super::vm_spec_attr_step::stores_attribute;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
@@ -825,7 +826,10 @@ impl SpecBody {
                 {
                     s
                 }
-                OpCode::SlipPositionals | OpCode::MakeListSlip(0)
+                OpCode::SlipPositionals
+                | OpCode::MakeListSlip(0)
+                | OpCode::LexImportBuiltinOp { .. }
+                | OpCode::Reduction(_)
                     if let Some((s, w)) = super::vm_spec_reduce::reduce_shape(body, i)
                         && !at_target.iter().any(|(t, _)| *t > i && *t < i + w) =>
                 {
@@ -881,14 +885,24 @@ impl SpecBody {
                     i += 1;
                     SOp::LocalSet(local_index(&declared, *idx)?)
                 }
+                OpCode::PostIncrement(_, Some(slot))
+                | OpCode::PostDecrement(_, Some(slot))
+                | OpCode::PreIncrement(_, Some(slot))
+                | OpCode::PreDecrement(_, Some(slot))
+                    if stores_attribute(cc, body, *slot)
+                        && !stored.contains(slot)
+                        && stored.len() < MAX_SPEC_STORES =>
+                {
+                    stored.push(*slot);
+                    SOp::AttrStep {
+                        slot: *slot,
+                        up: matches!(op, OpCode::PostIncrement(..) | OpCode::PreIncrement(..)),
+                        post: matches!(op, OpCode::PostIncrement(..) | OpCode::PostDecrement(..)),
+                    }
+                }
                 OpCode::CheckReadOnly(_) => match body.ops.get(i + 1) {
                     Some(OpCode::SetLocal(idx))
-                        if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
-                            && cc.local_sym(*idx as usize).is_some()
-                            && body
-                                .locals
-                                .get(*idx as usize)
-                                .is_some_and(|name| !crate::local_read_names::possible(name))
+                        if stores_attribute(cc, body, *idx)
                             && !stored.contains(idx)
                             && stored.len() < MAX_SPEC_STORES =>
                     {
@@ -942,6 +956,7 @@ impl SpecBody {
                 OpCode::Div => SOp::Divide(DivOp::Div),
                 OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
                 OpCode::IntMod => SOp::Divide(DivOp::IntMod),
+                OpCode::Mod => SOp::Divide(DivOp::Mod),
                 OpCode::Pow => SOp::Divide(DivOp::Pow),
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
@@ -970,6 +985,7 @@ impl SpecBody {
                 }
                 OpCode::Not => SOp::Not,
                 OpCode::Concat => SOp::Concat,
+                OpCode::StringConcat(n) => SOp::Join(u8::try_from(*n).ok()?),
                 OpCode::GetHashVar(name_idx)
                     if let Some(read) =
                         super::vm_spec_free::hash_var_read(body, *name_idx, &target) =>

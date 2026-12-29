@@ -656,29 +656,18 @@ impl Interpreter {
                 }
             }
             SOp::AttrStore(idx) => {
-                let v = stack.peek(0)?;
-                // A plain object is kept as it is by an untyped attribute;
-                // a typed one refuses it at the store (`accepts`).
-                if !(v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) {
-                    return None;
-                }
-                if *effected {
-                    // Past the first effect a store is made at once.
-                    if !self.spec_store_now(body, run.receiver, idx, v.clone()) {
-                        return None;
-                    }
-                    stack.pop()?;
-                } else if let Some(at) = stores.items[..stores.len]
-                    .iter()
-                    .position(|(s, _)| *s == idx)
-                {
-                    // A store a loop repeats replaces its buffered value.
-                    stores.items[at].1 = stack.pop()?;
-                } else {
-                    let item = stores.items.get_mut(stores.len)?;
-                    *item = (idx, stack.pop()?);
-                    stores.len += 1;
-                }
+                self.spec_attr_store(run, idx, stack.peek(0)?, stores, *effected)?;
+                stack.pop()?;
+            }
+            SOp::AttrStep { slot, up, post } => {
+                let v = self.spec_attr_step(run, (slot, up, post), stores, *effected)?;
+                stack.push(v)?;
+            }
+            SOp::Join(n) => {
+                let n = usize::from(n);
+                let text = self.spec_join(stack.top(n)?)?;
+                stack.truncate(stack.len - n);
+                stack.push(text)?;
             }
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::LocalSet(k) => {
@@ -760,8 +749,8 @@ impl Interpreter {
                 let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
-            SOp::ReduceSlip { op, import } => {
-                let v = self.spec_reduce_slip(body, (op, import), stack.peek(0)?)?;
+            SOp::Reduce { op, import, slip } => {
+                let v = self.spec_reduce(body, (op, import, slip), stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::TempSet(k) => {

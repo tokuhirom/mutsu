@@ -238,6 +238,8 @@ pub(super) enum DivOp {
     Div,
     IntDiv,
     IntMod,
+    /// `%`.
+    Mod,
     Pow,
 }
 
@@ -282,6 +284,13 @@ pub(super) enum SOp {
     /// Pop the top value as the new value of the receiver's private scalar
     /// attribute behind local slot `idx` (buffered).
     AttrStore(u32),
+    /// `$!a++`, `$!a--`, `++$!a` or `--$!a` on the receiver's private scalar
+    /// attribute behind local slot `slot`, a plain `Int`: the store of the
+    /// next value (buffered as `AttrStore`'s), and a push of it or, for a
+    /// postfix (`post`), of the value before.
+    AttrStep { slot: u32, up: bool, post: bool },
+    /// `"$a-$b"`: the string of the top `n` values.
+    Join(u8),
     /// Push the body's `my` scalar `k` (`Any` until it is stored).
     LocalGet(u8),
     /// Pop a value into the body's `my` scalar `k`.
@@ -293,7 +302,7 @@ pub(super) enum SOp {
     DecontResult,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
-    /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    /// `/`, `div`, `mod`, `%` or `**` on two plain numbers (`vm_spec_exec_arith`).
     Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
@@ -601,9 +610,14 @@ pub(super) enum SOp {
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),
-    /// `[op] |e` for the built-in `+` or `*` (`vm_spec_reduce`); `import` is the
-    /// body op that asks whether an import binds the operator.
-    ReduceSlip { op: u8, import: Option<u16> },
+    /// `[op] |e` (`slip`) or `[op] e` for the built-in `+` or `*`
+    /// (`vm_spec_reduce`); `import` is the body op that asks whether an import
+    /// binds the operator.
+    Reduce {
+        op: u8,
+        import: Option<u16>,
+        slip: bool,
+    },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `C[T].new` of the `len` body ops from `at` (`vm_spec_carray`).
