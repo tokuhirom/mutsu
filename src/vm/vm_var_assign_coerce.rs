@@ -504,9 +504,9 @@ impl Interpreter {
         // A plain Hash stored into an untyped, unconstrained `%!attr` whose
         // current container is a plain Hash (or not yet set) is the value
         // itself: every probe below answers "no" for that shape and the
-        // coercion at the end hands a Hash back unchanged.
+        // coercion at the end only gives bare values their containers.
         if self.plain_hash_into_plain_attr(decl, name, &value, current.as_ref(), attr_site) {
-            return Ok(value);
+            return self.decont_filled_hash(value);
         }
         // `declared_type` is where an `is BagHash`/`is SetHash`/`is MixHash`
         // trait records the container's own type (`element_constraint_for`
@@ -770,9 +770,13 @@ impl Interpreter {
 
     /// Decont `:=`-bound `ContainerRef` cells when assigning to a new hash
     /// variable: assignment creates new containers, so the copy snapshots
-    /// values instead of sharing cells.
+    /// values instead of sharing cells. For the same reason the copy of a
+    /// hash with bare values (a slurpy `*%v`, a `Map`) gives each a container.
     // Cost: O(n), n = entries.
     fn decont_filled_hash(&mut self, hash_val: Value) -> Result<Value, RuntimeError> {
+        if matches!(hash_val.view(), ValueView::Hash(items) if items.bare_values) {
+            return Ok(hash_val.own_element_containers());
+        }
         if let ValueView::Hash(items) = hash_val.view()
             && items.values().any(Value::is_container_ref)
         {

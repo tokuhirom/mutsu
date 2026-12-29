@@ -174,16 +174,14 @@ impl Interpreter {
         *effected = true;
         let mut data = (*h).clone();
         data.value_type = value_type;
+        // An assigned hash has a container for each value, also where the
+        // source (a slurpy `*%v`) has none (#25394).
+        data.bare_values = false;
         if has_cells {
-            let bare = data.bare_values;
             for v in data.map.values_mut() {
                 if let ValueView::ContainerRef(cell) = v.view() {
                     let loaded = cell.load();
-                    *v = if bare {
-                        loaded
-                    } else {
-                        loaded.itemize_for_hash_element()
-                    };
+                    *v = loaded.itemize_for_hash_element();
                 }
             }
         }

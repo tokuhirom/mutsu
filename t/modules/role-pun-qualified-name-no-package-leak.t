@@ -1,7 +1,7 @@
 use Test;
 use lib $*PROGRAM.parent(2).add('lib');
 
-plan 2;
+plan 3;
 
 # Punning a module's `role MergeOuterBase::Kid` (`.new`, `.^pun`) builds its
 # pun class; that class must not make the package `MergeOuterBase` a GLOBAL
@@ -13,6 +13,7 @@ plan 2;
 }
 {
     use MergeOuterOther::Kid;
+    nok GLOBAL::.keys.grep("MergeOuterBase"), "a pun does not make the package a GLOBAL member";
     throws-like 'MergeOuterBase.^name', X::Undeclared::Symbols,
         'a pun does not leak its qualified name\'s package';
 }

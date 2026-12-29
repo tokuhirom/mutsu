@@ -44,6 +44,11 @@ pub(crate) fn arrange() {
 }
 
 fn start_helper(program_start: Instant) {
+    // A new thread allocates before it runs any of the code below, and where
+    // the limit is used up that ends the program (#25382).
+    if address_space_is_limited() {
+        return;
+    }
     // Without the thread the program runs on from its file pages.
     let _ = std::thread::Builder::new()
         .name("huge-text".to_string())
@@ -53,8 +58,9 @@ fn start_helper(program_start: Instant) {
             // could interrupt `mremap` between the unmap and the move.
             block_signals();
             std::thread::sleep(START_DELAY.saturating_sub(program_start.elapsed()));
-            // Asked first: the other questions allocate, and a refused
-            // allocation ends the program.
+            // Asked again, as the program may have set a limit since, and
+            // first: the other questions allocate, and a refused allocation
+            // ends the program.
             if !address_space_is_limited()
                 && system_allows()
                 && let Some((start, len)) = text_range()

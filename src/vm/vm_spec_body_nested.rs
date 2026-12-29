@@ -117,7 +117,7 @@ pub(super) fn steps_stay_in_type(body: &CompiledCode, tc: Option<u32>) -> bool {
 /// after, so a container made for the list alone is that one. Not when the
 /// list names the variable twice: both elements are one container then.
 // Cost: O(e), e = the list's ops.
-pub(super) fn lone_list_element(body: &CompiledCode, at: usize) -> Option<u32> {
+fn lone_list_element(body: &CompiledCode, at: usize) -> Option<u32> {
     let OpCode::WrapVarRef { slot, .. } = body.ops.get(at)? else {
         return None;
     };
@@ -145,6 +145,39 @@ pub(super) fn lone_list_element(body: &CompiledCode, at: usize) -> Option<u32> {
         .filter(|op| matches!(op, OpCode::WrapVarRef { slot: s, .. } if s == slot))
         .count();
     (named == 1).then_some(*slot)
+}
+
+/// The variable whose container the body's value is, when the `WrapVarRef` at
+/// body op `at` and the `CaptureVarCell` after it are the last ops to run
+/// (`my $z = ..; $z`, or an arm of `$z > 3 ?? $z !! 0` as the last statement).
+/// Nothing can reach the variable after them.
+// Cost: O(j), j = the jumps from there to the end.
+fn tail_variable(body: &CompiledCode, at: usize) -> Option<u32> {
+    let OpCode::WrapVarRef { slot, .. } = body.ops.get(at)? else {
+        return None;
+    };
+    if !matches!(body.ops.get(at + 1)?, OpCode::CaptureVarCell) {
+        return None;
+    }
+    let mut next = at + 2;
+    while let Some(op) = body.ops.get(next) {
+        let OpCode::Jump(target) = op else {
+            return None;
+        };
+        // Forward only: a jump back is a loop.
+        next = usize::try_from(*target).ok().filter(|t| *t > next)?;
+    }
+    Some(*slot)
+}
+
+/// The variable whose container the ops from `at` hand out as the body's last
+/// act ([`SOp::VarCell`]), and how many ops that is.
+// Cost: O(e + j), e = the ops of the list, j = the jumps to the end.
+pub(super) fn handed_out_variable(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
+    match lone_list_element(body, at) {
+        Some(slot) => Some((slot, 1)),
+        None => Some((tail_variable(body, at)?, 2)),
+    }
 }
 
 /// The compiled form of body op `at` when it stores into a container of the

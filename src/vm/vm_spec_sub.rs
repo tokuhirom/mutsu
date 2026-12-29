@@ -40,8 +40,6 @@ pub(super) struct SubEntry {
     /// The code is a closure's (`vm_spec_closure`).
     closure: bool,
     pub(super) cell: SpecCell,
-    /// The body for a second set of argument kinds (`vm_spec_map_decl`).
-    pub(super) second: super::vm_spec_map_decl::SecondBody,
     pub(super) atomic_names: crate::local_read_names::NameMask,
     /// Per parameter: its default is computed before the body starts
     /// (`vm_spec_sub_default`).
@@ -80,9 +78,10 @@ impl SubEntry {
         self.cell.get().flatten()
     }
 
-    /// The body of code `cc`, compiled now for `args` when it was not tried
-    /// before; `None` when it is outside the tier.
-    // Cost: O(1); O(n) the first time, n = body ops.
+    /// The body of code `cc` for the kinds of `args`, compiled now when it was
+    /// not tried before; `None` when it is outside the tier, or these kinds
+    /// are a third set.
+    // Cost: O(p), p = parameters; O(n) the first time, n = body ops.
     pub(super) fn compiled(
         &self,
         cc: &CompiledCode,
@@ -90,12 +89,12 @@ impl SubEntry {
         name: Symbol,
     ) -> Option<&super::vm_spec_body::SpecBody> {
         self.cell
-            .get_or_compile(|| self.compile_now(cc, args, name))
+            .body_for(args, || self.compile_now(cc, args, name))
     }
 
     /// Compile code `cc` for `args`.
     // Cost: O(n), n = body ops.
-    pub(super) fn compile_now(
+    fn compile_now(
         &self,
         cc: &CompiledCode,
         args: &[Value],
@@ -229,13 +228,12 @@ impl Interpreter {
             return None;
         }
         // Before the arguments are copied out.
-        if let Some(Some(spec)) = entry.cell.get()
-            && !spec.entry_tuple.iter().zip(given).all(|(kind, arg)| {
-                crate::opcode::spec_profile::observed_kind(
-                    &super::vm_call_light::arg_binding_value(arg),
-                ) == *kind
-            })
-        {
+        let kinds = given.iter().map(|arg| {
+            crate::opcode::spec_profile::observed_kind(&super::vm_call_light::arg_binding_value(
+                arg,
+            ))
+        });
+        if let Some(None) = entry.cell.tried_for(kinds) {
             super::vm_spec_tier::record_tuple_miss();
             return None;
         }
@@ -271,15 +269,6 @@ impl Interpreter {
             return None;
         }
         let spec = entry.compiled(&cf.code, args, func_name_sym)?;
-        if !spec
-            .entry_tuple
-            .iter()
-            .zip(args)
-            .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
-        {
-            super::vm_spec_tier::record_tuple_miss();
-            return None;
-        }
         if !spec.args_proved.load(Relaxed) {
             if !self.lean_args_ok(
                 &entry.def,
@@ -371,7 +360,6 @@ impl Interpreter {
                     cell: SpecCell::default(),
                     atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
                     arithmetic_defaults: super::vm_spec_sub_default::arithmetic_defaults(cf),
-                    second: Default::default(),
                 }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
@@ -402,7 +390,6 @@ impl Interpreter {
                 cell: SpecCell::default(),
                 atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(cc),
                 arithmetic_defaults: Box::default(),
-                second: Default::default(),
             }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());

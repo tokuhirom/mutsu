@@ -198,7 +198,7 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
                 | SOp::ImportWord { .. }
                 | SOp::CArrayNew { .. }
                 | SOp::NoOpImport { .. }
-                | SOp::ReduceSlip { .. }
+                | SOp::Reduce { .. }
                 | SOp::PairOf { .. }
                 | SOp::ListPair { .. }
                 | SOp::RoCell(_)

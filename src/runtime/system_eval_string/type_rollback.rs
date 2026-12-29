@@ -27,15 +27,14 @@ pub(super) struct EvalTypeSnapshot {
 }
 
 impl Interpreter {
-    /// Take the [`EvalTypeSnapshot`] for the unit about to run. The unit's
-    /// own user-declared roles start empty, so the restore can tell them from
-    /// the caller's.
+    /// Take the [`EvalTypeSnapshot`] for the unit about to run. It only reads
+    /// the registry: a write would tell every memo kept under
+    /// `Registry::type_stamp` that the types changed, at each `EVAL` (#25382).
     // Cost: O(t) for the tables (reference-count bumps), plus O(m) for the
     // method rows, m = user classes with method rows.
-    pub(super) fn snapshot_eval_types(&mut self) -> EvalTypeSnapshot {
+    pub(super) fn snapshot_eval_types(&self) -> EvalTypeSnapshot {
         let roles_snapshot = self.types.registry().roles.clone();
-        let user_declared_roles_snapshot =
-            std::mem::take(&mut self.types.registry_mut().user_declared_roles);
+        let user_declared_roles_snapshot = self.types.registry().user_declared_roles.clone();
         let role_candidates_snapshot = self.types.registry().role_candidates.clone();
         let role_type_params_snapshot = self.types.registry().role_type_params.clone();
         let role_parents_snapshot = self.types.registry().role_parents.clone();
@@ -85,8 +84,8 @@ impl Interpreter {
     /// rakudo does, so a later `EVAL` can declare the name again. A class the
     /// caller already had (an `augment` that died) is not new, so it keeps
     /// its snapshot.
-    // Cost: O(t + r) when the unit wrote no type table (t = tables, r = the
-    // caller's user-declared roles); otherwise O(T + E), T = registry types,
+    // Cost: O(t + w) when the unit wrote no type table (t = tables, w = the
+    // unit's own environment entries); otherwise O(T + E), T = registry types,
     // E = environment entries.
     pub(super) fn restore_eval_types(
         &mut self,
@@ -105,7 +104,7 @@ impl Interpreter {
             && !crate::runtime::eval_caller_world::fast_paths_off()
             && self.eval_type_tables_unchanged(&snap)
         {
-            self.restore_unwritten_eval_types(snap, current_env, env_snapshot);
+            self.restore_unwritten_eval_types(current_env, env_snapshot);
             return;
         }
         // An EVAL may return a role type object (`my $r = EVAL 'unit role R;'`).
@@ -307,11 +306,11 @@ impl Interpreter {
 
     /// Whether the unit wrote none of the type tables `snap` holds: each is
     /// still the very copy-on-write table the snapshot shares (a write
-    /// through `DerefMut` replaces it), and the unit declared no role.
+    /// through `DerefMut` replaces it).
     // Cost: O(1).
     fn eval_type_tables_unchanged(&self, snap: &EvalTypeSnapshot) -> bool {
         let reg = self.types.registry();
-        reg.user_declared_roles.is_empty()
+        reg.user_declared_roles.shares_with(&snap.user_declared_roles)
             && reg.roles.shares_with(&snap.roles)
             && reg.role_candidates.shares_with(&snap.role_candidates)
             && reg.role_type_params.shares_with(&snap.role_type_params)
@@ -329,23 +328,18 @@ impl Interpreter {
     }
 
     /// [`Self::restore_eval_types`] for a unit that wrote no type table: the
-    /// registry is already the caller's, so only the caller's user-declared
-    /// roles go back, and the environment entries of type names the unit
-    /// deleted. The full restore re-sets every type name's entry; for a name
+    /// registry is already the caller's, so only the environment entries of
+    /// type names the unit deleted go back. The full restore re-sets every type name's entry; for a name
     /// the unit did not delete that writes back the value it already reads.
-    // Cost: O(r + w), r = the caller's user-declared roles, w = environment
-    // entries the unit's own tier wrote or deleted. A deletion of a name some
+    // Cost: O(w), w = environment entries the unit's own tier wrote or
+    // deleted. A deletion of a name some
     // lower tier (parent chain, base, capture fallback) still holds leaves a
     // tombstone, so the overlay and the tombstones see every deletion.
     fn restore_unwritten_eval_types(
         &mut self,
-        snap: EvalTypeSnapshot,
         current_env: &crate::env::Env,
         env_snapshot: &crate::env::Env,
     ) {
-        if !snap.user_declared_roles.is_empty() {
-            self.types.registry_mut().user_declared_roles = snap.user_declared_roles;
-        }
         let deleted: Vec<Symbol> = if current_env.ptr_eq(env_snapshot)
             && current_env.tombstoned_keys().next().is_none()
         {

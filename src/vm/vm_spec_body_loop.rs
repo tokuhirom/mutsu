@@ -194,8 +194,10 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
     };
     let end = spec.body_end as usize;
     let array = source == LoopSource::Array;
-    let simple = spec.topic_local.is_none()
-        && !spec.topic_slot_only
+    // `for @l { ... $_ ... }` whose topic lives in a slot of its own, which
+    // the body only reads: a parameter like any other.
+    let topic = spec.topic_local.filter(|_| spec.topic_slot_only);
+    let simple = spec.topic_local == topic
         && !spec.topic_slot_alias
         && spec.chunk_local.is_none()
         // The variable a `for $l.kv` reads its list from, which only a
@@ -247,7 +249,19 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
             source,
         });
     }
+    if topic.is_some() && spec.param_idx.is_none() && spec.param_local.is_none() {
+        return (!restore && spec.arity == 1).then_some(LoopShape {
+            param: topic?,
+            params: 1,
+            arrays: 0,
+            end,
+            restore: false,
+            loop_at,
+            source,
+        });
+    }
     if !restore
+        || topic.is_some()
         || spec.param_idx.is_none()
         || spec.arity != 1
         || spec.multi_param_slot_base.is_some()
@@ -326,10 +340,12 @@ pub(super) fn while_test(
         matches!(
             s,
             SOp::LocalSet(_)
+                | SOp::ConcatLocal { .. }
                 | SOp::TempSet(_)
                 | SOp::SeedSet { .. }
                 | SOp::SlipRefill(_)
                 | SOp::AttrStore(_)
+                | SOp::AttrStep { .. }
                 | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
                 | SOp::OwnPush { .. }

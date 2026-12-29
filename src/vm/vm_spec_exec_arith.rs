@@ -40,6 +40,21 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
             let (x, y) = (a.as_int()?, b.as_int()?);
             (y != 0).then(|| Value::int(crate::builtins::arith::int_mod_i64(x, y)))
         }
+        DivOp::Mod => {
+            if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
+                return (y != 0).then(|| Value::int(crate::builtins::arith::int_mod_i64(x, y)));
+            }
+            // (A Rat's denominator is no zero in either operand.)
+            let real = |v: &Value| match v.as_rat_parts() {
+                Some((n, d)) => (d > 0).then_some(n != 0),
+                None => v
+                    .as_int()
+                    .map(|i| i != 0)
+                    .or_else(|| v.as_num().map(|f| f != 0.0)),
+            };
+            real(a)?;
+            real(b)?.then(|| crate::builtins::arith_mod(a.clone(), b.clone()).ok())?
+        }
         DivOp::Pow => {
             if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
                 return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));
@@ -49,6 +64,25 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
                 .then(|| crate::builtins::arith_pow(a.clone(), b.clone()))
         }
     }
+}
+
+/// `a min b` (`min`) or `a max b` of two `Int`s, or of a `Num` and an `Int` or
+/// `Num` that are not equal.
+// Cost: O(1).
+pub(super) fn min_max(min: bool, a: &Value, b: &Value) -> Option<Value> {
+    let (a, b) = (&*uncelled(a), &*uncelled(b));
+    let first = match (a.as_int(), b.as_int()) {
+        (Some(x), Some(y)) => (x <= y) == min,
+        _ => {
+            let (x, y) = float_pair(a, b)?;
+            // (`None` with a NaN.)
+            match x.partial_cmp(&y)? {
+                std::cmp::Ordering::Equal => return None,
+                order => order.is_lt() == min,
+            }
+        }
+    };
+    Some(if first { a.clone() } else { b.clone() })
 }
 
 /// `a op b` (`+ - *`) with at least one plain Rat: exact with a Rat or Int,

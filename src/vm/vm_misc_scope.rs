@@ -424,7 +424,14 @@ impl Interpreter {
                 && self.decl_hash_key_constraint(decl, name).is_none())
         {
             if self.decl_hash_key_constraint(decl, name).is_none() {
-                return self.pairs_with_stored_keys(init_val);
+                let stored = self.pairs_with_stored_keys(init_val)?;
+                // The variable has a container for each value, also where the
+                // initializer (a slurpy `*%v`) has none (#25394).
+                let bare = matches!(stored.view(), ValueView::Hash(h) if h.bare_values);
+                return Ok(match bare {
+                    true => stored.detached_container_copy().unwrap_or(stored),
+                    false => stored,
+                });
             }
             return Ok(init_val);
         }
