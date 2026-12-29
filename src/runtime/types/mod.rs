@@ -1978,6 +1978,14 @@ impl crate::runtime::lexical_state::LexicalState {
     }
 }
 
+/// Whether `value`, the default of a raw parameter, is a container the
+/// parameter can write to: a variable's or an element's, a missing element
+/// that the first write makes, or a `Proxy`.
+// Cost: O(1).
+pub(crate) fn is_default_container(value: &Value) -> bool {
+    value.is_container_ref() || value.is_hash_entry_ref_value() || value.is_proxy_value()
+}
+
 #[cfg(test)]
 mod value_is_defined_tests {
     use super::*;
@@ -1997,12 +2005,4 @@ mod value_is_defined_tests {
         arc.store(cell_val.clone());
         assert!(value_is_defined(&cell_val));
     }
-}
-
-/// Whether `value`, the default of a raw parameter, is a container the
-/// parameter can write to: a variable's or an element's, a missing element
-/// that the first write makes, or a `Proxy`.
-// Cost: O(1).
-pub(crate) fn is_default_container(value: &Value) -> bool {
-    value.is_container_ref() || value.is_hash_entry_ref_value() || value.is_proxy_value()
 }
