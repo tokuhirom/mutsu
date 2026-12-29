@@ -12,8 +12,14 @@ pub(crate) fn numeric_coercion(target: &Value, method: &str) -> Result<Value, Ru
     });
     if let Some(count) = endless {
         return if method == "Int" {
-            let name = if count.is_nan() { "NaN" } else { "Inf" };
-            Err(RuntimeError::new(format!("Cannot convert {name} to Int")))
+            // Asked for its number of elements, not for the Int of a Num.
+            let refused =
+                crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+                    &Value::num(count),
+                    count,
+                );
+            crate::runtime::Interpreter::unhandled_failure_error(&refused)?;
+            Ok(refused)
         } else {
             Ok(Value::num(count))
         };

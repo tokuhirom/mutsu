@@ -161,6 +161,14 @@ impl Interpreter {
         };
         match by_view {
             Some(result) => result,
+            // `Order($x)` looks values up; only `my Order() $o` asks the method.
+            None if enum_name == "Order" => {
+                let text = value.to_string_value();
+                variants
+                    .iter()
+                    .position(|(_, v)| v.to_value().to_string_value() == text)
+                    .and_then(by_index)
+            }
             None => self
                 // The method is named as the enum is written: a `my enum`'s
                 // own name has its declaration site.
@@ -437,7 +445,7 @@ impl Interpreter {
             "nextwith" => self.builtin_nextwith(&args),
             "samewith" => self.builtin_samewith(&args),
             "nextcallee" => self.builtin_nextcallee(),
-            // Type coercion
+            // A coercion type: `Int(Str)`, `Set(Any)`
             _ if fallback.is_some_and(|site| site.static_args.type_name_arg)
                 && super::builtins_coerce::is_core_coercer(name)
                 && let [arg] = args.as_slice()
@@ -446,6 +454,7 @@ impl Interpreter {
             {
                 Ok(literal)
             }
+            // Type coercion
             "Int" | "Num" | "Str" | "Bool" | "Uni" | "Rat" | "FatRat" | "Complex" | "Real"
             | "Numeric" | "Buf" | "Blob" | "buf8" | "buf16" | "buf32" | "buf64" | "blob8"
             | "blob16" | "blob32" | "blob64" => self.builtin_coerce(name, &args),
@@ -454,7 +463,12 @@ impl Interpreter {
             // `IO($x)` is the coercer form of `$x.IO`.
             "IO" if args.len() == 1 => {
                 let target = args[0].clone();
-                self.call_method_with_values(target, "IO", Vec::new())
+                match self.call_method_with_values(target, "IO", Vec::new()) {
+                    Err(err) if err.is_method_not_found_for("IO") => {
+                        Err(super::types::coerce_impossible_error("IO", &args[0]))
+                    }
+                    done => done,
+                }
             }
             "Array" | "List" | "Hash" | "Seq" => self.builtin_container_coerce(name, &args),
             "Map" => self.builtin_map_coerce(&args),
@@ -752,6 +766,8 @@ impl Interpreter {
             "duckmap" => self.builtin_duckmap(&args),
             "deepmap" => self.builtin_deepmap(&args),
             "nodemap" => self.builtin_nodemap(&args),
+            // `Slip($x)` is `$x.Slip`.
+            "Slip" if args.len() == 1 && !args[0].is_package_value() => self.call_method_with_values(args[0].clone(), "Slip", vec![]),
             "slip" | "Slip" => self.builtin_slip(&args),
             // Cost: O(a), a = arguments (a multi-argument take builds a List).
             "take" | "take-rw" => {

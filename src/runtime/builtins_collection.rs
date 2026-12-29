@@ -247,6 +247,15 @@ impl Interpreter {
             ) {
                 return Ok(held);
             }
+            // So is `Set(1..3)`: a range, a buffer and a match list their
+            // elements. An endless range is refused there too.
+            let one_list = held.is_range()
+                || held.is_match_instance()
+                || matches!(held.view(), ValueView::Instance { class_name, .. }
+                    if crate::value::buf_class_names::is_buf_like_class(class_name.as_str()));
+            if one_list {
+                return self.call_method_with_values(held, name, Vec::new());
+            }
             // `Set($bag)` is `$bag.Set`, not a Set of that one Bag.
             let coerced = match (name, held.descalarize().view()) {
                 (_, ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)) => {
@@ -459,6 +468,8 @@ impl Interpreter {
             "__mutsu_word_list" => Ok(Self::builtin_word_list(args)),
             "__mutsu_bare_slurpy" => Ok(Self::builtin_bare_slurpy(args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(args)),
+            // `Slip($x)` is `$x.Slip`, a coercion.
+            "Slip" if args.len() == 1 && !args[0].is_nil() => return None,
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),
             "item" => Ok(builtin_item(args)),
