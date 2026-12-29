@@ -141,6 +141,9 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if crate::parser::nqp_ops::is_enabled_by(&module) {
         super::super::simple::set_nqp_pragma(true);
     }
+    if super::super::simple::allows_augment(&module) {
+        super::super::simple::set_monkey_typing_pragma(true);
+    }
     // `use isms` allows every kind of ism, `use isms <Perl5>` that one.
     if module == "isms" {
         let kinds = rest.split([';', '}']).next().unwrap_or_default();
@@ -1115,6 +1118,9 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     if crate::parser::nqp_ops::is_enabled_by(&module) {
         crate::parser::stmt::simple::set_nqp_pragma(false);
+    }
+    if crate::parser::stmt::simple::allows_augment(&module) {
+        crate::parser::stmt::simple::set_monkey_typing_pragma(false);
     }
     if module == "isms" {
         crate::parser::stmt::simple::set_perl5_isms(false);

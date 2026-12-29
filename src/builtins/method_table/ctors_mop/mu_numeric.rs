@@ -151,6 +151,7 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
             "FatRat" => Value::fat_rat_raw(0, 1),
             "Num" | "NumStr" => Value::num(0.0),
             "Complex" | "ComplexStr" => Value::complex(0.0, 0.0),
+            "Duration" => crate::builtins::arith::make_duration_real(&Value::int(0)),
             _ => return None,
         };
         let msg = format!("Use of uninitialized value of type {name} in numeric context");

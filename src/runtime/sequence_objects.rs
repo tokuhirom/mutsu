@@ -206,6 +206,47 @@ impl Interpreter {
             };
             return Ok(super::sequence::ending_sequence_seq(terms, state));
         }
+        self.succ_sequence(seed, end, after_end, exclusive)
+    }
+
+    /// The endless sequence of `first`, `first.succ`, ..., computed on demand.
+    // Cost: O(1); each element is one `.succ`.
+    pub(crate) fn endless_succ_seq(&mut self, first: Value) -> Result<Value, RuntimeError> {
+        self.succ_sequence(&first, None, Vec::new(), false)
+    }
+
+    /// `items` followed by the elements from `current` on, computed on demand: a
+    /// long walk (`Date.new(1, 1, 1) .. Duration.new(5)` never ends) must not
+    /// keep `.head(3)` waiting.
+    // Cost: O(i), i = `items`; each further element is one `.succ` and `after`.
+    pub(crate) fn rest_of_walk(
+        &mut self,
+        items: Vec<Value>,
+        current: Value,
+        end: Value,
+        excl_end: bool,
+    ) -> Result<Value, RuntimeError> {
+        const WALK: &str = "-> @items, $from, $end, $excl { gather { \
+             take $_ for @items; \
+             my $it = $from; \
+             while $excl ?? $it before $end !! !($it after $end) { take $it; $it = $it.succ } } }";
+        let walk = crate::runtime::prelude_source::parse_prelude_source(WALK)?.0;
+        let walk = self.eval_block_value(&walk)?;
+        self.call_sub_value(
+            walk,
+            vec![Value::array(items), current, end, Value::truth(excl_end)],
+        )
+    }
+
+    /// `seed ... end`, stepped by `*.succ`.
+    // Cost: as `eval_sequence`.
+    fn succ_sequence(
+        &mut self,
+        seed: &Value,
+        end: Option<(&Value, bool)>,
+        after_end: Vec<Value>,
+        exclusive: bool,
+    ) -> Result<Value, RuntimeError> {
         // The generator code tests a code object or a regex itself.
         let step = crate::runtime::prelude_source::parse_prelude_source("*.succ")?.0;
         let step = self.eval_block_value(&step)?;
@@ -266,9 +307,21 @@ impl Interpreter {
             return Ok(None);
         }
         let class = object_class(endpoint);
-        // A lone object goes towards any other value as `cmp` orders the two.
-        let lone = matches!(seeds, [seed] if class.is_none() && object_class(seed).is_some())
-            && matches!(endpoint.view(), ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..));
+        // A lone object goes towards any other value as `cmp` orders the two;
+        // an `Instant` or a `Duration`, being a `Real`, counts up towards a
+        // `Date` or a type object, whatever their order.
+        let is_moment = |v: &Value| {
+            use crate::builtins::arith::{instance_instant_value, is_duration};
+            is_duration(v) || instance_instant_value(v).is_some()
+        };
+        let lone = matches!(seeds, [seed] if object_class(seed).is_some_and(|of| class != Some(of)))
+            && match endpoint.view() {
+                ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) => {
+                    true
+                }
+                ValueView::Package(_) => !is_moment(&seeds[0]),
+                _ => class.is_some() && !is_moment(&seeds[0]),
+            };
         if !lone
             && !seeds.iter().all(is_pair)
             && (class.is_none() || !seeds.iter().all(|seed| object_class(seed) == class))

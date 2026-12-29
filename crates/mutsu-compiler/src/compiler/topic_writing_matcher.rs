@@ -21,16 +21,33 @@ pub(super) fn topic_writing_call(topic: &Expr, matcher: &Expr) -> Option<Expr> {
         } if super::body_scans::writes_topic(body)
             || super::late_writes::writes_container_of(topic, matcher) =>
         {
-            Some(Expr::Unary {
-                op: TokenKind::Question,
-                word: false,
-                expr: Box::new(Expr::CallOn {
-                    target: Box::new(matcher.clone()),
-                    args: vec![topic.clone()],
-                }),
-            })
+            Some(called_with(matcher, topic))
+        }
+        // `%h<a> ~~ -> $x is rw { ... }` binds the element's container.
+        Expr::AnonSubParams {
+            param_defs,
+            declarator: crate::ast::RoutineDeclarator::PointyBlock,
+            ..
+        } if matches!(topic.peel_parens(), Expr::Index { .. })
+            && matches!(&param_defs[..], [param]
+                if param.sigilless || param.traits.iter().any(|t| t == "rw" || t == "raw")) =>
+        {
+            Some(called_with(matcher, topic))
         }
         _ => None,
+    }
+}
+
+/// `?matcher(topic)`.
+// Cost: O(s), s = size of both (cloned).
+fn called_with(matcher: &Expr, topic: &Expr) -> Expr {
+    Expr::Unary {
+        op: TokenKind::Question,
+        word: false,
+        expr: Box::new(Expr::CallOn {
+            target: Box::new(matcher.clone()),
+            args: vec![topic.clone()],
+        }),
     }
 }
 

@@ -123,7 +123,7 @@ impl Interpreter {
     ) -> bool {
         let idx = idx as usize;
         if !code.is_result_temporary_slot(idx)
-            || !self.mark_ctx.only_scalar_bind_declaration_marks()
+            || !self.mark_ctx.only_result_bind_marks()
             || self.array_share_source_pending()
         {
             return false;

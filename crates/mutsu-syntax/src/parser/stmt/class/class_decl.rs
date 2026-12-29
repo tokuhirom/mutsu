@@ -503,6 +503,27 @@ pub fn declare_term_decl(input: &str) -> PResult<'_, Stmt> {
     declare_decl(input)
 }
 
+/// Refuses an `augment` that no `use MONKEY-TYPING` allows, at `rest`. A
+/// fragment is parsed away from its scope, whose pragmas it does not know: it
+/// is refused when it runs.
+// Cost: O(1).
+fn require_monkey_typing(rest: &str) -> Result<(), PError> {
+    if super::super::simple::monkey_typing_pragma() || crate::parser::in_fragment_parse() {
+        return Ok(());
+    }
+    let msg = "augment not allowed without 'use MONKEY-TYPING'".to_string();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Augment::WithoutMonkeyTyping"),
+        attrs,
+    );
+    Err(PError::fatal_with_exception_at(msg, Box::new(ex), rest))
+}
+
 /// Parse `augment class ClassName { ... }` declaration (monkey-patching).
 /// Also handles `augment role RoleName { ... }` (always illegal — roles are
 /// closed) and the anonymous form `augment class { ... }` (X::Anon::Augment).
@@ -524,7 +545,11 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
         ));
     };
     let is_role = package_kind == "role";
+    let after_kind = rest;
     let (rest, _) = ws1(rest)?;
+    if rest.starts_with('{') {
+        require_monkey_typing(after_kind)?;
+    }
     // Anonymous augment (`augment class { }` / `augment role { }`) — no name
     // follows the package kind. Raku rejects this with X::Anon::Augment.
     if rest.starts_with('{') {
@@ -568,6 +593,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }
+    require_monkey_typing(rest)?;
     let (rest, _) = ws(rest)?;
     // Parent/role clauses on the augment itself: `augment class Str does Rotate { }`
     // (and `is Parent`, which is accepted and ignored — you cannot change a

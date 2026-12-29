@@ -900,8 +900,13 @@ impl Interpreter {
             // inside a module the EVAL'd code `use`d already names its own.
             // rakudo compiles the unit under its name joined onto `$*CWD`
             // (`/home/me/EVAL_0`, while `$?FILE` stays `EVAL_0`); the report
-            // and the exception's `.filename` name it so.
-            let compile_name = self.absolutify_unit_name(&unit_name);
+            // and the exception's `.filename` name it so. What it finds after
+            // the parse is reported under the name as given.
+            let compile_name = if found_after_parse(e) {
+                unit_name.clone()
+            } else {
+                self.absolutify_unit_name(&unit_name)
+            };
             self.name_compile_failure(e, compile_name, &code);
             self.refusal_as_compile_time(e);
         }
@@ -1020,6 +1025,18 @@ impl Interpreter {
 
 /// [`Interpreter::name_compile_failure`] without the backtrace.
 // Cost: O(n), n = length of `code`.
+/// Whether rakudo finds the compile error `e` once the unit is parsed: an
+/// undeclared routine, a call that will never work.
+// Cost: O(n), n = length of the message.
+fn found_after_parse(e: &RuntimeError) -> bool {
+    let undeclared = matches!(
+        e.exception.as_deref().map(Value::view),
+        Some(ValueView::Instance { class_name, .. })
+            if class_name.as_str() == "X::Undeclared::Symbols"
+    );
+    undeclared || e.message.starts_with("Calling ") && e.message.contains(" will never work with ")
+}
+
 pub(super) fn place_compile_failure(e: &mut RuntimeError, compile_name: String, code: &str) {
     // A trait is applied at BEGIN time, whose errors name the unit without its
     // folder.
