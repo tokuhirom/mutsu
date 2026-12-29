@@ -371,6 +371,38 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Give the routine `name` of the current package that the prepass
+    /// registered, the one whose body has the fingerprint `body`, the code
+    /// `compiled` that the unit has for it. That code knows the scopes the
+    /// routine is written in: the types it names are not those of its caller.
+    // Cost: O(k), k = the registered candidates of the name.
+    pub(crate) fn settle_package_sub(
+        &mut self,
+        name: &str,
+        body: u64,
+        compiled: &Arc<crate::compiled_lazy::LazyFn>,
+    ) {
+        use crate::compiled_lazy::RoutineBodySlot;
+        let single = self.current_package_qualified(name).to_string();
+        for key in self.fn_keys_for_base(name).iter() {
+            let of_package = key
+                .as_str()
+                .strip_prefix(single.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            if !of_package {
+                continue;
+            }
+            if let Some(def) = self.types.routines().function_def(*key)
+                && def.body_fingerprint() == body
+                && let Some(installed) = def.routine_body()
+            {
+                installed.settle(compiled);
+            }
+        }
+    }
+}
+
+impl Interpreter {
     /// Export the routine `name`, registered in package `source`, from the
     /// lexically enclosing package `outer` too, under `tags` (and `ALL`).
     ///
