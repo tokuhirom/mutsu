@@ -159,6 +159,8 @@ pub(crate) fn type_object_row(
 }
 
 fn package(name: &str) -> Option<Result<Value, RuntimeError>> {
+    // A name pinned against a `my` type of the same spelling (#25425).
+    let name = name.strip_prefix("CORE::").unwrap_or(name);
     // A package-scoped enum is named by its declared name inside a
     // parameterized type's name; the type object is the enum's own.
     if let Some(key) = crate::value::unique_enum_key_for_declared_name(name) {
