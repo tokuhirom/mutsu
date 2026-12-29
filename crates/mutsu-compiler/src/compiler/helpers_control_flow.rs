@@ -1756,7 +1756,7 @@ impl Compiler {
                         && rw_branch
                         && self.names_tail_container(expr)
                     {
-                        self.compile_return_rw_arg(expr);
+                        self.compile_tail_container(expr);
                         main_leaves_value = true;
                         continue;
                     }

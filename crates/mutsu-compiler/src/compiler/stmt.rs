@@ -2686,10 +2686,9 @@ impl Compiler {
                     name.as_str()
                 };
                 // A genuine `$*x = ...` assignment to a never-declared dynamic var
-                // throws X::Dynamic::NotFound. Only the plain Assign form (not `:=`)
-                // reaches here; param binding / element auto-viv / `my` decls use
-                // other paths and are intentionally exempt.
-                if matches!(op, AssignOp::Assign) {
+                // throws X::Dynamic::NotFound, and so does `$*x := ...`. Param
+                // binding and `my` decls use other paths.
+                if matches!(op, AssignOp::Assign | AssignOp::Bind) {
                     self.maybe_emit_dynamic_var_check(effective_name);
                 }
                 // A source-preserving compound assignment still uses the
@@ -5828,7 +5827,7 @@ impl Compiler {
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         match stmt {
             Stmt::Expr(expr) if rw_branch && self.names_tail_container(expr) => {
-                self.compile_return_rw_arg(expr);
+                self.compile_tail_container(expr);
             }
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).

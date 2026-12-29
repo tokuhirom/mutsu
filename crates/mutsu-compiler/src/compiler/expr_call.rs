@@ -463,6 +463,7 @@ impl Compiler {
         {
             self.code.emit(OpCode::AssignExprLocal(slot));
         } else {
+            self.maybe_emit_dynamic_var_check(name);
             let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::AssignExpr(name_idx, false));
         }
