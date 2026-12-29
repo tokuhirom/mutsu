@@ -1,6 +1,6 @@
-//! `[+] e`, `[+] |e` and the same with `[*]` in a compiled body (ADR-22989):
-//! the fold of a plain List's or Array's numbers, with no slip and no operand
-//! list made.
+//! `[+] e`, `[+] |e` and the same with `[*]`, `[max]`, `[min]` and `[~]` in a
+//! compiled body (ADR-22989): the fold of a plain List's or Array's numbers (or,
+//! for `[~]`, strings), with no slip and no operand list made.
 
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_ops::SOp;
@@ -38,6 +38,9 @@ pub(super) fn reduce_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize
     let op = match spec.base.as_str() {
         "+" => b'+',
         "*" => b'*',
+        "max" => b'>',
+        "min" => b'<',
+        "~" => b'~',
         _ => return None,
     };
     let width = slip + 1 + usize::from(import.is_some());
@@ -64,15 +67,54 @@ fn reduce(op: u8, slip: bool, list: &Value) -> Option<Value> {
     if items.is_lazy() || items.composition.is_composed() {
         return None;
     }
+    if op == b'~' {
+        // Joined, which spells and composes each part as `~` does.
+        let plain = |v: &Value| v.is_str_value() || v.builtin_scalar_type().is_some();
+        let parts: Vec<Value> = items.iter().map(Value::deref_container).collect();
+        parts.iter().all(plain).then_some(())?;
+        let parts = Value::real_array(parts);
+        return crate::builtins::native_method_0arg(&parts, crate::sym!("join"))?.ok();
+    }
     let number = |v: &Value| match KV::of(v)? {
         n @ (KV::I(_) | KV::F(_)) => Some(n),
         _ => None,
     };
     let mut items = items.iter();
     let Some(first) = items.next() else {
+        // (The most of nothing is a warning's or an infinity's to say.)
+        if matches!(op, b'<' | b'>') {
+            return None;
+        }
         return Some(Value::int(i64::from(op == b'*')));
     };
     let mut acc = number(first)?;
+    if matches!(op, b'<' | b'>') {
+        let wanted = match op {
+            b'>' => std::cmp::Ordering::Greater,
+            _ => std::cmp::Ordering::Less,
+        };
+        for v in items {
+            let v = number(v)?;
+            // Of one kind only, so that equal ones are the same value.
+            let order = match (&v, &acc) {
+                (KV::I(a), KV::I(b)) => a.cmp(b),
+                (KV::F(a), KV::F(b))
+                    if *a != 0.0 || a.is_sign_negative() == b.is_sign_negative() =>
+                {
+                    a.partial_cmp(b)?
+                }
+                _ => return None,
+            };
+            if order == wanted {
+                acc = v;
+            }
+        }
+        // (A lone NaN, too, is the operator's own to answer.)
+        return match acc {
+            KV::F(f) if f.is_nan() => None,
+            acc => Some(acc.into_value()),
+        };
+    }
     for v in items {
         acc = kv::arith(op, &acc, &number(v)?)?;
     }

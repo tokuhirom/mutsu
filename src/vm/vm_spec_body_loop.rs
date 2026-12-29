@@ -88,8 +88,13 @@ pub(crate) enum LoopSource {
     /// `@l`: a plain List or Array read in place, one element when its
     /// iteration comes, as the frame's loop reads it (`ForItemIter::Live`).
     Array,
-    /// `@l.kv`: a plain List's or Array's indices and values.
+    /// `@l.kv` or `%h.kv`: a plain List's or Array's indices and values, a
+    /// Hash's keys and values.
     Kv,
+    /// `@l.sort`: a plain List's or Array's numbers or strings, in order.
+    Sorted,
+    /// `%h.values` or `@l.values`.
+    Values,
     /// `while COND { ... }`, or `loop { ... }`, whose condition is a `True`:
     /// no items; the condition's ops end at the body code's ip `cond_end`. The counter is the number of finished iterations.
     While { cond_end: u32 },
@@ -154,6 +159,8 @@ fn source_method(body: &CompiledCode, op: &OpCode) -> Option<LoopSource> {
         m if m == crate::sym!("keys") => Some(LoopSource::Keys),
         m if m == crate::sym!("reverse") => Some(LoopSource::Reversed),
         m if m == crate::sym!("kv") => Some(LoopSource::Kv),
+        m if m == crate::sym!("sort") => Some(LoopSource::Sorted),
+        m if m == crate::sym!("values") => Some(LoopSource::Values),
         _ => None,
     }
 }
@@ -171,10 +178,19 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         // writes back to its elements; the shape below has none.
         OpCode::TagContainerRef(..) => (LoopSource::Array, at + 1),
         op => {
-            let source = source_method(body, op)?;
+            // The mark asks the call for the elements' containers, which the
+            // loop's items are anyway.
+            let at = match op {
+                OpCode::MarkAccessorRefContext | OpCode::MarkValuesReadContext => at + 1,
+                _ => at,
+            };
+            let source = source_method(body, body.ops.get(at)?)?;
             let tagged = match body.ops.get(at + 1) {
                 Some(OpCode::TagContainerRefReversed(..)) => source == LoopSource::Reversed,
-                Some(OpCode::TagContainerRef(..)) => source == LoopSource::Kv,
+                Some(OpCode::TagContainerRef(..)) => matches!(
+                    source,
+                    LoopSource::Kv | LoopSource::Sorted | LoopSource::Values
+                ),
                 _ => false,
             };
             match body.ops.get(at + 1) {
@@ -206,7 +222,9 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         && spec.chunk_local.is_none()
         // The variable a `for $l.kv` reads its list from, which only a
         // parameter that writes back would need.
-        && (array || source == LoopSource::Kv || spec.source_container_local.is_none())
+        && (array
+            || matches!(source, LoopSource::Kv | LoopSource::Sorted | LoopSource::Values)
+            || spec.source_container_local.is_none())
         && spec.block_callable_local.is_none()
         && spec.label.is_none()
         && !spec.collect
@@ -221,7 +239,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         && !spec.fatal_items
         && spec.param_type_constraint.is_none()
         && !spec.loop_var_wraps_element
-        && !spec.values_mode
+        && (!spec.values_mode || source == LoopSource::Values)
         && !spec.scalar_list_source
         && (array || spec.single_array_source.is_none())
         && !spec.body_declares_routines
