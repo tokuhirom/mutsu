@@ -7,6 +7,7 @@
 //! role, a value that has to be converted) takes the general binder.
 
 use super::{FastParamCheck, FastParamType, TypeSmiley};
+use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 /// What a parameter's type admits by shape; see the module docs.
@@ -20,6 +21,12 @@ pub enum InlineParamAdmission {
     /// `T()` with `T` this core scalar type: the coercion is the identity on
     /// a defined value of `T`.
     Identity(FastParamType),
+    /// The enum registered under `key`: a value of it, or its type object
+    /// when the constraint has no `:D`.
+    Enum {
+        key: Symbol,
+        type_object: bool,
+    },
 }
 
 impl InlineParamAdmission {
@@ -53,6 +60,11 @@ impl InlineParamAdmission {
                     if kind.is_real_array() && !kind.is_lazy())
             }
             Self::Associative => val.is_hash_view_value(),
+            Self::Enum { key, type_object } => match val.view() {
+                ValueView::Enum { enum_type, .. } => enum_type == key,
+                ValueView::Package(name) => type_object && name == key,
+                _ => false,
+            },
             Self::Hash => {
                 matches!(val.view(), ValueView::Hash(h) if h.declared_type.is_none())
             }

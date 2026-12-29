@@ -142,7 +142,7 @@ impl Interpreter {
                 Some(value) => value,
                 None => self.eval_deferred_default(pd, default_expr)?,
             };
-            let value = self.checked_default_param_value(pd, value)?;
+            let value = self.checked_light_default(cf, i, value)?;
             let value = if pd.name.starts_with(['@', '%']) {
                 let sym = match cf.param_name_syms.get(i) {
                     Some(&sym) => sym,

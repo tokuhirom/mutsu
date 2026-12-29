@@ -47,11 +47,14 @@ pub(super) fn positional_twin_def(
         return None;
     }
     let mut param_defs = Vec::with_capacity(plan.params.len());
-    for (pd, pb) in cf.param_defs.iter().zip(&plan.params) {
+    for (i, (pd, pb)) in cf.param_defs.iter().zip(&plan.params).enumerate() {
         let twin = match pb {
             LightParamBind::Positional(_) => pd.clone(),
             LightParamBind::Named(npb) => {
-                if npb.coerces || pd.where_constraint.is_some() {
+                if npb.coerces
+                    || pd.where_constraint.is_some()
+                    || super::vm_call_light_nominal::is_nominal_param(cf, i)
+                {
                     return None;
                 }
                 let name = body_name(pd, npb)?.to_string();

@@ -188,6 +188,23 @@ impl Interpreter {
         self.remembered_type_check(&(class, ty, MemoCheck::Matches))
     }
 
+    /// Whether the memo holds a `True` for the type object `value` against
+    /// the type `ty` ([`Self::type_object_matches_memo_key`]). Reads no scope,
+    /// like [`Self::remembered_keyed_match`].
+    // Cost: O(1) expected.
+    pub(crate) fn remembered_type_object_match(
+        &self,
+        value: &Value,
+        (ty, instance_only): (Symbol, bool),
+    ) -> bool {
+        let ValueView::Package(name) = value.view() else {
+            return false;
+        };
+        !instance_only
+            && self.types.class_type_checks.is_empty()
+            && self.remembered_type_check(&(name, ty, MemoCheck::TypeObjectMatches)) == Some(true)
+    }
+
     /// The memo's answer for `key` under the current registry generation.
     // Cost: O(1) expected.
     pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {

@@ -28,6 +28,19 @@ impl Interpreter {
         let ValueView::Package(name) = value.view() else {
             return value;
         };
+        // The lexical type the declaration's scope means, which a caller's
+        // type of the same name does not replace.
+        if let Some(written) = pd
+            .type_constraint
+            .as_deref()
+            .and_then(|tc| self.written_param_constraint(pd, tc))
+        {
+            let base = strip_type_smiley(&written).0;
+            let base = base.strip_prefix("CORE::").unwrap_or(base);
+            if !self.types.registry().subsets.contains_key(base) && self.has_type_direct(base) {
+                return Value::package(Symbol::intern(base));
+            }
+        }
         let mut name = name.resolve();
         let mut changed = false;
         // A nested-name type of the declaring package, spelled short in the
