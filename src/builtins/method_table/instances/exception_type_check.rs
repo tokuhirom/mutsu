@@ -26,6 +26,11 @@ pub(super) fn is_type_check(class: &str) -> bool {
             | "X::TypeCheck::Binding"
             | "X::TypeCheck::Binding::Parameter"
             | "X::TypeCheck::Return"
+            | "X::TypeCheck::Argument"
+            | "X::TypeCheck::Splice"
+            | "X::TypeCheck::Attribute::Default"
+            | "X::Comp::TypeCheck"
+            | "X::Syntax::Number::LiteralType"
     )
 }
 
@@ -77,7 +82,7 @@ pub(super) fn operation(target: &Value, _args: &[Value]) -> Answer {
         return None;
     };
     let word = match class_name.as_str() {
-        "X::TypeCheck::Assignment" => "assignment",
+        "X::TypeCheck::Assignment" | "X::Syntax::Number::LiteralType" => "assignment",
         "X::TypeCheck::Binding" | "X::TypeCheck::Binding::Parameter" => "binding",
         "X::TypeCheck::Return" => "returning",
         _ => return super::attr(target, "operation").map(Ok),

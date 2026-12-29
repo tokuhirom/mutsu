@@ -262,17 +262,13 @@ pub(crate) fn format_var_name_for_error(name: &str) -> String {
     }
 }
 
-/// Build the standard X::TypeCheck::Assignment error message, matching Raku's format:
-/// `Type check failed in assignment to $x; expected Int but got Str ("hello")`
-pub(crate) fn type_check_assignment_error(var_name: &str, expected: &str, val: &Value) -> String {
-    type_check_assignment_error_with_repr(var_name, expected, val, &value_short_repr(val))
-}
 
 /// rakudo's hint when a `:D` slot was handed its own type object.
 const PERHAPS_NIL: &str = " (perhaps Nil was assigned to a :D which had no default?)";
 
-/// [`type_check_assignment_error`] with the `(repr)` suffix supplied by the
-/// caller (`""` for none), for a value whose repr needs the interpreter.
+/// The X::TypeCheck::Assignment message, matching Raku's format:
+/// `Type check failed in assignment to $x; expected Int but got Str ("hello")`.
+/// `repr` is the `(repr)` suffix (`""` for none).
 pub(crate) fn type_check_assignment_error_with_repr(
     var_name: &str,
     expected: &str,

@@ -934,8 +934,7 @@ fn missing_attribute_initializer(attr_name: &str, type_name: &str) -> RuntimeErr
         "Attribute definition of type {type_name} needs to be marked as required or given an initializer"
     );
     let mut attrs = crate::value::ValueMap::default();
-    attrs.insert("what".to_string(), Value::str("Attribute".to_string()));
-    attrs.insert("maybe".to_string(), Value::str("marked as required or".to_string()));
+    attrs.insert("what".to_string(), Value::str("attribute".to_string()));
     attrs.insert("type".to_string(), Value::str(type_name.to_string()));
     attrs.insert("name".to_string(), Value::str(format!("$!{attr_name}")));
     attrs.insert("message".to_string(), Value::str(message));

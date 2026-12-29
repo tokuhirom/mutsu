@@ -1,4 +1,4 @@
-use crate::value::{RuntimeError, Value, ValueMap};
+use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 /// Levenshtein edit distance between two strings: the oracle the bounded
 /// form is tested against.
@@ -387,14 +387,7 @@ pub(crate) fn private_method_not_found_message(
         .chain(own)
         .collect();
     let similar = compute_suggestions(method, "Any", &extra);
-    match similar.as_slice() {
-        [] => {}
-        [one] => tips.push(format!("Did you mean '{one}'?")),
-        many => {
-            let quoted: Vec<String> = many.iter().map(|n| format!("'{n}'")).collect();
-            tips.push(format!("Did you mean any of these: {}?", quoted.join(", ")));
-        }
-    }
+    tips.extend(similar_names_tip(&similar));
     let special = matches!(method, "length" | "bytes" | "ceil" | "last");
     if !similar.is_empty() && !special && !similar.iter().any(|name| name.starts_with('!')) {
         tips.push("Perhaps a public method call must be used.".to_string());
@@ -402,14 +395,71 @@ pub(crate) fn private_method_not_found_message(
     let display_type = crate::value::user_facing_type_name(type_name);
     let sentence =
         format!("No such private method '!{method}' for invocant of type '{display_type}'");
-    match tips.as_slice() {
-        [] => naive_word_wrap(&sentence, 72),
-        [tip] => naive_word_wrap(&format!("{sentence}. {tip}"), 72),
+    with_tips(&sentence, ". Possible causes are:", &tips)
+}
+
+/// The message of an `X::Method::NotFound` made from its attributes. As in
+/// rakudo, similar names are offered when `typename` is the invocant's type.
+// Cost: see `suggestions`.
+pub(crate) fn not_found_text(attrs: &crate::value::AttrMap) -> String {
+    use crate::value::exception_message::defined_attr;
+    let text = |name| defined_attr(attrs, name).map(Value::to_string_value);
+    let method = text("method").unwrap_or_default();
+    let type_name = text("typename").unwrap_or_default();
+    let invocant = attrs.get("invocant").filter(|v| !v.is_nil());
+    let is_own_type =
+        invocant.is_some_and(|v| crate::runtime::utils::got_type_name(v) == type_name);
+    if defined_attr(attrs, "private").is_some_and(Value::truthy) {
+        return private_method_not_found_message(&method, &type_name, &[], &[]);
+    }
+    let mut sentence = match invocant.map(Value::view) {
+        Some(ValueView::Str(string)) => format!("No such method '{method}' for string '{}'", string.as_str()),
+        _ => format!("No such method '{method}' for invocant of type '{type_name}'"),
+    };
+    let mut tips = Vec::new();
+    if defined_attr(attrs, "containerized").is_some_and(Value::truthy) {
+        tips.push(format!(
+            "You actually called '{method}' on a container, was that what you intended?"
+        ));
+    }
+    if is_own_type {
+        tips.extend(similar_names_tip(&suggestions(&method, &type_name, &[])));
+    }
+    let addendum = text("addendum");
+    if let Some(addendum) = &addendum {
+        sentence.push_str(&format!(". {addendum}"));
+    }
+    let others = match addendum {
+        Some(_) => " Other possible causes are:",
+        None => ". Possible causes are:",
+    };
+    with_tips(&sentence, others, &tips)
+}
+
+/// `Did you mean ...?` for the names `found`, or nothing for none.
+// Cost: O(n), n = total length of the names.
+fn similar_names_tip(found: &[String]) -> Option<String> {
+    match found {
+        [] => None,
+        [one] => Some(format!("Did you mean '{one}'?")),
+        many => {
+            let quoted: Vec<String> = many.iter().map(|n| format!("'{n}'")).collect();
+            Some(format!("Did you mean any of these: {}?", quoted.join(", ")))
+        }
+    }
+}
+
+/// `sentence` followed by its only tip, or by `heading` and a list of the tips.
+// Cost: O(n), n = length of the text.
+fn with_tips(sentence: &str, heading: &str, tips: &[String]) -> String {
+    match tips {
+        [] => naive_word_wrap(sentence, 72),
+        [tip] => naive_word_wrap(&format!("{}. {tip}", sentence.trim_end_matches('.')), 72),
         tips => {
-            let mut text = naive_word_wrap(&format!("{sentence}. Possible causes are:"), 72);
+            let mut text = naive_word_wrap(&format!("{sentence}{heading}"), 72);
             for tip in tips {
                 text.push_str("\n    - ");
-                text.push_str(tip);
+                text.push_str(&naive_word_wrap(tip, 66).replace('\n', "\n    "));
             }
             text
         }

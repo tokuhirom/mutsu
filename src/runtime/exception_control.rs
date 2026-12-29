@@ -130,6 +130,11 @@ impl Interpreter {
             return None;
         }
         if let ValueView::Package(name) = target.view() {
+            if method == "message"
+                && let Some(text) = crate::value::exception_message::type_object_message(name.as_str())
+            {
+                return Some(Ok(Value::str(text)));
+            }
             return self.exception_type_object_refusal(name.as_str(), method).map(Err);
         }
         if !target.instance_is_exception_by_name() {
