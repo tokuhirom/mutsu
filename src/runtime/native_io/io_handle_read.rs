@@ -121,6 +121,9 @@ impl Interpreter {
                 }
             }
         }
+        if close_after {
+            limit = args.iter().find_map(closing_read_limit);
+        }
         if limit.is_some() {
             // Bounded: read eagerly, return Seq
             let mut lines = Vec::new();
@@ -171,6 +174,9 @@ impl Interpreter {
                     }
                 }
             }
+        }
+        if close_after {
+            limit = args.iter().find_map(closing_read_limit);
         }
         // No limit: the rest of the handle is read NOW, as Rakudo's `words`
         // consumes the whole decoder up front (`$h.words; $h.tell` is the

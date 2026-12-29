@@ -444,12 +444,13 @@ impl RegexParser<'_> {
                 // (`roast/S05-modifier/ignoremark.t` test 60 is exactly that).
                 //
                 // So a cluster starts only where the NEXT codepoint is a
-                // combining mark -- something that cannot stand as an entry of
-                // its own. From there the real segmentation takes over, which is
+                // combining mark or a joiner -- something that cannot stand as
+                // an entry of its own -- or the second half of a flag. From there the real segmentation takes over, which is
                 // what pulls in the consonant after an Indic virama.
-                let starts_cluster = run
-                    .get(at + 1)
-                    .is_some_and(|next| unicode_normalization::char::is_combining_mark(*next));
+                let starts_cluster = run.get(at + 1).is_some_and(|&next| {
+                    crate::regex_syntax::grapheme::is_grapheme_extend(next)
+                        || crate::regex_syntax::grapheme::pairs_as_flag(run[at], Some(next))
+                });
                 let end = if starts_cluster {
                     crate::regex_syntax::grapheme::grapheme_end(&run, at)
                 } else {

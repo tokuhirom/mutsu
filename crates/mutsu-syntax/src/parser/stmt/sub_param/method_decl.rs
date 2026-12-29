@@ -32,12 +32,25 @@ fn ws_before_method_name(r: &str) -> PResult<'_, ()> {
     ws1(r)
 }
 
+/// Leaves `method m { … }(A)` to the expression parser: the declaration is a
+/// term there, and the postfix calls the method it makes.
+// Cost: O(1).
+fn refuse_called_on_the_spot(stmt: &Stmt, rest: &str) -> Result<(), PError> {
+    if matches!(stmt, Stmt::MethodDecl { multi: false, .. })
+        && (rest.starts_with('(') || rest.starts_with(".("))
+    {
+        return Err(PError::expected("statement end after a method declaration"));
+    }
+    Ok(())
+}
+
 /// Parse `method` declaration.
 pub fn method_decl(input: &str) -> PResult<'_, Stmt> {
     let written = input;
     let input = skip_only_declarator(input, "method");
     let only = input.len() != written.len();
     let (rest, mut stmt) = method_decl_after_only(input)?;
+    refuse_called_on_the_spot(&stmt, rest)?;
     if only {
         super::super::sub::mark_only(&mut stmt);
     }
@@ -67,6 +80,7 @@ pub fn submethod_decl(input: &str) -> PResult<'_, Stmt> {
     let input = skip_only_declarator(input, "submethod");
     let only = input.len() != written.len();
     let (rest, mut stmt) = submethod_decl_after_only(input)?;
+    refuse_called_on_the_spot(&stmt, rest)?;
     if only {
         super::super::sub::mark_only(&mut stmt);
     }

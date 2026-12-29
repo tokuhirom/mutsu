@@ -1270,6 +1270,23 @@ impl Interpreter {
         if let Some(package) = &package_scope {
             self.set_current_package_sym(crate::symbol::Symbol::intern(package));
         }
+        // A variable the block itself declares ends with it (#25432).
+        // One declared in the value of an expression has no slot.
+        let slotless = code.ops.iter().filter_map(|op| match op {
+            crate::opcode::OpCode::SetVarDynamic { name_idx, .. } => {
+                code.constants[*name_idx as usize].as_str()
+            }
+            _ => None,
+        });
+        let own_variables: Vec<String> = code
+            .locals
+            .iter()
+            .map(String::as_str)
+            .chain(slotless)
+            .filter(|name| !saved.iter().any(|(kept, _)| kept == name))
+            .filter(|name| self.env.get(name).is_none())
+            .map(str::to_string)
+            .collect();
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             // A module may compile inside a running frame (a run-time
             // `require`, `$*REPO.need`), which the run must leave as it was.
@@ -1282,6 +1299,9 @@ impl Interpreter {
         self.set_current_package_sym(outer_package);
         self.cur_source_line = outer_line;
         drop(readonly_frame);
+        for name in own_variables {
+            self.env.remove(&name);
+        }
         for (name, key, previous) in scope_our_saved {
             let left = match previous {
                 Some(previous) => self.env.insert(name, previous),

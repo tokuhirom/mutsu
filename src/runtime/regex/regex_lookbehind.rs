@@ -37,7 +37,8 @@
 //! look-behind searched from 0, and YAMLish's `plain` scalars evaluate one per
 //! character (#12917).
 
-use unicode_normalization::char::is_combining_mark;
+use super::regex_helpers::is_grapheme_boundary;
+use crate::regex_syntax::grapheme::is_grapheme_extend;
 
 use super::super::*;
 use crate::runtime::regex_types::{NamedAtom, RegexAtom, RegexPattern, RegexQuant};
@@ -177,7 +178,11 @@ fn step_back_graphemes(chars: &[char], pos: usize, count: usize) -> usize {
         i -= 1;
         // `chars[i]` may be a combining mark, in which case the cluster starts
         // at the base character before it.
-        while i > 0 && is_combining_mark(chars[i]) {
+        while i > 0 && is_grapheme_extend(chars[i]) {
+            i -= 1;
+        }
+        // Inside a flag, or after a joiner that pulls the next emoji in.
+        while !is_grapheme_boundary(chars, i) {
             i -= 1;
         }
     }

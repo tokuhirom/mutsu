@@ -196,6 +196,7 @@ fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
         }
         mut stmt if is_runtime_stmt(&stmt) => {
             decls.extend(take_enum_operand(&mut stmt));
+            decls.extend(methods_in_expressions(&stmt));
             runtime.push(stmt);
         }
         _ => decls.push(stmt),
@@ -313,6 +314,47 @@ fn take_enum_operand(stmt: &mut Stmt) -> Option<Stmt> {
         }
         _ => None,
     }
+}
+
+/// The methods `stmt` declares inside its expressions (`say (method m { 5 })`):
+/// a `method` joins the class wherever it stands, and the class composes
+/// before the statement runs. The statement keeps the method as its value.
+// Cost: O(n), n = size of `stmt`; the copies are O(their size).
+fn methods_in_expressions(stmt: &Stmt) -> Vec<Stmt> {
+    use crate::ast_visit::Visit;
+    struct Methods(Vec<Stmt>);
+    impl<'a> Visit<'a> for Methods {
+        fn visit_stmt(&mut self, stmt: &'a Stmt) {
+            // A nested type has methods of its own.
+            if !matches!(
+                stmt,
+                Stmt::ClassDecl { .. }
+                    | Stmt::RoleDecl { .. }
+                    | Stmt::Package { .. }
+                    | Stmt::AugmentClass { .. }
+            ) {
+                crate::ast_visit::walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'a Expr) {
+            if let Expr::DoStmt(inner) = expr
+                && matches!(
+                    **inner,
+                    Stmt::MethodDecl {
+                        is_my: false,
+                        is_our: false,
+                        ..
+                    }
+                )
+            {
+                self.0.push((**inner).clone());
+            }
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+    let mut methods = Methods(Vec::new());
+    methods.visit_stmt(stmt);
+    methods.0
 }
 
 /// The statements `body` as one block statement.

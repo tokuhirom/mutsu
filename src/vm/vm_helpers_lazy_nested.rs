@@ -166,9 +166,11 @@ impl Interpreter {
                 // A plain gather nested in a collection (ADR-11678): run it so
                 // pure readers see its elements. The value itself is left to
                 // its reader (`nested`).
-                // The same for a `Seq.new($iterator)`, unless its iterator is lazy.
+                // The same for the lines of a file, and for a
+                // `Seq.new($iterator)`, unless its iterator is lazy.
                 if nested
                     && (body.is_gather_source()
+                        || body.is_io_lines_source()
                         || body.unpulled_iterator().is_some()
                             && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(
                                 self, &body,

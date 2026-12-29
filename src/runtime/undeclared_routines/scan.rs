@@ -124,12 +124,18 @@ pub(super) struct Scan<'u> {
     /// run-time part the BEGIN prologue splits off a body
     /// (`Stmt::PackageRuntimeBody`) is walked in it again.
     pub(super) package_frames: HashMap<Symbol, usize>,
-    /// The `&name` references, with their lines. One is judged as a call only
-    /// if no routine of that name is declared anywhere in the unit
-    /// ([`Scan::adopt_code_vars`]): a `&name` of a package's or a routine
-    /// body's routine is reachable in more ways (an `import`, an exported
-    /// symbol, a closure handed out) than a call's scope rules model.
-    pub(super) code_vars: Vec<(String, i64)>,
+    /// The `&name` references, with their lines and the scopes they are in.
+    /// They are judged as calls are ([`Scan::adopt_code_vars`]).
+    pub(super) code_vars: Vec<(String, i64, Option<usize>)>,
+    /// Those of `code_vars` that name an operator, with their lines.
+    pub(super) operator_vars: Vec<(String, i64)>,
+    /// The `&` parameters of the closure or loop being walked, whose scope is
+    /// the body that follows them.
+    body_code_params: Vec<String>,
+    /// The walk is in the parameters of such a closure or loop.
+    in_body_params: bool,
+    /// The `Stmt::VarDecl` being walked is a `constant &x`.
+    code_constant: bool,
     /// The `Stmt::VarDecl` being walked declares a sigiled variable: a
     /// lowered `my $x` names it `x`, the bare spelling of a term (#22183).
     plain_var_decl: bool,
@@ -192,15 +198,12 @@ impl<'u> Scan<'u> {
     /// Walk a routine declaration whose name the caller has declared: its
     /// signature and body are the new routine body's scope.
     fn walk_routine_body(&mut self, stmt: &Stmt) {
-        let parent = self.current;
-        self.frames.push(Frame {
-            parent,
-            routines: HashSet::new(),
-            opaque_imports: false,
-            in_begin: self.in_begin,
-        });
-        self.current = Some(self.frames.len() - 1);
+        let parent = self.open_frame();
+        let params = std::mem::take(&mut self.body_code_params);
+        let within = std::mem::replace(&mut self.in_body_params, false);
         walk_stmt(self, stmt);
+        self.in_body_params = within;
+        self.body_code_params = params;
         self.current = parent;
     }
 
@@ -352,6 +355,12 @@ impl<'u> Scan<'u> {
     /// scope reaches it, one outside does not.
     // Cost: O(l), l = length of the name.
     fn declare_code_var(&mut self, name: &str) {
+        if self.in_body_params {
+            let bare = bare_name(name).to_string();
+            self.body_routines.insert(bare.clone());
+            self.body_code_params.push(bare);
+            return;
+        }
         match self.current {
             Some(frame) => {
                 let bare = bare_name(name).to_string();
@@ -374,8 +383,35 @@ impl<'u> Scan<'u> {
         };
         let foreign_operator = || operators::is_operator(name) && !operators::is_core_operator(name);
         if !self.bail && (plain() || foreign_operator()) {
-            self.code_vars.push((name.to_string(), self.line));
+            self.code_vars
+                .push((name.to_string(), self.line, self.current));
         }
+    }
+
+    /// Walk a closure or a loop with `walk`: its `&` parameters are in scope
+    /// in its body, not around it.
+    // Cost: O(1) beyond `walk`.
+    fn with_body_params(&mut self, walk: impl FnOnce(&mut Self)) {
+        let params = std::mem::take(&mut self.body_code_params);
+        let within = std::mem::replace(&mut self.in_body_params, true);
+        walk(self);
+        self.in_body_params = within;
+        self.body_code_params = params;
+    }
+
+    /// Open a scope that holds the `&` parameters seen so far, and answer the
+    /// one around it.
+    // Cost: O(p), p = those parameters.
+    fn open_frame(&mut self) -> Option<usize> {
+        let parent = self.current;
+        self.frames.push(Frame {
+            parent,
+            routines: self.body_code_params.iter().cloned().collect(),
+            opaque_imports: false,
+            in_begin: self.in_begin,
+        });
+        self.current = Some(self.frames.len() - 1);
+        parent
     }
 
     pub(super) fn record_call(&mut self, name: &str) {
@@ -422,14 +458,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     /// Every statement list below the unit's top level is a lexical scope of
     /// its own.
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
-        let parent = self.current;
-        self.frames.push(Frame {
-            parent,
-            routines: HashSet::new(),
-            opaque_imports: false,
-            in_begin: self.in_begin,
-        });
-        self.current = Some(self.frames.len() - 1);
+        let parent = self.open_frame();
+        let within = std::mem::replace(&mut self.in_body_params, false);
         let is_package = std::mem::take(&mut self.at_package_body);
         if is_package {
             self.package_terms.push(self.terms.len());
@@ -440,6 +470,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if is_package {
             self.package_terms.pop();
         }
+        self.in_body_params = within;
         self.current = parent;
     }
 
@@ -539,6 +570,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = stmt
         {
             self.our_var_decl = *is_our;
+            self.code_constant = *constant == Some(ConstantSigil::Code);
             self.plain_var_decl = constant.is_none_or(|sigil| {
                 !matches!(sigil, ConstantSigil::Term | ConstantSigil::Code)
             })
@@ -551,9 +583,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = stmt
         {
             // `if E -> \x` is lowered to a declaration in the body.
-            if name.starts_with('&') {
-                self.declare(name);
-            } else {
+            if !name.starts_with('&') {
                 self.variables.insert(bare_name(name).to_string());
             }
         }
@@ -661,6 +691,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.proto_name = Some(name.to_string());
                 self.walk_routine_body(stmt);
             }
+            // A method hoisted out of a nested block: the block still has its
+            // code, where the names of the block are in scope.
+            Stmt::MethodDecl {
+                name,
+                nested_capture_index: Some(_),
+                ..
+            } => self.visit_name(name.as_str(), NameKind::Decl),
             // A `my`/`our` method of a type's body is a routine of that body.
             Stmt::MethodDecl {
                 name,
@@ -674,13 +711,32 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.proto_name = Some(name.to_string());
                 self.walk_routine_body(stmt);
             }
-            Stmt::MethodDecl { .. } => self.walk_routine_body(stmt),
+            // A `my regex` is a routine of its scope as well.
+            Stmt::TokenDecl {
+                name,
+                is_my: true,
+                is_export: false,
+                ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                is_my: true,
+                is_export: false,
+                ..
+            } => {
+                self.declare_routine(name.as_str());
+                self.proto_name = Some(name.to_string());
+                self.walk_routine_body(stmt);
+            }
+            Stmt::MethodDecl { .. } | Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } => {
+                self.walk_routine_body(stmt)
+            }
             Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
                 self.walk_package_decl(stmt, *name)
             }
             Stmt::RoleDecl { .. } => {
                 self.at_package_body = true;
-                walk_stmt(self, stmt);
+                self.with_body_params(|scan| walk_stmt(scan, stmt));
                 self.at_package_body = false;
             }
             Stmt::PackageRuntimeBody { name, body, .. } => {
@@ -755,6 +811,46 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             } if params.is_empty() => {
                 self.visit_stmts(body);
                 self.visit_expr(iterable);
+            }
+            Stmt::For {
+                iterable,
+                param,
+                param_def,
+                params,
+                params_def,
+                body,
+                label,
+                ..
+            } => {
+                // What the loop runs over is written around it.
+                self.visit_expr(iterable);
+                self.with_body_params(|scan| {
+                    for name in param.iter().chain(params) {
+                        scan.visit_name(name, NameKind::BlockParam);
+                    }
+                    for param in param_def.iter().chain(params_def) {
+                        scan.visit_param(param);
+                    }
+                    if let Some(name) = label {
+                        scan.visit_name(name, NameKind::Label);
+                    }
+                    scan.visit_stmts(body);
+                });
+            }
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                binding_var: Some(name),
+                is_statement_modifier: false,
+                ..
+            } if name.starts_with('&') => {
+                self.visit_expr(cond);
+                self.with_body_params(|scan| {
+                    scan.visit_name(name, NameKind::BlockParam);
+                    scan.visit_stmts(then_branch);
+                });
+                self.visit_stmts(else_branch);
             }
             // `my class A { ... } for 1, 2`: the loop's body declares it again.
             Stmt::NestedTypeShells(shells) => {
@@ -929,6 +1025,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             walk_stmts(self, body);
             return;
         }
+        if matches!(expr, Expr::Lambda { .. } | Expr::AnonSubParams { .. }) {
+            self.with_body_params(|scan| walk_expr(scan, expr));
+            return;
+        }
         walk_expr(self, expr);
     }
 
@@ -980,7 +1080,14 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } else {
             self.variables.insert(bare_name(&param.name).to_string());
         }
+        if self.body_code_params.is_empty() {
+            walk_param(self, param);
+            return;
+        }
+        // A default or a `where` clause sees the parameters before it.
+        let around = self.open_frame();
         walk_param(self, param);
+        self.current = around;
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
@@ -1006,9 +1113,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 // `constant &x` is named `x`.
                 let plain = std::mem::take(&mut self.plain_var_decl);
                 // `constant term:<$x>` declares the term `$x`.
-                if name.starts_with('&') && !self.our_var_decl {
+                let code_constant = std::mem::take(&mut self.code_constant);
+                if name.starts_with('&') || code_constant {
                     self.declare_code_var(name);
-                } else if name.starts_with('&') || (!plain && !is_term_decl(name)) {
+                } else if !plain && !is_term_decl(name) {
                     self.declare(name);
                 } else if plain {
                     self.variables.insert(bare_name(name).to_string());
@@ -1024,6 +1132,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             NameKind::AssignTarget => {}
             // `visit_param` has told a variable from a term.
             NameKind::Param => {}
+            NameKind::BlockParam if name.starts_with('&') => self.declare_code_var(name),
             NameKind::BlockParam => {
                 self.block_params.insert(bare_name(name).to_string());
             }

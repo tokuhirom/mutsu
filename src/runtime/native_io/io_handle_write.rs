@@ -13,30 +13,43 @@ impl Interpreter {
         Ok(Value::TRUE)
     }
 
-    // Cost: TODO
+    /// `IO::Handle.write(Blob:D $buf)`: the raw bytes of `$buf`, whatever the
+    /// handle's encoding.
+    // Cost: O(b), b = bytes written.
     pub(crate) fn io_handle_write(
         &mut self,
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let mut bytes = Vec::new();
-        for arg in args {
-            match arg.view() {
-                ValueView::Instance { class_name, .. }
-                    if {
-                        let cn = class_name.resolve();
-                        crate::runtime::utils::is_buf_or_blob_class(&cn)
-                    } =>
-                {
-                    bytes.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
-                }
-                _ => bytes.extend(self.render_str_value_checked(arg)?.into_bytes()),
-            }
-        }
-        // Write raw bytes directly to avoid UTF-8 lossy conversion
-        // which corrupts non-UTF-8 binary data (e.g., ISO-8859-1 encoded bytes)
+        let bytes = self.blob_argument(target_val, "write", args)?;
         self.write_bytes_to_handle_value(target_val, &bytes)?;
         Ok(Value::TRUE)
+    }
+
+    /// The bytes of the one argument of `method`, `Blob:D $buf`. Anything but a
+    /// `Blob` fails the bind.
+    // Cost: O(b), b = bytes of the argument.
+    pub(crate) fn blob_argument(
+        &mut self,
+        target_val: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Vec<u8>, RuntimeError> {
+        let Some(buf) = args.first() else {
+            return Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(target_val, method, args),
+            );
+        };
+        if !Self::is_buf_value(buf) {
+            return Err(crate::runtime::utils::typecheck_binding_parameter_with_hint(
+                "$buf",
+                "Blob",
+                buf,
+                &crate::runtime::utils::value_short_repr(buf),
+                None,
+            ));
+        }
+        Ok(self.io.supply_chunk_to_bytes(buf, "utf-8"))
     }
 
     /// `IO::Handle.WRITE(Blob:D $buf)`: Rakudo's primitive write, the raw bytes
@@ -47,23 +60,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let Some(buf) = args.first() else {
-            return Err(
-                crate::runtime::methods_signature_errors::builtin_method_no_match(target_val, "WRITE", args),
-            );
-        };
-        let is_blob = matches!(buf.view(), ValueView::Instance { class_name, .. }
-            if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()));
-        if !is_blob {
-            return Err(crate::runtime::utils::typecheck_binding_parameter_with_hint(
-                "$buf",
-                "Blob",
-                buf,
-                &crate::runtime::utils::value_short_repr(buf),
-                None,
-            ));
-        }
-        let bytes = self.io.supply_chunk_to_bytes(buf, "utf-8");
+        let bytes = self.blob_argument(target_val, "WRITE", args)?;
         self.write_bytes_to_handle_value(target_val, &bytes)?;
         Ok(Value::TRUE)
     }

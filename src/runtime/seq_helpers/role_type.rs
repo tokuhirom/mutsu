@@ -42,6 +42,9 @@ impl Interpreter {
                         &Value::package(Symbol::intern(&r_base)),
                     ) && self.type_argument_names_conform(&r_base, &l_args, &r_args);
                 }
+                if crate::native_types::is_boxed_for_native(&r_resolved, &l_resolved) {
+                    return false;
+                }
                 // Built-in type hierarchy relationships (e.g. Int <: Cool <: Any)
                 if Self::type_matches(&r_resolved, &l_resolved) {
                     return true;

@@ -260,6 +260,9 @@ impl Interpreter {
             let plain = |name: &str| name.strip_prefix("CORE::").unwrap_or(name).to_string();
             return self.type_argument_conforms(&plain(actual), &plain(expected));
         }
+        if crate::native_types::is_boxed_for_native(expected, actual) {
+            return false;
+        }
         Self::type_matches(expected, actual)
             || self.parametric_arg_subtypes(
                 &self.type_arg_value_from_name(actual),

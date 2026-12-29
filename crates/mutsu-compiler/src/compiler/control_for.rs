@@ -45,10 +45,14 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn is_element_loop_source(&self, iterable: &Expr) -> bool {
         match iterable {
-            Expr::Index { target, index, .. } => {
+            Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } => {
                 !Self::for_index_is_slice(index)
-                    && !matches!(target.as_ref(), Expr::BareWord(name)
-                        if name != "self" && !self.local_map.contains_key(name))
+                    && !self.subscript_may_parameterize(target, *is_positional)
             }
             // `for @a[0; 1]`, `for %h{'a'; 'b'}` (#23213).
             Expr::MultiDimIndex { dimensions, .. } => {
@@ -56,6 +60,18 @@ impl Compiler {
             }
             _ => false,
         }
+    }
+
+    /// Whether the subscript of `target` may parameterize a type and be read
+    /// without `OpCode::TypeNameSubscript`, which tells a type from the value
+    /// of a routine (`f[0]`) at run time: only `[ ]` compiles to one.
+    // Cost: O(1) expected.
+    fn subscript_may_parameterize(&self, target: &Expr, is_positional: bool) -> bool {
+        matches!(target, Expr::BareWord(name)
+            if name != "self"
+                && !is_positional
+                && !self.local_map.contains_key(name)
+                && !self.names_sigilless_binding(name))
     }
 
     /// Whether the loop source is what a hyper operator or a hyper coercion
@@ -109,8 +125,7 @@ impl Compiler {
         else {
             return None;
         };
-        let names_type = matches!(target.as_ref(), Expr::BareWord(name)
-            if name != "self" && !self.local_map.contains_key(name));
+        let names_type = self.subscript_may_parameterize(target, *is_positional);
         let is_slice = if *is_positional {
             Self::for_index_is_slice(index)
         } else {
@@ -576,6 +591,11 @@ impl Compiler {
             })
             .collect();
         let arity = Self::for_chunk_arity(params, params_def);
+        // `for (@a[0][1])` is `for @a[0][1]`.
+        let iterable = match iterable.peel_parens() {
+            element if self.is_element_loop_source(element) => element,
+            _ => iterable,
+        };
         let normalized_iterable = self.normalize_for_iterable(iterable);
         // A `for`-loop handles `is rw` write-back through its own
         // `TagContainerRef` mechanism, so the iterable's synthetic

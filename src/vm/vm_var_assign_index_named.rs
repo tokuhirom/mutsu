@@ -4296,6 +4296,9 @@ impl Interpreter {
         self.refuse_every_key_store(&outer_idx, outer_positional)?;
         let inner_idx = self.itemized_as_single_subscript(inner_idx, inner_positional)?;
         let outer_idx = self.itemized_as_single_subscript(outer_idx, outer_positional)?;
+        if inner_positional {
+            self.refuse_outside_shape_of(code, name_idx, target_slot, &inner_idx)?;
+        }
         // The keys below are carried as strings; a positional subscript that is
         // a Bool or a non-integer number names the element its `Int` does
         // (`@range[$which][not $upper] = $mid`, Geo::Basic's geohash).
@@ -4688,7 +4691,11 @@ impl Interpreter {
                     {
                         return Err(refusal);
                     }
+                    // (An accessor that ends in `nextsame` answers the inherited
+                    // element's own location, which the store below fills.)
                     if accessor_answers_values
+                        && !returned.is_container_ref()
+                        && !matches!(returned.view(), ValueView::HashEntryRef { .. })
                         && (matches!(inner.view(), ValueView::Nil | ValueView::Package(_))
                             || outer_positional
                                 && matches!(outer_idx.view(), ValueView::Int(0))

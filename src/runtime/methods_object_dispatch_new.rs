@@ -1994,6 +1994,7 @@ impl Interpreter {
                                 &inv,
                                 &attrs,
                                 super::attr_build_defaults::AttrDeclScope {
+                                    attribute: (&attr_name, sigil),
                                     env: captured_env.as_ref(),
                                     unit: captured_unit,
                                     package: declaring_package.map(|p| p.as_str()),

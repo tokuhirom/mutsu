@@ -1543,17 +1543,8 @@ impl Interpreter {
         // `my class` in the body registers its methods as declared in the
         // composing file. See `RoleDef::decl_file`.
         let saved_file = self.enter_source_file(decl_file);
-        // Each body statement publishes its value through `$_`; composition can
-        // happen inside a `with`/`given` block, so the topic is restored.
-        let saved_topic = self.env.get("_").cloned();
-        let restore_topic = |this: &mut Self, topic: Option<Value>| match topic {
-            Some(topic) => {
-                this.env.insert("_".to_string(), topic);
-            }
-            None => {
-                this.env.remove("_");
-            }
-        };
+        // The body has a topic of its own (#25252).
+        let body_topic = self.begin_role_body_topic();
         // A lexical `my constant` of a non-parametric role is initialised once
         // per role (#16255), as in the twin `run_composed_role_deferred_body`.
         let role_is_parametric = self
@@ -1660,6 +1651,7 @@ impl Interpreter {
                 // The body's `:=` sources are the declaration site's
                 // variables, not the composer's (#11087).
                 let bind_cells = this.enter_role_body_bind_cells(type_owner);
+                this.show_role_body_topic(&body_topic);
                 let result = match &op.chunk {
                     Some(chunk) => this.run_compiled_block_raw(&chunk.code, &chunk.fns),
                     // See the identical branch in
@@ -1718,8 +1710,8 @@ impl Interpreter {
                 self.record_role_evaluated_constant(type_owner, name);
             }
             if let Err(err) = r {
+                self.end_role_body_topic(body_topic);
                 if err.control.is_none() {
-                    restore_topic(self, saved_topic);
                     self.leave_source_file(saved_file);
                     self.set_current_package(saved_pkg);
                     return Err(RuntimeError::role_instantiation(type_owner, err));
@@ -1728,7 +1720,7 @@ impl Interpreter {
                 return Err(err);
             }
         }
-        restore_topic(self, saved_topic);
+        self.end_role_body_topic(body_topic);
         self.leave_source_file(saved_file);
         self.apply_nested_method_captures(type_owner, regex_owner);
         Ok(())

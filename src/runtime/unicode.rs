@@ -68,13 +68,13 @@ pub(super) fn check_unicode_property_with_args(prop: &str, args: &str, c: char) 
         .unwrap_or(trimmed);
     let prop_lower = prop.to_lowercase();
     match prop_lower.as_str() {
-        // NOT "nv": rakudo does not accept that abbreviation in a
-        // `<:prop(value)>` assertion at all (`<:Nv(1)>` never matches,
-        // `<:Numeric_Value(1)>` does) -- confirmed directly against `raku`,
-        // see issue #8486. Falling through to the generic branch below
+        // NOT "nv" with a single value: rakudo does not find it
+        // (`<:Nv(1)>` never matches, `<:Numeric_Value(1)>` does) -- see issue
+        // #8486. A range is compared with the number itself (`<:nv(1..9)>`). Falling through to the generic branch below
         // reconstructs `Nv<1>`, which `\p{..}` and `unimatch` both
         // fail to resolve as a property, so it correctly never matches
         // either instead of being special-cased false.
+        "nv" if args.contains("..") => check_numeric_value_property(args, c),
         "numericvalue" | "numeric_value" => check_numeric_value_property(args, c),
         "name" | "na" => check_name_property(args, c),
         // NOT "nt": same gap as "nv" above -- rakudo accepts

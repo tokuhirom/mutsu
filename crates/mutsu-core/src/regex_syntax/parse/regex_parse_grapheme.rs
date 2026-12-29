@@ -50,12 +50,14 @@ pub fn literal_grapheme_atoms(text: &str) -> Vec<RegexAtom> {
         .collect()
 }
 
-/// True for a codepoint that a following one can join into a single grapheme:
-/// any base character before a combining mark, and `\r` before `\n`. Every
+/// True for a codepoint that makes a run of literals worth re-joining: one that
+/// joins the base before it, half a flag, and `\r` before `\n`. Every
 /// other codepoint is its own cluster whatever follows it, so a run without one
 /// of these needs no re-joining at all.
 pub fn can_start_a_longer_grapheme(c: char) -> bool {
-    c == '\r' || unicode_normalization::char::is_combining_mark(c)
+    c == '\r'
+        || crate::regex_syntax::grapheme::is_grapheme_extend(c)
+        || crate::regex_syntax::grapheme::is_regional_indicator(c)
 }
 
 /// True for a lone non-ASCII codepoint whose NFC spelling is several codepoints

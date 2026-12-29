@@ -287,17 +287,10 @@ impl Interpreter {
                 // Raw-byte methods first: their argument is (or may be) a Blob.
                 match method {
                     "write" => {
-                        let mut out = Vec::new();
-                        for arg in args {
-                            if Self::is_buf_value(arg) {
-                                out.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
-                            } else {
-                                match self.render_str_value_checked(arg) {
-                                    Ok(text) => out.extend(text.into_bytes()),
-                                    Err(e) => return Some(Err(e)),
-                                }
-                            }
-                        }
+                        let out = match self.blob_argument(target, "write", args) {
+                            Ok(out) => out,
+                            Err(e) => return Some(Err(e)),
+                        };
                         return Some(self.call_user_io_write(target, out).map(|_| Value::TRUE));
                     }
                     "spurt" => {
