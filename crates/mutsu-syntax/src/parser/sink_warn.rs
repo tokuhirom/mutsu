@@ -234,7 +234,8 @@ pub(super) fn walk_sunk_body(body: &[Stmt], nil_hint: bool, line: &std::cell::Ce
 /// A loop/topicalizer body produced by a statement modifier (`1 while 0`) is a
 /// single statement with no leading `SetLine` marker, unlike a brace block.
 fn is_modifier_body(body: &[Stmt]) -> bool {
-    !matches!(body.first(), Some(Stmt::SetLine(..)))
+    let first = body.iter().find(|stmt| !stmt.is_routine_traits());
+    !matches!(first, Some(Stmt::SetLine(..)))
 }
 
 /// Warn for an expression evaluated in sink context. Comma lists distribute the

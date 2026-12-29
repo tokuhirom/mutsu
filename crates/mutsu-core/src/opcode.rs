@@ -2043,6 +2043,10 @@ pub enum OpCode {
     /// The closing half of [`Self::SaveTopic`]; a no-op when the save stack
     /// is empty.
     RestoreTopic,
+    /// Hold the value on the stack to the return type (a string constant) of
+    /// the block it is the value of, a block compiled in line: check it,
+    /// coerce it, or replace it by the value the type names (`--> 5`).
+    CheckBlockReturn(u32),
     /// Enter a pointy-topic scope (`if COND -> $_`, `with COND -> $_`): save the
     /// current `$_` and `topic_source_var`, then clear `topic_source_var` so the
     /// fresh `$_` binding shadows an enclosing `given`'s topic without writing

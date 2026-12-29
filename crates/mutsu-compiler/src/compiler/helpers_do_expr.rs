@@ -239,6 +239,20 @@ impl Compiler {
     /// A v6.e `last VALUE` / `next VALUE` aimed at this loop is marked
     /// `take_value` too, since a gather-lowered loop collects nothing itself.
     pub(super) fn wrap_loop_body_last_in_take(body: &[Stmt]) -> Vec<Stmt> {
+        let mut stmts = Self::take_loop_body_value(body);
+        // The value that is taken is held to the block's return type.
+        if let Some(spec) = crate::ast::block_return::declared(body)
+            && let Some(Stmt::Take(value, kind)) = stmts.pop()
+        {
+            let value = crate::ast::block_return::checked(spec.to_string(), value);
+            stmts.push(Stmt::Take(value, kind));
+        }
+        stmts
+    }
+
+    /// [`Self::wrap_loop_body_last_in_take`] without the block's return type.
+    // Cost: O(n), n = size of the body.
+    fn take_loop_body_value(body: &[Stmt]) -> Vec<Stmt> {
         use crate::ast::{AssignOp, Expr as AExpr, Stmt as AStmt, TakeKind};
         let mut stmts = body.to_vec();
         crate::ast_visit::VisitMut::visit_stmts_mut(&mut TakeLoopControlValues, &mut stmts);

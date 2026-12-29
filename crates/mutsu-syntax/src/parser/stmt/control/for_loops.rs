@@ -209,7 +209,7 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
         collect_sigilless_param_names(pd, &mut sigilless_param_names);
     }
     let block_input = rest;
-    let (rest, body) = if !code_param_names.is_empty() || !sigilless_param_names.is_empty() {
+    let (rest, mut body) = if !code_param_names.is_empty() || !sigilless_param_names.is_empty() {
         let (r, _) = parse_char(rest, '{')?;
         super::super::simple::push_scope();
         for name in &code_param_names {
@@ -257,6 +257,8 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
     };
     crate::parser::decl_doc::attach_pointy_block(block_start, block_input, rest);
     let spans = super::parsed_block::block_spans(block_start, block_input, rest, &body);
+    let returns = super::parsed_block::written_return_type(block_start, block_input);
+    crate::ast::block_return::attach(&mut body, returns);
     let stmt = Stmt::For {
         iterable,
         param,
