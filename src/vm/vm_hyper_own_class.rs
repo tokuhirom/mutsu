@@ -109,9 +109,12 @@ impl Interpreter {
         routine: &str,
         operand: Value,
     ) -> Result<Value, RuntimeError> {
-        if !matches!(operand.view(), ValueView::Instance { .. }) {
+        // (An element of `($x, 1)` is the container of `$x`.)
+        let bare = operand.deref_container();
+        if !matches!(bare.view(), ValueView::Instance { .. }) {
             return Ok(operand);
         }
+        let operand = bare.clone();
         // An operator of the program for this operand takes the object itself.
         let declared = self
             .resolve_function_with_types(routine, std::slice::from_ref(&operand))

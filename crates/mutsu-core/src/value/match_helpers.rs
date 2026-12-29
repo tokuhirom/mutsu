@@ -87,7 +87,11 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
 
     let is_int = |v: &&Value| v.as_int().is_some();
     let int = attributes.get("orig").filter(is_int).is_some();
-    out.push_str(if int { "Match.new(:orig(" } else { "Match.new(:orig(\"" });
+    out.push_str(if int {
+        "Match.new(:orig("
+    } else {
+        "Match.new(:orig(\""
+    });
     esc.push(&orig, out);
     // `.raku` reports the offsets `.from` / `.pos` do.
     let (from, pos) = (esc.visible(from), esc.visible(pos));

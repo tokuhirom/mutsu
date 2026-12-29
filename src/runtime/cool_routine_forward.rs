@@ -149,7 +149,7 @@ fn is_the_method(
         return true;
     }
     let is_other = match name {
-        "defined" | "item" | "elems" | "end" | "sum" | "values" => args.len() == 1,
+        "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
         "split" => true,
         // `reverse(@a)` and `sort(@a)` list anything that is no list.
         "reverse" | "sort" => args.len() == 1 && invocant.is_iterable_instance(),
@@ -173,7 +173,7 @@ fn is_the_method(
                     .contains(class_name.as_str())
                 || interp.has_user_method_including_role(class_name.as_str(), name)
                 // `sum($x)` is `$x.sum`, the sum of `$x.list`.
-                || matches!(name, "sum" | "values") && interp.has_user_method(class_name.as_str(), "list")
+                || name == "sum" && interp.has_user_method(class_name.as_str(), "list")
         }
         ValueView::Mixin(..) => interp.types.mixin_role_has_method(invocant, name),
         _ => false,

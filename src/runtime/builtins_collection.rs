@@ -595,6 +595,11 @@ impl Interpreter {
         // `vm_plain_builtin_call.rs`.)
         self.caches.native_arm_answered = Some(crate::symbol::Symbol::intern(method));
         let target = args.first().cloned().unwrap_or(Value::NIL);
+        // `values($x)` of an object is `$x.list.values`.
+        let object = target.deref_container();
+        if let Some(answer) = self.try_any_list_view_method(&object, method, &[])? {
+            return Ok(answer);
+        }
         if self.e2_native_method_exists(&target, method) {
             self.call_method_with_values(target, method, Vec::new())
         } else {

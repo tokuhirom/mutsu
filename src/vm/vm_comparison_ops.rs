@@ -55,8 +55,8 @@ impl Interpreter {
         let is_number = |v: &Value| {
             is_number(v)
                 && (!crate::builtins::arith::is_temporal_operand(v)
-                        || crate::builtins::arith::is_duration(v)
-                        || crate::builtins::arith::instance_instant_value(v).is_some())
+                    || crate::builtins::arith::is_duration(v)
+                    || crate::builtins::arith::instance_instant_value(v).is_some())
         };
         let (of_left, of_right) = (undefined(left), undefined(right));
         let refused = match (of_left, of_right) {
