@@ -474,6 +474,8 @@ pub(crate) fn method_not_found(method: &str, typename: &str) -> RuntimeError {
 /// [`method_not_found`] for a user class: `extra` holds the method names it
 /// declares (see [`method_not_found_message_with`]).
 pub(crate) fn method_not_found_with(method: &str, typename: &str, extra: &[String]) -> RuntimeError {
+    // A lexical class is known here by its internal name.
+    let typename = &*crate::value::user_facing_type_name(typename);
     let msg = method_not_found_message_with(method, typename, typename, None, extra);
 
     let mut attrs = ValueMap::default();

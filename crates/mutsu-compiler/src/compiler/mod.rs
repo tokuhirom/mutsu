@@ -5500,12 +5500,11 @@ impl Compiler {
 
     /// For a genuine assignment (`$*x = ...`) to a dynamic variable, emit a
     /// runtime guard that throws X::Dynamic::NotFound when the dynamic var is
-    /// not in scope (Raku requires `my $*x` first). Called ONLY from the plain
-    /// `Stmt::Assign` / `Expr::AssignExpr` paths — never from parameter binding,
-    /// element auto-vivification, or `my` declarations — so those legitimately
-    /// introduce a fresh dynamic var without tripping the guard. No-op for any
+    /// not in scope (Raku requires `my $*x` first). A parameter or a `my`
+    /// declaration introduces the variable, so they do not ask. No-op for any
     /// non-dynamic name (the sigil-stripped form must begin with the `*` twigil).
-    fn maybe_emit_dynamic_var_check(&mut self, name: &str) {
+    // Cost: O(|name|).
+    pub(super) fn maybe_emit_dynamic_var_check(&mut self, name: &str) {
         let bare = name.trim_start_matches(['$', '@', '%', '&']);
         if let Some(rest) = bare.strip_prefix('*')
             && !rest.is_empty()
@@ -5517,6 +5516,26 @@ impl Compiler {
             let key = self.qualify_variable_name(name);
             let idx = self.code.add_constant(Value::str(key));
             self.code.emit(OpCode::CheckDynamicVarDeclared(idx));
+        }
+    }
+
+    /// [`Self::maybe_emit_dynamic_var_check`] for the variable that a step or an
+    /// element store writes: `$*x`, or the root of `@*x[0]` and `%*h<a><b>`.
+    // Cost: O(d), d = depth of the subscript chain.
+    pub(super) fn check_dynamic_target(&mut self, target: &Expr) {
+        let mut root = target.peel_parens();
+        while let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = root {
+            root = target.peel_parens();
+        }
+        match root {
+            Expr::Var(name) if name.starts_with('*') => self.maybe_emit_dynamic_var_check(name),
+            Expr::ArrayVar(name) if name.starts_with('*') => {
+                self.maybe_emit_dynamic_var_check(&format!("@{name}"));
+            }
+            Expr::HashVar(name) if name.starts_with('*') => {
+                self.maybe_emit_dynamic_var_check(&format!("%{name}"));
+            }
+            _ => {}
         }
     }
 
@@ -8035,7 +8054,7 @@ impl Compiler {
                                     if self.names_tail_container(expr)) =>
                         {
                             if let Stmt::Expr(expr) = s {
-                                self.compile_return_rw_arg(expr);
+                                self.compile_tail_container(expr);
                             }
                         }
                         // `Discard` leaves the value on the stack too (see the

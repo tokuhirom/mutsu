@@ -148,6 +148,37 @@ pub(super) fn call_with_infix_word<'a>(
     Some(Ok((rest, call)))
 }
 
+/// The call of the qualified `name` with the `*`, `**` or the type `X` at `text`
+/// as its argument (`A::B *`, `A::B X 3`), when nothing declares the name. Those
+/// are infixes only behind a term.
+// Cost: O(1), plus `is_unknown` and a parse of the arguments.
+pub(super) fn call_with_term<'a>(
+    name: &str,
+    input: &'a str,
+    text: &'a str,
+) -> Option<PResult<'a, Expr>> {
+    let exceptions = text
+        .strip_prefix('X')
+        .is_some_and(|after| after.starts_with(char::is_whitespace));
+    if !name.contains("::") || !(text.starts_with('*') || exceptions) || !is_unknown(name) {
+        return None;
+    }
+    if exceptions {
+        let argument = Expr::BareWord("X".to_string());
+        let call = make_listop_expr(name.to_string(), input, vec![argument]);
+        return Some(Ok((&text[1..], call)));
+    }
+    Some(
+        make_call_expr_from_listop_args(text, input, name.to_string()).or_else(|_| {
+            let (rest, argument) = parse_listop_arg(text)?;
+            Ok((
+                rest,
+                make_listop_expr(name.to_string(), input, vec![argument]),
+            ))
+        }),
+    )
+}
+
 /// The error for the term `::name` at `input` when nothing declares the name.
 // Cost: as `is_unknown`.
 pub(super) fn unknown_symbol(name: &str, input: &str) -> Option<PError> {

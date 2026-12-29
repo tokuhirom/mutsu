@@ -374,7 +374,68 @@ impl Interpreter {
                 ));
             }
         }
-        Some(self.call_method_with_values(invocant, "bless", args))
+        Some(self.bless_for_mu_new(invocant, args))
+    }
+
+    /// The `self.bless(|%attrinit)` that `Mu.new` is: the class's own `bless`
+    /// if it has one, else `Mu`'s.
+    // Cost: O(a), a = arguments, plus O(1) probes; then the construction.
+    pub(crate) fn bless_for_mu_new(
+        &mut self,
+        invocant: Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if let ValueView::Package(class) = invocant.view()
+            && self.native_ctor_plan(class).has_custom_bless
+        {
+            return self.run_own_bless(class.as_str(), &invocant, args);
+        }
+        if self.bless_is_mus_own(&invocant, &args) {
+            let built = self.dispatch_bless_call(&invocant, args);
+            return self.materialize_exception_message_in_result(built);
+        }
+        self.call_method_with_values(invocant, "bless", args)
+    }
+
+    /// Run the `bless` the class `class_key` declares or inherits, on its type
+    /// object. `call_method_with_values` finds `Mu.bless`'s late table row
+    /// first and would skip it.
+    // Cost: the method's.
+    pub(super) fn run_own_bless(
+        &mut self,
+        class_key: &str,
+        target: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.try_dispatch_compiled_method_direct(target, "bless", &args) {
+            return result;
+        }
+        self.run_instance_method_at(
+            "newdispatch",
+            class_key,
+            crate::value::AttrMap::new(),
+            "bless",
+            args,
+            None,
+        )
+        .map(|(result, _updated)| result)
+    }
+
+    /// Whether `invocant.bless(|args)` runs `Mu.bless` itself on exactly these
+    /// arguments: the class has no `bless` of its own, no wrapper applies, and
+    /// every argument is a named one the method dispatch would hand on as it is.
+    // Cost: O(a), a = arguments, plus O(1) probes.
+    pub(crate) fn bless_is_mus_own(&mut self, invocant: &Value, args: &[Value]) -> bool {
+        let (ValueView::Package(class) | ValueView::Instance { class_name: class, .. }) =
+            invocant.view()
+        else {
+            return false;
+        };
+        crate::vm::vm_bless_lane::bless_lane_args_ok(args)
+            && self.native_bless_applies(invocant)
+            && !self
+                .types
+                .method_wrapped_on(class, crate::symbol::wk::bless_method())
     }
 
     /// `Mu.Numeric`, `Mu.Real` and `Mu.Int`: what a receiver with no `.Numeric`

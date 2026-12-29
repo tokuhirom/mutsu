@@ -1,6 +1,22 @@
 use crate::value::{RuntimeError, Value};
 use std::collections::HashMap;
 
+/// The character a code point label (UAX #44: `<control-000A>`,
+/// `<reserved-0378>`, `<private-use-E000>`) stands for. As in rakudo, the
+/// label's kind is not checked against the character.
+// Cost: O(n), n = length of the name.
+fn code_point_label(name: &str) -> Option<char> {
+    let label = name.strip_prefix('<')?.strip_suffix('>')?;
+    let (kind, code) = label.rsplit_once('-')?;
+    let known = ["control", "reserved", "private-use"]
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(kind));
+    if !known || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    char::from_u32(u32::from_str_radix(code, 16).ok()?)
+}
+
 /// Implementation of `uniparse` / `parse-names`: takes a comma-separated list
 /// of Unicode character names and returns the corresponding string.
 /// Returns a Failure wrapping X::Str::InvalidCharName for unknown names.
@@ -14,7 +30,9 @@ pub(crate) fn uniparse_impl(input: &str) -> Result<Value, RuntimeError> {
         if name.is_empty() {
             continue;
         }
-        if let Some(s) = crate::token_kind::lookup_unicode_name_string(name) {
+        if let Some(c) = code_point_label(name) {
+            result.push(c);
+        } else if let Some(s) = crate::token_kind::lookup_unicode_name_string(name) {
             result.push_str(&s);
         } else {
             // Return a Failure wrapping X::Str::InvalidCharName

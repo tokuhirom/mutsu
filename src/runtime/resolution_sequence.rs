@@ -191,7 +191,10 @@ pub(crate) fn value_is_definite(value: &Value) -> bool {
     // `Empty` is a concrete Slip too (`.defined` is False for it).
     !matches!(
         value.view(),
-        ValueView::Nil | ValueView::Package(_) | ValueView::CustomType(..)
+        ValueView::Nil
+            | ValueView::Package(_)
+            | ValueView::ParametricRole { .. }
+            | ValueView::CustomType(..)
     )
 }
 

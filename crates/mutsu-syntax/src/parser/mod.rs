@@ -132,6 +132,7 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
         _ => {}
     }
 }
+mod enum_variables;
 pub mod forward_code_vars;
 pub mod helpers;
 mod heredoc_hoist;

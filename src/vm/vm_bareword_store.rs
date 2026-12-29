@@ -3,7 +3,37 @@
 
 use super::*;
 
+/// The type `held` is when `name` is its spelling: a lexical class (whose
+/// internal name is another one), a role, a subset, a package.
+// Cost: O(n), n = length of the name.
+fn type_named(held: &Value, name: &str) -> Option<Symbol> {
+    let ValueView::Package(type_name) = held.view() else {
+        return None;
+    };
+    crate::qualified::ends_with_segments(
+        crate::value::user_facing_type_name(type_name.as_str()).as_ref(),
+        name,
+    )
+    .then_some(type_name)
+}
+
 impl Interpreter {
+    /// The type object that the term key `var_name` (`\\Int`) spells, when it
+    /// names a type and no binding of its own.
+    // Cost: O(n), n = length of the name, plus two env probes.
+    pub(super) fn type_object_of_term(&self, var_name: &str, var_sym: Symbol) -> Option<Value> {
+        let word = crate::term_names::term_spelling(var_name)?;
+        if self.env().get_sym(var_sym).is_some() {
+            return None;
+        }
+        match self.env().get(word) {
+            Some(held) => type_named(held, word).map(Value::package),
+            None => (word.starts_with(char::is_uppercase)
+                && (self.types.has_class(word) || Self::is_builtin_type(word)))
+            .then(|| Value::package(Symbol::intern(word))),
+        }
+    }
+
     /// Reject a store whose target bareword names an immutable VALUE rather
     /// than a container: a type object, the bare `Nil` term, an enum value.
     // Cost: O(1) (a class-table and env probe).
@@ -43,6 +73,13 @@ impl Interpreter {
         // holds an enum value from an earlier iteration), only `$_`'s
         // reassignment can reach this bareword-shaped check at all --
         // and it must never be treated as reassigning that term.
+        if !raw_mode
+            && name_str.starts_with('\\')
+            && let Some(held) = self.env().get_sym(name_sym)
+            && let Some(type_name) = type_named(held, name)
+        {
+            return Err(RuntimeError::assignment_ro_type_object(type_name.as_str()));
+        }
         if !raw_mode
             && name != "_"
             && !name.starts_with('$')

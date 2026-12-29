@@ -57,13 +57,14 @@ impl Interpreter {
         // `str` attributes get their native zero there instead). A `where` /
         // `:D`/`:U` / element type check all skip a `Nil` value, matching the
         // interpreter, so nothing further is needed here.
-        // An `@`/`%` attribute with a default expression may be shaped (the
-        // shape is encoded in the default, e.g. `has @.a[2]`) or otherwise need
-        // the interpreter's construction — fall through whether or not it was
-        // provided (a shaped attribute must stay shaped even when assigned).
-        // Only the empty-default `@`/`%` case (handled below) is native.
-        for attr in class_attrs.iter() {
-            if matches!(attr.sigil, '@' | '%') && attr.default.is_some() {
+        // An `@`/`%` attribute with a default that is shaped (`has @.a[2]`,
+        // which stays shaped even when an argument provides it), bound or run
+        // after BUILD needs the interpreter's construction.
+        for (i, attr) in class_attrs.iter().enumerate() {
+            if matches!(attr.sigil, '@' | '%')
+                && attr.default.is_some()
+                && (defers || plan.attr_binds[i] || attr.default_is_trait || attr.declared_shape.is_some())
+            {
                 return None;
             }
         }
@@ -269,7 +270,10 @@ impl Interpreter {
                     // attribute's type constraint needs the interpreter — fall
                     // through. Native-typed and coercion-typed attributes are
                     // exempt: the final pass converts their default.
+                    // The type of an `@`/`%` attribute is its elements'
+                    // (`finalize_typed_container_attr` below).
                     if let Some(c) = attr_type_constraint.as_ref()
+                        && !matches!(sigil, '@' | '%')
                         && crate::runtime::methods_object::native_scalar_default(c).is_none()
                         && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
                         && !matches!(self.declared_type_accepts(c, &val), Ok(true))

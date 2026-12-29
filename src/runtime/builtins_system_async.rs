@@ -45,11 +45,33 @@ impl Interpreter {
         Ok(Value::int(-1))
     }
 
-    pub(super) fn builtin_sleep(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if let Some(seconds) = args.first() {
-            Self::unhandled_failure_error(seconds)?;
+    /// The seconds `sleep` and `sleep-timer` are asked for: a type object is 0
+    /// with a warning, an object is asked for its number.
+    // Cost: O(1), plus the object's `Numeric`.
+    fn sleep_seconds(&mut self, seconds: &Value) -> Result<Value, RuntimeError> {
+        Self::unhandled_failure_error(seconds)?;
+        let seconds = seconds.deref_container();
+        if seconds.is_nil() || seconds.is_package_value() {
+            return self.warn_uninitialized_numeric_operand(seconds, 0);
         }
-        let secs = crate::runtime::system_introspect::seconds_from_value(args.first().cloned());
+        if crate::runtime::to_float_value(&seconds).is_some() {
+            return Ok(seconds);
+        }
+        self.require_instance_number(&seconds, "Numeric")?;
+        self.require_instance_number(&seconds, "Real")?;
+        self.coerce_numeric_bridge_value(seconds)
+    }
+
+    pub(super) fn builtin_sleep(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let secs = match args.first() {
+            Some(seconds) => {
+                let seconds = self.sleep_seconds(seconds)?;
+                // Text that is no number does not sleep.
+                let seconds = crate::runtime::to_float_value(&seconds).unwrap_or(0.0);
+                Some(if seconds.is_nan() { 0.0 } else { seconds })
+            }
+            None => None,
+        };
         match secs {
             None | Some(f64::INFINITY) => {
                 // sleep with no args or Inf sleeps indefinitely.
@@ -86,7 +108,15 @@ impl Interpreter {
 
 
 
-    pub(super) fn builtin_sleep_timer(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_sleep_timer(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args: Vec<Value> = match args.first() {
+            Some(seconds) => {
+                let seconds = self.sleep_seconds(seconds)?;
+                Self::unhandled_failure_error(&seconds)?;
+                vec![seconds]
+            }
+            None => Vec::new(),
+        };
         let duration = crate::runtime::system_introspect::duration_from_seconds(crate::runtime::system_introspect::seconds_from_value(args.first().cloned()));
         let start = crate::thread_compat::mono_now();
         crate::gc::block_quiescent(|| crate::thread_compat::sleep(duration));

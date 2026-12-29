@@ -1970,6 +1970,28 @@ impl Interpreter {
         self.global_package_dynamic_fallback(name)
     }
 
+    /// Before a write to the dynamic variable `name`: when the `GLOBAL::`
+    /// variable answers for it, let the frame hold that variable's container,
+    /// which the write then goes through.
+    // Cost: O(1) for a name the env holds, else O(|name|).
+    pub(crate) fn bring_in_global_dynamic(&mut self, name: &str) {
+        if self.env().contains_key(name) {
+            return;
+        }
+        let Some(value) = self.global_package_dynamic_fallback(name) else {
+            return;
+        };
+        let container = if name.starts_with(['@', '%']) || value.is_container_ref() {
+            value
+        } else {
+            let cell = value.into_container_ref();
+            let bare = name.trim_start_matches(['$', '*']);
+            self.set_our_var(format!("GLOBAL::{bare}"), cell.clone());
+            cell
+        };
+        self.env_mut().insert(name.to_string(), container);
+    }
+
     // Cost: O(|name|) plus one env probe.
     pub(crate) fn global_package_dynamic_fallback(&self, name: &str) -> Option<Value> {
         let (sigil, rest) = match name.chars().next()? {
@@ -1990,6 +2012,8 @@ impl Interpreter {
         self.get_our_var(&key)
             .or_else(|| self.env().get(&key).cloned())
             .or_else(|| self.our_pseudo_var_read(&key))
+            // An `our @a` of the mainline is stored under its bare name.
+            .or_else(|| self.get_our_var(&format!("{}{rest}", sigil?)))
             .filter(|v| !v.is_nil())
     }
 

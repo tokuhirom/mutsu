@@ -63,6 +63,7 @@ impl Compiler {
             TokenKind::PlusPlus => {
                 // `++($x)` is `++$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                self.check_dynamic_target(expr);
                 let step = |operand: Expr| Expr::Unary {
                     op: TokenKind::PlusPlus,
                     expr: Box::new(operand),
@@ -169,6 +170,7 @@ impl Compiler {
             TokenKind::MinusMinus => {
                 // `--($x)` is `--$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                self.check_dynamic_target(expr);
                 let step = |operand: Expr| Expr::Unary {
                     op: TokenKind::MinusMinus,
                     expr: Box::new(operand),

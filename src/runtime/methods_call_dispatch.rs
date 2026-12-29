@@ -1695,7 +1695,7 @@ impl Interpreter {
         // receiver's MRO (§9.141, §9.223, §9.226); the table names them.
         // `self.Mu::new(...)` is the qualified call of Mu's constructor.
         if method == "Mu::new" {
-            let result = self.call_method_with_values(target.clone(), "bless", args.clone());
+            let result = self.bless_for_mu_new(target.clone(), args.clone());
             return self.materialize_exception_message_in_result(result);
         }
         if crate::builtins::method_table::is_constructor_name(method) {

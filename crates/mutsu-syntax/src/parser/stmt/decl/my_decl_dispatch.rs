@@ -2,7 +2,7 @@ use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, opt_char};
 use super::super::{ident, keyword, qualified_ident};
-use super::constant_subset::{constant_decl, subset_decl_scoped};
+use super::constant_subset::{constant_decl, subset_decl_scoped, subset_declaration};
 use super::{
     class_decl_body, method_decl_body, method_decl_body_my, module_decl, package_decl_my,
     parse_statement_modifier, role_decl, sub_decl_body,
@@ -348,7 +348,13 @@ fn keyword_declaration(
         {
             return Ok(Some((r, Stmt::Expr(term))));
         }
-        return subset_decl_scoped(rest, !is_our).map(Some);
+        // `(my subset S of Int; 3)`: the statement goes on behind the term.
+        let declare = if apply_modifier {
+            subset_decl_scoped
+        } else {
+            subset_declaration
+        };
+        return declare(rest, !is_our).map(Some);
     }
     // my constant $x = ...
     if keyword("constant", rest).is_some() {

@@ -38,10 +38,13 @@ fn type_object_name(value: &Value) -> Option<String> {
 // Cost: as `type_object_name`.
 pub(crate) fn attribute_refusal(value: &Value, is_bind: bool) -> Option<RuntimeError> {
     let name = type_object_name(value)?;
-    let verb = if is_bind { "bind" } else { "look up" };
-    Some(RuntimeError::new(format!(
-        "Cannot {verb} attributes in a {name} type object. Did you forget a '.new'?",
-    )))
+    Some(if is_bind {
+        RuntimeError::new(format!(
+            "Cannot bind attributes in a {name} type object. Did you forget a '.new'?",
+        ))
+    } else {
+        RuntimeError::attributes_of_type_object(&name)
+    })
 }
 
 /// The refusal of the generated accessor `method` on a type object a role
