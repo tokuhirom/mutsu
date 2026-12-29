@@ -128,48 +128,6 @@ pub(crate) struct SpecBody {
     pub(super) topics: Box<[super::vm_spec_body_nested::SpecTopic]>,
 }
 
-/// The specialization slot of one method-call plan: compiled at most once,
-/// when the method's feedback has settled.
-#[derive(Debug, Default)]
-pub(crate) struct SpecCell {
-    body: std::sync::OnceLock<Option<SpecBody>>,
-}
-
-impl SpecCell {
-    /// A light body has been compiled and is not disabled: a call site may
-    /// run it off its operands (`try_method_site_ic_kernel`).
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn leaf_ready(&self) -> bool {
-        self.get().flatten().is_some_and(|b| {
-            b.light_ready() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed)
-        })
-    }
-
-    /// The body may still be a ready leaf: compilation was not tried yet
-    /// (the method's feedback has not settled), or it gave a ready leaf. A
-    /// JIT site arm built before the feedback settles keeps such a plan.
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn may_become_leaf(&self) -> bool {
-        super::vm_spec_tier::spec_tier_enabled() && (self.get().is_none() || self.leaf_ready())
-    }
-
-    /// The compiled body, once compilation was tried: `Some(None)` when it
-    /// was declined.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn get(&self) -> Option<Option<&SpecBody>> {
-        self.body.get().map(Option::as_ref)
-    }
-
-    /// Compile with `f` unless already tried.
-    // Cost: O(1) after the first call; the first runs `f`.
-    pub(super) fn get_or_compile(&self, f: impl FnOnce() -> Option<SpecBody>) -> Option<&SpecBody> {
-        self.body.get_or_init(f).as_ref()
-    }
-}
-
 impl SpecBody {
     /// Whether the body is a leaf (`ops_are_leaf`).
     // Cost: O(1).

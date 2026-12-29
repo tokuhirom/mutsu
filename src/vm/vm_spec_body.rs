@@ -48,11 +48,12 @@ use super::vm_spec_body_shape::{
 use super::vm_spec_body_typed::{
     TypedScope, deopt_join, local_decl, scalar_type_of, transparent_block, typed_op,
 };
+pub(crate) use super::vm_spec_cell::SpecCell;
+pub(crate) use super::vm_spec_ops::SpecBody;
 use super::vm_spec_ops::{DivOp, MAX_SPEC_OPS};
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
 };
-pub(crate) use super::vm_spec_ops::{SpecBody, SpecCell};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
