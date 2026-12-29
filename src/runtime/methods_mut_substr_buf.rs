@@ -1,5 +1,8 @@
 use super::*;
-use crate::value::value_buf::{buf_attrs, buf_elems_or_empty, extend_buf_elems, make_buf};
+use crate::value::value_buf::{
+    BufEnd, buf_elems_or_empty, buf_len_or_zero, extend_buf_elems, has_buf_elems, make_buf,
+    pop_buf_elem, resize_buf, shift_buf_elem, splice_buf_elems,
+};
 
 impl Interpreter {
     /// The value `substr-rw` takes its window from, held by `container` (or
@@ -297,26 +300,25 @@ impl Interpreter {
             }
         }
 
-        // Splice `new_bytes` over the `[from, from+len)` window. Shared by the
+        // The `[from, from+len)` window `new_bytes` goes over. Shared by the
         // in-place and the rebuild path below, so the two cannot drift.
         //
         // With no explicit length (or a `*` Whatever), `subbuf-rw($from)` spans
         // from `$from` to the end of the buffer — replacing the whole tail, not
         // inserting at `$from`.
-        let splice_window = |items: &mut Vec<Value>, new_bytes: Vec<Value>| {
+        let window = |elems: usize| {
             let from = (method_args
                 .first()
                 .map(crate::runtime::to_int)
                 .unwrap_or(0)
                 .max(0) as usize)
-                .min(items.len());
+                .min(elems);
             let len = match method_args.get(1) {
-                Some(v) if matches!(v.view(), ValueView::Whatever) => items.len() - from,
+                Some(v) if matches!(v.view(), ValueView::Whatever) => elems - from,
                 Some(v) => crate::runtime::to_int(v).max(0) as usize,
-                None => items.len() - from,
+                None => elems - from,
             };
-            let end = (from + len).min(items.len());
-            items.splice(from..end, new_bytes);
+            from..from.saturating_add(len).min(elems)
         };
 
         // Mutate the buffer's storage node **in place**, through the shared
@@ -336,11 +338,8 @@ impl Interpreter {
             ..
         } = target.view()
         {
-            if crate::value::value_buf::with_buf_elems_mut(&attributes, |items| {
-                splice_window(items, new_bytes.clone());
-            })
-            .is_some()
-            {
+            let over = window(buf_len_or_zero(&attributes));
+            if splice_buf_elems(&attributes, over.start, over.end, &new_bytes).is_some() {
                 // Keep the dual store coherent for a caller holding a stale
                 // copy under this name; the in-place write above is what makes
                 // the aliases (and the nameless function form) correct.
@@ -353,7 +352,7 @@ impl Interpreter {
             // No storage node (a `Buf`-shaped instance built some other way):
             // fall back to rebuilding and writing back over the name.
             let mut items = buf_elems_or_empty(&attributes);
-            splice_window(&mut items, new_bytes);
+            items.splice(window(items.len()), new_bytes);
             let new_buf = make_buf(class_name, items);
             if let Some(container) = &container {
                 if let Some(stored) = self.assign_lvalue_container(container, new_buf.clone()) {
@@ -366,7 +365,7 @@ impl Interpreter {
         }
 
         let mut items = Vec::new();
-        splice_window(&mut items, new_bytes);
+        items.splice(window(items.len()), new_bytes);
         let new_buf = make_buf(crate::sym!("Buf"), items);
         if let Some(container) = &container {
             if let Some(stored) = self.assign_lvalue_container(container, new_buf.clone()) {
@@ -384,7 +383,7 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (class_name_sym, mut bytes, orig_id, attrs_cell) = if let ValueView::Instance {
+        let (class_name_sym, orig_id, attrs_cell) = if let ValueView::Instance {
             class_name,
             attributes,
             id,
@@ -399,8 +398,7 @@ impl Interpreter {
                     cn
                 )));
             }
-            let items = buf_elems_or_empty(&attributes);
-            (class_name, items, id, attributes.clone())
+            (class_name, id, attributes.clone())
         } else {
             return Err(RuntimeError::new("Not a Buf".to_string()));
         };
@@ -408,20 +406,28 @@ impl Interpreter {
             Some(v) => super::to_int(v) as usize,
             None => 0,
         };
-        // Guard the grow path with a fallible reservation so an absurd size
-        // (`$b.reallocate(1e15)`) yields a catchable `X::` instead of an
-        // uncatchable abort; `truncate` then handles the shrink case.
-        Self::autoviv_resize(&mut bytes, new_size, Value::int(0))?;
-        bytes.truncate(new_size);
-        let updated = Value::write_back_sharing(
-            &attrs_cell,
-            class_name_sym,
-            buf_attrs(class_name_sym, bytes),
-            orig_id,
-        );
+        Self::resize_buf_storage(&attrs_cell, class_name_sym, new_size)?;
+        let updated = Value::instance_sharing_cell(&attrs_cell, class_name_sym, orig_id);
         self.env
             .insert_through(target_var.to_string(), updated.clone());
         Ok(updated)
+    }
+
+    /// Make the buffer in `attrs` `elems` elements long. An absurd size
+    /// (`$b.reallocate(1e15)`) is a catchable error, not an abort.
+    // Cost: O(g) amortized, g = elements added.
+    pub(crate) fn resize_buf_storage(
+        attrs: &crate::value::InstanceAttrs,
+        class: Symbol,
+        elems: usize,
+    ) -> Result<(), RuntimeError> {
+        if !has_buf_elems(attrs) {
+            extend_buf_elems(attrs, class, &[], BufEnd::Back);
+        }
+        match resize_buf(attrs, elems) {
+            Some(false) => Err(crate::vm::autoviv_alloc_error(elems)),
+            _ => Ok(()),
+        }
     }
 
     /// The `X::Cannot::Empty` of a `pop` or `shift` of an empty `Buf`.
@@ -449,7 +455,7 @@ impl Interpreter {
         attrs: &crate::value::InstanceAttrs,
         class: Symbol,
         op: BufOp,
-        end: crate::value::value_buf::BufEnd,
+        end: BufEnd,
         args: &[Value],
     ) -> Result<Vec<Value>, RuntimeError> {
         self.buf_added_elements(class.as_str(), op.fill(), args)
@@ -512,20 +518,25 @@ impl Interpreter {
         Ok(updated)
     }
 
-    /// `Buf.splice` on `bytes`, the elements of the buffer `target`: remove
+    /// `Buf.splice` on the buffer `target`, whose storage is `attrs`: remove
     /// `$size` elements at `$offset`, put the elements of the third argument
     /// there, and answer the removed ones.
-    // Cost: O(e + k), e = elements, k = replacement elements.
-    pub(crate) fn splice_buf_bytes(
+    // Cost: O(t + r + k), t = elements after the removed ones, r = removed
+    // elements, k = replacement elements.
+    pub(crate) fn splice_buf_storage(
         &mut self,
         target: &Value,
         class: Symbol,
-        bytes: &mut Vec<Value>,
+        attrs: &crate::value::InstanceAttrs,
         args: &[Value],
     ) -> Result<Vec<Value>, RuntimeError> {
+        if !has_buf_elems(attrs) {
+            extend_buf_elems(attrs, class, &[], BufEnd::Back);
+        }
+        let held = buf_len_or_zero(attrs);
         let args: Vec<Value> = args.iter().map(Value::deref_container).collect();
         let Some(offset) = args.first() else {
-            return Ok(std::mem::take(bytes));
+            return Ok(splice_buf_elems(attrs, 0, held, &[]).unwrap_or_default());
         };
         let offset = offset.descalarize();
         let replacement = args.get(2).map(Value::descalarize);
@@ -539,7 +550,7 @@ impl Interpreter {
                 target, "splice", &args,
             ));
         }
-        let len = bytes.len() as i64;
+        let len = held as i64;
         let start = super::to_int(offset);
         let size = match args.get(1).map(Value::descalarize) {
             None => len - start,
@@ -552,17 +563,17 @@ impl Interpreter {
         };
         let out_of_range = crate::builtins::method_table::scalars::blob_read::subbuf_out_of_range;
         if size < 0 {
-            return Err(out_of_range("Len element to subbuf", size, bytes.len()));
+            return Err(out_of_range("Len element to subbuf", size, held));
         }
         if !(0..=len).contains(&start) {
-            return Err(out_of_range("\"From argument to subbuf", start, bytes.len()));
+            return Err(out_of_range("\"From argument to subbuf", start, held));
         }
         let new_items = match replacement {
             Some(replacement) => self.buf_spliced_elements(class.as_str(), replacement)?,
             None => Vec::new(),
         };
         let end = start.saturating_add(size).min(len);
-        Ok(bytes.splice(start as usize..end as usize, new_items).collect())
+        Ok(splice_buf_elems(attrs, start as usize, end as usize, &new_items).unwrap_or_default())
     }
 
     pub(crate) fn buf_pop_shift_splice(
@@ -572,7 +583,7 @@ impl Interpreter {
         op: BufOp,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let (class_name_sym, mut bytes, orig_id, attrs_cell) = if let ValueView::Instance {
+        let (class_name_sym, orig_id, attrs_cell) = if let ValueView::Instance {
             class_name,
             attributes,
             id,
@@ -588,55 +599,26 @@ impl Interpreter {
                     op.name()
                 )));
             }
-            (
-                class_name,
-                buf_elems_or_empty(&attributes),
-                id,
-                attributes.clone(),
-            )
+            (class_name, id, attributes.clone())
         } else {
             return Err(RuntimeError::new("Not a Buf".to_string()));
         };
 
-        match op {
-            BufOp::Pop => {
-                if bytes.is_empty() {
-                    return Err(Self::buf_empty_error("pop"));
-                }
-                let popped = bytes.pop().unwrap();
-                let updated = Value::write_back_sharing(
-                    &attrs_cell,
-                    class_name_sym,
-                    buf_attrs(class_name_sym, bytes),
-                    orig_id,
-                );
-                self.env.insert_through(target_var.to_string(), updated);
-                Ok(popped)
-            }
-            BufOp::Shift => {
-                if bytes.is_empty() {
-                    return Err(Self::buf_empty_error("shift"));
-                }
-                let shifted = bytes.remove(0);
-                let updated = Value::write_back_sharing(
-                    &attrs_cell,
-                    class_name_sym,
-                    buf_attrs(class_name_sym, bytes),
-                    orig_id,
-                );
-                self.env.insert_through(target_var.to_string(), updated);
-                Ok(shifted)
-            }
+        // The storage is edited in place; the binding is re-seated for the
+        // reasons `buf_mutate_method` gives.
+        let result = match op {
+            BufOp::Pop => match pop_buf_elem(&attrs_cell).flatten() {
+                Some(popped) => popped,
+                None => return Err(Self::buf_empty_error("pop")),
+            },
+            BufOp::Shift => match shift_buf_elem(&attrs_cell).flatten() {
+                Some(shifted) => shifted,
+                None => return Err(Self::buf_empty_error("shift")),
+            },
             BufOp::Splice => {
-                let removed = self.splice_buf_bytes(&target, class_name_sym, &mut bytes, &args)?;
-                let updated = Value::write_back_sharing(
-                    &attrs_cell,
-                    class_name_sym,
-                    buf_attrs(class_name_sym, bytes),
-                    orig_id,
-                );
-                self.env.insert_through(target_var.to_string(), updated);
-                Ok(make_buf(class_name_sym, removed))
+                let removed =
+                    self.splice_buf_storage(&target, class_name_sym, &attrs_cell, &args)?;
+                make_buf(class_name_sym, removed)
             }
             BufOp::Push
             | BufOp::Append
@@ -645,6 +627,9 @@ impl Interpreter {
             | BufOp::Reallocate => {
                 unreachable!("buf_pop_shift_splice takes pop/shift/splice")
             }
-        }
+        };
+        let updated = Value::instance_sharing_cell(&attrs_cell, class_name_sym, orig_id);
+        self.env.insert_through(target_var.to_string(), updated);
+        Ok(result)
     }
 }

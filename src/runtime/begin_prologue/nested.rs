@@ -83,6 +83,7 @@ mod own_terms;
 mod params_frame;
 mod phasers;
 mod pragmas;
+mod role_bodies;
 mod routine_copy;
 mod routines;
 mod routine_order;
@@ -127,6 +128,8 @@ pub(super) struct Lifted {
     pub(super) effects: Vec<Stmt>,
     /// The types with user traits declared in code.
     pub(super) traited_types: Vec<TraitedType>,
+    /// The classes declared in code whose shells need variables of it.
+    shell_scopes: Vec<role_bodies::ShellScope>,
     /// The `BEGIN`s lifted out of the routines of a package body, in source
     /// order. Each re-enters its package, so it follows the statement's own
     /// declaration in the prologue ([`phasers`]).
@@ -224,6 +227,8 @@ struct Frame {
     /// The types and packages declared in this scope ahead of the current
     /// statement ([`TypeDecl`]).
     types: Vec<TypeDecl>,
+    /// The roles among them, with what their bodies need.
+    role_bodies: Vec<role_bodies::RoleBody>,
     /// The plain routines declared in this scope ahead of the current
     /// statement. A lifted BEGIN that calls one gets its own copy
     /// ([`Routine`]).

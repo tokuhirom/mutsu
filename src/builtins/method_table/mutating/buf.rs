@@ -10,14 +10,17 @@
 //!
 //! A named binding is written through the interpreter's by-name routines
 //! (`buf_mutate_method`, `buf_pop_shift_splice`, `buf_reallocate`), which
-//! re-seat the binding through its shared cell. A receiver with no name (a
-//! chained call such as `Buf.new($s.encode).append($body)`) has no container
-//! to write back to, so the mutation is done on a copy and the copy is the
-//! answer, as the by-value cascade arms always did.
+//! re-seat the binding through its shared cell. A receiver with no name (an
+//! accessor's result, an element, a chained call such as
+//! `Buf.new($s.encode).append($body)`) has no binding to re-seat: the edit
+//! goes through the buffer's shared storage alone.
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::{BufOp, Interpreter};
-use crate::value::value_buf::{buf_attrs_extended, buf_elems_or_empty, make_buf};
+use crate::value::value_buf::{
+    buf_attrs_extended, buf_elem_at, buf_elems_or_empty, buf_len_or_zero, make_buf, pop_buf_elem,
+    shift_buf_elem,
+};
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -203,9 +206,9 @@ fn store_no_match(
 }
 
 /// Apply `op` to the `Buf` the place holds.
-// Cost: O(k) for a push, append, unshift or prepend of k elements, O(e) for a
-// pop, shift, splice or reallocate of an e-element buffer (the elements are
-// decoded once).
+// Cost: O(k) amortized for a push, append, unshift or prepend of k elements,
+// O(1) amortized for a pop or shift, O(t + r + k) for a splice (t = elements
+// after the r removed ones, k = new ones), O(g) for a reallocate adding g.
 fn run(
     interp: &mut Interpreter,
     place: &mut ReceiverPlace<'_>,
@@ -287,10 +290,11 @@ fn fail_type_check(
     }
 }
 
-/// The mutation of a receiver with no binding: done on a copy, which is the
-/// answer. `pop` and `shift` answer the element they would remove and leave the
-/// buffer alone.
-// Cost: O(e + k), e = elements, k = arguments' elements.
+/// The mutation of a receiver with no binding: a `Buf` is edited through its
+/// shared storage, so whatever holds it sees the edit; an immutable buffer
+/// answers a copy.
+// Cost: as `run` for a `Buf`; O(e + k) for a copy, e = elements, k =
+// arguments' elements.
 fn by_value(
     interp: &mut Interpreter,
     target: &Value,
@@ -331,16 +335,30 @@ fn by_value(
         let attrs = buf_attrs_extended(&attributes, class_name, &new_items, end);
         return Some(Ok(Value::make_instance(class_name, attrs)));
     }
+    let blob = crate::runtime::utils::is_blob_like_class(class_name.as_str());
     Some(match op {
-        BufOp::Pop | BufOp::Shift => {
-            let bytes = buf_elems_or_empty(&attributes);
+        // A stored buffer reached through an accessor or an element: rakudo
+        // removes from that very object, as `append` above adds to it.
+        BufOp::Pop | BufOp::Shift if !blob => {
             let element = if op == BufOp::Pop {
-                bytes.last()
+                pop_buf_elem(&attributes)
             } else {
-                bytes.first()
+                shift_buf_elem(&attributes)
             };
-            match element {
-                Some(element) => Ok(element.clone()),
+            element
+                .flatten()
+                .ok_or_else(|| Interpreter::buf_empty_error(op.name()))
+        }
+        BufOp::Reallocate if !blob => {
+            let elems = args.first().map_or(0, crate::runtime::to_int) as usize;
+            Interpreter::resize_buf_storage(&attributes, class_name, elems)
+                .map(|()| Value::instance_sharing_cell(&attributes, class_name, id))
+        }
+        BufOp::Pop | BufOp::Shift => {
+            let last = buf_len_or_zero(&attributes).checked_sub(1);
+            let at = if op == BufOp::Pop { last } else { Some(0) };
+            match at.and_then(|at| buf_elem_at(&attributes, at)) {
+                Some(element) => Ok(element),
                 None => Err(Interpreter::buf_empty_error(op.name())),
             }
         }
@@ -357,20 +375,9 @@ fn by_value(
         // an accessor's `Buf`): the removed elements are the answer, and a mutable
         // `Buf` loses them through its shared storage, as `append` above does. A
         // `Blob` is immutable and has no `splice`.
-        BufOp::Splice if !crate::runtime::utils::is_blob_like_class(class_name.as_str()) => {
-            let mut bytes = buf_elems_or_empty(&attributes);
-            let removed = match interp.splice_buf_bytes(target, class_name, &mut bytes, args) {
-                Ok(removed) => removed,
-                Err(error) => return Some(Err(error)),
-            };
-            Value::write_back_sharing(
-                &attributes,
-                class_name,
-                crate::value::value_buf::buf_attrs(class_name, bytes),
-                id,
-            );
-            Ok(make_buf(class_name, removed))
-        }
+        BufOp::Splice if !blob => interp
+            .splice_buf_storage(target, class_name, &attributes, args)
+            .map(|removed| make_buf(class_name, removed)),
         BufOp::Splice | BufOp::Push | BufOp::Append | BufOp::Unshift | BufOp::Prepend => {
             return None;
         }

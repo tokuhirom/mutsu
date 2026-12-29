@@ -75,6 +75,22 @@ impl BufBytes {
         self.vec.resize(self.head + len, value);
     }
 
+    /// Grow the live region to `len` bytes, filling with zeros; nothing when it
+    /// is that long already. `false`, with nothing changed, when the memory
+    /// cannot be had.
+    // Cost: O(g) amortized, g = bytes added.
+    pub fn try_grow(&mut self, len: usize) -> bool {
+        let live = self.vec.len() - self.head;
+        if len <= live {
+            return true;
+        }
+        if self.vec.try_reserve(len - live).is_err() {
+            return false;
+        }
+        self.vec.resize(self.head + len, 0);
+        true
+    }
+
     /// Replace the live bytes `start..end` with `with`.
     // Cost: O(t + k), t = live bytes after `end`, k = bytes inserted.
     pub fn splice(&mut self, start: usize, end: usize, with: &[u8]) {

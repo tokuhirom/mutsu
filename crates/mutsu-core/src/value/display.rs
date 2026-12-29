@@ -1,5 +1,6 @@
 use super::*;
 pub use crate::anon_names::is_internal_anon_type_name;
+use crate::builtins::unicode::unicode_decimal_digit_value;
 use crate::value::types::is_stash_class_name;
 use num_bigint::BigInt as NumBigInt;
 use num_traits::{Signed, Zero};
@@ -1387,11 +1388,14 @@ impl Value {
 
     /// Parse a version string into parts, handling:
     /// - `.`, `-`, `+`, `/` as separators
-    /// - `_` as a separator (becomes a separate part if alone)
+    /// - `_` as a letter
     /// - Transitions between digits and non-digit/non-separator chars create implicit splits
     /// - Leading zeros stripped from numeric parts
     pub fn parse_version_string(s: &str) -> (Vec<VersionPart>, bool, bool) {
-        let (parts, _, plus, minus) = Self::parse_version_string_spelled(s);
+        let (mut parts, _, plus, minus) = Self::parse_version_string_spelled(s);
+        if parts.is_empty() {
+            parts.push(VersionPart::Num(0));
+        }
         (parts, plus, minus)
     }
 
@@ -1403,6 +1407,10 @@ impl Value {
     /// Only the separators are normalized to `.`.
     pub fn version_from_str(s: &str) -> Value {
         let (parts, spellings, plus, minus) = Self::parse_version_string_spelled(s);
+        // A text without a part (`"+"`) is the empty version.
+        if parts.is_empty() {
+            return Value::version_with_text(parts, false, false, None);
+        }
         let spelled = spellings.join(".");
         // Only carry the text when it differs from what the parts alone render
         // to, so the overwhelmingly common `v1.2.3` case stays allocation-free.
@@ -1438,23 +1446,20 @@ impl Value {
         };
 
         for ch in raw.chars() {
+            let is_digit = unicode_decimal_digit_value(ch).is_some();
             match ch {
                 // Rakudo splits a version string into `*`, digit runs and
-                // alphabetic runs; any other character (`.`, `-`, `!`, ...) is
-                // a separator, so `Version.new("!2.0")` is `v2.0`.
-                c if c != '_' && c != '*' && !c.is_ascii_digit() && !c.is_alphabetic() => {
+                // alphabetic runs, which `_` belongs to; any other character
+                // (`.`, `-`, `!`, ...) is a separator, so `Version.new("!2.0")`
+                // is `v2.0`.
+                c if c != '_'
+                    && c != '*'
+                    && !is_digit
+                    && (!c.is_alphabetic() || c.is_numeric()) =>
+                {
                     if !current.is_empty() {
                         flush(&mut parts, &mut spellings, &mut current, is_digit_run);
                     }
-                    is_digit_run = false;
-                }
-                '_' => {
-                    if !current.is_empty() {
-                        flush(&mut parts, &mut spellings, &mut current, is_digit_run);
-                    }
-                    // _ by itself is a "whatever" separator part
-                    parts.push(VersionPart::Str("_".to_string()));
-                    spellings.push("_".to_string());
                     is_digit_run = false;
                 }
                 // Each `*` is a part of its own (`1**` is `1.*.*`).
@@ -1466,7 +1471,7 @@ impl Value {
                     spellings.push("*".to_string());
                     is_digit_run = false;
                 }
-                c if c.is_ascii_digit() => {
+                c if is_digit => {
                     if !current.is_empty() && !is_digit_run {
                         // Transition from alpha to digit
                         flush(&mut parts, &mut spellings, &mut current, false);
@@ -1488,17 +1493,17 @@ impl Value {
             flush(&mut parts, &mut spellings, &mut current, is_digit_run);
         }
 
-        if parts.is_empty() {
-            parts.push(VersionPart::Num(0));
-            spellings.push("0".to_string());
-        }
-
         (parts, spellings, plus, minus)
     }
 
     fn make_version_part(s: &str, is_digit: bool) -> VersionPart {
         if is_digit {
-            VersionPart::Num(s.parse::<i64>().unwrap_or(0))
+            // A number past a machine word wraps, as rakudo's native one does.
+            VersionPart::Num(
+                s.chars()
+                    .filter_map(unicode_decimal_digit_value)
+                    .fold(0i64, |n, d| n.wrapping_mul(10).wrapping_add(i64::from(d))),
+            )
         } else {
             VersionPart::Str(s.to_string())
         }
