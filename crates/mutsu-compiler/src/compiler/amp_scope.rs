@@ -112,6 +112,44 @@ impl Compiler {
             .flatten()
     }
 
+    /// `left op right` as the call `infix:<op>(left, right)`, when `op` is an
+    /// operator the language does not have. The parser accepts such a spelling
+    /// only where the routine is declared, and no core candidate competes for
+    /// it, so the operator form is that call and takes the call's fast paths.
+    ///
+    /// `None` leaves it to `OpCode::InfixFunc`: any other operator, an operand
+    /// a call's argument list reads otherwise (a named argument, a slip), and
+    /// a routine the operator has its own lookup for (one an enclosing block
+    /// declares, or that its `use` may import).
+    // Cost: O(n + c + e), n = the spelling's length, c = enclosing
+    // `use`-blocks, e = enclosing routines; plus a copy of the operands.
+    pub(super) fn new_infix_call(&self, op: &str, left: &Expr, right: &Expr) -> Option<Expr> {
+        let reads_as_other_argument = |operand: &Expr| match operand {
+            Expr::Binary { op, .. } => matches!(op, TokenKind::FatArrow),
+            Expr::Unary { op, .. } => matches!(op, TokenKind::Pipe),
+            Expr::Literal(value) => value.pair_value().is_some(),
+            _ => false,
+        };
+        if !crate::compiled_operator::is_new_infix(op)
+            || reads_as_other_argument(left)
+            || reads_as_other_argument(right)
+        {
+            return None;
+        }
+        let name = Symbol::intern(&format!("infix:<{op}>"));
+        let may_be_imported = |id: &Symbol| self.use_set_may_bind(*id, name);
+        if self.reads_enclosing_lexsub(name)
+            || self.lexical_import_chain.iter().any(may_be_imported)
+        {
+            return None;
+        }
+        Some(Expr::Call {
+            name,
+            args: vec![left.clone(), right.clone()],
+            listop: false,
+        })
+    }
+
     /// The operator of a metaoperator (`Z+`, `R+=`, `>>+>>`, `[\+]`) spelled
     /// as the routine a visible `&infix:<op>` lexical makes of it: `RX+` is
     /// `RX[&infix:<+>]` (#23987).

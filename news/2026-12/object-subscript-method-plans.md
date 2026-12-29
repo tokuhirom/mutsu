@@ -12,3 +12,9 @@ candidate for each call.
 
 A parameter typed `Callable` or `Code` no longer sends the call through the
 general binder when it is given a routine or a block.
+
+A use of an infix operator the program introduces (`sub infix:<foo>`, `1 foo 2`)
+is compiled as the call of its routine and runs as fast as one.
+
+A sub that returns a `Proxy` whose `FETCH` answers another container or `Proxy`
+now returns the value at the end of that chain.
