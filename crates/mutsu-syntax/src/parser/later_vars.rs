@@ -38,8 +38,14 @@ use crate::symbol::Symbol;
 // nested block.
 pub fn declare_early(stmts: &mut [Stmt]) {
     let mut early = Early::default();
-    for stmt in stmts {
+    let last = stmts.len().saturating_sub(1);
+    for (at, stmt) in stmts.iter_mut().enumerate() {
         early.visit_stmt_mut(stmt);
+        // Nothing reads the variables of a last statement, whose value is the
+        // list's.
+        if at != last {
+            super::enum_variables::declare(stmt);
+        }
         add_declared(stmt, &mut early.visible);
     }
 }
@@ -73,8 +79,12 @@ impl VisitMut for Early {
         if let Owner::Routine(params) = &owner {
             self.visible.extend(params.iter().cloned());
         }
-        for stmt in body.iter_mut() {
+        let last = body.len().saturating_sub(1);
+        for (at, stmt) in body.iter_mut().enumerate() {
             self.visit_stmt_mut(stmt);
+            if at != last {
+                super::enum_variables::declare(stmt);
+            }
             add_declared(stmt, &mut self.visible);
         }
         self.visible.truncate(outside);
