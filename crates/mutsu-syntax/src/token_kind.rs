@@ -52,6 +52,10 @@ pub enum MetaAssignIdentity {
     NoZeroArgGcd,
     /// `infix:<lcm>()` has none that Rakudo can pick.
     NoZeroArgLcm,
+    /// `infix:<max>()` is `-Inf`: `my $x; $x max= NaN` is `-Inf max NaN`.
+    NegativeInfinity,
+    /// `infix:<min>()` is `Inf`.
+    PositiveInfinity,
     /// `infix:<+&>()` is `-1`, all bits set: `my $x; $x +&= 4` is `4`.
     AllBits,
     /// `infix:«+<»` has no zero-argument candidate.
@@ -92,6 +96,8 @@ impl MetaAssignIdentity {
             MetaAssignIdentity::NoZeroArgDivisible => 13,
             MetaAssignIdentity::NoZeroArgRepeat => 14,
             MetaAssignIdentity::EmptyMinmax => 15,
+            MetaAssignIdentity::NegativeInfinity => 16,
+            MetaAssignIdentity::PositiveInfinity => 17,
         }
     }
 
@@ -132,6 +138,8 @@ impl MetaAssignIdentity {
             13 => MetaAssignIdentity::NoZeroArgDivisible,
             14 => MetaAssignIdentity::NoZeroArgRepeat,
             15 => MetaAssignIdentity::EmptyMinmax,
+            16 => MetaAssignIdentity::NegativeInfinity,
+            17 => MetaAssignIdentity::PositiveInfinity,
             _ => MetaAssignIdentity::Zero,
         }
     }

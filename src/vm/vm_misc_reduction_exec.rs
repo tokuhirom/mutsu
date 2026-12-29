@@ -501,6 +501,17 @@ impl Interpreter {
         {
             base_op = op.as_str();
             callable = None;
+            // Rakudo folds a routine named by a variable pair by pair; only
+            // the operator itself compares its operands as a list.
+            if matches!(base_op, "min" | "max") && !scan && !negate && list.len() > 2 {
+                let mut extreme = list[0].deref_container();
+                for item in &list[1..] {
+                    let item = item.deref_container();
+                    extreme = self.min_max_values(base_op == "min", false, extreme, item)?;
+                }
+                self.stack.push(extreme);
+                return Ok(());
+            }
         }
         // `infix:<div>` and `infix:<mod>` have binary candidates only.
         if callable.is_none() && !scan && list.len() < 2 && matches!(base_op, "div" | "mod") {

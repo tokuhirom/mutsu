@@ -6,6 +6,7 @@
 
 use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_native_words::Word;
+use super::vm_spec_ops::StepSeed;
 use crate::value::jit_words as w;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{Block, InstBuilder, MemFlagsData, Value as ClValue, types};
@@ -257,12 +258,12 @@ impl Emit {
         Self::sx48(b, word)
     }
 
-    /// `LocalMeta(k, one)`: the local's number, or the seed while it is
+    /// `LocalMeta(k, seed)`: the local's number, or the seed while it is
     /// undefined (`Any` or another type object).
     pub(super) fn local_meta(
         &self,
         b: &mut FunctionBuilder,
-        (k, one): (u8, bool),
+        (k, seed): (u8, StepSeed),
         slow: Block,
     ) -> Word {
         let (_, word) = self.local(b, k);
@@ -276,7 +277,7 @@ impl Emit {
         let package = b
             .ins()
             .icmp_imm_s(IntCC::Equal, masked, w::PACKAGE_PATTERN as i64);
-        let seed = Self::word(b, crate::value::Value::int(i64::from(one)).nanbox_bits());
+        let seed = Self::word(b, seed.value().nanbox_bits());
         b.ins().brif(package, done, &[seed.into()], slow, &[]);
         b.switch_to_block(done);
         Word::Free(b.block_params(done)[0])

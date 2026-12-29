@@ -1487,6 +1487,7 @@ impl Compiler {
                 arg_sources_idx,
             });
         }
+        self.mark_bare_args_site_of_unknown_callee(args);
     }
 
     /// Compile hyper method call: target>>.method(args)
@@ -1557,6 +1558,7 @@ impl Compiler {
             target_name_idx,
             arg_sources_idx,
         });
+        self.mark_bare_args_site_of_unknown_callee(args);
     }
 
     /// The binding of what `source` answers, containers kept, to a sigilless
@@ -1650,6 +1652,7 @@ impl Compiler {
             modifier_idx,
             arg_sources_idx,
         });
+        self.mark_bare_args_site_of_unknown_callee(args);
     }
 }
 

@@ -152,10 +152,10 @@ impl Interpreter {
                 }
                 stack.set_top(r.into_value())?;
             }
-            SOp::LocalMeta(k, one) => {
+            SOp::LocalMeta(k, seed) => {
                 let v = locals.get(usize::from(k))?;
                 let v = match v.view() {
-                    ValueView::Package(_) | ValueView::Nil => Value::int(i64::from(one)),
+                    ValueView::Package(_) | ValueView::Nil => seed.value(),
                     _ => v.clone(),
                 };
                 stack.push(v)?;
