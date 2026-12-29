@@ -8,41 +8,50 @@ use super::operators;
 use super::scan::Scan;
 
 impl Scan<'_> {
-    /// Judge each `&name` reference whose routine the unit declares nowhere,
-    /// at any scope, as a call (`say &nosuch` is "Undeclared routine").
-    // Cost: O(v + f * r), v = `&name` references, f = frames, r = routines each.
+    /// Judge each `&name` reference as a call of its scope (`say &nosuch` is
+    /// "Undeclared routine"). Comes before
+    /// [`Scan::resolve_body_scoped_calls`].
+    // Cost: O(v), v = `&name` references.
     pub(super) fn adopt_code_vars(&mut self) {
-        let code_vars = std::mem::take(&mut self.code_vars);
-        // A `&name` carries no scope here: with a `use` below the top level,
-        // one inside its scope may name what it imported (#13441).
+        let line = self.line;
+        let current = self.current;
+        for (name, at, frame) in &std::mem::take(&mut self.code_vars) {
+            if operators::is_operator(name) {
+                self.operator_vars.push((name.clone(), *at));
+                continue;
+            }
+            self.line = *at;
+            self.current = *frame;
+            self.record_call(name);
+        }
+        self.line = line;
+        self.current = current;
+    }
+
+    /// Judge each `&infix:<name>` reference to an operator that the unit
+    /// declares nowhere, at any scope, as a call.
+    // Cost: O(v + f * r), v = references, f = frames, r = routines each.
+    pub(super) fn adopt_operator_vars(&mut self) {
+        // With a `use` below the top level, one inside its scope may name what
+        // it imported (#13441).
         if self.frames.iter().any(|f| f.opaque_imports) {
             return;
         }
-        let saved_line = self.line;
-        for (name, line) in code_vars {
+        for (name, line) in std::mem::take(&mut self.operator_vars) {
             let declared_somewhere = |name: &str| {
                 self.declared.contains(name)
                     || self.body_routines.contains(name)
                     || self.frames.iter().any(|f| f.routines.contains(name))
             };
-            if operators::is_operator(&name) {
-                // What it may be a metaoperator of can also come from outside
-                // the unit, where only the name itself is asked about.
-                let from_outside = self.eval
-                    || !self.loaded_uses.is_empty()
-                    || !self.conditional_uses.is_empty();
-                let layered = || operators::is_made_of(&name, &|base| base != name);
-                if !operators::is_made_of(&name, &declared_somewhere)
-                    && !(from_outside && layered())
-                {
-                    self.calls.push((name, line));
-                }
-            } else if !declared_somewhere(&name) {
-                self.line = line;
-                self.record_call(&name);
+            // What it may be a metaoperator of can also come from outside the
+            // unit, where only the name itself is asked about.
+            let from_outside =
+                self.eval || !self.loaded_uses.is_empty() || !self.conditional_uses.is_empty();
+            let layered = || operators::is_made_of(&name, &|base| base != name);
+            if !operators::is_made_of(&name, &declared_somewhere) && !(from_outside && layered()) {
+                self.calls.push((name, line));
             }
         }
-        self.line = saved_line;
     }
 
     /// Drop every call that a routine declared in an enclosing routine body
