@@ -68,7 +68,7 @@ fn compile_sub(cf: &CompiledFunction) -> Option<IntLeaf> {
         || cf.uses_return_rw
         || cf.deprecated_info.is_some()
         || cf.has_rw_positional_param
-        || cf.has_sigilless_positional_param
+        || cf.has_raw_positional_param
         || cf.has_copy_positional_param
         || cf.aggregate_positional_params != 0
         || cf.return_smiley.is_some()

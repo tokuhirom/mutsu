@@ -32,7 +32,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn spec_lexical_binds_values(&self, r: FrameLexicalRef) -> Option<()> {
         let (cf, _) = self.spec_lexical_callee(r)?;
-        (!cf.has_rw_positional_param && !cf.has_sigilless_positional_param).then_some(())
+        (!cf.has_rw_positional_param && !cf.has_raw_positional_param).then_some(())
     }
 
     /// `CallSub` of the `my sub` `r`: the `CallFunc` at body op `at` on the
@@ -64,7 +64,7 @@ impl Interpreter {
         let args = stack.top(n)?;
         if cf.param_defs.is_empty()
             || cf.has_rw_positional_param
-            || cf.has_sigilless_positional_param
+            || cf.has_raw_positional_param
             || args.iter().any(|a| {
                 if a.as_int().is_some() {
                     return false;
