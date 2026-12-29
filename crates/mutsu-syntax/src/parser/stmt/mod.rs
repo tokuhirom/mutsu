@@ -44,6 +44,7 @@ use assign::{
     try_parse_assign_expr,
 };
 use class::class_decl_body;
+pub(in crate::parser) use lead::check_statement_lead;
 use lead::{digit_led_expression, statement_lead_word};
 pub(super) use modifier::is_stmt_modifier_keyword;
 use modifier::parse_statement_modifier;
@@ -370,10 +371,7 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         STMT_MEMO.store(input, &result);
         return result;
     }
-    if let Some(lead) = statement_lead_word(input)
-        && let Err(refused) =
-            crate::parser::primary::ident::lone_keyword::refuse_glued(lead, &input[lead.len()..])
-    {
+    if let Err(refused) = check_statement_lead(input) {
         let result = Err(refused);
         STMT_MEMO.store(input, &result);
         return result;

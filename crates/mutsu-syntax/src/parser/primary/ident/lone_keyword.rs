@@ -2,6 +2,7 @@
 //! (`do ;`, `my $x = try`, `loop`) or no white space (`do{ 1 }`, `if.foo { }`).
 
 use crate::ast::Expr;
+use crate::ast::parsed::ModifierKind;
 use crate::parser::fat_arrow::FatArrow;
 use crate::parser::parse_result::PError;
 
@@ -24,21 +25,9 @@ fn operand_of(name: &str) -> Option<&'static str> {
 /// Whether a statement or a statement modifier starts with the keyword `name`.
 // Cost: O(1).
 fn leads_statement(name: &str) -> bool {
-    matches!(
-        name,
-        "if" | "unless"
-            | "while"
-            | "until"
-            | "for"
-            | "given"
-            | "when"
-            | "with"
-            | "without"
-            | "default"
-            | "whenever"
-            | "CATCH"
-            | "CONTROL"
-    ) || operand_of(name).is_some()
+    ModifierKind::from_keyword(name).is_some()
+        || matches!(name, "default" | "whenever" | "CATCH" | "CONTROL")
+        || operand_of(name).is_some()
 }
 
 /// Whether `rest` goes on right behind a word in a way that ends the word (as
@@ -60,13 +49,15 @@ fn is_label_colon(rest: &str) -> bool {
         .is_some_and(|after| after.is_empty() || after.starts_with(char::is_whitespace))
 }
 
-/// Whether the word at `at` is the first of a statement, or of an item behind a
-/// comma, where a statement modifier can stand.
-// Cost: O(1), a fixed number of characters is read.
-fn opens_statement(at: &str) -> bool {
-    crate::parser::primary::source_chars_before(at, 20)
-        .trim_end()
-        .ends_with(['(', '[', '{', ';', ','])
+/// Grouping parentheses check their own statement lead. At a call's first
+/// argument or after a comma, only a modifier can start here (#25364).
+// Cost: as `with_text_before`.
+fn opens_statement(name: &str, at: &str) -> bool {
+    crate::parser::primary::with_text_before(at, |before| {
+        before.ends_with(['[', '{', ';'])
+            || before.ends_with(['(', ',']) && ModifierKind::from_keyword(name).is_some()
+    })
+    .unwrap_or(false)
 }
 
 /// Whether `name` is, or may be, a symbol of the program and no keyword.
@@ -101,12 +92,12 @@ pub(in crate::parser) fn refuse_glued(name: &str, rest: &str) -> Result<(), PErr
 /// Refuses the keyword `name` when no white space follows it, or when the
 /// statement, or the bracket around it, ends at `rest`. A declared symbol of
 /// that name is no keyword.
-// Cost: O(w + d), w = white space at `rest`, d = the open scopes.
+// Cost: O(w + d) plus `opens_statement`, w = white space at `rest`, d = the open scopes.
 pub(in crate::parser) fn refuse(name: &str, at: &str, rest: &str) -> Result<(), PError> {
     let operand = operand_of(name);
     // `my $x = default;`: a word that only starts a statement is a routine's
     // name in a term. Behind a bracket it does start one: `(default)`.
-    if operand.is_some() || is_glued(rest) && leads_statement(name) && opens_statement(at) {
+    if operand.is_some() || is_glued(rest) && leads_statement(name) && opens_statement(name, at) {
         refuse_glued(name, rest)?;
     }
     let Some(operand) = operand else {
