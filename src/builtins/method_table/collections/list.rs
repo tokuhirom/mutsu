@@ -527,6 +527,17 @@ fn fractional_range_reversed(
     Value::seq(items)
 }
 
+/// What `.reverse` of a range without an end answers.
+// Cost: O(1).
+fn endless_reverse_failure() -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "exception".to_string(),
+        crate::runtime::utils::cannot_lazy_exception(".reverse", ""),
+    );
+    crate::value::failure_class::new_failure(attrs)
+}
+
 /// The one implementation used by the List row and the native cascade. The
 /// cascade still reaches it for receivers without a List or Array dispatch
 /// shape.
@@ -559,7 +570,7 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
         | ValueView::RangeExclStart(a, b)
         | ValueView::RangeExclBoth(a, b) => {
             if b == i64::MAX || a == i64::MIN {
-                Some(Err(RuntimeError::cannot_lazy("reverse")))
+                Some(Ok(endless_reverse_failure()))
             } else {
                 let mut reversed = crate::runtime::utils::value_to_list(target);
                 reversed.reverse();
@@ -596,7 +607,7 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
                 return Some(Ok(Value::seq(Vec::new())));
             }
             if crate::builtins::methods_0arg::is_infinite_range(target) {
-                return Some(Err(RuntimeError::cannot_lazy("reverse")));
+                return Some(Ok(endless_reverse_failure()));
             }
             if start.is_numeric() && end.is_numeric() {
                 return Some(Ok(fractional_range_reversed(

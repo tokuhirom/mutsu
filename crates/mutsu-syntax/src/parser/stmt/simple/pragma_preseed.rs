@@ -70,6 +70,32 @@ pub fn nqp_pragma() -> bool {
     SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.nqp_pragma))
 }
 
+/// Whether `use MODULE` allows `augment`.
+// Cost: O(1).
+pub fn allows_augment(module: &str) -> bool {
+    matches!(module, "MONKEY-TYPING" | "MONKEY")
+}
+
+/// Note `use MONKEY-TYPING` (or `no MONKEY-TYPING`) for the rest of the scope.
+// Cost: O(1).
+pub fn set_monkey_typing_pragma(on: bool) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.monkey_typing_pragma = on;
+        }
+    });
+}
+
+/// Whether `use MONKEY-TYPING` is in effect.
+// Cost: O(1).
+pub fn monkey_typing_pragma() -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .is_some_and(|scope| scope.monkey_typing_pragma)
+    })
+}
+
 /// Note `use isms` (or `no isms`) for Perl 5 words for the rest of the scope.
 // Cost: O(1).
 pub fn set_perl5_isms(on: bool) {

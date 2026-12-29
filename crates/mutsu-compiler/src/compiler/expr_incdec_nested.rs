@@ -277,9 +277,13 @@ impl Compiler {
                     is_positional: *is_positional,
                     spelling: Default::default(),
                 };
-                return self.compile_nested_prefix_incdec_hoisted(&hoisted, increment);
+                return self.compile_nested_step_with_lane(&hoisted, increment, true, |this| {
+                    this.compile_nested_prefix_incdec_hoisted(&hoisted, increment);
+                });
             }
-            self.compile_nested_prefix_incdec_hoisted(expr, increment);
+            self.compile_nested_step_with_lane(expr, increment, true, |this| {
+                this.compile_nested_prefix_incdec_hoisted(expr, increment);
+            });
         }
     }
 
@@ -296,6 +300,9 @@ impl Compiler {
 
             // 1. Read current value and store in tmp_val
             self.compile_expr(expr);
+            // An `AT-POS` that is `is raw` answers the element's container. In
+            // the temporary it would be stored into itself (a loop of cells).
+            self.code.emit(OpCode::DerefContainer);
             self.emit_store_by_name(tmp_val_idx);
 
             // 2. PreIncrement/PreDecrement on tmp_val:
@@ -378,6 +385,9 @@ impl Compiler {
         // The element's current value, stepped in a temp. The step leaves the
         // old value (postfix) or the new one (prefix) on the stack: keep it.
         self.compile_expr(&element);
+        // An `AT-POS` that is `is raw` answers the element's container. In
+        // the temporary it would be stored into itself (a loop of cells).
+        self.code.emit(OpCode::DerefContainer);
         self.emit_store_by_name(tmp_val_idx);
         self.code.emit(match (postfix, increment) {
             (true, true) => OpCode::PostIncrement(tmp_val_idx, None),

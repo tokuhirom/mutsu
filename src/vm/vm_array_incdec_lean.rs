@@ -24,6 +24,32 @@ pub(super) fn stepped(old: i64, increment: bool) -> Option<i64> {
     }
 }
 
+/// Step the `Int` element `i` of `items` in place; its old and new value.
+/// `None`, with nothing changed, when it is no plain `Int`, would overflow or
+/// the element type does not take the result. The caller holds the guard of the
+/// node and has checked its other metadata.
+// Cost: O(1).
+#[inline(always)]
+pub(super) fn step_array_int(
+    items: &crate::gc::Gc<crate::value::ArrayData>,
+    i: usize,
+    increment: bool,
+) -> Option<(i64, i64)> {
+    let old = items.items().get(i).and_then(Value::as_int)?;
+    let new = stepped(old, increment)?;
+    if !ElementType::of(items)?.takes(&Value::int(new)) {
+        return None;
+    }
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the one the lean element store makes. No borrow
+    // into this node is live across the write: `items` is a `Gc` handle, `old`
+    // is a copied number, and the caller's guard excludes every other thread
+    // from the node.
+    let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(items) };
+    data.store_element(i, Value::int(new));
+    Some((old, new))
+}
+
 impl Interpreter {
     /// Step the element that the index on top of the stack names, in the `@`
     /// local in `slot` or, with no slot, the one a closure captured. The old
@@ -95,25 +121,13 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(old) = items.items().get(i).and_then(Value::as_int) else {
-            return false;
-        };
-        let Some(new) = stepped(old, increment) else {
-            return false;
-        };
         let node = crate::gc::Gc::as_ptr(&items) as usize;
-        if !ElementType::of(&items).is_some_and(|element| element.takes(&Value::int(new)))
-            || !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref())
-        {
+        if !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref()) {
             return false;
         }
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the one the lean element store makes. No
-        // borrow into this node is live across the write: `items` is a `Gc`
-        // handle, `old` is a copied number, and `guard` excludes every other
-        // thread from the node.
-        let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
-        data.store_element(i, Value::int(new));
+        let Some((old, new)) = step_array_int(&items, i, increment) else {
+            return false;
+        };
         drop(guard);
         self.stack.pop();
         self.stack

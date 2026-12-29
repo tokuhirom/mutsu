@@ -284,9 +284,13 @@ impl Compiler {
                     is_positional: *is_positional,
                     spelling: Default::default(),
                 };
-                return self.compile_nested_postfix_incdec_hoisted(&hoisted, increment);
+                return self.compile_nested_step_with_lane(&hoisted, increment, false, |this| {
+                    this.compile_nested_postfix_incdec_hoisted(&hoisted, increment);
+                });
             }
-            self.compile_nested_postfix_incdec_hoisted(expr, increment);
+            self.compile_nested_step_with_lane(expr, increment, false, |this| {
+                this.compile_nested_postfix_incdec_hoisted(expr, increment);
+            });
         }
     }
 
@@ -305,6 +309,9 @@ impl Compiler {
 
             // 1. Read current value and store in tmp_val
             self.compile_expr(expr);
+            // An `AT-POS` that is `is raw` answers the element's container. In
+            // the temporary it would be stored into itself (a loop of cells).
+            self.code.emit(OpCode::DerefContainer);
             self.emit_store_by_name(tmp_val_idx);
 
             // 2. PostIncrement/PostDecrement on tmp_val:

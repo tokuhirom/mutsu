@@ -81,6 +81,39 @@ fn first_param_accepts(sig: &str, arg: &Value) -> bool {
 }
 
 impl Interpreter {
+    /// The step of a cell that holds a machine-size `Int`, or `None` when the
+    /// cell holds anything else or the result needs a bigger one: nothing was
+    /// changed then.
+    // Cost: O(1), plus the check of the cell's constraint.
+    fn step_int_cell(
+        &mut self,
+        label: Option<&Value>,
+        operand: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::ContainerRef(cell) = operand.view() else {
+            return None;
+        };
+        let ValueView::Str(label) = label?.view() else {
+            return None;
+        };
+        let current = cell.load();
+        let old = current.as_int()?;
+        let new = if label.contains("++") {
+            old.checked_add(1)?
+        } else {
+            old.checked_sub(1)?
+        };
+        let is_prefix = label.starts_with("prefix");
+        let new = Value::int(new);
+        Some(
+            self.coerce_container_cell_store(&cell, new.clone())
+                .map(|stored| {
+                    cell.store(stored);
+                    if is_prefix { new } else { current }
+                }),
+        )
+    }
+
     /// `__mutsu_incdec_nomatch(op_label, operand)`: `++`/`--` on an operand
     /// with no named lvalue shape (`$obj.&m(...)++`, `(EXPR)++`). Raku's
     /// operator takes the operand `is rw`, so what decides is whether the
@@ -91,6 +124,9 @@ impl Interpreter {
         let Some(operand) = args.get(1) else {
             return self.builtin_incdec_nomatch(args);
         };
+        if let Some(answer) = self.step_int_cell(args.first(), operand) {
+            return answer;
+        }
         let label = args
             .first()
             .map(Value::to_string_value)

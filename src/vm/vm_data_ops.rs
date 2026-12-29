@@ -117,7 +117,11 @@ impl Interpreter {
             }
             // `[s]` iterates its one Seq, as `my @a = s` does.
             let val = if is_real_array && n == 1 {
-                self.own_seq_for_store(val, '@')?
+                // `[1 .. $obj]` lists its one Range.
+                match Self::is_object_endpoint_range(&val) {
+                    true => self.object_endpoint_range_list(&val)?.unwrap_or(val),
+                    false => self.own_seq_for_store(val, '@')?,
+                }
             } else if is_real_array {
                 // An Array has containers of its own (`[f()]` of an `is rw`
                 // routine).
