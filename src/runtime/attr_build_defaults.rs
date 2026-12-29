@@ -39,8 +39,11 @@ use crate::value::{AttrMap, Value, ValueView};
 /// constructed. The two differ whenever the declaration is inherited or
 /// composed -- a subclass in another compunit constructs an attribute whose
 /// default names a type only the declaring class ever imported (#8842).
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(crate) struct AttrDeclScope<'a> {
+    /// The attribute, whose container is the default's `$_`: its name and its
+    /// sigil.
+    pub(crate) attribute: (&'a str, char),
     /// Lexicals captured where a role attribute default was declared.
     pub(crate) env: Option<&'a crate::env_capture_view::CapturedScope>,
     /// Compunit whose imports were visible at the declaration.
@@ -55,6 +58,7 @@ impl<'a> AttrDeclScope<'a> {
     /// The scope one registered attribute declaration carries.
     pub(crate) fn of(attr: &'a crate::runtime::ClassAttributeDef) -> Self {
         Self {
+            attribute: (&attr.name, attr.sigil),
             env: attr.captured_env.as_ref(),
             unit: attr.captured_unit,
             package: attr.declaring_package.map(|p| p.as_str()),
@@ -374,6 +378,7 @@ impl Interpreter {
                         inv,
                         &attrs,
                         AttrDeclScope {
+                            attribute: (&d.name, d.sigil),
                             env: d.captured_env.as_ref(),
                             unit: d.captured_unit,
                             package: d.declaring_package.map(|p| p.as_str()),
@@ -694,6 +699,7 @@ impl Interpreter {
             return Ok(value.clone().detach_shared_container());
         }
         let AttrDeclScope {
+            attribute,
             env: captured_env,
             unit: captured_unit,
             package: declaring_package,
@@ -721,6 +727,12 @@ impl Interpreter {
             self.env.insert_sym(bang, a_val.clone());
             self.env.insert_sym(dot, a_val.clone());
         }
+        // The default's `$_` is the attribute, not the topic of whoever
+        // constructs the object (#25252).
+        let topic = crate::symbol::wk::topic();
+        saved_attr_env.push((topic, self.env.get_sym(topic).cloned()));
+        let seed = self.attr_default_topic(class_key, arg, attribute);
+        self.env.insert_sym(topic, seed);
         saved_attr_env.extend(self.install_attribute_role_arguments(role));
         // A string the default `EVAL`s finds a `my &code` of the class body in
         // the env, as one a method `EVAL`s does.
@@ -813,6 +825,32 @@ impl Interpreter {
             other => other,
         };
         result.map(Value::detach_shared_container)
+    }
+
+    /// What `$_` is in the default `arg` of `attribute` (its name and sigil):
+    /// what the attribute holds before it is initialized. The type is looked up
+    /// only for a default that reads `$_`.
+    // Cost: O(m) for a default that reads `$_`, m = the length of the MRO;
+    // else O(1).
+    fn attr_default_topic(
+        &mut self,
+        class_key: &str,
+        arg: &DeclTraitArg,
+        (name, sigil): (&str, char),
+    ) -> Value {
+        let reads = !matches!(arg, DeclTraitArg::Compiled(chunk) if !chunk.code.reads_topic);
+        if !reads {
+            return Value::package(crate::symbol::wk::any());
+        }
+        if let Some(default) = self.types.class_attribute_default(class_key, name) {
+            return default;
+        }
+        let constraints = self
+            .get_attr_type_constraint(class_key, name)
+            .map(|declared| (name.to_string(), declared))
+            .into_iter()
+            .collect();
+        self.seed_attr_value(class_key, name, sigil, &constraints)
     }
 
     /// Evaluate a declaration expression with names captured where a role

@@ -47,15 +47,6 @@ fn runtime_reader_names_optional_and_index_arguments() {
         Some(4)
     );
     assert!(classify_values(INDEX_ASSIGN_METHOD, &no_args[..4]).is_none());
-
-    let Some(ValueLvalueCall::IndexDeleteMethod(delete)) =
-        classify_values(INDEX_DELETE_METHOD, &no_args[..4])
-    else {
-        panic!("index delete");
-    };
-    assert_eq!(delete.index.as_str(), Some("index"));
-    assert_eq!(delete.target_var.as_str(), Some("value"));
-    assert_eq!(writeback_arg_index(INDEX_DELETE_METHOD, 4), Some(3));
 }
 
 #[test]

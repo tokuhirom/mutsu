@@ -166,13 +166,20 @@ impl Interpreter {
         // supposedly-immutable List in place without ever reaching that check.
         // Checked before the (also kind-blind) `shared_vars_active` branch so
         // both single-threaded and threaded programs reject it alike.
-        if let Some(ValueView::Array(_, kind)) = self.push_target(decl, target_sym).map(Value::view)
-            && !kind.is_real_array()
-        {
+        // The name may reach the List through another one (`my @b := @a`).
+        if dispatch_target.with_deref(
+            |list| matches!(list.view(), ValueView::Array(_, kind) if !kind.is_real_array()),
+        ) {
             let _ = self.stack.pop();
             return Err(
                 crate::runtime::methods_signature_errors::make_x_immutable_error("push", "List"),
             );
+        }
+        // An array of a set size refuses to grow, whichever name it is reached
+        // by (`my @b := @a` holds a cell).
+        if dispatch_target.with_deref(crate::value::shaped_array::has_fixed_size) {
+            let _ = self.stack.pop();
+            return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
         }
         // Shared (threaded) context: route an Array push through the atomic
         // shared store so concurrent `@a.push` from multiple threads serialize
@@ -251,22 +258,6 @@ impl Interpreter {
             };
             self.stack.push(result);
             return Ok(());
-        }
-        // A jagged array whose first dimension has a set length (`my @a[2;*]`,
-        // #19282) refuses to grow, as a shaped one does.
-        if self
-            .push_target(decl, target_sym)
-            .and_then(|t| t.with_deref(crate::value::shaped_array::jagged_array_shape))
-            .is_some_and(|shape| shape[0].is_some())
-        {
-            return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
-        }
-        // A shaped array refuses to grow: `push` on it is always
-        // `X::IllegalOnFixedDimensionArray`, as for the jagged case above.
-        if let Some(ValueView::Array(_, kind)) = self.push_target(decl, target_sym).map(Value::view)
-            && kind.is_shaped()
-        {
-            return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
         }
         let mut val = {
             let popped = self.stack.pop().unwrap_or(Value::NIL);

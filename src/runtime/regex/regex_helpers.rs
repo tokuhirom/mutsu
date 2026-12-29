@@ -3,7 +3,9 @@ use crate::builtins::cclass;
 pub(crate) use crate::regex_syntax::parse_state::*;
 pub(crate) use crate::regex_syntax::build::*;
 pub(crate) use crate::regex_syntax::grapheme::grapheme_end;
-use crate::regex_syntax::grapheme::{is_grapheme_control, is_grapheme_extend};
+use crate::regex_syntax::grapheme::{
+    is_grapheme_control, is_grapheme_extend, is_regional_indicator, pairs_as_flag,
+};
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
@@ -728,13 +730,28 @@ pub(super) fn is_word_char(c: char) -> bool {
     crate::builtins::cclass::is_word(c)
 }
 
+/// Whether the grapheme that ends at `pos` is a word character: its base is
+/// one, whatever marks follow it.
+// Cost: O(m), m = the marks before `pos`.
+#[inline]
+pub(super) fn follows_word_char(chars: &[char], pos: usize) -> bool {
+    let mut at = pos;
+    while at > 0 {
+        at -= 1;
+        if !is_grapheme_extend(chars[at]) {
+            return is_word_char(chars[at]);
+        }
+    }
+    false
+}
+
 /// Where the built-in `<.ws>` ends when matched at `pos` (the `WsRule` atom
 /// `:sigspace` inserts): `<!ww> \s*`, committed to its longest run. Between two
 /// word characters it needs at least one space, else it fails. The one
 /// implementation shared by the walk and the compiled engine's `RxOp::Ws`.
 // Cost: O(w), w = the whitespace run at `pos`.
 pub(crate) fn ws_rule_end(chars: &[char], pos: usize) -> Option<usize> {
-    let before_is_word = pos > 0 && is_word_char(chars[pos - 1]);
+    let before_is_word = follows_word_char(chars, pos);
     let mut end = pos;
     while end < chars.len() && crate::builtins::cclass::is_space(chars[end]) {
         end += 1;
@@ -766,6 +783,11 @@ pub(super) fn is_grapheme_boundary(chars: &[char], pos: usize) -> bool {
     // the one ASCII pair that is not a boundary, and it was just ruled out.
     if chars[pos].is_ascii() && chars[pos - 1].is_ascii() {
         return true;
+    }
+    // Halves of flags pair up from the start of their run.
+    if pairs_as_flag(chars[pos - 1], Some(chars[pos])) {
+        let before = chars[..pos].iter().rev();
+        return before.take_while(|&&c| is_regional_indicator(c)).count() % 2 == 0;
     }
     // Find the start of the Extend run this position sits in or after.
     let mut run_start = pos;

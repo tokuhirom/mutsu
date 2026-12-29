@@ -46,6 +46,14 @@ impl Interpreter {
         if !self.shared_array_lane_applies(name, target) {
             return None;
         }
+        // The ordinary path refuses to change a `List` or an array of a set
+        // size.
+        if target.with_deref(|array| {
+            matches!(array.view(), ValueView::Array(_, kind) if !kind.is_real_array())
+                || crate::value::shaped_array::has_fixed_size(array)
+        }) {
+            return None;
+        }
         let real_array = matches!(
             target.view(),
             ValueView::Array(_, crate::value::ArrayKind::Array)

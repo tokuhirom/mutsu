@@ -959,14 +959,14 @@ fn parse_variable_traits<'a>(
         let (r, phaser_name) = ident(r)?;
         let phaser_kind = match crate::ast::var_will::phase_kind(&phaser_name) {
             Some(kind) => kind,
+            // One for a `trait_mod:<will>` of the program.
             None => {
-                return Err(PError::from_typed(
-                    crate::ast::compile_error::CompileError::unknown_trait(
-                        "will",
-                        &phaser_name,
-                        " variable",
-                    ),
-                ));
+                let Some((r2, phase, block)) = super::super::sub::will_trait(rest)? else {
+                    return Err(PError::fatal_at("Missing block".to_string(), ws(r)?.0));
+                };
+                custom_traits.push(crate::ast::routine_trait::will_entry(&phase, block));
+                rest = ws(r2)?.0;
+                continue;
             }
         };
         let (r, _) = ws(r)?;

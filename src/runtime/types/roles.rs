@@ -966,18 +966,21 @@ impl Interpreter {
                 } else if let Some(default_arg) = default_expr {
                     // The names around the role are those of its declaration,
                     // not of the frame that mixes it in.
-                    let raw = match self.eval_decl_trait_arg_with_captured_env(
-                        default_arg,
-                        attr.captured_env.as_ref(),
-                        Some(&nearer),
-                    ) {
+                    let constraint = mixed_in_constraint(attr, Some(&mixins));
+                    let unset = self.unset_attr_value(*sigil, constraint.as_deref());
+                    let raw = match self.with_attr_topic(unset, |interp| {
+                        interp.eval_decl_trait_arg_with_captured_env(
+                            default_arg,
+                            attr.captured_env.as_ref(),
+                            Some(&nearer),
+                        )
+                    }) {
                         Ok(raw) => raw,
                         Err(e) => {
                             refused = Some(e);
                             break;
                         }
                     };
-                    let constraint = mixed_in_constraint(attr, Some(&mixins));
                     if matches!(sigil, '@' | '%') {
                         match self.role_default_container(role_name, attr, constraint, raw) {
                             Ok(value) => value,

@@ -2614,7 +2614,7 @@ fn lower_parameter(
                 return Err(unsupported(owner));
             };
             if t.class == RakuAstClass::TraitWill {
-                let (name, block) = super::will_trait::lower_complain(names, t)?;
+                let (name, block) = super::will_trait::lower_entry(names, t)?;
                 def.trait_args.extend(block.map(|b| (name.clone(), b)));
                 def.traits.push(name);
                 continue;

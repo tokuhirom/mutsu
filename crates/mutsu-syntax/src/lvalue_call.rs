@@ -15,7 +15,6 @@
 //! | [`ASSIGN_CALLABLE`] | callable, call arguments, value, is-a-call flag (optional, see [`assign_call_on`]) |
 //! | [`INDEX_ASSIGN_METHOD`] | invocant, method name, method arguments, index, value |
 //! | [`INDEX_ASSIGN_METHOD_POS`] | the same |
-//! | [`INDEX_DELETE_METHOD`] | invocant, method name, method arguments, index |
 
 /// `$obj.attr = $v`, `$obj.method(...) = $v`: the invocant's rw method is
 /// called and its container written.
@@ -29,8 +28,6 @@ pub const ASSIGN_CALLABLE: &str = "__mutsu_assign_callable_lvalue";
 pub const INDEX_ASSIGN_METHOD: &str = "__mutsu_index_assign_method_lvalue";
 /// [`INDEX_ASSIGN_METHOD`] written with `[ ]`.
 pub const INDEX_ASSIGN_METHOD_POS: &str = "__mutsu_index_assign_method_pos_lvalue";
-/// `$obj.method(...)[$i]:delete`.
-pub const INDEX_DELETE_METHOD: &str = "__mutsu_index_delete_method_lvalue";
 /// The assigned value's position in an [`ASSIGN_METHOD`] call. The VM uses
 /// this to align its parallel compile-time source-name vector with the value.
 pub const ASSIGN_METHOD_VALUE_ARG_INDEX: usize = 3;
@@ -55,7 +52,6 @@ pub enum LvalueCallForm {
     AssignNamedSub,
     AssignCallable,
     IndexAssignMethod,
-    IndexDeleteMethod,
     IndexAssignMethodPos,
 }
 
@@ -66,7 +62,6 @@ impl LvalueCallForm {
             Self::AssignNamedSub => ASSIGN_NAMED_SUB,
             Self::AssignCallable => ASSIGN_CALLABLE,
             Self::IndexAssignMethod => INDEX_ASSIGN_METHOD,
-            Self::IndexDeleteMethod => INDEX_DELETE_METHOD,
             Self::IndexAssignMethodPos => INDEX_ASSIGN_METHOD_POS,
         }
     }
@@ -195,21 +190,6 @@ pub fn index_assign_method(
     call(form, args)
 }
 
-/// An [`INDEX_DELETE_METHOD`] call: `invocant.method[index]:delete`, written
-/// back to the caller variable `writeback`.
-// Cost: O(n), n = size of the arguments.
-pub fn index_delete_method(invocant: Expr, method: &str, index: Expr, writeback: String) -> Expr {
-    call(
-        LvalueCallForm::IndexDeleteMethod,
-        vec![
-            invocant,
-            Expr::Literal(crate::ast::Literal::str(method.to_string())),
-            index,
-            Expr::Literal(crate::ast::Literal::str(writeback)),
-        ],
-    )
-}
-
 /// The arguments of an [`ASSIGN_METHOD`] call, named (ADR-17198 step 2b).
 #[derive(Clone, Copy, Debug)]
 pub struct AssignMethodArgs<'a> {
@@ -299,7 +279,6 @@ pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
     match callee {
         ASSIGN_METHOD => Some(4),
         INDEX_ASSIGN_METHOD | INDEX_ASSIGN_METHOD_POS => Some(if argc >= 6 { 5 } else { 4 }),
-        INDEX_DELETE_METHOD => Some(3),
         _ => None,
     }
 }
@@ -308,12 +287,11 @@ pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
-    const ALL: [&str; 6] = [
+    const ALL: [&str; 5] = [
         ASSIGN_METHOD,
         ASSIGN_NAMED_SUB,
         ASSIGN_CALLABLE,
         INDEX_ASSIGN_METHOD,
-        INDEX_DELETE_METHOD,
         INDEX_ASSIGN_METHOD_POS,
     ];
 
@@ -384,14 +362,12 @@ mod tests {
             assign_named_sub("f".into(), vec![], lit()),
             assign_callable(lit(), vec![], lit()),
             index_assign_method(lit(), "m", &[], lit(), false, lit(), "x".into()),
-            index_delete_method(lit(), "m", lit(), "x".into()),
         ];
         let expected = [
             LvalueCallForm::AssignMethod,
             LvalueCallForm::AssignNamedSub,
             LvalueCallForm::AssignCallable,
             LvalueCallForm::IndexAssignMethod,
-            LvalueCallForm::IndexDeleteMethod,
         ];
         for (expr, expected_form) in forms.iter().zip(expected) {
             assert!(matches!(expr, Expr::LvalueCall { form, .. } if *form == expected_form));

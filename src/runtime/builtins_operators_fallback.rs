@@ -773,6 +773,30 @@ impl Interpreter {
             return Err(refused);
         }
 
+        // Rakudo declares the string shifts for `Str:D, Int:D` alone, and has
+        // no body for them yet.
+        if let "~<" | "~>" | "infix:<~<>" | "infix:<~>>" = name {
+            let op = if name.contains("~<") { "infix:«~<»" } else { "infix:«~>»" };
+            if let [text, count] = args
+                && text.with_deref(|v| v.is_str_value())
+                && matches!(count.deref_container().view(), ValueView::Int(_) | ValueView::BigInt(_))
+            {
+                return Err(RuntimeError::typed(
+                    "X::NYI",
+                    [
+                        ("feature".to_string(), Value::str_from(op)),
+                        (
+                            "message".to_string(),
+                            Value::str(format!("{op} not yet implemented. Sorry.")),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ));
+            }
+            return Err(self.multi_no_match_error(op, args));
+        }
+
         let suggestions = self.types.suggest_routine_names(name);
         Err(RuntimeError::undeclared_routine_symbols(
             name,

@@ -189,7 +189,17 @@ impl Interpreter {
             let Some(source) = body.take_io_lines_pipe_source() else {
                 return Ok(None);
             };
-            return Ok(stream(self, &Value::seq_deferred(source), args));
+            let fresh = Value::seq_deferred(source);
+            if let Some(staged) = stream(self, &fresh, args) {
+                return Ok(Some(staged));
+            }
+            // A stream that declines (the bare `.tail`, `.rotate(*)`) leaves
+            // the call to the elements, which only `fresh` can still read.
+            if let ValueView::Seq(unread) = fresh.view() {
+                self.reify_seq_body(&unread)?;
+            }
+            return self.try_compiled_method_or_interpret(fresh, method, args.to_vec())
+                .map(Some);
         }
         if pulled > 0 && !target.is_range() {
             self.pull_source_element(target, pulled - 1)?;

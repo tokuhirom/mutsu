@@ -224,6 +224,13 @@ fn destructuring_decl(
                 var.complaint = Some(block.clone());
             }
             rest = r;
+        } else if let Some((r, phase, block)) = crate::parser::stmt::sub::will_trait(rest)?
+            && crate::ast::var_will::phase_kind(&phase).is_none()
+        {
+            group_traits
+                .custom
+                .push(crate::ast::routine_trait::will_entry(&phase, block));
+            rest = ws(r)?.0;
         } else if let Some(r) = keyword("will", rest)
             && let Ok((r, _)) = ws1(r)
             && let Ok((r, _)) = ident(r)
