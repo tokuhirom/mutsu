@@ -332,7 +332,7 @@ make the short final buffer likely, a few percent of runs (maintainer decision 2
 [[divergence]]
 dist = "SOAP::Client"
 file = "t/05-simple-service.rakutest"
-shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "Failed to resolve 'www.w3schools.com:443': failed to lookup address information: Temporary failure in name resolution" }
+shape = { verdict = "die", ok = 0, nok = 0, plan = 3, first_failure = "Failed to resolve host name 'www.w3schools.com' with family 0." }
 issue = 15525
 reason = """the test probes `try require IO::Socket::SSL` and calls `skip-rest` when it is absent. \
 The oracle rakudo has no IO::Socket::SSL (SOAP::Client does not depend on it), so it skips all 3; \

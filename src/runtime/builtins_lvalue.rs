@@ -1303,7 +1303,7 @@ impl Interpreter {
         // A Map: a value in it has no container of its own.
         let mut out = crate::value::HashData::new(out);
         out.declared_type = Some("Map".to_string());
-        Ok(Value::hash(out))
+        Ok(Value::hash_bare_values(out))
     }
 
     /// The arguments [`Self::builtin_sig_bind`] calls the signature `defs`

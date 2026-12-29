@@ -318,6 +318,8 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             };
             Some(link_source(&call, link).unwrap_or(call))
         }
+        // `$_++ for list($x, $y)`
+        Expr::Call { .. } if let Some(items) = listed_items(iterable) => Some(items),
         // A user's routine of the same name is an `Expr::UserRoutineCall`
         // (`own_list_routines.rs`).
         Expr::Call { name, args, listop } => {
@@ -401,6 +403,21 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         } => answering_kept_slices(iterable),
         _ => None,
     }
+}
+
+/// The List `($x, $y)` that the call `list($x, $y)` answers. One argument is
+/// taken apart instead, and is not answered here.
+// Cost: O(n), n = AST nodes of `call`.
+pub(super) fn listed_items(call: &Expr) -> Option<Expr> {
+    let Expr::Call { name, args, .. } = call else {
+        return None;
+    };
+    let is_list = *name == crate::sym!("list") && args.len() > 1;
+    (is_list
+        && !args
+            .iter()
+            .any(|arg| slip_operand(arg).is_none() && super::Compiler::is_named_arg_expr(arg)))
+    .then(|| Expr::ArrayLiteral(args.clone()))
 }
 
 /// [`link_source`] of the method call `call` on a value that may turn out to be

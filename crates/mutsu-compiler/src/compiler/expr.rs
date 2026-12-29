@@ -781,9 +781,12 @@ impl Compiler {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.emit_bare_word_over_scalar(name_idx);
                     }
-                } else if self.enclosing_local_names.contains(name.as_str())
-                    || self.types_beside_scalars.contains(name.as_str())
+                } else if name != "self"
+                    && (self.enclosing_local_names.contains(name.as_str())
+                        || self.types_beside_scalars.contains(name.as_str()))
                 {
+                    // (`self` of the method around is the invocant, not a
+                    // `$self` that the word would have to look past.)
                     // No sigilless binding of the name is in scope (checked above),
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
@@ -1233,6 +1236,14 @@ impl Compiler {
                     args,
                     listop: *listop,
                 });
+            }
+            // `list($a, $b)` is the List `($a, $b)`.
+            Expr::Call { name, .. }
+                if *name == crate::sym!("list")
+                    && !self.routine_name_taken(*name, "list")
+                    && let Some(items) = super::list_item_cells::listed_items(expr) =>
+            {
+                self.compile_expr(&items);
             }
             // `slip($a, $b)` is the Slip of the List `($a, $b)`, which holds
             // the variables' containers.

@@ -1056,6 +1056,7 @@ impl Compiler {
                         || Self::assigns_to_container(expr)
                         || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        || Self::answers_through_statement(expr)
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
                 }

@@ -65,14 +65,14 @@ impl Interpreter {
             }
         }
         if !self.declared_type_accepts(&constraint, new_val)? {
-            return Err(self.typecheck_assignment_failure(&constraint, new_val, Some(name)));
+            return Err(self.type_check_element_failure(name, &constraint, new_val));
         }
         Ok(())
     }
 
-    /// General code-form CAS retry loop over one element cell, shared by the
-    /// hash and array forms. The user closure runs OUTSIDE the cell lock (it
-    /// re-enters the VM — the Track B re-entrancy rule shared with GC
+    /// General code-form CAS retry loop over one cell: an element of
+    /// `container`, or the `$` variable `name` when there is none. The user
+    /// closure runs OUTSIDE the cell lock (it re-enters the VM — the Track B re-entrancy rule shared with GC
     /// safepoints, ADR-0001 §3-6): read, compute, type-check, then
     /// compare-and-store under the lock, retrying on interference.
     pub(super) fn cas_cell_code_loop(
@@ -80,6 +80,7 @@ impl Interpreter {
         name: &str,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         code: &Value,
+        container: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         // A narrow native-int array refuses before the block ever runs (#12008).
         self.refuse_narrow_element(name)?;
@@ -97,18 +98,22 @@ impl Interpreter {
                 };
                 self.call_sub_value(code.clone(), call_args)?
             };
-            self.check_atomic_elem_type(name, &new_val)?;
-            // The cell is a `Scalar` (a `$` variable or an element), so an
-            // aggregate is itemized on the way in, as a plain `=` store does.
-            let new_val = if name.starts_with(['@', '%']) {
-                Self::itemize_value_for_element_store(new_val)
-            } else {
-                Self::itemize_scalar_store(name, new_val)
+            let answer = new_val.clone();
+            // The cell is a `Scalar`, so an aggregate is itemized on the way
+            // in, as a plain `=` store does.
+            let new_val = match container {
+                Some(container) => {
+                    let new_val = self.atomic_elem_store_value(container, new_val);
+                    self.check_atomic_elem_type(name, &new_val)?;
+                    Self::itemize_value_for_element_store(new_val)
+                }
+                None => self.atomic_cell_store_value(name, cell, new_val)?,
             };
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             if crate::runtime::builtins_atomic::cas_retry_matches(&current, &guard) {
-                *guard = new_val.clone();
-                return Ok(new_val);
+                *guard = new_val;
+                // One item, so that a sunk `cas` leaves a Seq it stored alone.
+                return Ok(Self::itemize_scalar_store_value(answer));
             }
         }
     }
@@ -127,7 +132,7 @@ impl Interpreter {
         let arr_name = args[0].to_string_value();
         let code = args[3].clone();
         let elem = self.atomic_elem_cell(&arr_name, &args[1], &args[2])?;
-        let r = self.cas_cell_code_loop(&arr_name, &elem.cell, &code);
+        let r = self.cas_cell_code_loop(&arr_name, &elem.cell, &code, Some(&args[1]));
         if r.is_ok()
             && elem.on_lane
             && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
@@ -168,7 +173,7 @@ impl Interpreter {
         let cell = elem.cell;
         let inner_dims: &[i64] = if dims.len() > 1 { &dims[1..] } else { &[] };
         if inner_dims.is_empty() {
-            let r = self.cas_cell_code_loop(&arr_name, &cell, &code);
+            let r = self.cas_cell_code_loop(&arr_name, &cell, &code, Some(&args[1]));
             if r.is_ok()
                 && elem.on_lane
                 && let Ok(mut dirty) = self.threads.shared_vars_dirty.write()
@@ -197,6 +202,7 @@ impl Interpreter {
                 };
                 self.call_sub_value(code.clone(), call_args)?
             };
+            let new_val = self.atomic_elem_store_value(&args[1], new_val);
             self.check_atomic_elem_type(&arr_name, &new_val)?;
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             if crate::runtime::builtins_atomic::cas_retry_matches(&current, &crate::runtime::builtins_atomic_shared::multidim_get(&guard, inner_dims)) {

@@ -13,6 +13,7 @@ impl Walker<'_> {
         let types = self.lifted.traited_types.len();
         let mut positions = Vec::new();
         self.walk_detached(stmt, &mut positions);
+        self.note_role_composition(stmt);
         let end = self.lifted.effects.len();
         let nested = self.lifted.traited_types.len();
         if nested != types {

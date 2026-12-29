@@ -54,7 +54,7 @@ pub fn step_operator(name: &str) -> Option<&str> {
 
 /// Whether `expr` is a call that may return a container: a routine, a callable
 /// or a method, or a block run in place (`do { $x }`, `try { $x }`), whose last
-/// statement answers one. A `__mutsu_*` call is a lowering and an `nqp::` op is no
+/// statement answers one, as a statement in parentheses does (`($x if $c)`). A `__mutsu_*` call is a lowering and an `nqp::` op is no
 /// routine; each has its own rule.
 // Cost: O(1).
 pub fn is_container_call(expr: &Expr) -> bool {
@@ -74,6 +74,10 @@ pub fn is_container_call(expr: &Expr) -> bool {
             origin: DoBlockOrigin::SourceBlock,
             ..
         } => true,
+        Expr::DoStmt(stmt) => matches!(
+            stmt.as_ref(),
+            Stmt::Expr(_) | Stmt::If { .. } | Stmt::Given { .. }
+        ),
         _ => false,
     }
 }
