@@ -18624,6 +18624,9 @@ pub enum RwArgCallee {
     /// then, when none is registered, over the lexical `&g` a `my &g = sub
     /// ...` binds.
     Named { name_idx: u32 },
+    /// `<invocant>."$name"(...)` / `<invocant>.$code(...)` — the stack value is
+    /// the method's name or the code itself, and the invocant lies below it.
+    DynamicMethod,
 }
 
 /// [`RwArgCalleeMark::positional`] for an argument after a `|slip`: its
