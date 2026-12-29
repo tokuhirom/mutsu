@@ -21,9 +21,30 @@ pub(crate) fn numeric_limit_arg(arg: &Value) -> Option<usize> {
     }
 }
 
+/// The limit of `lines($limit)` and `words($limit)` that close their handle
+/// (`:close`, and every read through an `IO::Path`): rakudo counts such a limit
+/// down to zero, so a negative one never ends the read.
+// Cost: O(1).
+pub(crate) fn closing_read_limit(arg: &Value) -> Option<usize> {
+    let below_zero = matches!(arg.view(), ValueView::Int(i) if i < 0);
+    if below_zero { None } else { numeric_limit_arg(arg) }
+}
+
 pub(crate) fn io_exception_failure(class_name: &str, message: String) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message));
+    io_exception_failure_with(class_name, [("message", message)])
+}
+
+/// A `Failure` with an exception of the class `class_name` that has the text
+/// attributes `attrs`.
+// Cost: O(a), a = the attributes.
+pub(crate) fn io_exception_failure_with<const N: usize>(
+    class_name: &str,
+    attrs: [(&str, String); N],
+) -> Value {
+    let attrs: HashMap<String, Value> = attrs
+        .into_iter()
+        .map(|(name, text)| (name.to_string(), Value::str(text)))
+        .collect();
     let ex = Value::make_instance(Symbol::intern(class_name), attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);

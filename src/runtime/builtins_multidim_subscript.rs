@@ -1353,6 +1353,13 @@ pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, Ru
         .get(2)
         .and_then(container_descriptor_source)
         .unwrap_or(spelled);
+    // A value that no variable holds is named by its type.
+    let source = match args.get(2) {
+        Some(target) if source.is_empty() => {
+            crate::value::type_name::value_type_name(target).to_string()
+        }
+        _ => source,
+    };
     let mut nogo: Vec<String> = Vec::new();
     let mut unexpected: Vec<String> = Vec::new();
     for arg in args.iter().skip(3) {
