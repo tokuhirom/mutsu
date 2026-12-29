@@ -185,11 +185,14 @@ pub trait ParamCode {
     fn set_written_type(&self, registered: &str);
 }
 
-/// Whether `registered` is the registered name of a `my` type that no package
-/// holds.
+/// Whether `registered` is the registered name of a `my` type: `C\0<id>`, or
+/// `P::C\0<id>` where a scope of package `P` declares it. `C\0<id>::D` is a
+/// type of the package `C`.
 // Cost: O(n), n = its length.
 pub fn is_lexical_type_key(registered: &str) -> bool {
-    registered.contains('\u{0}') && !registered.contains("::")
+    registered
+        .rsplit_once('\u{0}')
+        .is_some_and(|(_, id)| !id.contains("::"))
 }
 
 impl ParamCode for HostCell {

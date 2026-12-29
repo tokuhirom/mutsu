@@ -31,10 +31,13 @@ impl Compiler {
     ) -> String {
         let qualified = self.declared_type_name(name, prequalified);
         let spelled = name.rsplit("::").next().unwrap_or(name);
-        if let Some(first) = self
-            .local_scopes
-            .last()
-            .and_then(|scope| scope.declared_type(spelled))
+        // While the routines of a `for` body are hoisted, its frame is parked
+        // and the innermost entry is the scope around the loop.
+        let scope = self
+            .pending_scope_frame
+            .as_ref()
+            .or_else(|| self.local_scopes.last().map(|scope| &**scope));
+        if let Some(first) = scope.and_then(|scope| scope.declared_type(spelled))
             && first
                 .strip_prefix(&qualified)
                 .is_some_and(|id| id.is_empty() || id.starts_with('\0'))
