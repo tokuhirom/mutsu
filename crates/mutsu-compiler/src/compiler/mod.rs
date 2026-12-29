@@ -8035,7 +8035,7 @@ impl Compiler {
                                     if self.names_tail_container(expr)) =>
                         {
                             if let Stmt::Expr(expr) = s {
-                                self.compile_return_rw_arg(expr);
+                                self.compile_tail_container(expr);
                             }
                         }
                         // `Discard` leaves the value on the stack too (see the

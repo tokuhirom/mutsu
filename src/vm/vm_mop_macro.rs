@@ -111,6 +111,10 @@ impl Interpreter {
         {
             return answer;
         }
+        // `(do %h<k>).VAR`: the Scalar of an element that does not exist yet.
+        if operand.is_yet_to_fill() {
+            return self.mop_var_answer(operand.into_container_ref());
+        }
         if operand.is_proxy_value() {
             return Ok(Value::proxy_var_object(operand, String::new()));
         }

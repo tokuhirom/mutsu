@@ -5828,7 +5828,7 @@ impl Compiler {
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         match stmt {
             Stmt::Expr(expr) if rw_branch && self.names_tail_container(expr) => {
-                self.compile_return_rw_arg(expr);
+                self.compile_tail_container(expr);
             }
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).
