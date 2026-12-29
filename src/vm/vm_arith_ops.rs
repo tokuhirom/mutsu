@@ -535,16 +535,18 @@ impl Interpreter {
                 // A `Date` moves by an Int only; a Range is no Int, though its
                 // count is one.
                 let count = range_beside(right.clone(), &left);
+                let moment = left.clone();
                 let left = beside_operand(left, &right);
-                match self.numify_beside_moment(op, count)? {
+                match self.numify_beside_moment(op, count, &moment)? {
                     Ok(right) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
             }
             (false, true) => {
                 let count = range_beside(left.clone(), &right);
+                let moment = right.clone();
                 let right = beside_operand(right, &left);
-                match self.numify_beside_moment(op, count)? {
+                match self.numify_beside_moment(op, count, &moment)? {
                     Ok(left) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
@@ -565,9 +567,23 @@ impl Interpreter {
         &mut self,
         op: &str,
         operand: Value,
+        moment: &Value,
     ) -> Result<Result<Value, Value>, RuntimeError> {
-        // The bridge takes a pair: an Int is left alone in it.
-        let pair = self.coerce_numeric_bridge_pair_strict(op, operand, Value::int(0))?;
+        use crate::builtins::arith::{instance_instant_value, is_duration};
+        // The bridge takes a pair: an Int is left alone in it. Beside a `Date`
+        // or a `DateTime`, which are no `Real`s, a type object is not refused
+        // but read as its zero, as beside a string.
+        let real = is_duration(moment) || instance_instant_value(moment).is_some();
+        let is_date = super::vm_comparison_order_ops::is_date_value(moment);
+        if is_date && operand.package_symbol() == Some(crate::sym!("Duration")) {
+            return self.warn_uninitialized_numeric(operand, None).map(Ok);
+        }
+        let beside = if real {
+            Value::int(0)
+        } else {
+            Value::str("0".to_string())
+        };
+        let pair = self.coerce_numeric_bridge_pair_strict(op, operand, beside)?;
         Ok(pair.map(|(operand, _)| operand))
     }
 

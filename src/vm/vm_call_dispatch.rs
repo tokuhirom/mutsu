@@ -460,7 +460,7 @@ impl Interpreter {
             uses_return_rw: crate::opcode::body_uses_return_rw(&def.body),
             keeps_returned_proxy: false,
             has_rw_positional_param: false,
-            has_sigilless_positional_param: false,
+            has_raw_positional_param: false,
             has_copy_positional_param: false,
             aggregate_positional_params: 0,
             is_cached: def.is_cached,

@@ -6,7 +6,9 @@ use super::rat::{
     as_bigint, big_int_mul, float_mod_floor, is_fat_rat_like, make_fat_rat, needs_bigrat_path,
     plain_rat_pair, rat_mul_checked, real_to_rat, to_big_rat_parts,
 };
-use super::temporal::{instance_duration_raw_value, is_duration, make_duration_from_value};
+use super::temporal::{
+    instance_duration_raw_value, instance_instant_raw, is_duration, make_duration_from_value,
+};
 use crate::value::{
     RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith, make_rat,
 };
@@ -311,10 +313,20 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
         }
         return arith_mod(left, right);
     }
-    let right = match instance_duration_raw_value(&right) {
+    let right = match instance_duration_raw_value(&right).or_else(|| instance_instant_raw(&right)) {
         Some(seconds) => Value::num(seconds.to_f64()),
         None => right,
     };
+    // `$a - $b * ($a div $b)`: a number less than an `Instant` is one.
+    if let Some(seconds) = instance_instant_raw(&left) {
+        let right = crate::runtime::coerce_to_numeric(right);
+        if no_divisor(&right) {
+            return refuse(&left);
+        }
+        let rest = arith_mod(seconds, right)?;
+        crate::runtime::Interpreter::unhandled_failure_error(&rest)?;
+        return Ok(super::add_sub::make_instant(rest));
+    }
     let left_failure = crate::runtime::utils::str_numeric_operand_failure(&left);
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     // `$a - $b * ($a div $b)` uses up the Failure of `div` at once.

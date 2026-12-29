@@ -729,6 +729,7 @@ impl Interpreter {
         crate::vm::vm_undefined_operands::refuse_lazy_operand(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
+        let bound = crate::builtins::arith::datetime_as_instant(bound);
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
         // So is an object of a class derived from a number type.
         let of_subclass =
@@ -758,6 +759,10 @@ impl Interpreter {
                 self.exec_num_coerce_op()?;
                 let number = self.stack.pop().unwrap_or(Value::NIL);
                 Self::unhandled_failure_error(&number)?;
+                // The number of the type object `Duration`.
+                if crate::builtins::arith::is_duration(&number) {
+                    return Ok(Value::generic_range(Value::int(0), number, false, true));
+                }
                 number
             }
         };

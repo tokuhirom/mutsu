@@ -106,7 +106,9 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
             || (!pd.does_target
                 && pd.traits.len() == 1
                 && (pd.traits[0] == "rw" || pd.traits[0] == "copy")
-                && is_plain_scalar_param_name(&pd.name)))
+                && is_plain_scalar_param_name(&pd.name))
+            // `$x is raw` binds as `\x` does (`vm_call_light_raw.rs`).
+            || (i < 64 && crate::vm::vm_call_light_raw::light_raw_param_ok(pd)))
         && pd.sub_signature.is_none()
         // A typed `&` parameter (`Int &x`) constrains the passed routine's
         // RETURN type, which only the general binder checks.
@@ -267,7 +269,10 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
         // A plain rename (`:color(:$colour)`) is no destructuring:
         // the named plan binds its scalar leaves to the value
         // (`NamedParamBind::rename`).
-        (pd.type_constraint.is_none() || named_fast.is_some() || nominal)
+        (pd.type_constraint.is_none()
+            || named_fast.is_some()
+            || nominal
+            || crate::opcode::FastParamCheck::typed_named_aggregate(pd).is_some())
             && (pd.sub_signature.is_none()
                 || is_plain_scalar_rename(pd)
                 // A typed required rename (`UInt:D :degree(:$d)!`):
