@@ -461,7 +461,7 @@ impl Interpreter {
             && (self.frame_invocant().is_some() || !self.in_class_package());
         let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         // Only a name with a package asks for them.
-        let packages = src.contains("::").then(|| self.eval_caller_packages());
+        let packages = crate::qualified::is_qualified_str(src).then(|| self.eval_caller_packages());
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
                 crate::parser::set_eval_experimental(experimental);
