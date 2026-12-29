@@ -633,6 +633,9 @@ pub(super) enum SOp {
     },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
+    /// `RwArgCalleeBindsContainer` of the code value this many arguments below
+    /// (`$f(%h<a>[$i])`): pushes `False`, for a callee that takes plain values.
+    CodeArgPlain(u8),
     /// `C[T].new` of the `len` body ops from `at` (`vm_spec_carray`).
     CArrayNew { at: u16, len: u8 },
     /// `$array[$i] = v` (index, value) into the typed `CArray` the body's

@@ -137,7 +137,9 @@ impl Compiler {
     ) {
         let placeholder = matches!(
             callee,
-            crate::opcode::RwArgCallee::Code | crate::opcode::RwArgCallee::Method { .. }
+            crate::opcode::RwArgCallee::Code
+                | crate::opcode::RwArgCallee::Method { .. }
+                | crate::opcode::RwArgCallee::DynamicMethod
         );
         if placeholder {
             self.code.emit(OpCode::LoadNil);

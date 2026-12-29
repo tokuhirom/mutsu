@@ -1439,12 +1439,13 @@ impl Interpreter {
             {
                 self.stack.pop();
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                // The expression value is the right-hand side: STORE only (#18337).
+                // STORE only: the value is the Proxy, FETCHed when something
+                // reads it (#18337).
                 loan_env!(self, store_proxy_lvalue(&existing, val.clone()))?;
                 // The STORE may have written a caller lexical by name (the same
                 // drain the scalar Proxy-store site runs).
                 self.apply_pending_rw_writeback(code);
-                self.stack.push(val);
+                self.stack.push(Self::stored_proxy_answer(&existing, val));
                 return Ok(());
             }
         }

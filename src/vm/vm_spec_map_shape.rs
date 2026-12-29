@@ -78,8 +78,11 @@ pub(super) fn map_block(body: &CompiledCode, at: usize, arity: usize) -> Option<
             let Stmt::Block(stmts) = decl(idx)? else {
                 return None;
             };
-            let twin = super::vm_closure_topic_twin::topic_twin_of(stmts, code(cc)?)?;
-            (pure_shape(twin, 1) && !has_phaser(stmts)).then(|| twin.clone())
+            let own = code(cc)?;
+            // Every reader copies the results (`MapEnd`), or takes elements of
+            // the list by the block's verdict.
+            let twin = super::vm_closure_topic_twin::topic_copy_twin(stmts, own)?;
+            (pure_shape(&twin, 1) && !has_phaser(stmts)).then_some(twin)
         }
         _ => None,
     }

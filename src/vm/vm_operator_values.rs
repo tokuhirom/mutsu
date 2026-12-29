@@ -15,6 +15,7 @@
 //! implementation).
 
 use super::*;
+use crate::runtime::default_order::is_junction;
 
 /// The six string comparisons.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -407,6 +408,17 @@ impl Interpreter {
         }
         if is_failure(&right) {
             return Ok(right);
+        }
+        // The order of a Junction is a Junction: none of the three a list's
+        // extreme looks for, so the held value stays; the operator asks its
+        // truth.
+        if is_junction(&left) || is_junction(&right) {
+            return Ok(if first_wins {
+                left
+            } else {
+                self.min_max_of_junction(is_min, &left, &right)?
+                    .unwrap_or(right)
+            });
         }
         // `infix:<min>`/`<max>` compare with `cmp`, which has one candidate
         // tie: a Real against a Code object (#20147).

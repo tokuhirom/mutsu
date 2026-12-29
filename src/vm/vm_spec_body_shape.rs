@@ -39,6 +39,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::HashVar(_)
         | SOp::CArrayNew { .. }
         | SOp::Capture(_)
+        | SOp::CodeArgPlain(_)
         | SOp::AttrElems(_)
         | SOp::AttrStep { .. }
         | SOp::AttrMeta(..)

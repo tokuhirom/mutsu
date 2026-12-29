@@ -1223,6 +1223,26 @@ impl Compiler {
             return;
         }
 
+        // `MY::<$x>` in the body of a type, for a variable of that body: it
+        // lives with the package, not in the pad.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && !is_positional
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && !name.starts_with('&')
+            && self
+                .type_body_right_here()
+                .is_some_and(|scope| scope.contains_key(&name))
+        {
+            self.compile_expr(&match name.split_at_checked(1) {
+                Some(("@", rest)) => Expr::ArrayVar(rest.to_string()),
+                Some(("%", rest)) => Expr::HashVar(rest.to_string()),
+                _ => Expr::Var(name),
+            });
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame
         // declares it, so the read stops building every lexical in scope
@@ -1512,6 +1532,22 @@ impl Compiler {
                     self.emit_deferred_read_by_name(idx)
                 }
             };
+            return true;
+        }
+        // `$!x<a>`: the container of an attribute that holds nothing yet.
+        if let Expr::Var(name) = target
+            && Self::rw_tail_attribute_name(name).is_some()
+        {
+            let read_at = self.code.ops.len();
+            self.compile_expr(target);
+            if self.code.ops.len() == read_at + 1 {
+                match self.code.ops[read_at] {
+                    OpCode::GetLocal(slot) => {
+                        self.code.ops[read_at] = OpCode::GetLocalDeferred(slot);
+                    }
+                    _ => self.defer_read_by_name(read_at),
+                }
+            }
             return true;
         }
         // `$_[0]` is `$_` itself when it holds one item (#24232). A topic read
