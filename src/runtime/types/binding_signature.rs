@@ -2596,6 +2596,13 @@ impl Interpreter {
                                 unwrap_varref_value(raw_arg.clone()).view(),
                                 ValueView::Pair(..)
                             )
+                            // `%h` is the list of its pairs, which hold the
+                            // containers of its elements.
+                            && !(source_name.starts_with('%')
+                                && matches!(
+                                    unwrap_varref_value(raw_arg.clone()).view(),
+                                    ValueView::Hash(_)
+                                ))
                         {
                             let source_value = match &varref {
                                 Some((_, v, _)) => v.clone(),

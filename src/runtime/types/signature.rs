@@ -1198,7 +1198,12 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 }
                 // A destructured slurpy is an Array in Raku, not the List
                 // representation used for ordinary listified values.
-                let remaining_value = Value::real_array(remaining);
+                // The sigilless `+rest` is that List.
+                let remaining_value = if sub_pd.sigilless {
+                    Value::array(remaining)
+                } else {
+                    Value::real_array(remaining)
+                };
                 if !sub_pd.name.is_empty() {
                     bind_sub_param_name(interpreter, &sub_pd.storage_name(), remaining_value.clone());
                 }
