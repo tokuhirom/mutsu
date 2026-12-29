@@ -318,7 +318,10 @@ impl Interpreter {
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
-        if let Some(refused) = Self::core_named_refusal(name, &args) {
+        // The named arguments of a `callwith` are for the next candidate.
+        if !matches!(name, "callwith" | "nextwith" | "samewith")
+            && let Some(refused) = Self::core_named_refusal(name, &args)
+        {
             return Err(refused);
         }
         if let Some(result) = self.core_routine_as_method(name, &args) {

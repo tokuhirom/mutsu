@@ -6867,6 +6867,8 @@ impl CompiledDeclExpr {
                         | OpCode::MakeRealArray(_)
                         | OpCode::MakeHash(_)
                         | OpCode::MakePair
+                        | OpCode::MakeNamedArg { lazy: false, .. }
+                        | OpCode::ContainerizePair
                 )
             )
             && ops.iter().all(|op| {
@@ -6879,6 +6881,8 @@ impl CompiledDeclExpr {
                         | OpCode::MakeRealArray(_)
                         | OpCode::MakeHash(_)
                         | OpCode::MakePair
+                        | OpCode::MakeNamedArg { lazy: false, .. }
+                        | OpCode::ContainerizePair
                 )
             })
     }
