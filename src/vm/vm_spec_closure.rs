@@ -106,23 +106,22 @@ impl Interpreter {
     ) -> Option<ClosureSpec> {
         let entry = self.closure_spec_entry(cc, data.package, params);
         let entry = entry.entry()?;
-        let tried = entry.cell.get();
+        let kinds = self
+            .locals
+            .get(..params)?
+            .iter()
+            .map(crate::opcode::spec_profile::observed_kind);
+        let tried = entry.cell.tried_for(kinds);
         if let Some(body) = tried {
-            let spec = body?;
+            let Some(spec) = body else {
+                super::vm_spec_tier::record_tuple_miss();
+                return None;
+            };
             if spec.disabled.load(Relaxed) {
                 return None;
             }
             if !framed && (spec.calls() || !spec.kind_memos.is_empty()) {
                 return Some(ClosureSpec::NeedsFrame);
-            }
-            if !spec
-                .entry_tuple
-                .iter()
-                .zip(self.locals.iter())
-                .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
-            {
-                super::vm_spec_tier::record_tuple_miss();
-                return None;
             }
         }
         if !self.spec_process_gates_ok(&entry.atomic_names) {
