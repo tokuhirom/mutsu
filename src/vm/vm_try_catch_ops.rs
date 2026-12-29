@@ -226,17 +226,14 @@ impl Interpreter {
             // routine: it is a return, not an exception, so a block's CATCH
             // does not see it (`sub f { CATCH {...}; fail "x" }` is a Failure,
             // as is a `fail` in a closure called through a routine holding a
-            // CATCH). Only `try`, which is fatal, and `use fatal` turn it into
-            // the exception CATCH handles, and so does a `fail` with no routine
-            // to return from (`{ fail "x"; CATCH {...} }` in a mainline).
+            // CATCH). `use fatal` and the block of a `try`, which is fatal, turn
+            // the `fail` written in them into the exception CATCH handles; the
+            // compiler has done that. `try fail "x"` has no block, and the
+            // method `.fail` returns in any case. A `fail` with no routine to
+            // return from (`{ fail "x"; CATCH {...} }` in a mainline) is an
+            // exception as well.
             // A CONTROL block has seen it by now, and declined it.
-            Err(e)
-                if e.is_fail()
-                    && (!traps || keeps_failure)
-                    && !self.module.fatal_mode
-                    && !self.module.lexical_fatal_mode
-                    && self.fail_returns_past_catch(&e) =>
-            {
+            Err(e) if e.is_fail() && self.fail_returns_past_catch(&e, code) => {
                 self.control.discard_let_saves(let_mark);
                 Err(e)
             }
@@ -863,15 +860,46 @@ impl Interpreter {
     /// the `fail` keyword raised it lexically inside one. A `fail` from a
     /// `where` block or another construct run outside any routine stays
     /// catchable.
-    // TODO: the routine form `fail(...)` in an expression and `.fail` raise
-    // through the builtins, which do not know whether their caller lies in a
-    // routine, so a CATCH beside them still catches them (rakudo returns).
-    // Cost: O(r) for a stamped signal, r = routine-stack depth; O(1) otherwise.
-    fn fail_returns_past_catch(&self, e: &RuntimeError) -> bool {
-        match e.fail_target_callable_id() {
-            Some(target) => self.return_target_is_live(target),
-            None => e.fail_in_routine_body(),
+    /// In a block of its own (`code`) the target is the one the block recorded
+    /// when it was called: that routine may have ended.
+    // Cost: O(r) for a stamped signal or a called block, r = routine-stack
+    // depth; O(1) otherwise.
+    fn fail_returns_past_catch(&self, e: &RuntimeError, code: &CompiledCode) -> bool {
+        if let Some(target) = e.fail_target_callable_id() {
+            return self.return_target_is_live(target);
         }
+        if !e.fail_in_routine_body() {
+            return false;
+        }
+        if code.is_routine {
+            return true;
+        }
+        match crate::runtime::return_target::return_target_in_env(self.env()) {
+            Some(target) => self.return_target_is_live(target),
+            None => self.routine_stack().iter().any(|frame| !frame.is_block),
+        }
+    }
+
+    /// Whether `e` is a `return` or a `fail` on its way out of a block to a
+    /// routine that is still running. A `supply` whose code raises it does not
+    /// quit: the routine is left. Once the routine has ended, the supply quits.
+    // Cost: O(r), r = routine-stack depth.
+    pub(crate) fn leaves_running_routine(&self, e: &RuntimeError) -> bool {
+        if e.is_return() {
+            return e
+                .return_target_callable_id()
+                .is_none_or(|target| self.return_target_is_live(target));
+        }
+        self.is_fail_to_live_routine(e)
+    }
+
+    /// Whether `e` is a `fail` on its way out of a block to a routine that is
+    /// still running.
+    // Cost: O(r), r = routine-stack depth.
+    pub(crate) fn is_fail_to_live_routine(&self, e: &RuntimeError) -> bool {
+        e.is_fail()
+            && e.fail_target_callable_id()
+                .is_some_and(|target| self.return_target_is_live(target))
     }
 }
 

@@ -690,7 +690,7 @@ impl Interpreter {
         downstream_supplier_id: u64,
         err: RuntimeError,
     ) -> Result<(), RuntimeError> {
-        let reason = supply_stage_quit_reason(err)?;
+        let reason = self.supply_stage_quit_reason(err)?;
         crate::runtime::native_methods::supplier_quit(downstream_supplier_id, reason.clone());
         self.propagate_supplier_quit(downstream_supplier_id, reason)
     }
@@ -916,18 +916,24 @@ fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> 
     Ok(Value::make_instance(crate::sym!("Supply"), attrs))
 }
 
-/// A transform stage over a materialized Supply died with `err`: what the
-/// derived supply quits with, after the values the stage produced before
-/// the failure (#12986). A control signal (`done`, `last`, ...) is not a
-/// failure and propagates as before.
-// Cost: O(1).
-pub(in crate::runtime) fn supply_stage_quit_reason(
-    err: RuntimeError,
-) -> Result<Value, RuntimeError> {
-    if crate::vm::vm_misc_block::is_exceptional_block_exit(&err) {
-        Ok(err.exception_value())
-    } else {
-        Err(err)
+impl Interpreter {
+    /// A transform stage over a materialized Supply died with `err`: what the
+    /// derived supply quits with, after the values the stage produced before
+    /// the failure (#12986). A control signal (`done`, `last`, ...) is not a
+    /// failure and propagates as before, as does a `fail` that leaves a running
+    /// routine.
+    // Cost: O(r), r = routine-stack depth.
+    pub(in crate::runtime) fn supply_stage_quit_reason(
+        &self,
+        err: RuntimeError,
+    ) -> Result<Value, RuntimeError> {
+        if crate::vm::vm_misc_block::is_exceptional_block_exit(&err)
+            && !self.leaves_running_routine(&err)
+        {
+            Ok(err.exception_value())
+        } else {
+            Err(err)
+        }
     }
 }
 

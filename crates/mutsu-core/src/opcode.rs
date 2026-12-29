@@ -1130,6 +1130,11 @@ pub const LEXICAL_STASH_EXPORT_SLOT: i64 = -3;
 /// container starts with (#25198).
 pub const LEXICAL_STASH_LATER_SLOT: i64 = -4;
 
+/// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a name of a
+/// class or role body: no pad slot or cell has it, so the code before the op
+/// reads it, and the op takes the values of these entries off the stack.
+pub const LEXICAL_STASH_STACKED_SLOT: i64 = -5;
+
 /// Which jump target of an [`OpCode::LoopExitGuard`] to patch.
 #[derive(Debug, Clone, Copy)]
 pub enum LoopExitGuardField {
@@ -2192,6 +2197,8 @@ pub enum OpCode {
     /// Unlike `GetPseudoStash`, this names exactly one lexical frame, so an
     /// inner `MY::` cannot accidentally expose captured outer variables.
     /// `routines` says which routines the pad holds besides those entries.
+    /// Pops one value for each [`LEXICAL_STASH_STACKED_SLOT`] entry, the last
+    /// entry's first.
     GetLexicalStash {
         spec_idx: u32,
         routines: LexicalStashRoutines,

@@ -499,8 +499,7 @@ impl Interpreter {
             // extra ones zero. `NativeHelpers::Blob`'s `blob-allocate` is
             // `blob.new` followed by this, so a `Buf` out-parameter of a native
             // call is allocated through it.
-            // Cost: O(e + n) for a Buf/Blob (all elements decoded and re-encoded), e = old elements, n = new size;
-            // O(|n - e|) amortized for an array.
+            // Cost: O(|n - e|) amortized, e = old elements, n = new size.
             "setelems" => {
                 let target = crate::runtime::types::unwrap_varref_value(
                     args.first().cloned().unwrap_or(Value::NIL),
@@ -513,9 +512,10 @@ impl Interpreter {
                 } = target.view()
                     && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
                 {
-                    let resized = crate::value::value_buf::with_buf_elems_mut(&attributes, |e| {
-                        e.resize(n, Value::int(0))
-                    });
+                    let resized = crate::value::value_buf::resize_buf(&attributes, n);
+                    if resized == Some(false) {
+                        return Some(Err(crate::vm::autoviv_alloc_error(n)));
+                    }
                     if resized.is_none() {
                         // A `Blob` type object carries no storage at all; give
                         // it some rather than silently answering an empty one.

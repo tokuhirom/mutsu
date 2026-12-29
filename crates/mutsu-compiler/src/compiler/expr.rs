@@ -608,6 +608,10 @@ impl Compiler {
                     self.code.emit(OpCode::LoadConst(idx));
                     return;
                 }
+                if let Some(full) = self.split_body_enum_key(name) {
+                    self.compile_expr(&Expr::BareWord(full));
+                    return;
+                }
                 // A lexical type an enclosing block declared, read from a
                 // closure or method body (#17711, #18327): the type-only
                 // binding, read by name so the closure captures the declaring

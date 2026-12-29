@@ -1156,6 +1156,11 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // `$buf[$i]` (`vm_buf_lane`).
+        if is_positional && let Some(elem) = self.buffer_element_lane() {
+            self.stack.push(elem);
+            return Ok(());
+        }
         // An object with its own accessor (`vm_user_object_subscript_lane`).
         if let Some(answer) = self.user_object_subscript_lane(is_positional) {
             self.stack.push(answer?);

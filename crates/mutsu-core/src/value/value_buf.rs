@@ -57,7 +57,8 @@ mod slice;
 pub use hyper::{buf_from_hyper_results, buf_hyper_operand, buf_hyper_result};
 pub use inplace::{
     buf_storage_as, buf_target, empty_storage, install_empty_storage, pop_buf_elem, put_address,
-    put_storage, set_buf_elem, shift_buf_elem, takes_address_in_place, with_buf_storage_mut,
+    put_storage, resize_buf, set_buf_elem, shift_buf_elem, splice_buf_elems,
+    takes_address_in_place, try_set_buf_elem, with_buf_storage_mut,
 };
 pub use raw::{read_raw_elem, write_raw_elem};
 pub use slice::buf_slice;
@@ -523,8 +524,10 @@ fn put_bytes(attrs: &InstanceAttrs, bytes: Vec<u8>, width: u8, kind: ElemKind) {
     attrs.insert(elems_key(), storage_value(bytes, width, kind));
 }
 
-/// Mutate the elements in place through the shared cell, without decoding the
-/// whole buffer first (`$b[i] = v`). `None` when there is no element storage.
+/// Hand all elements to `f` as `Value`s and store what it leaves. An edit of a
+/// few elements belongs in [`inplace`], which touches only their bytes.
+/// `None` when there is no element storage.
+// Cost: O(e + n), e = elements before, n = after.
 pub fn with_buf_elems_mut<R>(
     attrs: &InstanceAttrs,
     f: impl FnOnce(&mut Vec<Value>) -> R,

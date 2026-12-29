@@ -315,6 +315,10 @@ impl Interpreter {
         let mut activation_own = true;
         for o in &chunk.outers {
             let name = o.name.as_str();
+            // The bytecode path picks the declaration by the compiled body.
+            if self.lexsub_alias_ambiguous(chunk.name, owner, name) {
+                return None;
+            }
             let (v, aliased) = match self.lexsub_alias_binding_for(chunk.name, owner, name) {
                 Some(v) => (v, true),
                 None => (self.trir_outer_binding(chunk, name)?.0, false),

@@ -17,7 +17,7 @@
 use super::storage_value;
 use super::{
     AttrMap, BufBytes, BufData, ElemKind, InstanceAttrs, Value, decode_elem_bits, elem_bits,
-    elems_key, node_in,
+    elems_key, encode_elems, node_in,
 };
 
 /// Run `f` over the node's raw storage (`elems * width` little-endian bytes)
@@ -69,6 +69,77 @@ pub fn set_buf_elem(attrs: &InstanceAttrs, idx: usize, val: &Value) -> Option<()
             bytes.resize(start + w, 0);
         }
         bytes[start..start + w].copy_from_slice(&bits[..w]);
+    })
+}
+
+/// [`set_buf_elem`] for a Raku-level store, whose index may be any size:
+/// `Some(false)`, with nothing stored, when the buffer cannot grow that far.
+// Cost: O(1) amortized, plus the elements the buffer grows by.
+pub fn try_set_buf_elem(attrs: &InstanceAttrs, idx: usize, val: &Value) -> Option<bool> {
+    let (width, kind) = {
+        let map = attrs.as_map();
+        let node = node_in(&map)?;
+        (node.width, node.kind)
+    };
+    let bits = elem_bits(val, width, kind).to_le_bytes();
+    with_buf_storage_mut(attrs, |bytes, w| {
+        let Some(end) = idx.checked_add(1).and_then(|n| n.checked_mul(w)) else {
+            return false;
+        };
+        if !bytes.try_grow(end) {
+            return false;
+        }
+        bytes[end - w..end].copy_from_slice(&bits[..w]);
+        true
+    })
+}
+
+/// Make the buffer `elems` elements long, dropping elements at the end or
+/// adding zeros there. `Some(false)`, with nothing changed, when it cannot
+/// grow that far.
+// Cost: O(g) amortized, g = elements added.
+pub fn resize_buf(attrs: &InstanceAttrs, elems: usize) -> Option<bool> {
+    with_buf_storage_mut(attrs, |bytes, w| {
+        let Some(len) = elems.checked_mul(w) else {
+            return false;
+        };
+        if bytes.len() > len {
+            bytes.truncate(len);
+            return true;
+        }
+        bytes.try_grow(len)
+    })
+}
+
+/// Replace the elements `start..end` (clamped to the buffer) with `new` and
+/// answer the removed ones.
+// Cost: O(t + r + k), t = elements after `end`, r = removed, k = new ones.
+pub fn splice_buf_elems(
+    attrs: &InstanceAttrs,
+    start: usize,
+    end: usize,
+    new: &[Value],
+) -> Option<Vec<Value>> {
+    let (width, kind) = {
+        let map = attrs.as_map();
+        let node = node_in(&map)?;
+        (node.width, node.kind)
+    };
+    let new = encode_elems(new, width, kind);
+    with_buf_storage_mut(attrs, |bytes, w| {
+        let len = bytes.len() / w;
+        let end = end.min(len);
+        let start = start.min(end);
+        let removed = bytes[start * w..end * w]
+            .chunks_exact(w)
+            .map(|chunk| elem_from(chunk, w, kind))
+            .collect();
+        if start == 0 && new.is_empty() {
+            bytes.drop_front(end * w);
+        } else {
+            bytes.splice(start * w, end * w, &new);
+        }
+        removed
     })
 }
 

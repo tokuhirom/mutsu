@@ -291,7 +291,7 @@ pub(super) fn map_value(body: &CompiledCode, end: MapEnd, out: Vec<Value>) -> Op
         },
         MapEnd::Bool => Some(Value::truth(!out.is_empty())),
         MapEnd::Elems => Some(Value::int(i64::try_from(out.len()).ok()?)),
-        MapEnd::Reduction => out.iter().all(number).then(|| Value::real_array(out)),
+        MapEnd::Reduction => out.iter().all(plain).then(|| Value::real_array(out)),
         MapEnd::Sum | MapEnd::Max | MapEnd::Min => of_numbers(end.method()?, out),
         MapEnd::Join(separator) => {
             out.iter().all(plain).then_some(())?;

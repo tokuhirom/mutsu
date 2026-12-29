@@ -106,9 +106,11 @@ impl Interpreter {
                     (items, Some(lr.array_now(l)?))
                 }
                 LoopSource::Kv => {
-                    let mut items = Vec::with_capacity(2 * lr.items_of(l).len());
-                    for (k, item) in (0i64..).zip(lr.items_of(l)) {
-                        items.push(Value::int(k));
+                    let n = usize::try_from(end_val).ok()?;
+                    let mut items = Vec::with_capacity(2 * n);
+                    for k in 0..n {
+                        let (key, item) = kv_item(lr.items_of(l), n, k)?;
+                        items.push(key);
                         items.push(item.clone());
                     }
                     *items.get_mut(2 * at + 1)? = held;
@@ -148,12 +150,22 @@ impl Interpreter {
     }
 }
 
+/// The key and the value of iteration `at` of `n` over `items`: a list's
+/// values, whose keys are their indices, or a Hash's keys and values in turn.
+// Cost: O(1).
+fn kv_item(items: &[Value], n: usize, at: usize) -> Option<(Value, &Value)> {
+    if items.len() == n {
+        return Some((Value::int(i64::try_from(at).ok()?), items.get(at)?));
+    }
+    Some((items.get(2 * at)?.clone(), items.get(2 * at + 1)?))
+}
+
 /// The running state of a body's loops in one run.
 pub(super) struct LoopRun {
     /// Per loop, its counter and the range's end (the keys' count).
     pub(super) counters: [(i64, i64); MAX_SPEC_LOOPS],
-    /// Per loop over items (keys, a reversed list, the values of a `.kv`),
-    /// the items; allocated
+    /// Per loop over items (keys, a reversed list, those of a `.kv`
+    /// (`kv_item`)), the items; allocated
     /// by the first such loop, so a run without one drops nothing here.
     items: Option<Box<[Vec<Value>; MAX_SPEC_LOOPS]>>,
     /// The innermost loop running now (`SpecLoop::outer` is around it).
@@ -270,10 +282,10 @@ impl LoopRun {
                     }
                 }
                 LoopSource::Kv => {
-                    let item = self.items_of(l).get(index)?;
+                    let (k, item) = kv_item(self.items_of(l), usize::try_from(end).ok()?, index)?;
                     let v = array_item(item, lp.arrays & 2 != 0)?;
                     *locals.get_mut(at + 1)? = v;
-                    Some(Value::int(next))
+                    Some(k)
                 }
                 _ => Some(loop_item(self.items_of(l).get(index)?)?),
             }
@@ -369,7 +381,13 @@ impl Interpreter {
                 // The Array's length is read as the loop goes.
                 (first, (0, i64::MAX))
             }
-            LoopSource::Keys | LoopSource::SortedKeys | LoopSource::Reversed | LoopSource::Kv => {
+            LoopSource::Keys
+            | LoopSource::SortedKeys
+            | LoopSource::Reversed
+            | LoopSource::Sorted
+            | LoopSource::Values
+            | LoopSource::Kv => {
+                let hash = matches!(top.view(), ValueView::Hash(_));
                 let items = match lp.source {
                     LoopSource::Keys => self.spec_loop_keys(top)?,
                     LoopSource::SortedKeys => self.spec_loop_sorted_keys(top)?,
@@ -378,13 +396,25 @@ impl Interpreter {
                         items.reverse();
                         items
                     }
-                    _ => self.spec_loop_values(top, crate::sym!("kv"))?,
+                    LoopSource::Sorted => self.spec_loop_sorted(top)?,
+                    source => {
+                        let method = match source {
+                            LoopSource::Values => crate::sym!("values"),
+                            _ => crate::sym!("kv"),
+                        };
+                        match hash {
+                            true => self.spec_loop_entries(top, method)?,
+                            false => self.spec_loop_values(top, method)?,
+                        }
+                    }
                 };
-                let n = i64::try_from(items.len()).ok()?;
+                let kv = lp.source == LoopSource::Kv;
+                let n = items.len() / if kv && hash { 2 } else { 1 };
                 let first = match items.first() {
-                    Some(item) if lp.source == LoopSource::Kv => {
+                    Some(_) if kv => {
+                        let (k, item) = kv_item(&items, n, 0)?;
                         *locals.get_mut(at + 1)? = array_item(item, lp.arrays & 2 != 0)?;
-                        Some(Value::int(0))
+                        Some(k)
                     }
                     Some(item) => Some(loop_item(item)?),
                     None => None,
@@ -392,7 +422,7 @@ impl Interpreter {
                 lr.items
                     .get_or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())))
                     [usize::from(l)] = items;
-                (first, (0, n))
+                (first, (0, i64::try_from(n).ok()?))
             }
         };
         for _ in 0..lp.source.takes() {

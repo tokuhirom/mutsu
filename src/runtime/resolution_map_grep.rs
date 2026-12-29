@@ -1383,13 +1383,8 @@ impl Interpreter {
                             // closure env) so propagation/out-of-dynamic-scope
                             // detection works when the map is forced lazily after
                             // the enclosing routine has exited.
-                            if e.is_return()
-                                && e.return_target_callable_id().is_none()
-                                && let Some(id) =
-                                    crate::runtime::return_target::return_target_in_env(&data.env)
-                            {
-                                e.set_return_target_callable_id(Some(id));
-                            }
+                            // A `fail` leaves the same routine.
+                            crate::runtime::return_target::stamp_exit_target(&mut e, &data.env);
                             return Err(e);
                         }
                     }

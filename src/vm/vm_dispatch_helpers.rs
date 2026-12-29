@@ -1623,7 +1623,15 @@ impl Interpreter {
                 // user-defined methods run as compiled bytecode, native fall back.
                 return self.try_compiled_method_or_interpret(invocant, &name_str, method_args);
             }
-            return self.call_function_compiled_first(&name_str, args, fns);
+            let mut answer = self.call_function_compiled_first(&name_str, args, fns);
+            // `fail` called through a code value (`&fail(...)`): a `CATCH` or a
+            // `try` on the way out still sees it.
+            if let Err(e) = &mut answer
+                && name_str == "fail"
+            {
+                e.clear_fail_in_routine_body();
+            }
+            return answer;
         }
 
         // Junction: thread over values
