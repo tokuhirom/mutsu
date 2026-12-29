@@ -1,6 +1,6 @@
 use Test;
 
-plan 57;
+plan 59;
 
 # A block that uses its implicit `$_` and is called with an argument, as a
 # callback is.
@@ -67,6 +67,8 @@ is one({ capt($_, 1) }, 4), 2, 'a capture';
 is one({ named(k => $_) }, 4), 4, 'a named argument';
 is var({ bump($_) }), 3, 'an `is rw` parameter writes the variable passed';
 is var({ raw($_) }), 21, 'so does a raw one';
+is one({ twice $_ }, 4), 8, 'a call without parentheses';
+is var({ bump $_ }), 3, '... of one with an `is rw` parameter';
 is var({ $_++ }), 3, '$_++ writes it';
 is var({ twice($_); $_ = $_ + 2 }), 5, '... and an assignment after a call';
 is var({ my $y = twice($_); $y }), 1, 'a plain call leaves it';

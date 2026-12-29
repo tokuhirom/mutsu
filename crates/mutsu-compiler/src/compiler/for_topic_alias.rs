@@ -546,6 +546,17 @@ impl AliasScan<'_> {
         }
     }
 
+    /// `push @a, $_` is the method call on `@a`, which may name its receiver.
+    // Cost: O(1).
+    fn admit_pushed_array(&mut self, name: &str, first: Option<&Expr>) {
+        if self.topic_args
+            && matches!(name, "push" | "append" | "unshift" | "prepend")
+            && let Some(target @ Expr::ArrayVar(_)) = first
+        {
+            self.index_target = target;
+        }
+    }
+
     /// Whether a call's arguments are admissible: none passes the bare
     /// parameter. Each `key => value` argument is recorded so the walk
     /// admits its pair node (its key is a literal; its value is walked).
@@ -593,6 +604,19 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             Stmt::If {
                 binding_var: None, ..
             } => true,
+            // `g $_`, `push @a, $_`: a call written without parentheses.
+            Stmt::Call { name, args, .. }
+                if self.topic_args
+                    && !binding_observing_name(name.as_str())
+                    && args
+                        .iter()
+                        .all(|arg| matches!(arg, crate::ast::CallArg::Positional(_))) =>
+            {
+                if let Some(crate::ast::CallArg::Positional(first)) = args.first() {
+                    self.admit_pushed_array(name.as_str(), Some(first));
+                }
+                true
+            }
             Stmt::VarDecl {
                 name,
                 is_state,
@@ -697,13 +721,7 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             Expr::Call { name, args, .. }
                 if self.calls_for.is_some() && !binding_observing_name(name.as_str()) =>
             {
-                // `push @a, $_` is the method call on `@a`.
-                if self.topic_args
-                    && matches!(name.as_str(), "push" | "append" | "unshift" | "prepend")
-                    && let Some(target @ Expr::ArrayVar(_)) = args.first()
-                {
-                    self.index_target = target;
-                }
+                self.admit_pushed_array(name.as_str(), args.first());
                 self.admit_call_args(args)
             }
             // A call's `key => value` argument (`admit_call_args`).
@@ -802,7 +820,10 @@ mod tests {
         assert!(calls("for @a { f($_) }"));
         assert!(calls("for @a { @o.push($_) }"));
         assert!(calls("for @a { push @o, $_ }"));
+        assert!(calls("for @a { f $_ }"));
         assert!(!calls("for @a { f(@o, $_) }"));
+        assert!(!calls("for @a { f @o, $_ }"));
+        assert!(!calls("for @a { f k => $_ }"));
         assert!(calls("for @a { $n += $o.add($_, 1) }"));
         assert!(!calls("for @a { f(k => $_) }"));
         assert!(!calls("for @a { f(|$_) }"));
