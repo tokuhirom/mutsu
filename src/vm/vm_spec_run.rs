@@ -185,7 +185,7 @@ impl Interpreter {
             return None;
         }
         if !spec.args_proved.load(Relaxed) {
-            if !*lean_args.get_or_insert_with(|| self.lean_args_ok(def, args)) {
+            if !*lean_args.get_or_insert_with(|| self.lean_args_ok(def, plan.arg_types(), args)) {
                 return None;
             }
             if spec.kinds_fix_arg_gate() && self.param_types_fix_arg_gate(def) {

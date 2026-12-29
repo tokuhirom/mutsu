@@ -164,6 +164,9 @@ fn plan_scalar_kind_ok(arg: &Value) -> bool {
             // `WhateverCode`), which is all a parameter's check reads of it;
             // one with a sub-signature (`&f:(Int)`) keeps the general binder.
             | ValueView::Sub(_)
+            // An enum value is keyed by its enum and its member
+            // (`multi_arg_type_keys_impl`), which fix the value.
+            | ValueView::Enum { .. }
     )
 }
 
