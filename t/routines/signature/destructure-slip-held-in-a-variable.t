@@ -3,7 +3,7 @@ use Test;
 # A Slip that a variable or an element holds spreads into the list a
 # declaration assigns (#25484).
 
-plan 15;
+plan 16;
 
 {
     my $s = slip(1, 2);
@@ -56,4 +56,11 @@ plan 15;
     my $l = (1, 2);
     my ($m, $n) = $l, 3;
     is-deeply ($m, $n), ($(1, 2), 3), 'a List in a variable is one item';
+}
+{
+    class Holder { has $.v; method both($o) { my ($p, $q) = $!v, $o; "$p-$q" } }
+    my @holders = (^400).map: { Holder.new(v => $_ %% 200 ?? slip($_, 7) !! $_) };
+    my @said = @holders.map: *.both('z');
+    is-deeply @said[0, 1, 199, 200, 201], <0-7 1-z 199-z 200-7 201-z>,
+        'a Slip that a method meets after many plain items';
 }

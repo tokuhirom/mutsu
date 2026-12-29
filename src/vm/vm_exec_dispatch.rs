@@ -556,8 +556,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::IsSlip => {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
-                let is_slip = value
-                    .with_deref(|held| matches!(held.descalarize().view(), ValueView::Slip(_)));
+                let is_slip = super::vm_spec_exec_guard::holds_slip(&value);
                 self.stack.push(Value::truth(is_slip));
                 *ip += 1;
             }

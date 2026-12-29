@@ -104,6 +104,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
         | SOp::Pop
+        | SOp::NoSlip
         | SOp::Sink
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),

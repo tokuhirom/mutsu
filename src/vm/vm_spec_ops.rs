@@ -403,6 +403,9 @@ pub(super) enum SOp {
     /// `ResolveAttrRwCandidate`: a no-op while no container was requested
     /// for the argument (the frame then leaves the plain value in place).
     NoAttrRw,
+    /// Pop the value of a variable a list declaration assigned: a `Slip` in it
+    /// is a failure, as it spreads over the targets (`OpCode::IsSlip`).
+    NoSlip,
     /// The bare word of this constant, as the site's type-object memo
     /// answers it here; a failure on a miss.
     BareWord(u32),
