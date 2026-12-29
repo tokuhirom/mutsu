@@ -635,7 +635,8 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
         };
     }
 
-    let splitters = get_string_splitters(splitter)?;
+    let splitter = crate::value::container_read::read_operand(splitter.clone());
+    let splitters = get_string_splitters(&splitter)?;
     let base = crate::value::str_iter::shared_text(target);
     let text: &str = &base;
     if !matches!(splitter.view(), ValueView::Array(..))
