@@ -6,8 +6,8 @@
 
 use super::vm_spec_body::SOp;
 use super::vm_spec_body_shape::{local_index, plain_scalar_name};
+use super::vm_spec_ops::StepSeed;
 use super::*;
-use crate::token_kind::MetaAssignIdentity;
 
 /// The most type memos (`SOp::TypeCheck`, `SOp::TypeMatch`) one body holds.
 const MAX_SPEC_MEMOS: u16 = 16;
@@ -367,19 +367,15 @@ pub(super) fn typed_op(
         } if let Some(m) = num_method(body.const_sym(*name_idx)) => (SOp::NumMethod(m), 1),
         // `$x OP= e` on the body's own `my`: its value, seeded with the
         // operator's identity while undefined.
-        OpCode::GetLocalMetaAssign { slot, identity }
-            if matches!(identity, MetaAssignIdentity::Zero | MetaAssignIdentity::One) =>
-        {
-            let one = *identity == MetaAssignIdentity::One;
+        OpCode::GetLocalMetaAssign { slot, identity } => {
+            let seed = StepSeed::of(*identity)?;
             if super::vm_spec_attr_step::stores_attribute(cc, body, *slot) {
-                return Some((SOp::AttrMeta(*slot, one), 1));
+                return Some((SOp::AttrMeta(*slot, seed), 1));
             }
-            (SOp::LocalMeta(sc.plain_local(*slot)?, one), 1)
+            (SOp::LocalMeta(sc.plain_local(*slot)?, seed), 1)
         }
         // The same on an element read before it (`%h{$k} += e`).
-        OpCode::MetaAssignIdentity(
-            identity @ (MetaAssignIdentity::Zero | MetaAssignIdentity::One),
-        ) => (SOp::MetaSeed(*identity == MetaAssignIdentity::One), 1),
+        OpCode::MetaAssignIdentity(identity) => (SOp::MetaSeed(StepSeed::of(*identity)?), 1),
         OpCode::Decont => (SOp::Unscalar, 1),
         // `@!a.push(v)`, as a statement or for its value.
         OpCode::ArrayPush {

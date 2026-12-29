@@ -292,6 +292,10 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return left.string_value_cow().cmp(&right.string_value_cow());
     }
 
+    if crate::value::compare::is_mixed_number_beside_text(left, right) {
+        return left.string_value_cow().cmp(&right.string_value_cow());
+    }
+
     // Unwrap Mixin
     let left = match left.view() {
         ValueView::Mixin(inner, _) => inner.as_ref(),
