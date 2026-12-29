@@ -90,6 +90,10 @@ pub(crate) enum LeanShapes {
     /// call's arguments are packed for it (`MethodCallPlan::lean_but_slurpy`,
     /// `pack_method_slurpy`).
     SlurpyMethod,
+    /// [`Self::Method`] with parameters whose omitted value is computed too,
+    /// by the default prologue the frame runs before the body
+    /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`).
+    DefaultedMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
     /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
@@ -163,16 +167,21 @@ pub(crate) fn lean_frame_eligible_with(
         && (shapes != LeanShapes::PhaseStep
             || interp.types.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            let named_ok = matches!(
+                shapes,
+                LeanShapes::Method | LeanShapes::SlurpyMethod | LeanShapes::DefaultedMethod
+            );
+            let deferred =
+                shapes == LeanShapes::DefaultedMethod && lean_default_deferred(def, idx, pd);
             (lean_param_ok_where(
                 pd,
                 shapes == LeanShapes::GuardedMethod,
                 shapes != LeanShapes::PhaseStep,
+                deferred,
             )
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(def, idx, pd))
-                || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
-                    && lean_plain_named_ok(def, idx, pd))
-                || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
-                    && crate::opcode::FastParamCheck::is_plain_code(pd))
+                || (named_ok && lean_plain_named_ok(def, idx, pd, deferred))
+                || (named_ok && crate::opcode::FastParamCheck::is_plain_code(pd))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
@@ -190,7 +199,7 @@ pub(crate) fn lean_frame_eligible_with(
                     ) && (lean_type_ok(tc)
                         // A coercion an argument of the target type passes
                         // unchanged, asked per call (`lean_args_ok`).
-                        || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
+                        || (named_ok
                             && pd.default.is_none()
                             && super::vm_method_identity_coercion::is_identity_coercion_param(pd))
                         || interp.types.is_lean_nominal_class(class)
@@ -198,6 +207,26 @@ pub(crate) fn lean_frame_eligible_with(
                             && interp.int_compare_subset(class).is_some()))
                 })
         })
+}
+
+/// Whether the lean frame's prologue may run the default of `pd`, parameter
+/// `idx` of `def`: one the fast binder may defer
+/// (`MethodDef::default_prologue`) that uses no more of the frame than a lean
+/// body may.
+// Cost: O(1) after the first call per method and default.
+pub(super) fn lean_default_deferred(
+    def: &crate::runtime::MethodDef,
+    idx: usize,
+    pd: &crate::ast::ParamDef,
+) -> bool {
+    use crate::param_code::ParamCode;
+    pd.default.is_some()
+        && def.default_prologue(idx)
+        && pd
+            .code
+            .chunks()
+            .and_then(|chunks| chunks.default_chunk.as_ref())
+            .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_REFUSES))
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of
@@ -276,7 +305,12 @@ impl Interpreter {
                     def.named_fast(idx),
                 )
                 || (crate::vm::vm_named_param_keys::named_arg_value(pd, args).is_none()
-                    && self.omitted_type_default(def, idx).is_some())
+                    && match super::vm_type_default_param::type_default_site(def, idx) {
+                        Some(_) => self.omitted_type_default(def, idx).is_some(),
+                        // Only a plan whose frame runs the prologue has one
+                        // (`MethodCallPlan::lean_but_defaults`).
+                        None => def.default_prologue(idx),
+                    })
         });
         if !named_ok {
             return false;
@@ -307,14 +341,16 @@ impl Interpreter {
             if pd.slurpy {
                 return a.as_array().is_some();
             }
-            if let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
+            if let Some(sigil) = crate::opcode::FastParamCheck::shared_aggregate_sigil(pd) {
                 return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
                     sigil, a,
                 );
             }
             // A `&x` takes a code object; what else is `Callable`, and what
             // is not, the general binder tells.
-            if crate::opcode::FastParamCheck::is_plain_code(pd) {
+            if crate::opcode::FastParamCheck::is_plain_code(pd)
+                || crate::opcode::FastParamCheck::is_defaulted_code(pd)
+            {
                 return a.is_sub_value();
             }
             if crate::opcode::FastParamCheck::is_copied_array(pd) {
@@ -469,6 +505,10 @@ impl Interpreter {
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         let mut copied_arrays: Vec<usize> = Vec::new();
+        // Omitted parameters whose default the prologue runs
+        // (`LeanShapes::DefaultedMethod`).
+        let mut deferred_defaults: Vec<super::vm_method_default_prologue::DeferredDefault> =
+            Vec::new();
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
             if pd.is_some_and(|pd| pd.is_invocant) {
@@ -503,11 +543,20 @@ impl Interpreter {
                             hint: attr_slots,
                         }),
                 );
-                // The gate admits no other deferred default.
                 let val = match outcome {
                     super::vm_named_param_bind::NamedParamBind::DeferredDefault => {
-                        super::vm_type_default_param::admitted_type_default(method_def, idx)
-                            .unwrap_or(val)
+                        match super::vm_type_default_param::admitted_type_default(method_def, idx) {
+                            Some(default) => default,
+                            None => {
+                                deferred_defaults.push(
+                                    super::vm_method_default_prologue::DeferredDefault {
+                                        param_idx: idx,
+                                        sym: param_syms[idx],
+                                    },
+                                );
+                                val
+                            }
+                        }
                     }
                     _ => val,
                 };
@@ -521,7 +570,7 @@ impl Interpreter {
                 next_arg = arg_idx + 1;
                 let val = std::mem::replace(&mut args[arg_idx], Value::NIL);
                 let val = if pd.is_some_and(|pd| {
-                    crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                    crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some()
                 }) {
                     self.dispatch.light_aggregate_param_value(
                         val,
@@ -540,6 +589,22 @@ impl Interpreter {
                     self.itemize_method_param(method_def, idx, val)
                 };
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
+            } else if let Some(pd) = pd {
+                // Omitted, in a call whose plan holds no values for it
+                // (`MethodCallPlan::lean_but_defaults`).
+                let val = match CompiledFunction::const_fill_for_param(pd) {
+                    Some(val) => val,
+                    None => {
+                        deferred_defaults.push(
+                            super::vm_method_default_prologue::DeferredDefault {
+                                param_idx: idx,
+                                sym: param_syms[idx],
+                            },
+                        );
+                        crate::runtime::types::missing_optional_param_value(pd)
+                    }
+                };
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
             }
         }
         drop(args);
@@ -550,7 +615,7 @@ impl Interpreter {
             &param_values,
             method_def,
             cc,
-            cc.static_name_lookup || cc.needs_reflective_capture,
+            cc.static_name_lookup || cc.needs_reflective_capture || !deferred_defaults.is_empty(),
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         for i in copied_arrays {
@@ -696,20 +761,32 @@ impl Interpreter {
             explicit_return,
             explicit_origin,
             fail_bypass,
-        } = self.run_compiled_method_body(
-            cc,
-            compiled_fns,
-            super::vm_method_body_run::MethodBodyFrame {
-                method_params: &method_def.param_defs,
-                method_code: cc,
-                owner_sym,
-                method_sym,
-                method_callable_id,
-                saved_stack_depth,
-                let_mark,
-                start_ip,
+        } = match if deferred_defaults.is_empty() {
+            Ok(())
+        } else {
+            self.run_method_default_prologue(method_def, owner_sym, cc, &deferred_defaults)
+        } {
+            Ok(()) => self.run_compiled_method_body(
+                cc,
+                compiled_fns,
+                super::vm_method_body_run::MethodBodyFrame {
+                    method_params: &method_def.param_defs,
+                    method_code: cc,
+                    owner_sym,
+                    method_sym,
+                    method_callable_id,
+                    saved_stack_depth,
+                    let_mark,
+                    start_ip,
+                },
+            ),
+            Err(error) => super::vm_method_body_run::MethodBodyOutcome {
+                result: Err(error),
+                explicit_return: None,
+                explicit_origin: crate::value::ReturnOrigin::Routine,
+                fail_bypass: false,
             },
-        );
+        };
         if marked_frame {
             self.env_mut().unmark_outer_is_unit();
         }

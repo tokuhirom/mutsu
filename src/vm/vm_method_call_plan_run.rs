@@ -344,7 +344,8 @@ impl Interpreter {
                 .filter(|packed| self.lean_args_ok(def, packed))
         };
         let lean = packed.is_some()
-            || (plan.lean && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)));
+            || ((plan.lean || plan.lean_but_defaults)
+                && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)));
         if lean {
             let mut args = packed.unwrap_or(args);
             args.extend(plan.fills.iter().cloned());

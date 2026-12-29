@@ -115,6 +115,11 @@ pub(crate) struct MethodCallPlan {
     /// at nothing of its caller, so a compiled body may make the call
     /// (`spec_call`).
     pub(crate) lean_but_slurpy: bool,
+    /// Only parameters whose omitted value is computed keep the plan off the
+    /// lean frame, which runs those defaults in its prologue
+    /// (`LeanShapes::DefaultedMethod`). No kernel, slot frame or compiled body
+    /// takes such a call: they have no prologue.
+    pub(crate) lean_but_defaults: bool,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
     /// building the per-call argument-source list.
@@ -590,6 +595,18 @@ impl Interpreter {
                 gate.can_skip_merge || gate.merge_is_name_carry_only,
                 super::vm_method_lean_frame::LeanShapes::SlurpyMethod,
             );
+        let lean_but_defaults = !lean
+            && !lean_but_slurpy
+            && where_guard.is_none()
+            && super::vm_method_lean_frame::lean_frame_eligible_with(
+                self,
+                def,
+                cc,
+                owner,
+                receiver,
+                gate.can_skip_merge || gate.merge_is_name_carry_only,
+                super::vm_method_lean_frame::LeanShapes::DefaultedMethod,
+            );
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
             def: std::sync::Arc::clone(def),
@@ -607,6 +624,7 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             lean_but_slurpy,
+            lean_but_defaults,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs
@@ -614,7 +632,7 @@ impl Interpreter {
                     .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
                     .count()
             }),
-            arg_sources_unread: (lean || lean_but_slurpy)
+            arg_sources_unread: (lean || lean_but_slurpy || lean_but_defaults)
                 && !def.has_container_params()
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
             kernel,
@@ -642,6 +660,14 @@ impl MethodCallPlan {
     ) -> Option<(&super::vm_method_kernel::MethodKernel, &CompiledCode)> {
         let (kernel, body) = (self.kernel.as_ref()?, self.kernel_body.as_deref()?);
         (!kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)).then_some((kernel, body))
+    }
+
+    /// Whether a call replays on the lean frame when its arguments pass the
+    /// per-call checks: the plan's body passed that frame's tests.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn runs_lean(&self) -> bool {
+        self.lean || self.lean_but_slurpy || self.lean_but_defaults
     }
 
     /// `args` with the omitted optional parameters' values after them.

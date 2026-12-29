@@ -33,11 +33,13 @@ pub(super) fn arithmetic_defaults(cf: &CompiledFunction) -> Box<[bool]> {
                 && pd.named
                 && !pd.name.starts_with(['@', '%', '&'])
                 && pd.code.chunks().is_some_and(|chunks| {
-                    chunks.default_run != DefaultRun::Scoped
-                        && chunks
-                            .default_chunk
-                            .as_ref()
-                            .is_some_and(|chunk| is_arithmetic(&chunk.code, &cf.code))
+                    matches!(
+                        chunks.default_run,
+                        DefaultRun::Simple | DefaultRun::Operator
+                    ) && chunks
+                        .default_chunk
+                        .as_ref()
+                        .is_some_and(|chunk| is_arithmetic(&chunk.code, &cf.code))
                 })
         })
         .collect()
