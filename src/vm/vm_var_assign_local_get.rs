@@ -304,6 +304,14 @@ impl Interpreter {
             self.exec_capture_var_cell_op(code);
             return;
         }
+        if undefined
+            && let Some(attr) = name.strip_prefix('!')
+            && let Some(cell) = self.try_promote_attr_container_named(code, attr)
+        {
+            let at = self.stack.len() - 1;
+            self.stack[at] = cell;
+            return;
+        }
         let typed = loan_env!(self, var_type_constraint(name)).is_some();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
@@ -371,6 +379,18 @@ impl Interpreter {
         {
             let sym = code.locals_sym.get(slot).copied();
             self.exec_get_scalar_container_named(code, name, Some(idx), sym);
+            return Ok(());
+        }
+        // `$!x<a>` of an attribute that holds nothing yet: the attribute's own
+        // container.
+        if undefined
+            && let Some(attr) = code
+                .locals
+                .get(slot)
+                .and_then(|name| name.strip_prefix('!'))
+            && let Some(cell) = self.try_promote_attr_container_named(code, attr)
+        {
+            self.stack.push(cell);
             return Ok(());
         }
         // A sigilless parameter (`\r`) is a container when its slot holds one.

@@ -2643,7 +2643,7 @@ impl Interpreter {
         let arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>> =
             arg_sources.map(crate::opcode::ArgSourceNames::shared);
         if let Some(callable) = call_me_override {
-            let result = self.try_compiled_method_or_interpret(callable, "CALL-ME", args);
+            let result = self.call_protocol_method(callable, crate::sym!("CALL-ME"), args);
             let result = result?;
             loan_env!(self, maybe_fetch_rw_proxy(result, true))
         } else {

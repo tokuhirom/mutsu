@@ -60,9 +60,9 @@ impl Interpreter {
             } else {
                 idx_arg
             };
-        Some(self.try_compiled_method_or_interpret(
+        Some(self.call_protocol_method(
             object.clone(),
-            method,
+            Symbol::intern(method),
             vec![idx_arg, val.clone()],
         ))
     }

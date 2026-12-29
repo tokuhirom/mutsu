@@ -1572,7 +1572,7 @@ impl Compiler {
     /// container-mode chain when the callee of `mark` binds the argument to
     /// the caller's container.
     // Cost: O(n), n = nodes of `arg`.
-    fn compile_nested_element_arg(
+    pub(super) fn compile_nested_element_arg(
         &mut self,
         mark: crate::opcode::RwArgCalleeMark,
         arg: &Expr,
@@ -1581,7 +1581,9 @@ impl Compiler {
         // The gate finds a callee on the stack below the argument's own slot.
         let placeholder = matches!(
             mark.callee,
-            crate::opcode::RwArgCallee::Code | crate::opcode::RwArgCallee::Method { .. }
+            crate::opcode::RwArgCallee::Code
+                | crate::opcode::RwArgCallee::Method { .. }
+                | crate::opcode::RwArgCallee::DynamicMethod
         );
         if placeholder {
             self.code.emit(OpCode::LoadNil);

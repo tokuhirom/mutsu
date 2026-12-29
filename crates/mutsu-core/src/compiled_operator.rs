@@ -156,6 +156,36 @@ const NEGATABLE_BASE_OPS: &[&str] = &[
 
 pub use crate::op_names::{canonical_infix, is_builtin_infix, strip_hyper_delimiters};
 
+/// Whether `op` is the spelling of an infix operator the language does not
+/// have, so that `$a op $b` can only be a call of the program's own
+/// `infix:<op>`. `false` when in doubt: a spelling a metaoperator may have made
+/// (`Rop`, `!op`, `op=`, `[op]`, a hyper) and the operators with a form of
+/// their own that [`is_builtin_infix`] leaves out.
+// Cost: O(n), n = `op`'s length.
+pub fn is_new_infix(op: &str) -> bool {
+    !op.starts_with(['R', 'X', 'Z', 'S', '!', '[', '&'])
+        && !op.ends_with('=')
+        && !op.contains(['\u{ab}', '\u{bb}'])
+        && !op.contains("<<")
+        && !op.contains(">>")
+        && !op.contains("..")
+        && !op.contains('\u{2026}')
+        && !op.contains('\u{269b}')
+        && !matches!(
+            op,
+            "ff" | "^ff" | "ff^" | "^ff^" | "fff" | "^fff" | "fff^" | "^fff^"
+        )
+        && !matches!(
+            op,
+            "but" | "does" | "unicmp" | "coll" | "any" | "all" | "one" | "none" | "==>" | "<=="
+        )
+        && !matches!(
+            op,
+            "(!elem)" | "(!cont)" | "(<+)" | "(>+)" | "≼" | "≽" | "≅" | "≇" | "⊁" | "⊀"
+        )
+        && !is_builtin_infix(op)
+}
+
 /// Whether `op` names a built-in prefix operator, whose own opcode (or the
 /// unary compile path) finds a user candidate of the same name in the
 /// registry, rather than one only a user routine implements.

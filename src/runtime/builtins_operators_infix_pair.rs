@@ -432,6 +432,17 @@ impl Interpreter {
                     acc = self.call_infix_routine(inner, &expr_args)?;
                     break 'pair;
                 }
+                // An operator the language does not have compiles to a call of
+                // its routine, which is what got here: no candidate took it.
+                if crate::compiled_operator::is_new_infix(expr_op) {
+                    return self.call_infix_fallback(
+                        expr_op,
+                        Some(&expr_infix_name),
+                        expr_args,
+                        &crate::opcode::CompiledCode::default(),
+                        &crate::opcode::CompiledFns::default(),
+                    );
+                }
                 acc = self.eval_block_value(&[Stmt::Expr(crate::runtime::builtins_operators_coerce::build_infix_expr(
                     expr_op, expr_left, expr_right,
                 ))])?;
