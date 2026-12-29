@@ -357,10 +357,15 @@ fn compare_plain_parts(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
 /// out elements only a dispatched `cmp` orders ([`sort_needs_dispatched_cmp`]).
 /// A list of nothing but Ints, or of nothing but Strs, is told apart once
 /// rather than at every comparison.
-// Cost: O(e log e) comparisons, e = elements.
+// Cost: O(e log e) comparisons, e = elements; one buffer of e words.
 pub fn sort_by_default_order(items: &mut [Value]) {
-    if items.iter().all(|v| v.as_int().is_some()) {
-        items.sort_by_key(Value::as_int);
+    let ints: Option<Vec<i64>> = items.iter().map(Value::as_int).collect();
+    if let Some(mut ints) = ints {
+        // Equal Ints are the same value, so stability has nothing to keep.
+        ints.sort_unstable();
+        for (item, int) in items.iter_mut().zip(ints) {
+            *item = Value::int(int);
+        }
     } else if items.iter().all(|v| v.as_str().is_some()) {
         items.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     } else {
