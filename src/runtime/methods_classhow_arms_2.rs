@@ -458,7 +458,9 @@ impl Interpreter {
             // The method name is always the last argument. When called via ^can,
             // the args may be [Package, target, method_name] due to Package insertion.
             let method_name = args.last().unwrap().to_string_value();
-            let results = self.collect_can_methods_memo(invocant, &method_name);
+            let parent = self.asked_past_accessor(invocant, &method_name);
+            let results =
+                self.collect_can_methods_memo(parent.as_ref().unwrap_or(invocant), &method_name);
             Ok(Value::array(results))
     }
 

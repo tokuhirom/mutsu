@@ -714,7 +714,6 @@ impl Interpreter {
             // general `GetLocal` arm consults an atomic registration, a
             // cross-thread dirty copy or a container request first, so any
             // of those keeps the lean frame.
-            && !self.rw_return_context
             && !self.threads.shared_vars_dirty_any()
     }
 

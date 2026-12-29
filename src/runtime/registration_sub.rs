@@ -2818,6 +2818,11 @@ impl Interpreter {
         // for the class's shell and once for each entry of the block around it.
         let is_same_declaration = site.0 != 0
             && self.types.routines().proto_sub_sites.get(&key) == Some(&site.0);
+        if name == "MAIN" && self.collect_main_candidates().is_empty() {
+            // Left behind by a module whose `MAIN` was not imported.
+            self.types
+                .drop_foreign_global_main_proto(self.io.program_path_sym);
+        }
         if !allow_lexical_shadow && !is_prepass_reregistration && !is_same_declaration {
             if self
                 .types.routines()

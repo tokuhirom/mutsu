@@ -991,10 +991,11 @@ impl Interpreter {
         // Attribute does R {}`, PDF) is a metaobject too: it carries the facts
         // its constructor was given (`seed_native_subclass_payloads`), so the
         // `Attribute` rows answer it. The subclass has no dispatch shape, so
-        // the rows are found by their owner, after its own methods declined.
+        // the rows are found by their owner, for a method it does not declare.
         if let ValueView::Instance { class_name, .. } = target.view()
             && class_name != crate::sym!("Attribute")
             && crate::builtins::method_table::owner_declares("Attribute", method_sym())
+            && !self.has_user_method_of(class_name, method_sym())
             && self
                 .classhow_mro_unhidden_names(&target)
                 .iter()

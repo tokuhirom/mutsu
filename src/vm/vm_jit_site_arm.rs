@@ -223,7 +223,6 @@ impl Interpreter {
         !self.accessor_ref().get()
             // Lexical, as `method_site_ic_gates_clear` (#22988).
             && !self.module.lexical_fatal_mode
-            && !self.rw_return_context
             && super::vm_method_kernel_run::kernels_on()
             && self.types.registry().method_generation == site.method_generation
             && self.types.registry_write_generation() == site.write_generation

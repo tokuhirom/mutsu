@@ -613,7 +613,7 @@ impl Interpreter {
                 self.native_array_buffer_elements(None, &name, &current, &raw_val)
             } {
                 elements
-            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
+            } else if let Some(decomposed) = self.decomposed_instance_for(&name, &raw_val)? {
                 decomposed
             } else {
                 let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);

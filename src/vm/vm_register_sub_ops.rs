@@ -499,6 +499,18 @@ impl Interpreter {
                 self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
             if preregistered {
+                // The prepass compiled the body apart from the scopes it is
+                // written in (#25416).
+                if compiled_routine_keys.len() == 1 + alternate_metadata.len() {
+                    let fingerprints = std::iter::once(routine_metadata)
+                        .chain(alternate_metadata)
+                        .map(|metadata| metadata.body_fingerprint);
+                    for (key, fingerprint) in compiled_routine_keys.iter().zip(fingerprints) {
+                        if let Some(compiled) = compiled_fns.get_lazy(key) {
+                            self.settle_package_sub(&resolved_name, fingerprint, compiled);
+                        }
+                    }
+                }
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).

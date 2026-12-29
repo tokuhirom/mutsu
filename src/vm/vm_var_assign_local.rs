@@ -250,7 +250,7 @@ impl Interpreter {
                 self.native_array_buffer_elements(decl, name, &current, &raw_val)
             } {
                 elements
-            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
+            } else if let Some(decomposed) = self.decomposed_instance_for(name, &raw_val)? {
                 // `(@d = @a)` on an already-declared local, in value position:
                 // the third store that needs the one decomposition rule.
                 decomposed

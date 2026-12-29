@@ -35,7 +35,7 @@ mod logic2;
 mod logic_worry;
 mod loose_list;
 mod operands;
-mod operator_adverb;
+pub(in crate::parser) mod operator_adverb;
 mod sequential_comma;
 mod structural;
 pub(in crate::parser) mod term_adverb;

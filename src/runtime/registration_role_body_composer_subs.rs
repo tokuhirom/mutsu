@@ -65,6 +65,19 @@ impl Interpreter {
             .contains(&package)
     }
 
+    /// The package a type declared by the running code belongs to: the role,
+    /// when that code is a role's body in a composition scope (`my class C` in
+    /// a method of the role `R` is `R::C` in every class that does `R`).
+    // Cost: O(1) outside a composition scope; in one O(n), n = its length.
+    pub(crate) fn declaring_package_sym(&self) -> Symbol {
+        use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
+        let current = self.current_package_sym();
+        if !self.is_composition_scope(current) {
+            return current;
+        }
+        role_of_composition_scope(current).unwrap_or(current)
+    }
+
     /// Whether `current` is a composition scope of the role `role`.
     // Cost: O(1) outside a composition scope; in one O(n), n = its length.
     pub(crate) fn runs_in_composition_of(&self, role: Symbol, current: Symbol) -> bool {

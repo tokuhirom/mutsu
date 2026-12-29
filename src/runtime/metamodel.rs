@@ -540,18 +540,11 @@ impl Interpreter {
             return Ok(());
         };
         let attr_class_name = attr_class_name.resolve();
-        let has_method = |this: &Self, method: &str| {
-            this.types.class_mro(&attr_class_name).iter().any(|c| {
-                this.types.registry()
-                    .user_method_overloads(c.as_str(), method)
-                    .is_some()
-            })
-        };
         self.types.registry_mut()
             .declare_attribute_classes
             .insert(class_name.to_string(), attr_class_name.to_string());
-        let has_compose = has_method(self, "compose");
-        let has_container_init = has_method(self, "container_initializer");
+        let has_compose = self.attribute_class_declares(&attr_class_name, "compose");
+        let has_container_init = self.attribute_class_declares(&attr_class_name, "container_initializer");
         if !has_compose && !has_container_init {
             return Ok(());
         }
@@ -591,6 +584,32 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+
+    /// Whether the `Attribute` subclass `attr_class` (or a parent of it) of a
+    /// `DECLARE` declarator has a `method` of its own.
+    // Cost: O(m), m = classes in its method resolution order.
+    fn attribute_class_declares(&self, attr_class: &str, method: &str) -> bool {
+        self.types.class_mro(attr_class).iter().any(|c| {
+            self.types
+                .registry()
+                .user_method_overloads(c.as_str(), method)
+                .is_some()
+        })
+    }
+
+    /// Whether the attributes of `class` are objects of a declarator's own
+    /// class whose `container_initializer` builds their containers.
+    // Cost: O(1) for an ordinary class, else O(m) as
+    // [`Self::attribute_class_declares`].
+    pub(crate) fn initializes_own_containers(&self, class: &str) -> bool {
+        let attr_class = self
+            .types
+            .registry()
+            .declare_attribute_classes
+            .get(class)
+            .cloned();
+        attr_class.is_some_and(|name| self.attribute_class_declares(&name, "container_initializer"))
     }
 
     /// Drive the user HOW protocol for a DECLARE'd class right after its

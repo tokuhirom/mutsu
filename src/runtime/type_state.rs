@@ -245,6 +245,11 @@ pub(crate) struct TypeState {
     /// sees them, as in Rakudo), and the caller removes it once the hook
     /// call returns, whether it succeeded or not.
     pub(crate) classes_composing_accessors: HashSet<String>,
+    /// While the `compose` hook of an attribute of a class runs: the class and
+    /// its attributes that are not composed yet, whose accessors its methods
+    /// do not show. Innermost class last. `Attribute.compose` takes the
+    /// attribute it composes out.
+    pub(crate) attributes_to_compose: Vec<(String, Vec<String>)>,
     /// The containers `Attribute.container` answered, one per attribute.
     pub(crate) attribute_containers: super::attribute_containers::AttributeContainers,
     /// Metamodel method fallbacks registered via `.^add_fallback(cond, calc)`:
@@ -453,6 +458,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            attributes_to_compose: Vec::new(),
             class_headers: Vec::new(),
             attribute_containers: Default::default(),
             method_fallbacks: Default::default(),
@@ -568,6 +574,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            attributes_to_compose: Vec::new(),
             class_headers: Vec::new(),
             attribute_containers: Default::default(),
             method_fallbacks: self.method_fallbacks.clone(),

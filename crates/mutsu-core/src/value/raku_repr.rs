@@ -1089,8 +1089,14 @@ fn raku_value_node(v: &Value) -> String {
             // otherwise (`IntStr.new(2, "2") => 1`).
             if str_key.is_none()
                 && let ValueView::Mixin(inner, mixins) = key.view()
-                && crate::value::types::allomorph_type_name(inner, mixins).is_some()
-                && let Some(key_str) = mixins.get("Str").map(Value::to_string_value)
+                && let Some(key_str) = match inner.view() {
+                    // `"a" but Role` is the string `a`.
+                    ValueView::Str(key_str) => Some(key_str.to_string()),
+                    _ if crate::value::types::allomorph_type_name(inner, mixins).is_some() => {
+                        mixins.get("Str").map(Value::to_string_value)
+                    }
+                    _ => None,
+                }
                 && is_adverbial_pair_key(&key_str)
             {
                 return match value.view() {

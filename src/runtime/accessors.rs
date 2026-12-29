@@ -627,7 +627,12 @@ impl Interpreter {
         // A `Proxy` is a container too: rakudo checks what its FETCH yields and
         // hands the Proxy itself back, so a write still reaches its STORE
         // (`method m(--> Str) is rw { Proxy.new(...) }`, #10811).
+        // The call on the left of an assignment is checked where it is
+        // assigned to (`check_assigned_proxy`), a call inside it not at all.
         let checked = if checked.is_proxy_value() {
+            if self.in_lvalue_assignment {
+                return Ok(value);
+            }
             self.auto_fetch_proxy(&checked)?
         } else {
             checked

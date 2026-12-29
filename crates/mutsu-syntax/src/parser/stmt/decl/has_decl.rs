@@ -20,15 +20,34 @@ use super::super::sub::parse_type_constraint_expr;
 /// `has Int ($a, $.b, $!c)` or `has (Int $!a, Str $.b is default("x") = "y")`.
 /// Each member is an attribute declaration of its own, without the `has`.
 /// Builds the typed `ParsedStmt::AttributeGroup` over the listed `HasDecl` statements.
+// Cost: O(n), n = length of the declaration.
 fn has_decl_list<'a>(
     input: &'a str,
     group_type: Option<(String, Option<String>)>,
     is_embedded: bool,
 ) -> PResult<'a, Stmt> {
+    let traits = super::has_trait_argument::closing_paren(input.get(1..).unwrap_or_default())
+        .map_or(input, |end| &input[end + 2..]);
+    attribute_list(input, traits, group_type, is_embedded)
+}
+
+/// [`has_decl_list`] whose traits, which every attribute of the list gets
+/// (`has ($.a, $.b) is rw`), are written at `traits`.
+// Cost: O(n + m * t), n = length of the list, m = its attributes, t = length of
+// the traits.
+fn attribute_list<'a>(
+    input: &'a str,
+    traits: &'a str,
+    group_type: Option<(String, Option<String>)>,
+    is_embedded: bool,
+) -> PResult<'a, Stmt> {
     let (mut rest, _) = parse_char(input, '(')?;
     let mut stmts = Vec::new();
-    // Where each attribute's name is written, for the worries about its traits.
-    let mut declared = Vec::new();
+    let traits_end = std::cell::Cell::new(traits);
+    let list = ListTraits {
+        written: traits,
+        end: &traits_end,
+    };
     loop {
         let (r, _) = ws(rest)?;
         rest = r;
@@ -36,9 +55,13 @@ fn has_decl_list<'a>(
             rest = after;
             break;
         }
-        let (r, member) = attribute(rest, rest, is_embedded, Place::Member(group_type.as_ref()))?;
+        let (r, member) = attribute(
+            rest,
+            rest,
+            is_embedded,
+            Place::Member(group_type.as_ref(), list),
+        )?;
         crate::parser::decl_doc::attach_listed_attribute(rest, r, &member);
-        declared.push(rest);
         stmts.push(member);
         let (r, _) = ws(r)?;
         rest = match r.strip_prefix(',') {
@@ -50,76 +73,15 @@ fn has_decl_list<'a>(
         };
     }
     let list_end = rest;
-    let (mut rest, _) = ws(rest)?;
-
-    // Parse optional traits on grouped has declaration: `is rw`, `is default(expr)`, etc.
-    loop {
-        let (r, _) = ws(rest)?;
-        if let Some(r) = keyword("is", r)
-            && let Ok((r, _)) = ws1(r)
-        {
-            if let Some(r) = keyword("rw", r) {
-                // Apply `is rw` to all attributes in the list
-                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
-                    if let Stmt::HasDecl {
-                        is_rw, trait_order, ..
-                    } = stmt
-                    {
-                        if std::mem::replace(is_rw, true) {
-                            super::duplicate_trait::warn("rw", declared);
-                        }
-                        trait_order.push(AttrTrait::Rw);
-                    }
-                }
-                rest = r;
-            } else if let Some(r) = keyword("readonly", r) {
-                // Apply `is readonly` to all attributes in the list
-                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
-                    if let Stmt::HasDecl {
-                        is_readonly,
-                        trait_order,
-                        ..
-                    } = stmt
-                    {
-                        if std::mem::replace(is_readonly, true) {
-                            super::duplicate_trait::warn("readonly", declared);
-                        }
-                        trait_order.push(AttrTrait::Readonly);
-                    }
-                }
-                rest = r;
-            } else if let Some(r) = keyword("default", r) {
-                let written = super::default_trait::written_trait(r)?;
-                let (after, default_expr) = super::default_trait::attribute_argument(
-                    r,
-                    declared.first().copied().unwrap_or(rest),
-                )?;
-                // Apply the default to all attributes in the list
-                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
-                    if let Stmt::HasDecl {
-                        default,
-                        is_default,
-                        default_is_trait,
-                        trait_order,
-                        ..
-                    } = stmt
-                    {
-                        *default = Some(default_expr.clone());
-                        if is_default.replace(default_expr.clone()).is_some() {
-                            super::duplicate_trait::warn("default", declared);
-                        }
-                        *default_is_trait = true;
-                        trait_order.push(written);
-                    }
-                }
-                rest = after;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
+    if !std::ptr::eq(list_end.as_ptr(), traits.as_ptr()) {
+        // A bracket in a comment misled the scan: now the end is known.
+        return attribute_list(input, list_end, group_type, is_embedded);
     }
+    if stmts.is_empty() {
+        // `has () is rw`: the traits are read for no attribute.
+        attribute("$!a", "$!a", is_embedded, Place::Member(None, list))?;
+    }
+    let rest = traits_end.get();
 
     let (after, _) = ws(rest)?;
     let assigns = after.starts_with(".=")
@@ -398,16 +360,23 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     attribute(input, rest, is_embedded, place)
 }
 
+/// The traits behind a parenthesized list, and where they end once read.
+#[derive(Clone, Copy)]
+struct ListTraits<'a, 't> {
+    written: &'a str,
+    end: &'t std::cell::Cell<&'a str>,
+}
+
 /// What an attribute declaration is written as.
 #[derive(Clone, Copy)]
-enum Place<'t> {
+enum Place<'a, 't> {
     /// A statement: a modifier and the terminator belong to it.
     Statement,
     /// The leading operand of an expression: the declaration alone.
     Term,
     /// A member of a parenthesized list (`has Int ($.a, $.b)`), with the
-    /// list's type and its smiley: the next comma ends it.
-    Member(Option<&'t (String, Option<String>)>),
+    /// list's type and its smiley, and its traits: the next comma ends it.
+    Member(Option<&'t (String, Option<String>)>, ListTraits<'a, 't>),
 }
 
 /// One attribute declaration from its type on: `rest` follows the declarator,
@@ -416,10 +385,10 @@ fn attribute<'a>(
     input: &'a str,
     rest: &'a str,
     is_embedded: bool,
-    place: Place<'_>,
+    place: Place<'a, '_>,
 ) -> PResult<'a, Stmt> {
     let term = !matches!(place, Place::Statement);
-    let member = matches!(place, Place::Member(_));
+    let member = matches!(place, Place::Member(..));
 
     // Optional type constraint.
     let (rest, type_constraint, type_smiley) = {
@@ -465,13 +434,13 @@ fn attribute<'a>(
     };
     // A member of a typed list has the list's type (rakudo refuses its own).
     let (type_constraint, type_smiley) = match (place, type_constraint) {
-        (Place::Member(Some((name, _))), Some(own)) => {
+        (Place::Member(Some((name, _)), _), Some(own)) => {
             return Err(PError::fatal_at(
                 format!("{own} not allowed here; variable list already declared with type {name}"),
                 rest,
             ));
         }
-        (Place::Member(Some((name, smiley))), None) => (Some(name.clone()), smiley.clone()),
+        (Place::Member(Some((name, smiley)), _), None) => (Some(name.clone()), smiley.clone()),
         (_, own) => (own, type_smiley),
     };
     let mut type_constraint = type_constraint;
@@ -537,7 +506,7 @@ fn attribute<'a>(
 
     // A list of attributes is a signature: `has ($.a!, $.b?)`.
     let (rest, marked_required) = match rest.as_bytes().first() {
-        Some(mark @ (b'!' | b'?')) if matches!(place, Place::Member(_)) => {
+        Some(mark @ (b'!' | b'?')) if matches!(place, Place::Member(..)) => {
             (&rest[1..], *mark == b'!')
         }
         _ => (rest, false),
@@ -645,6 +614,7 @@ fn attribute<'a>(
     // Attribute traits (`is`, `will`, `does`, `handles`, `of`) may appear in any order
     // and any number, e.g. `has $.x handles <a b> is required` (TAP). Loop over
     // all the trait kinds until a full pass consumes nothing more.
+    let mut own_traits_end: Option<&str> = None;
     loop {
         let trait_pass_start = rest.as_ptr();
         while let Some(r) = keyword("is", rest) {
@@ -922,9 +892,21 @@ fn attribute<'a>(
             rest = r;
         }
 
-        // A full pass over all the trait kinds consumed nothing more: done.
+        // A full pass over all the trait kinds consumed nothing more: done,
+        // but for the traits of the list the attribute is written in.
         if std::ptr::eq(rest.as_ptr(), trait_pass_start) {
-            break;
+            if let Some(own_end) = own_traits_end {
+                if let Place::Member(_, list) = place {
+                    list.end.set(rest);
+                }
+                rest = own_end;
+                break;
+            }
+            let Place::Member(_, list) = place else {
+                break;
+            };
+            own_traits_end = Some(rest);
+            rest = ws(list.written)?.0;
         }
     }
 

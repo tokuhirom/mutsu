@@ -870,6 +870,7 @@ impl Interpreter {
             }
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
+            self.check_assigned_proxy(&result, def.return_type.as_deref())?;
             let readonly = rw_capable && self.lexicals.refuse_readonly_rw_tail(&result).is_err();
             return Ok(Ok(AssignedCall::of_routine(result, rw_capable, readonly)));
         }
@@ -911,9 +912,13 @@ impl Interpreter {
         let was_lvalue = self.in_lvalue_assignment;
         self.in_lvalue_assignment = true;
         self.lexicals.readonly_rw_tail = None;
-        let result = self.call_sub_value(callable, call_args);
+        let result = self.call_sub_value(callable.clone(), call_args);
         self.in_lvalue_assignment = was_lvalue;
         let result = result?;
+        if result.is_proxy_value() {
+            let spec = self.callable_return_type(&callable);
+            self.check_assigned_proxy(&result, spec.as_deref())?;
+        }
         let readonly = rw_capable && self.lexicals.refuse_readonly_rw_tail(&result).is_err();
         Ok(AssignedCall::of_routine(result, rw_capable, readonly))
     }

@@ -2377,6 +2377,10 @@ pub struct Compiler {
     /// such bare-word accesses fall back to GetBareWord (package/global lookup).
     /// A `constant $x` is `$x` here, which no bare word spells.
     constant_vars_in_scope: std::collections::HashSet<String>,
+    /// The sigil-less constants declared so far, in blocks that ended too: an
+    /// `our` constant keeps its run-time binding behind its block, where a type
+    /// of the same spelling may be the one in scope ([`Self::type_outlives_constant`]).
+    constants_declared: std::collections::HashSet<String>,
     /// Bare names whose innermost visible declaration is a lexical type
     /// (`my class`/`my role`/`my grammar`) that shadows a same-named
     /// sigil-less constant of an enclosing scope (#11517). A bareword in this
@@ -3109,6 +3113,7 @@ impl Compiler {
             declared_ahead: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
+            constants_declared: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
             types_over_terms: std::collections::HashSet::new(),
             hidden_terms: Vec::new(),

@@ -374,7 +374,7 @@ const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
 /// What neither light path with parameters provides.
 const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
     .with(FrameNeeds::CACHED)
-    // The lvalue-return contract (`rw_return_context`).
+    // The lvalue-return contract (a container handed back).
     .with(FrameNeeds::RW_RESULT)
     .with(FrameNeeds::EMPTY_SIGNATURE)
     // `light_finish_return` knows a fast type, a definite constant and a

@@ -214,6 +214,17 @@ impl Compiler {
         }
     }
 
+    /// Whether `name` is a type of a scope around this place, and a constant of
+    /// that spelling belongs to a block that has ended (`{ constant RIS = …; };
+    /// { my class RIS { }; RIS }`).
+    // Cost: O(1) unless a constant of the name was declared, else O(s), s =
+    // scopes.
+    pub(super) fn type_outlives_constant(&self, name: &str) -> bool {
+        self.constants_declared.contains(name)
+            && !self.constant_vars_in_scope.contains(name)
+            && self.local_scopes.iter().any(|frame| frame.names_type(name))
+    }
+
     /// The words read as [`Self::types_over_terms`] here, sorted.
     // Cost: O(n log n), n = such words.
     pub(super) fn words_of_types_over_terms(&self) -> Vec<String> {

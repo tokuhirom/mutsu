@@ -305,6 +305,20 @@ impl Interpreter {
         Some(cell_val)
     }
 
+    /// Give the cell promoted from `$!attr` of `class` what the attribute
+    /// declares: its type, `where` clause and `is default`.
+    // Cost: O(m), m = classes in the MRO of `class`.
+    pub(crate) fn describe_attr_cell(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        class: &str,
+        attr: &str,
+    ) {
+        let ty = self.attr_container_type_constraint(class, attr);
+        self.register_attr_cell_constraint(cell, class, attr, ty.as_deref());
+        self.register_attr_cell_default(cell, class, attr);
+    }
+
     /// Give the cell promoted from `$!attr` of `class` the attribute's type
     /// and `where` clause, and its name for the message of a refused store.
     // Cost: O(m), m = classes in the MRO of `class`.

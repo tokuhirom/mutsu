@@ -22,6 +22,27 @@ fn value_where_sees(pd: &crate::ast::ParamDef, arg: Value) -> Value {
     Value::seq_list_view(&body)
 }
 
+/// The elements a `+a` parameter binds for `args`, where they need no pulling:
+/// several arguments as they are, or the elements of a lone array or list.
+/// `None` for any other lone argument.
+// Cost: O(n), n = arguments, or elements of the lone one.
+fn single_argument_list(args: &[Value]) -> Option<Vec<Value>> {
+    let mut positional: Vec<Value> = args
+        .iter()
+        .map(|arg| unwrap_varref_value(arg.clone()))
+        .filter(|arg| !arg.is_string_pair_value())
+        .collect();
+    if positional.len() != 1 {
+        return Some(positional);
+    }
+    match positional.pop()?.view() {
+        ValueView::Array(items, kind) if !kind.is_itemized() && !kind.is_lazy() => {
+            Some(items.to_vec())
+        }
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Make a `$/` argument visible to a dispatch-time `where` predicate.
     ///
@@ -561,7 +582,13 @@ impl Interpreter {
                         // itemized Arrays ($[...] / .item) as single positional values.
                         let mut items = Vec::new();
                         let mut lazy_slots = Vec::new();
-                        let remaining = remaining_args(p);
+                        let mut remaining = remaining_args(p);
+                        // `+a` keeps several arguments, and the elements of a
+                        // lone list, as they are.
+                        if let Some(list) = pd.onearg.then(|| single_argument_list(&remaining)).flatten() {
+                            items = list;
+                            remaining.clear();
+                        }
                         for arg in &remaining {
                             let arg = unwrap_varref_value(arg.clone());
                             // A named argument (`:with<x>`) is not part of
@@ -616,7 +643,9 @@ impl Interpreter {
                                 arg
                             });
                         }
-                        Some(if lazy_slots.is_empty() {
+                        Some(if lazy_slots.is_empty() && pd.onearg && pd.sigilless {
+                            Value::array(items)
+                        } else if lazy_slots.is_empty() {
                             Value::real_array(items)
                         } else {
                             Self::lazy_literal_with_slipped_tail(items, &lazy_slots, true)

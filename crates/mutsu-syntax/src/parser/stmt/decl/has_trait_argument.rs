@@ -78,7 +78,7 @@ fn call_args(inner: &str) -> Option<Expr> {
 /// `t/100-schema-constraints`). A `'` right after an identifier character is an
 /// apostrophe, not a quote.
 // Cost: O(n), n = length of the argument text.
-fn closing_paren(input: &str) -> Option<usize> {
+pub(super) fn closing_paren(input: &str) -> Option<usize> {
     let mut depth = 1u32;
     let mut chars = input.char_indices().peekable();
     let mut prev: Option<char> = None;

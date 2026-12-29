@@ -27,7 +27,7 @@ impl Interpreter {
     /// hand the export to, and registering the nested routine early would
     /// only make it visible outside its lexical scope.
     ///
-    /// Cost: O(p), p = sub declarations compiled into the routine's body (plus
+    /// Cost: O(p), p = sub and proto declarations compiled into the routine's body (plus
     /// the registration of each exported one, recursively).
     pub(crate) fn register_nested_exported_subs(
         &mut self,
@@ -49,6 +49,11 @@ impl Interpreter {
             // mutsu#10114: a call before any activation of `routine` reads
             // the static outer's fresh containers, not the caller's.
             self.seed_lexsub_static_cells(plan, compiled_fns, &mut statics);
+        }
+        for (idx, plan) in code.proto_decl_plans.iter().enumerate() {
+            if plan.is_nested_export() {
+                self.exec_register_proto_sub_op(code, idx as u32, compiled_fns)?;
+            }
         }
         Ok(())
     }

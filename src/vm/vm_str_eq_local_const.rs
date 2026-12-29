@@ -68,7 +68,6 @@ impl Interpreter {
         kind: StrCmp,
     ) -> Option<bool> {
         if !crate::opcode_native_int_step::narrow_ops_enabled()
-            || self.rw_return_context
             || !self.local_fast_read_name_ok(code, slot)
         {
             return None;
@@ -134,7 +133,6 @@ impl Interpreter {
     ) -> Option<bool> {
         let cmp = StrCmp::from_u8(kind)?;
         if !crate::opcode_native_int_step::narrow_ops_enabled()
-            || self.rw_return_context
             || !self.local_fast_read_name_ok(code, left)
             || !self.local_fast_read_name_ok(code, right)
         {

@@ -577,7 +577,7 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             "NFC".to_string(),
             vec![97, 98, 99],
         ))),
-        ValueRepr::RakuAst(Box::new(crate::rakuast::RakuAstNode {
+        ValueRepr::RakuAst(Arc::new(crate::rakuast::RakuAstNode {
             origin: Default::default(),
             class: crate::rakuast::RakuAstClass::IntLiteral,
             fields: vec![crate::rakuast::RakuAstField {

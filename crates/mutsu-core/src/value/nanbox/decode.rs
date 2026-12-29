@@ -88,9 +88,9 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
             ValueRepr::Scalar(Box::new(v))
         }
         Kind::LazyThunk => ValueRepr::LazyThunk(unsafe { take_arc::<LazyThunkData>(bits) }),
+        // The node itself, not a copy: a node is compared by identity.
         Kind::RakuAst => {
-            let n = Arc::unwrap_or_clone(unsafe { take_arc::<crate::rakuast::RakuAstNode>(bits) });
-            ValueRepr::RakuAst(Box::new(n))
+            ValueRepr::RakuAst(unsafe { take_arc::<crate::rakuast::RakuAstNode>(bits) })
         }
         Kind::Uni => ValueRepr::Uni(unsafe { take_gc::<UniData>(bits) }),
         Kind::RegexWithAdverbs => {

@@ -210,8 +210,7 @@ impl Interpreter {
         // front of that path folded into the chunk's memo
         // (`local_read_front_plain`); a cell or any other arm falls through
         // to the full op.
-        if !self.rw_return_context
-            && code.local_read_front_plain(idx as usize)
+        if code.local_read_front_plain(idx as usize)
             && crate::local_read_names::slot_is_whole(&code.locals, idx as usize)
             && let Some(val) = self.locals.get(idx as usize)
             && val.is_plain_local_read()

@@ -109,6 +109,16 @@ impl Interpreter {
         {
             return Some(target);
         }
+        // `my enum Pk::Endian` of the running code's own module, whose scope
+        // the env does not show: a role of the module composed by another file
+        // (Native::Packing).
+        if crate::qualified::is_qualified_str(name)
+            && let Some(sym) = Symbol::lookup(name)
+            && let Some(key) = self.module.unit_lexical_type(self.current_unit, sym)
+            && self.types.registry().enum_types.contains_key(key.as_str())
+        {
+            return Some(key.resolve());
+        }
         // Only a package-scoped enum lives under a qualified key, so the
         // package-chain probe (which interns) runs only for a name one was
         // declared under -- this is reached on every unresolved call.

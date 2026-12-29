@@ -488,7 +488,6 @@ impl Interpreter {
                     .iter()
                     .any(|name| name.with_str(crate::local_read_names::possible))))
             || (shape.lex_import_ops && self.light_body_has_live_operator_import(cc))
-            || self.rw_return_context
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || !data.assumed_positional.is_empty()
             || !data.assumed_named.is_empty()

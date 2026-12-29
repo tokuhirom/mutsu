@@ -73,9 +73,7 @@ impl Interpreter {
         let idx = idx as usize;
         // The aggregate `GetLocal` fast path's conditions (see the module
         // doc), less the cell, which it reads through and this declines.
-        if self.rw_return_context
-            || (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
-        {
+        if code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx) {
             return None;
         }
         if !code.local_read_plain_aggregate(idx)

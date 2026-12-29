@@ -110,6 +110,7 @@ pub(crate) mod cstruct_body;
 pub(crate) mod cstruct_layout;
 pub(crate) mod decl_gate;
 pub(crate) mod class_attributes;
+mod attribute_compose;
 mod attribute_containers;
 mod decl_types;
 mod declared_map;

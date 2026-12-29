@@ -246,12 +246,16 @@ impl Interpreter {
                 }
             }
             // Smart match needs the full interpreter for regex dispatch
-            if op == "~~" {
-                acc = self.smart_match_value(&acc, rhs)?;
-                break 'pair;
-            }
-            if op == "!~~" {
-                acc = Value::truth(!self.try_smart_match(&acc, rhs)?);
+            if matches!(op, "~~" | "!~~") {
+                // An operand can arrive in the caller's container
+                // (`&[~~](|\(5, $range))`, `&[~~].assuming(*, $range)`).
+                let lhs = acc.unwrap_varref().deref_container();
+                let rhs = rhs.unwrap_varref().deref_container();
+                acc = if op == "~~" {
+                    self.smart_match_value(&lhs, &rhs)?
+                } else {
+                    Value::truth(!self.try_smart_match(&lhs, &rhs)?)
+                };
                 break 'pair;
             }
             // `eqv` likewise needs the full interpreter, not the pure
