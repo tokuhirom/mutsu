@@ -129,6 +129,12 @@ pub(crate) struct SpecBody {
     pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
     /// The variables of the declaring routine the body reads (`SOp::Free`).
     pub(super) frees: Box<[super::vm_spec_free::SpecFree]>,
+    /// The upvalue indices a method's body reads from the method's capture
+    /// (`vm_spec_captures`).
+    pub(super) captured: Box<[u16]>,
+    /// The generation of the lexical stores those reads were last checked
+    /// against (`Interpreter::spec_captures_answer`).
+    pub(super) captures_checked: AtomicU64,
     /// The body's `with`/`without` regions (`vm_spec_body_nested`).
     pub(super) topics: Box<[super::vm_spec_body_nested::SpecTopic]>,
 }

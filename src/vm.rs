@@ -984,6 +984,7 @@ mod vm_spec_body_typed;
 mod vm_spec_call_direct;
 pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
+mod vm_spec_captures;
 mod vm_spec_carray;
 mod vm_spec_cell;
 mod vm_spec_closure;
