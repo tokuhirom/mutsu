@@ -665,7 +665,9 @@ impl Compiler {
         let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
         let in_when_block = self.in_when_block;
         self.in_when_block &= !Self::catches_succeed(stmt);
+        let first_own_slot = self.code.locals.len();
         self.compile_stmt_body(stmt);
+        self.forget_rebound_slots(first_own_slot);
         self.in_when_block = in_when_block;
         self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
@@ -4372,12 +4374,12 @@ impl Compiler {
                 } else if self.branch_takes_names_back(body)
                     || super::body_scans::declares_dynamic_local(body)
                 {
-                    self.compile_block_local_branch(body);
+                    self.with_succeed_barrier(body, false, |c| c.compile_block_local_branch(body));
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
-                    for s in body {
-                        self.compile_stmt_of_sunk_block(s);
-                    }
+                    self.with_succeed_barrier(body, false, |c| {
+                        body.iter().for_each(|s| c.compile_stmt_of_sunk_block(s));
+                    });
                     self.pop_dynamic_scope_lexical(saved_scope);
                 }
                 self.code.patch_body_end(idx);
