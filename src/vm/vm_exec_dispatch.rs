@@ -6129,7 +6129,7 @@ impl Interpreter {
                 }
                 self.topic_state.element_topic_cell = None;
                 self.stack.push(index.clone());
-                if *observed && self.take_bare_element_topic(positional) {
+                if *observed && self.take_bare_element_topic(positional)? {
                     self.topic_state.element_source = None;
                 } else if let Some(reference) = self.take_element_reference(positional) {
                     // The topic writes the element itself.
@@ -6182,7 +6182,7 @@ impl Interpreter {
                 {
                     self.stack.push(current);
                     self.stack.push(index.clone());
-                    if at == last && *observed && self.take_bare_element_topic(positional) {
+                    if at == last && *observed && self.take_bare_element_topic(positional)? {
                         current = self.stack.pop().unwrap_or(Value::NIL);
                         is_reference = true;
                         break;

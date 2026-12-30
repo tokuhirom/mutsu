@@ -67,12 +67,7 @@ impl Interpreter {
                         return false;
                     }
                     let items = crate::gc::Gc::make_mut(gc);
-                    match value.view() {
-                        ValueView::Array(new_items, ..) if !is_push => {
-                            items.extend(new_items.iter().cloned());
-                        }
-                        _ => items.push(value.clone()),
-                    }
+                    each_stacked(&value, is_push, |item| items.push(item));
                     true
                 })
                 .unwrap_or(false);
@@ -91,35 +86,14 @@ impl Interpreter {
                 // to wrap. `append` flattens a List value into the stack.
                 ValueView::Array(arr, kind) if kind.is_real_array() || !is_push => {
                     let mut items = arr.to_vec();
-                    if is_push {
-                        // push: add value as-is (could be nested array)
-                        items.push(value);
-                    } else {
-                        // append: flatten arrays
-                        match value.view() {
-                            ValueView::Array(new_items, ..) => {
-                                items.extend(new_items.iter().cloned());
-                            }
-                            _ => items.push(value.clone()),
-                        }
-                    }
+                    each_stacked(&value, is_push, |item| items.push(item));
                     Value::real_array(items)
                 }
                 _ => {
                     // First duplicate: create array [existing, new]
-                    if is_push {
-                        Value::real_array(vec![existing.clone(), value])
-                    } else {
-                        // append: flatten arrays
-                        let mut items = vec![existing.clone()];
-                        match value.view() {
-                            ValueView::Array(new_items, ..) => {
-                                items.extend(new_items.iter().cloned());
-                            }
-                            _ => items.push(value.clone()),
-                        }
-                        Value::real_array(items)
-                    }
+                    let mut items = vec![existing.clone()];
+                    each_stacked(&value, is_push, |item| items.push(item));
+                    Value::real_array(items)
                 }
             });
             hash.insert(key, new_val.itemize_for_hash_element());
@@ -153,6 +127,17 @@ impl Interpreter {
             return;
         }
         Self::hash_push_insert(hash, key, value, is_push);
+    }
+}
+
+/// Hand `add` what stacking `value` onto the values of a key adds: the elements
+/// of a Slip, those of an Array or a List for an `append`, else `value`.
+// Cost: O(n), n = elements added.
+fn each_stacked(value: &Value, is_push: bool, mut add: impl FnMut(Value)) {
+    match value.descalarize().view() {
+        ValueView::Slip(items) => items.iter().cloned().for_each(add),
+        ValueView::Array(items, ..) if !is_push => items.iter().cloned().for_each(add),
+        _ => add(value.clone()),
     }
 }
 

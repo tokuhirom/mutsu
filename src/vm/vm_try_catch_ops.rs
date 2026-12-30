@@ -168,6 +168,14 @@ impl Interpreter {
             }
             Ok(())
         });
+        // A store that was refused before it ran leaves the marks meant for it.
+        // They must not reach the next store.
+        if let Err(e) = &body_result
+            && !crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e)
+            && !Self::is_await_park(e)
+        {
+            self.mark_ctx.take_all();
+        }
         if has_control {
             self.control.control_handler_depth -= 1;
             self.control.control_handlers.pop();
