@@ -746,6 +746,35 @@ fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::A
     }
 }
 
+/// The cell of element `idx` of `array`, a loop's live source named `source`,
+/// when the element is an ordinary one: `None` past the end, and for an element
+/// the loop has to look at first (a type object, which may stand for a hole, a
+/// `Proxy`, an entry not made yet, a bound value, a native element).
+// Cost: O(1).
+pub(super) fn live_element_cell(array: &Value, idx: usize, source: &str) -> Option<Value> {
+    // The probes and the promotion read and write the live node (ADR-0068);
+    // both are leaves.
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+    let (items, kind) = array.as_array()?;
+    let slot = items.get(idx)?;
+    let ordinary = |v: &Value| {
+        !(v.is_package_value()
+            || v.is_proxy_value()
+            || v.is_hash_entry_ref_value()
+            || v.is_iteration_end())
+    };
+    if crate::value::readonly_cells_possible() && slot.is_immutable_element()
+        || !ordinary(slot)
+        || slot.is_container_ref() && !slot.with_deref(ordinary)
+        || !array_kind_is_aliasable(&items, kind)
+        || (items.value_type.as_deref())
+            .is_some_and(|t| crate::runtime::native_pos_ref::NativeRefKind::of_element(t).is_some())
+    {
+        return None;
+    }
+    Some(name_element_owner(loop_slot_ref(array, idx)?, source))
+}
+
 fn array_is_aliasable(v: &Value, idx: Option<usize>) -> bool {
     match v.view() {
         ValueView::Array(data, kind) => {

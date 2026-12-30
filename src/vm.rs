@@ -462,6 +462,7 @@ mod vm_for_loop_map_grep;
 mod vm_for_loop_param_restore;
 mod vm_for_loop_resume;
 mod vm_for_loop_slot_bind;
+mod vm_for_loop_topic_bind;
 mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
 pub(crate) use vm_for_source_detach::{LiveItems, hand_over_before_clear};
