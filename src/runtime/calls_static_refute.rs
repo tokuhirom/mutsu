@@ -23,6 +23,7 @@ impl Interpreter {
         param_defs: &[crate::ast::ParamDef],
         args: &[Value],
     ) -> RuntimeError {
+        let err = self.name_refusing_routine(err, func_name, param_defs);
         let site = &site.static_args;
         let static_site = site.is_static && !self.static_args_may_bind(param_defs, args, site);
         let mut err = crate::runtime::calls::enhance_binding_error(err, func_name, param_defs, args, static_site);
@@ -37,6 +38,80 @@ impl Interpreter {
             self.attach_callee_frame_backtrace(&mut err, package, func_name);
         }
         err
+    }
+
+    /// `err`, naming the routine `name` (empty: an anonymous one) as the one
+    /// that refused a type object or an instance for one of its parameters
+    /// `param_defs`.
+    ///
+    /// The binder takes the name from the routine context, which a call of a
+    /// sub or a block enters after its bind only. So the error has no name yet
+    /// or the caller's, unless a call in a parameter's default raised it.
+    // Cost: O(1) for any other error; else O(p), p = parameters.
+    fn name_refusing_routine(
+        &self,
+        mut err: RuntimeError,
+        name: &str,
+        param_defs: &[crate::ast::ParamDef],
+    ) -> RuntimeError {
+        let name = if name.is_empty() { "<anon>" } else { name };
+        let refused = err.exception.as_ref().and_then(|ex| {
+            let ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } = ex.as_ref().view()
+            else {
+                return None;
+            };
+            if class_name.as_str() != "X::Parameter::InvalidConcreteness" {
+                return None;
+            }
+            let attributes = attributes.as_map();
+            let text = |key: &str| {
+                attributes
+                    .get(key)
+                    .map(Value::to_string_value)
+                    .unwrap_or_default()
+            };
+            let is = |key: &str| {
+                attributes
+                    .get(key)
+                    .is_some_and(|v| matches!(v.view(), ValueView::Bool(true)))
+            };
+            let routine = text("routine");
+            let of_caller = || {
+                self.dispatch
+                    .samewith_context_stack
+                    .last()
+                    .is_some_and(|ctx| *ctx.name == *routine)
+            };
+            let param = text("param");
+            let refusing = param_defs
+                .iter()
+                .find(|pd| crate::runtime::types::param_display_name(pd) == param);
+            let named_wrongly = routine != name
+                && !is("param-is-invocant")
+                && (routine.is_empty()
+                    || (of_caller() && refusing.is_some()));
+            named_wrongly.then(|| {
+                RuntimeError::parameter_invalid_concreteness(
+                    &text("expected"),
+                    &text("got"),
+                    name,
+                    &refusing.map_or(param, crate::runtime::types::named_param),
+                    is("should-be-concrete"),
+                    false,
+                )
+            })
+        });
+        match refused {
+            Some(mut named) => {
+                named.set_hint(err.take_hint());
+                named
+            }
+            None => err,
+        }
     }
 
     /// Attach to `err` the backtrace it would carry had it been raised inside
@@ -89,6 +164,7 @@ impl Interpreter {
         data: &crate::value::SubData,
         cc: &crate::opcode::CompiledCode,
     ) -> RuntimeError {
+        err = self.name_refusing_routine(err, data.name.as_str(), &data.param_defs);
         if !cc.is_routine || err.has_backtrace() {
             return err;
         }

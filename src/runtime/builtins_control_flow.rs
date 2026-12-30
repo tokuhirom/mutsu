@@ -874,9 +874,10 @@ impl Interpreter {
                     .flat_map(crate::value::shaped_array::shaped_array_leaves)
                     .collect();
             }
+            let mut refused = None;
             if mutating {
                 Self::wrap_native_elements(items.value_type.as_deref(), &mut results)?;
-                self.check_rewritten_elements(&args[1], items.iter(), &mut results)?;
+                refused = self.check_rewritten_elements(&args[1], items.iter(), &mut results)?;
             }
             if mutating && let Some(shape) = crate::value::shaped_array::shaped_array_shape(&args[1]) {
                 // A row was stepped where it is stored.
@@ -887,6 +888,9 @@ impl Interpreter {
             } else if mutating {
                 let stored = Value::array_with_kind(stepped_elements(&items, &results), kind);
                 self.overwrite_array_bindings_by_identity(&items, stored);
+            }
+            if let Some(refused) = refused {
+                return Err(refused);
             }
             return self.hyper_array_answer(&args[1], results, false);
         }

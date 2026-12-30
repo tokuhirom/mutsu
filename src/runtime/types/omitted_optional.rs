@@ -172,7 +172,7 @@ impl Interpreter {
                 base,
                 &got,
                 &routine,
-                &pd.name,
+                &named_param(pd),
                 true,
                 pd.is_invocant,
             ));

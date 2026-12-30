@@ -2945,7 +2945,11 @@ impl Interpreter {
                             sym.as_str(),
                             "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
                         )
-                ) || self
+                ) || !matches!(
+                    // `my Bag %h` declares the values of a plain hash.
+                    index_target_deref.as_ref().map(Value::view),
+                    Some(ValueView::Hash(..))
+                ) && self
                     .decl_type_constraint(decl, &var_name)
                     .as_deref()
                     .is_some_and(|c| {

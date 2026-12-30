@@ -77,7 +77,8 @@ pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, Runt
         return Err(refusal);
     }
     let items = if let Some(list_items) = target.as_list_items() {
-        list_items.to_vec()
+        crate::value::quanthash_weights::unlinked_listing(target, list_items)
+            .unwrap_or_else(|| list_items.to_vec())
     } else {
         match target.view() {
             ValueView::Capture { positional, .. } => positional.clone(),

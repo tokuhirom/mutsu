@@ -119,7 +119,8 @@ fn str_thread(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answ
     };
     let mut strs = Vec::with_capacity(values.len());
     for value in values.iter() {
-        match i.call_method_with_values(value.clone(), "Str", Vec::new()) {
+        let text = i.call_method_with_values(value.clone(), "Str", Vec::new());
+        match i.settle_native_warning(text) {
             Ok(text) => strs.push(text),
             Err(err) => return Some(Err(err)),
         }
