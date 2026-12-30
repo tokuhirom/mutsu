@@ -67,6 +67,7 @@ pub fn binds_element(expr: &Expr) -> bool {
 /// no assignment target, so `(my \y = $x) += 4` stores through the container
 /// that the declaration answers.
 // Cost: O(1).
+// ast-walkers: allow -- it looks at the one declaration a group starts with
 fn declares_term(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::VarDecl { marks, .. } => marks.term != super::var_marks::TermMark::No,
