@@ -19,7 +19,8 @@
 //!
 //! Only a declaration that evaluates nothing itself moves: a core type or
 //! none, no traits but a literal `is default`, no `where`. A constant made of
-//! literals moves whole. `state` and `our` variables stay, and so do those of a package body, whose statements run
+//! literals moves whole. `state` and `our` variables stay, and so do those of a
+//! package body, whose statements run
 //! apart from its routines, and the unit's own top-level list.
 
 use std::slice;
