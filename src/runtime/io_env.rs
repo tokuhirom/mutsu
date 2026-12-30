@@ -936,14 +936,25 @@ impl Interpreter {
         env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     }
 
+    /// The file that `path` names, seen from `$*CWD`, as `IO::Path.absolute`
+    /// writes it: no `.`, no repeated or closing `/`. Rakudo opens and stats
+    /// that path, so `"/etc/hostname/"` is the file, and error messages name it.
+    // Cost: O(p), p = length of the paths.
     pub(super) fn resolve_path(&self, path: &str) -> PathBuf {
-        let pb = PathBuf::from(path);
-        if pb.is_absolute() {
-            self.io.apply_chroot(pb)
-        } else {
-            let cwd = self.get_cwd_path();
-            self.io.apply_chroot(cwd.join(pb))
-        }
+        self.resolve_path_from(&self.get_cwd_path(), path)
+    }
+
+    /// [`Self::resolve_path`] seen from the directory `cwd`.
+    // Cost: O(p), p = length of the paths.
+    pub(super) fn resolve_path_from(&self, cwd: &Path, path: &str) -> PathBuf {
+        self.io.apply_chroot(plain_path(cwd.join(path)))
+    }
+
+    /// The file that `path` names for an `nqp::` op, which hands the text to
+    /// the system as it is.
+    // Cost: O(p), p = length of the paths.
+    pub(super) fn resolve_path_as_written(&self, path: &str) -> PathBuf {
+        self.io.apply_chroot(self.get_cwd_path().join(path))
     }
 
 
@@ -1139,6 +1150,19 @@ fn cached_home_string() -> Option<&'static str> {
             }
         })
         .as_deref()
+}
+
+/// `path` without `.` segments and without repeated or closing separators. A
+/// path that is not UTF-8 stays as it is.
+// Cost: O(n), n = length of the path.
+fn plain_path(path: PathBuf) -> PathBuf {
+    use super::native_io::{io_spec_kind::SpecKind, io_spec_lexical::canonpath};
+    match path.to_str() {
+        Some(text) if text.contains("//") || text.contains("/.") || text.ends_with('/') => {
+            PathBuf::from(canonpath(SpecKind::Unix, text, false))
+        }
+        _ => path,
+    }
 }
 
 pub(super) fn stringify_path(path: &Path) -> String {

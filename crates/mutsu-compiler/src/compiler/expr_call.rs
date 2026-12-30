@@ -998,14 +998,11 @@ impl Compiler {
             return;
         }
         // `(do { $x }) = v`, `(if $c { $x } else { $y }) = v`: the container the
-        // last statement answers is assigned.
+        // last statement answers is assigned. `(@a[0] := @x) = v`: the bound one.
         if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
-            && Self::is_bind_container_block(call.callable)
-            && !matches!(call.callable, Expr::Grouped(_) | Expr::PhaserExpr { .. })
-            && !matches!(call.callable, Expr::DoStmt(stmt)
-                if crate::ast::decl_compound_assign::declared(stmt).is_some())
+            && Self::answers_assignable(call.callable)
         {
             let result = self.assign_to_call_result(call.callable.clone(), call.value.clone());
             self.compile_expr(&result);

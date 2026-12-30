@@ -277,12 +277,13 @@ fn expand_dot_assign(
         // `DoStmt(VarDecl)`. Run the declaration (which declares and initializes the
         // variable), then assign the method result back to the just-declared
         // variable so the outer `.=` writes through, mirroring the AssignExpr case.
-        // `(my $x += 1).=succ` declares and assigns first in the same way.
+        // `(my $x += 1).=succ` and `(my $y := $x).=succ` declare first in the
+        // same way.
         Expr::DoStmt(stmt)
-            if let Stmt::VarDecl { name, .. } =
-                crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) =>
+            if let Some(decl_name) = crate::ast::decl_target_var_name(
+                crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt),
+            ) =>
         {
-            let decl_name = name.clone();
             chained_assign_writeback(target, decl_name, method_call_fn)
         }
         // A chained `.=` on an index lvalue (`@a[i] .= m1 .= m2`). The first `.=`
