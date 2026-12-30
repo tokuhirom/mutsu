@@ -65,6 +65,7 @@ mod rebind;
 mod redeclared;
 mod redeclared_type;
 mod scope_place;
+mod signature;
 mod visit;
 
 pub(in crate::parser) use equivalent_multis::EquivalentMulti;
@@ -75,7 +76,7 @@ pub use errors::{
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
 use crate::ast::var_marks::Redeclares;
-use crate::ast::{ParamDef, SrcSpan, Stmt};
+use crate::ast::{SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 use std::collections::HashSet;
 
@@ -89,6 +90,13 @@ struct Scope {
     /// The line each `my`/`state` declaration of this scope is on.
     decl_lines: std::collections::HashMap<String, i64>,
     ref_outer: HashSet<String>,
+    /// Whether the walk is at one of its parameters, and the enclosing names
+    /// that they read, which no parameter to the right may declare
+    /// (`signature.rs`).
+    in_signature: bool,
+    signature_reads: HashSet<String>,
+    /// Whether that is the default of a parameter with a signature of its own.
+    in_destructured_default: bool,
     /// Whether each name this scope declares can be the target of `:=`.
     rebinds: std::collections::HashMap<String, rebind::Rebind>,
     /// The line of the first `&name := …` seen while nothing declared the
@@ -156,6 +164,9 @@ impl Scope {
             declared: HashSet::new(),
             decl_lines: std::collections::HashMap::new(),
             ref_outer: HashSet::new(),
+            in_signature: false,
+            signature_reads: HashSet::new(),
+            in_destructured_default: false,
             rebinds: std::collections::HashMap::new(),
             code_binds: std::collections::HashMap::new(),
             symbols: rustc_hash::FxHashMap::default(),
@@ -278,6 +289,7 @@ impl Ctx {
         if depth == 0 {
             return;
         }
+        self.note_signature_read(&key);
         // The `where` clause of `my $x where { $x ... }` is parsed before `$x`
         // exists, so a read of it there names no binding at all -- rakudo
         // rejects it at compile time -- unless an enclosing scope (or a scope
@@ -501,12 +513,6 @@ impl UnitScan {
     pub(in crate::parser) fn found(&self) -> Option<&ScopeDiagnostic> {
         self.0.found.as_ref()
     }
-}
-
-/// The keys a routine's or block's parameters declare in its scope.
-fn param_keys(params: &[String], param_defs: &[ParamDef]) -> Vec<String> {
-    let names = params.iter().chain(param_defs.iter().map(|d| &d.name));
-    names.filter_map(|n| decl_key(n)).collect()
 }
 
 /// Walks a statement list in order, so each declaration is registered before

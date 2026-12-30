@@ -215,9 +215,6 @@ pub fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast ParamDef) {
         spans: _,
     } = p;
     v.visit_name(name, NameKind::Param);
-    if let Some(e) = default {
-        v.visit_expr(e);
-    }
     names(v, type_constraint.iter(), NameKind::Type);
     names(v, type_capture.iter(), NameKind::Type);
     if let Some(value) = literal_value {
@@ -227,6 +224,10 @@ pub fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast ParamDef) {
         params(v, sub);
     }
     if let Some(e) = where_constraint {
+        v.visit_expr(e);
+    }
+    // Written last: `[$x] where { $x } = $x` reads what stands before it.
+    if let Some(e) = default {
         v.visit_expr(e);
     }
     names(v, traits.iter(), NameKind::Trait);

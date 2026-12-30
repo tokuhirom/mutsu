@@ -5,9 +5,8 @@
 
 use super::rebind::{Rebind, param_rebinds};
 use super::redeclared::RoutineKind;
-use super::{
-    Ctx, Scope, ScopeKind, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl,
-};
+use super::signature::undefined_param_keys;
+use super::{Ctx, Scope, ScopeKind, decl_key, dynamic_key, ref_key, walk_list, walk_var_decl};
 use crate::ast::parsed::{ParsedBlock, ParsedExpr, ParsedStmt};
 use crate::ast::var_marks::Redeclares;
 use crate::ast::{
@@ -20,7 +19,7 @@ use crate::regex_tree::{QuantifierKind, RegexExtension, RegexNode};
 
 impl Ctx {
     /// Runs `f` in a fresh nested scope seeded with the declared names
-    /// `seeds` (see [`param_keys`]).
+    /// `seeds`.
     fn scoped(&mut self, seeds: Vec<String>, f: impl FnOnce(&mut Ctx)) {
         let id = self.next_scope_id;
         self.next_scope_id += 1;
@@ -211,7 +210,7 @@ impl VisitMut for Ctx {
                 let site = written.filter(|site| site.is_some() && name_expr.is_none());
                 let kind = RoutineKind::of(family, crate::ast::stub::is_stub_body(body));
                 self.note_routine(&name);
-                let seeds = param_keys(params, param_defs);
+                let seeds = undefined_param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 // `supersede sub` replaces the routine on purpose.
                 let exempt = matches!(
@@ -265,7 +264,7 @@ impl VisitMut for Ctx {
                     self.check_redeclared_routine(&name, RoutineKind::Proto, site);
                 }
                 self.note_family_head(&name, true);
-                let seeds = param_keys(params, param_defs);
+                let seeds = undefined_param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
                     c.imply_routine_names();
@@ -296,7 +295,7 @@ impl VisitMut for Ctx {
                 {
                     self.check_redeclared_method(&name, *family, *is_my, site);
                 }
-                let seeds = param_keys(params, param_defs);
+                let seeds = undefined_param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
                     c.imply_routine_names();
@@ -314,7 +313,7 @@ impl VisitMut for Ctx {
                 body,
             } => {
                 self.visit_expr_mut(supply);
-                let seeds = param_keys(params, param_defs);
+                let seeds = undefined_param_keys(params, param_defs);
                 self.scoped(seeds, |c| {
                     c.note_params(param_rebinds(param_defs.iter()));
                     for p in param_defs.iter_mut() {
@@ -615,12 +614,14 @@ impl VisitMut for Ctx {
                 ..
             } => {
                 self.visit_expr_mut(iterable);
-                let mut seeds = param_keys(params, params_def);
-                let single = param
-                    .iter()
-                    .chain(param_def.as_ref().as_ref().map(|d| &d.name));
-                seeds.extend(single.filter_map(|n| decl_key(n)));
-                let topic = seeds.is_empty();
+                let names = params.iter().chain(param.iter());
+                let defined = param_def.iter().chain(params_def.iter());
+                let mut names = names.chain(defined.map(|def| &def.name));
+                let topic = !names.any(|name| decl_key(name).is_some());
+                let mut seeds = undefined_param_keys(params, params_def);
+                if param_def.is_none() {
+                    seeds.extend(param.iter().filter_map(|name| decl_key(name)));
+                }
                 self.scoped(seeds, |c| {
                     if topic {
                         c.imply_topic();
@@ -667,6 +668,9 @@ impl VisitMut for Ctx {
             }
             Expr::CodeVar(n) => {
                 self.note_placeholder('&', n);
+                if let Some(key) = ref_key('&', n) {
+                    self.note_signature_read(&key);
+                }
                 self.reference_code(n);
                 self.reference_routine(n, true);
             }
@@ -772,7 +776,7 @@ impl VisitMut for Ctx {
                 ..
             } => {
                 let transparent = *is_whatever_code;
-                let seeds = param_keys(params, param_defs);
+                let seeds = undefined_param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 let routine = declarator.is_routine();
                 let method = matches!(
@@ -836,7 +840,12 @@ impl VisitMut for Ctx {
         // constraint that is never run, so its defaults read nothing
         // (rakudo accepts `sub f(&c:(Int $ = $y)) { my $y }`).
         let code_signature = param.code_signature.take();
-        walk_param_mut(self, param);
+        self.declare_param(param);
+        let default = self.visit_destructured_default(param);
+        self.at_param(|c| walk_param_mut(c, param));
+        if default.is_some() {
+            param.default = default;
+        }
         param.code_signature = code_signature;
     }
 
