@@ -40,7 +40,9 @@ impl Interpreter {
                 .is_some_and(|cc| !cc.is_supply_block_body && cc.supply_emitter_sym.is_none())
         {
             return self
-                .vm_call_on_value(func, emitted_args_positional(args), None)
+                .in_method_call(|vm| {
+                    vm.vm_call_on_value(func, emitted_args_positional(args), None)
+                })
                 .map(|answer| answer.deref_container());
         }
         self.call_sub_value(func, emitted_args_positional(args))

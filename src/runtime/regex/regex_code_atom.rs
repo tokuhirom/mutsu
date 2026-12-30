@@ -116,14 +116,14 @@ impl Interpreter {
                 // (ADR-0009 part B). It is therefore NOT recorded as a code block
                 // for `execute_regex_code_blocks` to replay on the winning path —
                 // that replay would run it a second time.
-                let outcome = interp.eval_regex_inline_code(
+                let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
                     code,
                     body.as_ref(),
                     *code_cache_id,
                     current_caps,
                     &matched_so_far,
                     false,
-                );
+                ));
                 let result = outcome.value.is_some_and(|v| interp.eval_truthy(&v));
                 let pass = if *negated { !result } else { result };
                 break 'run if pass {
@@ -149,14 +149,14 @@ impl Interpreter {
             // special case either: `walk_seq_alternation` only evaluates that
             // branch once raku's cursor would enter it, so reaching this point
             // means the block really is on the cursor's path.
-            let outcome = interp.eval_regex_inline_code(
+            let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
                 code,
                 body.as_ref(),
                 *code_cache_id,
                 current_caps,
                 &matched_so_far,
                 true,
-            );
+            ));
             // The block `die`d: fail the match so the engine unwinds; the
             // parked pending error is re-raised at the match entry point.
             if super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow().is_some()) {

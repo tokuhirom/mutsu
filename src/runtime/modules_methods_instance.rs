@@ -19,7 +19,7 @@ mod methods_mut;
 mod methods_mut_dispatch;
 mod map_rw_seq;
 mod scalar_container_name;
-mod methods_mut_hash;
+pub(crate) mod methods_mut_hash;
 mod methods_lvalue_meta;
 mod methods_lvalue_pair;
 mod methods_lvalue_rows;

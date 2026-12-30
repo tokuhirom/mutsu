@@ -295,6 +295,9 @@ impl Interpreter {
                 .map(|bt| Self::backtrace_value_from_string_with_runtime(bt, true))
         });
 
+        // `$x := die`: the marks are for the store the throw keeps from
+        // running, not for the ones in the handler.
+        let store_marks = self.mark_ctx.flags.replace(0);
         let saved_topic = self.env().get("_").cloned();
         // Per Raku semantics the handler sees its own `$!`, starting out `Nil`:
         // inside the handler the exception is the topic, and the enclosing scope's
@@ -344,6 +347,7 @@ impl Interpreter {
             self.leave_installing_env(code, installing_call_depth, st, scope_view);
         }
 
+        self.mark_ctx.flags.set(store_marks);
         self.topic_state.set_when_matched(saved_when);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);

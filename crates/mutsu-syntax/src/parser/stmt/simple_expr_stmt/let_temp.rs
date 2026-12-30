@@ -142,7 +142,8 @@ fn let_subscript_stmt<'a>(
         }
         let (r, value) = if r.starts_with('=') && !r.starts_with("==") {
             let (r, _) = ws(&r[1..])?;
-            let (r, value) = expression(r)?;
+            // An element takes the whole list: `temp @a[0] = 3, 4`.
+            let (r, value) = crate::parser::stmt::parse_comma_or_expr(r)?;
             (r, Assigned::Plain(value))
         } else {
             (r, Assigned::No)
@@ -163,6 +164,27 @@ fn assigned_value(sigil: char, input: &str) -> PResult<'_, Expr> {
     } else {
         crate::parser::stmt::parse_comma_or_expr(input)
     }
+}
+
+/// The value of an assignment that was read as one expression, with the rest of
+/// the list that an element takes: `temp $s[1]<k> = 3, 4`.
+// Cost: O(n), n = length of the list.
+fn listed_value(first: Expr, rest: &str) -> PResult<'_, Expr> {
+    let (after, _) = ws(rest)?;
+    let Some(more) = after.strip_prefix(',') else {
+        return Ok((rest, first));
+    };
+    let (more, _) = ws(more)?;
+    if more.is_empty() || more.starts_with([';', '}', ')']) {
+        return Ok((more, Expr::ArrayLiteral(vec![first])));
+    }
+    let (rest, others) = crate::parser::stmt::parse_comma_or_expr(more)?;
+    let mut items = vec![first];
+    match others {
+        Expr::ArrayLiteral(others) => items.extend(others),
+        other => items.push(other),
+    }
+    Ok((rest, Expr::ArrayLiteral(items)))
 }
 
 /// `temp f() = 5`, `temp OUTER::<$x>`, `temp 5`: a prefix over an operand that
@@ -254,6 +276,9 @@ fn contextualized_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> 
 fn target_sigil(target: &Target) -> char {
     let key = match target {
         Target::Variable(key) => Some(key.as_str()),
+        // An element takes the whole list: `temp $h.<a> = 3, 4`.
+        Target::Element(Expr::Index { .. } | Expr::MultiDimIndex { .. })
+        | Target::Operand(Expr::MultiDimIndex { .. }) => Some("@"),
         Target::Operand(Expr::Index { target, index, .. })
             if matches!(target.as_ref(), Expr::PseudoStash(_)) =>
         {
@@ -491,13 +516,10 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
                 is_positional: *is_positional,
                 spelling: Default::default(),
             };
+            let (expr_rest, value) = listed_value((**value).clone(), expr_rest)?;
             return parse_statement_modifier(
                 expr_rest,
-                temporize(
-                    true,
-                    Target::Element(element),
-                    Assigned::Plain((**value).clone()),
-                )?,
+                temporize(true, Target::Element(element), Assigned::Plain(value))?,
             );
         }
         // A bare element temp with no assignment over the same compound

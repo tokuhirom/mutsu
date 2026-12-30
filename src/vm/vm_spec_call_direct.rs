@@ -66,7 +66,7 @@ impl Interpreter {
             .as_ref()
             .is_some_and(|cc| cc.method_fatal_pragma);
         let saved = std::mem::replace(&mut self.module.lexical_fatal_mode, fatal);
-        self.dispatch.enter_method_call();
+        let call = self.dispatch.enter_method_call();
         let (mut lean_args, mut resume) = (None, None);
         let args = stack.top(n)?;
         let done =
@@ -93,7 +93,7 @@ impl Interpreter {
                 )
             }
         };
-        self.dispatch.leave_method_call();
+        self.dispatch.leave_method_call(call);
         self.module.lexical_fatal_mode = saved;
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();

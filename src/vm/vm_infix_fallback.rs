@@ -138,7 +138,7 @@ impl Interpreter {
                 // The set relations: a user candidate that lost to the core
                 // `(Any, Any)` one (`core_infix_verdict`) lands here.
                 "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" => {
-                    super::vm_undefined_operands::refuse_mu_operand(
+                    self.refuse_outside_any(
                         name,
                         &unwrap_operand_value(call_args[0].clone()),
                         &unwrap_operand_value(call_args[1].clone()),

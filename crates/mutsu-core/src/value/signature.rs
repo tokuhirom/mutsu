@@ -1339,6 +1339,13 @@ fn build_parameter_attrs(
     if let Some(name) = &p.type_capture {
         type_captures.push(Value::str(name.clone()));
     }
+    let untyped = || {
+        Value::Package(if p.untyped_is_mu {
+            crate::sym!("Mu")
+        } else {
+            crate::symbol::wk::any()
+        })
+    };
     let type_val = match &p.type_constraint {
         // `::?CLASS` / `::?ROLE` / `::(expr)` still reach here with their `::`
         // prefix (see `ParamDef::captured_type_name`); an ident capture is
@@ -1346,13 +1353,12 @@ fn build_parameter_attrs(
         // the nominal half.
         Some(t) if let Some(captured) = crate::qualified::type_capture_name(t) => {
             type_captures.push(Value::str(captured.to_string()));
-            Value::Package(crate::symbol::wk::any())
+            untyped()
         }
         // A parameter that is ONLY a capture (`::T $x`) has no nominal type:
-        // rakudo reports `.type` as `Any`, not the sigil's container role.
-        None if !type_captures.is_empty() && sigil == '$' => {
-            Value::Package(crate::symbol::wk::any())
-        }
+        // rakudo reports `.type` as the type of an untyped parameter (`Mu` in
+        // a signature literal), not the sigil's container role.
+        None if !type_captures.is_empty() && sigil == '$' => untyped(),
         // `Int @x` / `Int %h` constrain the *element* type; the parameter's
         // own type is the parameterized container role.
         // It does not tell a `:D` of the elements.

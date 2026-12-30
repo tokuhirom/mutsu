@@ -126,7 +126,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        super::vm_undefined_operands::refuse_mu_operand("(elem)", &left, &right)?;
+        self.refuse_outside_any("(elem)", &left, &right)?;
         refuse_setless_operand(None, &right)?;
         if let Some(failure) = lazy_collection_failure(&right) {
             return Ok(failure);
@@ -161,7 +161,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        super::vm_undefined_operands::refuse_mu_operand("(cont)", &left, &right)?;
+        self.refuse_outside_any("(cont)", &left, &right)?;
         if let Some(failure) = lazy_collection_failure(&left) {
             return Ok(failure);
         }
@@ -178,7 +178,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<bool, RuntimeError> {
-        super::vm_undefined_operands::refuse_mu_operand("(==)", &left, &right)?;
+        self.refuse_outside_any("(==)", &left, &right)?;
         refuse_lazy_sets(&left, &right)?;
         self.run_unread_set_operands(&left, &right)?;
         let (left, right) = self.walk_set_operands(None, left, right)?;
