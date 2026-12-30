@@ -117,15 +117,16 @@ impl Interpreter {
             );
             return calls;
         }
-        // So has a unit that only reads variables, but for the variables.
-        if crate::runtime::eval_pure_unit::declares_nothing(stmts) {
-            let checked = self.check_eval_reads(stmts, imports_unseen);
-            debug_assert_eq!(
-                checked.as_ref().map_err(|e| &e.message),
-                self.check_eval_all(stmts, imports_unseen).as_ref().map_err(|e| &e.message),
-                "the checks of an EVAL unit that declares nothing disagree with the full ones"
+        // Nor has a unit that only reads variables, but for the variables. One
+        // of these checks that refuses it leaves the diagnosis to all of them.
+        if crate::runtime::eval_pure_unit::declares_nothing(stmts)
+            && self.check_eval_reads(stmts, imports_unseen).is_ok()
+        {
+            debug_assert!(
+                self.check_eval_all(stmts, imports_unseen).is_ok(),
+                "an EVAL unit that declares nothing passes its checks but not the full ones"
             );
-            return checked;
+            return Ok(());
         }
         self.check_eval_all(stmts, imports_unseen)?;
         if !imports_unseen {
@@ -134,8 +135,8 @@ impl Interpreter {
         self.check_type_capture_inheritance(stmts)
     }
 
-    /// The checks of [`Self::check_eval_all`], in its order, that a unit which
-    /// declares nothing can fail.
+    /// The checks of [`Self::check_eval_all`] that a unit which declares
+    /// nothing can fail.
     // Cost: O(n), n = size of the unit, plus a registry lookup per call.
     fn check_eval_reads(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
