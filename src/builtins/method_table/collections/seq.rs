@@ -185,7 +185,7 @@ pub(crate) fn list_type(target: &Value, args: &[Value]) -> Option<Result<Value, 
     if let Some(view) = lazy_gather_list_view(target) {
         return Some(Ok(view));
     }
-    cached_items(target).map(|items| items.map(Value::array))
+    list_answer(target)
 }
 
 /// A List view over a gather that is still being pulled (ADR-11678 §2.4), or
@@ -206,20 +206,29 @@ fn lazy_gather_list_view(target: &Value) -> Option<Value> {
     Some(Value::seq_body(body.as_list_view()))
 }
 
+/// The `List` of a Seq's elements.
+// Cost: O(e), e = elements.
+fn list_answer(target: &Value) -> Option<Result<Value, RuntimeError>> {
+    let list = |items| crate::value::quanthash_weights::list_of_items(target, items);
+    cached_items(target).map(|items| items.map(list))
+}
+
 /// `Seq.list`/`Seq.Array`: `.Array` builds a real Array, whose elements are
 /// `Scalar` containers, so aggregates itemize on the way in
 /// (`((1,2),(3,4)).Seq.Array[0].raku` is `$(1, 2)`); `.list` builds a List.
 // Cost: O(e), e = elements.
 pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeError>> {
+    use crate::value::quanthash_weights::unlinked_listing;
     if !want_array && let Some(view) = lazy_gather_list_view(target) {
         return Some(Ok(view));
     }
     if !want_array {
-        return cached_items(target).map(|items| items.map(Value::array));
+        return list_answer(target);
     }
     let items = with_cached_items(target, |items| items.iter().map(fresh_element).collect());
     items.map(|items: Result<Vec<Value>, _>| {
-        let items = Value::real_array(items?);
+        let items = items?;
+        let items = Value::real_array(unlinked_listing(target, &items).unwrap_or(items));
         Ok(crate::runtime::utils::itemize_real_array_elements(items))
     })
 }

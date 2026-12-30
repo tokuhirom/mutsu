@@ -178,10 +178,13 @@ pub(crate) fn kv(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtim
 // Cost: O(e), e = elements.
 pub(crate) fn pairs(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     Some(Ok(Value::seq(match target.view() {
-        ValueView::Set(s, _) => s
-            .iter()
-            .map(|k| quanthash_typed_pair(s.typed_key(k), Value::TRUE))
-            .collect(),
+        // The value of a `SetHash` pair is a container.
+        ValueView::Set(s, mutable) => {
+            let present = crate::value::quanthash_keys::set_pair_value(mutable);
+            s.iter()
+                .map(|k| quanthash_typed_pair(s.typed_key(k), present.clone()))
+                .collect()
+        }
         ValueView::Bag(b, _) => b
             .iter()
             .map(|(k, v)| quanthash_typed_pair(b.typed_key(k), Value::from_bigint(v.clone())))
@@ -321,9 +324,9 @@ pub(crate) fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(e), e = elements.
 pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Some(Ok(Value::array(
-            crate::runtime::utils::value_to_list(target),
-        ))),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            Some(Ok(crate::value::quanthash_weights::listing_of(target)))
+        }
         _ => None,
     }
 }

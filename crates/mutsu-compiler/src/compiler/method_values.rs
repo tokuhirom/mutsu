@@ -165,7 +165,10 @@ impl Compiler {
             &traits,
             false,
             declarator,
-            *name,
+            // A metamethod's own name has no `^`.
+            name.as_str()
+                .strip_prefix('^')
+                .map_or(*name, Symbol::intern),
             *value_prototype,
         );
     }

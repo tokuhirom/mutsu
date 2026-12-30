@@ -413,7 +413,7 @@ impl Interpreter {
             positional.first().map(Value::view),
             Some(ValueView::Bool(_))
         ) {
-            return Err(RuntimeError::match_bool(".first"));
+            return Ok(self.fail_error_to_failure_value(&RuntimeError::match_bool(".first")));
         }
         let func = positional.first().cloned();
         // A gather-sourced / infinite-pipe target (same test `map`/`grep` use

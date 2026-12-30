@@ -220,6 +220,11 @@ impl<'ast> Visit<'ast> for Classes {
                 };
                 for member in body {
                     info.take_into_account(member);
+                    let mut terms = MethodTerms::default();
+                    crate::ast_visit::walk_stmts(&mut terms, std::slice::from_ref(member));
+                    for method in terms.0 {
+                        info.take_into_account(method);
+                    }
                 }
                 // Two classes of one name in different scopes: neither is
                 // known by the name.
@@ -274,6 +279,35 @@ impl ClassInfo {
             Stmt::TrustsDecl { .. } => self.trusts = true,
             _ => {}
         }
+    }
+}
+
+/// The methods that expressions of a class body declare
+/// (`my $m = method !p { }`).
+#[derive(Default)]
+struct MethodTerms<'ast>(Vec<&'ast Stmt>);
+
+impl<'ast> Visit<'ast> for MethodTerms<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        // A nested type has methods of its own.
+        if !matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::Package { .. }
+                | Stmt::AugmentClass { .. }
+        ) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::DoStmt(stmt) = expr
+            && matches!(**stmt, Stmt::MethodDecl { .. })
+        {
+            self.0.push(stmt);
+        }
+        walk_expr(self, expr);
     }
 }
 

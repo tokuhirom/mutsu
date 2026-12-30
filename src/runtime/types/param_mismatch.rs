@@ -5,6 +5,18 @@ use super::*;
 
 const DEFAULT_TYPE_CHECK: &str = "X::Parameter::Default::TypeCheck";
 
+/// `pd` for [`RuntimeError::parameter_invalid_concreteness`]: a name without a
+/// sigil is a sigilless one's.
+// Cost: O(n), n = length of the name.
+pub(crate) fn named_param(pd: &ParamDef) -> String {
+    let shown = param_display_name(pd);
+    if shown.starts_with(['$', '@', '%', '&', '<']) {
+        shown
+    } else {
+        format!("\\{shown}")
+    }
+}
+
 impl Interpreter {
     /// The error for binding `value` to the scalar parameter `pd`, whose type
     /// `resolved_constraint` it does not match.
@@ -44,7 +56,7 @@ impl Interpreter {
                 base_type,
                 &got_type,
                 routine,
-                &pd.name,
+                &named_param(pd),
                 should_be_concrete,
                 pd.is_invocant,
             );

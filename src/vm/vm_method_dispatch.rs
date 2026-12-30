@@ -439,7 +439,7 @@ impl Interpreter {
                                     base_type,
                                     &got,
                                     method_name,
-                                    &format!("${}", param_name),
+                                    &crate::runtime::types::named_param(pd),
                                     should_be_concrete,
                                     pd.is_invocant,
                                 ));

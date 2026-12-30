@@ -210,6 +210,7 @@ impl ArrayData {
             nqp_elem: NqpElemKind::Object,
             bound_slice: false,
             row_view: false,
+            quanthash_listing: false,
             reified: ReifiedKind::IterationBuffer,
             bare_slots: std::sync::atomic::AtomicBool::new(false),
             snapshot_version: std::sync::OnceLock::new(),
@@ -428,6 +429,7 @@ impl Clone for ArrayData {
             bound_slice: false,
             // A clone is a new array, not a view of a shaped array's row.
             row_view: false,
+            quanthash_listing: self.quanthash_listing,
             // A clone is the same kind of storage (`nqp::clone` of an
             // `IterationBuffer` is an `IterationBuffer`, ADR-12700 §6).
             reified: self.reified,
