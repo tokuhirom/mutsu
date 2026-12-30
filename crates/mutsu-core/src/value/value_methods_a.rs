@@ -1668,11 +1668,6 @@ impl Value {
                 guard.clone()
             };
             if !first.is_container_ref() {
-                // An element that is not there yet is read, as by
-                // [`Value::deref_container`].
-                if first.is_hash_entry_ref_value() {
-                    return first.hash_entry_read();
-                }
                 return if itemized {
                     first.itemize_for_element_store()
                 } else {
@@ -1701,9 +1696,6 @@ impl Value {
                     None => break value,
                 }
             };
-            if inner.is_hash_entry_ref_value() {
-                return inner.hash_entry_read();
-            }
             return if itemized {
                 inner.itemize_for_element_store()
             } else {

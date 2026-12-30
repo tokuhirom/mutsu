@@ -4,7 +4,7 @@ use Test;
 # element that is not there is read when a method, a reduction or an operator
 # wants its value.
 
-plan 46;
+plan 53;
 
 {
     my %h = a => 1;
@@ -103,4 +103,38 @@ plan 46;
     is-deeply (f() Z=> 1, 2)[1].key, Any, 'the key of Z=> is the type object';
     f() Z+= 1, 2;
     is-deeply %h, {a => 4, c => 2}, 'Z+= creates the element';
+}
+
+# A block that captures a variable bound to such an element still writes it.
+{
+    sub inc($v is rw) { $v++ }
+    my %h;
+    my $x := %h<k>;
+    my &c = { my $q := $x<a>; $q = 5 };
+    c();
+    is-deeply %h, %(k => {a => 5}), 'an element below it, bound in a closure';
+    %h = ();
+    my $y := %h<k>;
+    (1,).map({ my $q := do { $y }; $q = 5 }).eager;
+    is-deeply %h, %(k => 5), 'do { $y } bound in a .map block';
+    %h = ();
+    my $z := %h<k>;
+    (1,).map({ (do { $z }) = 2 }).eager;
+    is-deeply %h, %(k => 2), 'an assignment to do { $z }';
+    %h = ();
+    my $w := %h<k>;
+    (1,).map({ inc(do { $w }); 1 }).eager;
+    is-deeply %h, %(k => 1), 'an is rw argument';
+    my @a;
+    my $e := @a[1];
+    my &d = { my $q := $e[0]; $q = 5 };
+    d();
+    is-deeply @a[1], [5], 'an array element';
+}
+{
+    my %h is default(7) = a => 3;
+    sub f { %h<a c> }
+    my &defined = { $_.defined };
+    is-deeply f().map(&defined).List, (True, True), 'a block kept in a variable';
+    is-deeply zip(f(), f(), :with(&[*])).List, (9, 49), 'zip with :with';
 }
