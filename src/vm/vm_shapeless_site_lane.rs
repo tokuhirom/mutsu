@@ -49,6 +49,25 @@ fn asks_truth(method: crate::symbol::Symbol) -> bool {
     method == crate::sym!("so") || method == crate::sym!("not")
 }
 
+/// The row of `Mu`'s built-in truth, for a receiver whose `method` resolved
+/// to `row`. `Mu` lists the row that asks a user `Bool` ahead of it, and the
+/// caller has established that there is none. `None` for another owner's row.
+// Cost: O(m), m = the rows `Mu` declares for `method`.
+fn pure_truth_row(
+    row: method_table::RowId,
+    method: crate::symbol::Symbol,
+) -> Option<method_table::RowId> {
+    use method_table::RowFlags;
+    if method_table::row(row).owner() != "Mu" {
+        return None;
+    }
+    method_table::owner_rows_at(crate::sym!("Mu"), method, 0).find(|&id| {
+        !method_table::row(id)
+            .flags
+            .contains(RowFlags::PREEMPTS_PURE)
+    })
+}
+
 impl Interpreter {
     /// The row that answers the zero-argument `CallMethodMut` (on the
     /// variable `target_name_idx` names) or `CallMethod` (on an inline
@@ -116,8 +135,13 @@ impl Interpreter {
         {
             None
         } else {
-            method_table::shapeless_row(Some(self), &target, method, 0)
-                .filter(|&row| asks_truth(method) || method_table::row(row).is_pure())
+            method_table::shapeless_row(Some(self), &target, method, 0).and_then(|row| {
+                if asks_truth(method) {
+                    pure_truth_row(row, method)
+                } else {
+                    method_table::row(row).is_pure().then_some(row)
+                }
+            })
         };
         if self.dispatch.native_base_bypass.is_none() {
             self.caches
