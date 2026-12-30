@@ -1095,6 +1095,28 @@ impl Compiler {
         None
     }
 
+    /// The locals in scope here whose name occurs in the pattern of the rule
+    /// with `body` ([`crate::opcode::CompiledTokenDeclPlan::visible_slots`]).
+    // Cost: O(n log n + n * p), n = locals in scope, p = the pattern's length.
+    pub(super) fn locals_named_in_rule(&self, body: &[Stmt]) -> Vec<(Symbol, u32)> {
+        let pattern = body.iter().rev().find_map(|stmt| {
+            let value = stmt.expr_or_return_constant()?;
+            match value.view() {
+                ValueView::Regex(pattern) => Some(pattern.to_string()),
+                ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
+                _ => None,
+            }
+        });
+        let Some(pattern) = pattern else {
+            return Vec::new();
+        };
+        let mut slots = self.local_slots_by_name();
+        slots.retain(|(name, _)| {
+            name.with_str(|name| pattern.contains(name.trim_start_matches(['$', '@', '%', '&'])))
+        });
+        slots
+    }
+
     /// Record the variables that the pattern of a rule declared in this frame
     /// names, for the frame's own capture set: a rule has no code that reads
     /// them here (`CompiledCode::nested_routine_free_reads`).

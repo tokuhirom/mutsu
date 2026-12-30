@@ -313,7 +313,16 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
                         let (r2, _) = ws(r2)?;
                         r_idx = r2;
                     }
-                    Expr::ArrayLiteral(items)
+                    // `@a[2, 1 ... 0]`: the comma binds tighter than `...`.
+                    let is_list = items.len() > 1;
+                    let mut items = super::comma::normalize_comma_list_items(items);
+                    match items.pop() {
+                        Some(only) if is_list && items.is_empty() => only,
+                        last => {
+                            items.extend(last);
+                            Expr::ArrayLiteral(items)
+                        }
+                    }
                 } else {
                     first_expr
                 };

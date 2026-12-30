@@ -94,7 +94,7 @@ fn store_row(
         .and_then(|info| info.declared_type)
         .unwrap_or_default();
     let stored = match interp.typed_quanthash_store(&target, &items, &declared) {
-        Ok(Some(stored)) => stored,
+        Ok(Some(stored)) => interp.typed_as_quanthash(stored, &target),
         // An immutable one: the refusal.
         Ok(None) => {
             return Some(crate::runtime::quanthash_store::quanthash_store(

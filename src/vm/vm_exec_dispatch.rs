@@ -9209,6 +9209,20 @@ impl Interpreter {
                     self.stack.pop();
                     self.stack.push(raw);
                 }
+                // `my \r = @a[0, 1]`: the list of a slice, or a list in a List,
+                // is bound without a container. The tag of the subscript names
+                // no variable that a cell could stand for.
+                if let Some(list) = self.stack.last().and_then(|bound| {
+                    let (name, inner, _) = bound.as_varref()?;
+                    (matches!(
+                        inner.view(),
+                        ValueView::Array(_, crate::value::ArrayKind::List)
+                    ) && name.with_str(|s| s.starts_with("__mutsu_bind_index_ref_")))
+                    .then(|| inner.clone())
+                }) {
+                    self.stack.pop();
+                    self.stack.push(list);
+                }
                 // The topic of `given 5` is the value itself, no variable.
                 if let Some(value) = self
                     .stack

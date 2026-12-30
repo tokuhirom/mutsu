@@ -1,6 +1,7 @@
-//! `[+] e`, `[+] |e` and the same with `[*]`, `[max]`, `[min]` and `[~]` in a
-//! compiled body (ADR-22989): the fold of a plain List's or Array's numbers (or,
-//! for `[~]`, strings), with no slip and no operand list made.
+//! `[+] e`, `[+] |e` and the same with `[*]`, `[max]`, `[min]`, `[~]`, `[&&]`
+//! and `[||]` in a compiled body (ADR-22989): the fold of a plain List's or
+//! Array's numbers (or, for `[~]`, `[&&]` and `[||]`, plain scalars), with no
+//! slip and no operand list made.
 
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_ops::SOp;
@@ -41,11 +42,48 @@ pub(super) fn reduce_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize
         "max" => b'>',
         "min" => b'<',
         "~" => b'~',
+        "&&" => b'&',
+        "||" => b'|',
         _ => return None,
     };
     let width = slip + 1 + usize::from(import.is_some());
     let slip = slip > 0;
     Some((SOp::Reduce { op, import, slip }, width))
+}
+
+/// `[&&] e` and `[||] e`: the first element whose truth settles it, else the
+/// last one. The operand may be one plain scalar, itself a list of one
+/// (`[&&] @l.map(...) && $n > 1` applies to the whole condition).
+// Cost: O(n), n = elements.
+fn first_settling(op: u8, list: &Value) -> Option<Value> {
+    let truth = |v: &Value| (!v.is_nil() && plain_scalar(v)).then(|| v.truthy());
+    if truth(list).is_some() {
+        return Some(list.clone());
+    }
+    let list = list.deref_container();
+    let ValueView::Array(items, _) = list.view() else {
+        return None;
+    };
+    let items = super::vm_list_assign_contents::private_source(&items);
+    if items.is_lazy() || items.composition.is_composed() {
+        return None;
+    }
+    let mut last = None;
+    for item in items.iter() {
+        let item = item.deref_container();
+        let settled = truth(&item)? == (op == b'|');
+        last = Some(item);
+        if settled {
+            break;
+        }
+    }
+    Some(last.unwrap_or(Value::truth(op == b'&')))
+}
+
+/// Whether `v` is a string or a number of a built-in type.
+// Cost: O(1).
+fn plain_scalar(v: &Value) -> bool {
+    v.is_str_value() || v.builtin_scalar_type().is_some()
 }
 
 /// `[op] |list`, or `[op] list` without `slip`, over plain Ints and Nums. `None` for a list the slip would
@@ -57,21 +95,24 @@ fn reduce(op: u8, slip: bool, list: &Value) -> Option<Value> {
         return None;
     }
     let list = list.deref_container();
-    let ValueView::Array(items, kind) = list.view() else {
-        return None;
-    };
-    if !slip && kind.is_itemized() {
+    let itemized = matches!(list.view(), ValueView::Array(_, kind) if kind.is_itemized());
+    if !slip && itemized {
         return None;
     }
+    if matches!(op, b'&' | b'|') {
+        return first_settling(op, &list);
+    }
+    let ValueView::Array(items, _) = list.view() else {
+        return None;
+    };
     let items = super::vm_list_assign_contents::private_source(&items);
     if items.is_lazy() || items.composition.is_composed() {
         return None;
     }
     if op == b'~' {
         // Joined, which spells and composes each part as `~` does.
-        let plain = |v: &Value| v.is_str_value() || v.builtin_scalar_type().is_some();
         let parts: Vec<Value> = items.iter().map(Value::deref_container).collect();
-        parts.iter().all(plain).then_some(())?;
+        parts.iter().all(plain_scalar).then_some(())?;
         let parts = Value::real_array(parts);
         return crate::builtins::native_method_0arg(&parts, crate::sym!("join"))?.ok();
     }

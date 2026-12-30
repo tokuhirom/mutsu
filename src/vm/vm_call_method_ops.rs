@@ -181,6 +181,7 @@ impl Interpreter {
                         | ValueView::Hash(_)
                         | ValueView::Seq(_)
                         | ValueView::Slip(_)
+                        | ValueView::Scalar(_)
                 ) {
                     self.types.find_public_class_attribute(cn, method)
                 } else {

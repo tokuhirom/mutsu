@@ -153,7 +153,8 @@ impl RuntimeError {
     /// wording.
     pub fn numeric_uninitialized(type_name: &str) -> Self {
         let mut attrs = HashMap::new();
-        let msg = format!("Use of uninitialized value of type {type_name} in numeric context");
+        let shown = super::user_facing_type_name(type_name);
+        let msg = format!("Use of uninitialized value of type {shown} in numeric context");
         attrs.insert("message".to_string(), Value::str_from(&msg));
         attrs.insert(
             "type".to_string(),

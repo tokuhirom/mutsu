@@ -527,6 +527,13 @@ fn multidim_index_step(target: &Value, head: &Value, is_positional: bool) -> (Va
 /// `multidim_collect_leaves`'s per-leaf `is_hole` (ADR-0049 §1.6/§4 slice 5).
 // Cost: O(d), d = dimensions; plus the elements of a level that is no array.
 pub(super) fn multidim_index_with_hole(target: &Value, indices: &[Value]) -> (Value, bool) {
+    // A shaped array has no element below its last dimension.
+    if target
+        .with_deref(|v| crate::value::shaped_array::shaped_array_shape(v.descalarize()))
+        .is_some_and(|shape| indices.len() > shape.len())
+    {
+        return (Value::NIL, false);
+    }
     let is_positional = is_positional_target(target);
     let mut current = (target.clone(), false);
     for index in indices {

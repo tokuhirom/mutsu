@@ -15,7 +15,8 @@ pub(super) enum MapEnd {
     Elems,
     Max,
     Min,
-    /// A `[+]` or `[*]` that folds the results next.
+    /// A reduction that folds the results next, maybe after an `&&` or `||`
+    /// between them has asked whether there are any.
     Reduction,
     /// `.join`, with this constant.
     Join(Option<u32>),
@@ -151,7 +152,9 @@ pub(super) fn map_end(
         }
         OpCode::BoolCoerce => Some((MapEnd::Bool, at)),
         // (The list is the last op's: the fold is an op of its own.)
-        _ if super::vm_spec_reduce::reduce_shape(body, at).is_some() => {
+        _ if super::vm_spec_reduce::reduce_shape(body, at).is_some()
+            || reduced_after_test(body, at) =>
+        {
             Some((MapEnd::Reduction, at - 1))
         }
         _ => match plain_call(body, at, 0)? {
@@ -163,6 +166,87 @@ pub(super) fn map_end(
             _ => None,
         },
     }
+}
+
+/// Whether body op `at` starts `l && e` or `l || e` over the list `l` it finds
+/// on the stack, whose value ends as the operand of a `[&&]` or `[||]`, maybe
+/// through more of them (`l && e && f`): each asks it for its truth alone, and
+/// the fold reads it.
+// Cost: O(t), t = the tests up to the fold.
+fn reduced_after_test(body: &CompiledCode, mut at: usize) -> bool {
+    let mut tested = false;
+    while let Some(
+        [
+            OpCode::Dup,
+            OpCode::JumpIfFalse(end) | OpCode::JumpIfTrue(end),
+            ..,
+        ],
+    ) = body.ops.get(at..)
+    {
+        // (Forward only, so this ends.)
+        match usize::try_from(*end) {
+            Ok(end) if end > at => at = end,
+            _ => return false,
+        }
+        tested = true;
+    }
+    tested
+        && matches!(
+            super::vm_spec_reduce::reduce_shape(body, at),
+            Some((
+                super::vm_spec_ops::SOp::Reduce {
+                    op: b'&' | b'|',
+                    ..
+                },
+                _
+            ))
+        )
+}
+
+/// Whether the one parameter of a block compiled as `cc` is only asked for an
+/// element or its size (`*.[1]`, `*.elems == $n`): then it may be a list, for
+/// nothing can tell how it is held.
+// Cost: O(n), n = the block's ops.
+pub(super) fn reads_rows(cc: &CompiledCode) -> bool {
+    let ops = &cc.ops;
+    !ops.is_empty()
+        && ops.iter().enumerate().all(|(at, op)| match op {
+            OpCode::GetLocal(0) => {
+                plain_call(cc, at + 1, 0).is_some_and(|name| crate::sym_in!(name, "elems" | "end"))
+                    || matches!(
+                        ops.get(at + 1..at + 3),
+                        Some([
+                            OpCode::LoadConst(_) | OpCode::GetUpvalue { .. },
+                            OpCode::Index {
+                                is_positional: true
+                            } | OpCode::IndexTailElem {
+                                is_positional: true
+                            },
+                        ])
+                    )
+            }
+            OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
+                at > 0 && matches!(ops.get(at - 1), Some(OpCode::GetLocal(0)))
+            }
+            OpCode::LoadConst(_)
+            | OpCode::GetUpvalue { .. }
+            | OpCode::Index {
+                is_positional: true,
+            }
+            | OpCode::IndexTailElem {
+                is_positional: true,
+            }
+            | OpCode::NumEq
+            | OpCode::NumNe
+            | OpCode::NumLt
+            | OpCode::NumLe
+            | OpCode::NumGt
+            | OpCode::NumGe
+            | OpCode::Add
+            | OpCode::Sub
+            | OpCode::Mul => true,
+            _ => false,
+        })
 }
 
 /// The name of the method that body op `at` calls with `arity` plain

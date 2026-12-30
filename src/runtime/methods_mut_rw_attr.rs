@@ -210,6 +210,10 @@ impl Interpreter {
         if value.slip_is_itemized() {
             return value.with_slip_itemized(false);
         }
+        // A Range in a `$` container is a `Scalar` around it.
+        if value.descalarize().is_range() {
+            return value.into_descalarized();
+        }
         if !value.is_hash_view_value() && !value.is_seq_value() {
             return value;
         }

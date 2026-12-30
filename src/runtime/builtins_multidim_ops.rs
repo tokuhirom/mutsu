@@ -47,6 +47,41 @@ pub(crate) fn refuse_open_dimension(target: &Value, dims: &[Value]) -> Result<()
     ))
 }
 
+/// `@a["k";0]:v` of an array: a dimension is read as an `Int`, which a string
+/// that is no number has not. An empty array has no row to read the dimensions
+/// below the first one.
+// Cost: O(n), n = the indices of all dimensions and their characters.
+pub(super) fn refuse_text_index(target: &Value, dims: &[Value]) -> Result<(), RuntimeError> {
+    if !is_positional_target(target) {
+        return Ok(());
+    }
+    let read = match target.descalarize().view() {
+        ValueView::Array(items, _) if items.is_empty() => dims.len().min(1),
+        _ => dims.len(),
+    };
+    refuse_text_dimension(&dims[..read])
+}
+
+// Cost: as `refuse_text_index`.
+fn refuse_text_dimension(dims: &[Value]) -> Result<(), RuntimeError> {
+    for dim in dims {
+        match dim.view() {
+            ValueView::Str(s)
+                if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none() =>
+            {
+                return Err(crate::builtins::methods_0arg::str_numeric_error(&s));
+            }
+            ValueView::Array(items, kind) if !kind.is_itemized() => {
+                for item in items.iter() {
+                    refuse_text_dimension(std::slice::from_ref(&item.deref_container()))?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// What a plain (non-negated) `:v`/`:k`/`:p` adverb reports for a missing
 /// leaf. Two things decide it: WHICH kind of "missing" it is, and the
 /// language version in effect.
@@ -184,6 +219,7 @@ impl Interpreter {
             return Err(refusal);
         }
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
+        refuse_text_index(&target_val, &indices)?;
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a
         // silent no-op that yields Any.

@@ -124,8 +124,8 @@ impl Interpreter {
                         && !e.is_yield_signal()
                         && !cc.lets_succeed_through(&e) =>
                 {
-                    if let Some(target_id) = e.return_target_callable_id()
-                        && target_id != method_callable_id
+                    if let Some(target) = e.return_target()
+                        && target.routine != method_callable_id
                     {
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
@@ -141,7 +141,7 @@ impl Interpreter {
                     break;
                 }
                 Err(e) if e.is_fail() => {
-                    if e.fail_passes_frame(Some(method_callable_id)) {
+                    if e.fail_passes_frame(Some(method_callable_id), 0) {
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
                         break;

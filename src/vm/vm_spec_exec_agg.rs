@@ -234,7 +234,8 @@ impl Interpreter {
     /// containers after them) but nothing else: no container parameter, and
     /// sources that are plain variables (`arg_sources_plain_locals`). The
     /// body passes no sources; a `my @x` container is already named. A
-    /// call whose arguments name no source at all binds as the frame's.
+    /// call whose arguments name no source at all binds as the frame's. So
+    /// does a full frame whose parameters bind values (`binds_values_only`).
     // Cost: O(a), a = arguments.
     pub(super) fn spec_arg_sources_ok(
         &self,
@@ -256,11 +257,11 @@ impl Interpreter {
             // No argument names a source: the frame's call passes none
             // either.
             Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => {
-                return plan.lean || plan.lean_but_slurpy;
+                return plan.lean || plan.lean_but_slurpy || binds_values_only(&plan.def);
             }
             _ => return false,
         };
-        (plan.lean || plan.lean_but_slurpy)
+        (plan.lean || plan.lean_but_slurpy || binds_values_only(&plan.def))
             && !plan.container_params
             && arg_sources_plain_locals(body, idx)
     }
@@ -268,7 +269,7 @@ impl Interpreter {
     /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the
     /// declaration lane (`exec_set_local_decl_array_fast`) and the general
     /// store make it: one item for a plain scalar, the elements of a plain
-    /// `Array`/`List` of plain scalars, stamped with the variable's name.
+    /// `Array`/`List` of plain scalars or rows, stamped with the variable's name.
     /// `None` for any other value, or when the lane's dynamic checks fail.
     // Cost: O(n), n = elements.
     pub(super) fn spec_array_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
@@ -281,10 +282,13 @@ impl Interpreter {
             ) => {
                 // Another thread may restructure the source meanwhile.
                 let source = super::vm_list_assign_contents::private_source(&gc);
-                if !source.iter().all(plain) {
-                    return None;
+                if source.iter().all(plain) {
+                    source.iter().cloned().collect()
+                } else {
+                    // Rows (`my @r = @rows`) are kept as they are.
+                    let contents = super::vm_spec_exec_array_decl::plain_list_contents(v, None)?;
+                    contents.as_list_items()?.to_vec()
                 }
-                source.iter().cloned().collect()
             }
             _ if plain(v) => vec![v.clone()],
             _ => return None,
@@ -325,4 +329,25 @@ impl Interpreter {
         }
         Some(name)
     }
+}
+
+/// Whether every parameter of `def` binds the value it gets, whatever variable
+/// that came from: positional, with no trait (`is rw`, `is raw`, `is copy`),
+/// slurpy, capture, sigilless name, sub-signature or `where`. A full frame of
+/// such a method (one that declares a `sub`, say) needs no argument sources.
+// Cost: O(p), p = parameters.
+fn binds_values_only(def: &crate::runtime::MethodDef) -> bool {
+    !def.has_container_params()
+        && def.param_defs.iter().all(|pd| {
+            pd.is_invocant
+                || (pd.slurpy && pd.name == "%_")
+                || (!pd.named
+                    && !pd.slurpy
+                    && !pd.double_slurpy
+                    && !pd.sigilless
+                    && pd.traits.is_empty()
+                    && pd.sub_signature.is_none()
+                    && pd.where_constraint.is_none()
+                    && !pd.name.starts_with(['|', '&', '%']))
+        })
 }
