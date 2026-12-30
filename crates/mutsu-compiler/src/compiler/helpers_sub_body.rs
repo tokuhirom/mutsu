@@ -852,6 +852,9 @@ impl Compiler {
             && cf.deprecated_info.is_none()
             && (!cf.has_inner_subs || crate::trir_compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
+            // A call of a `my multi` the body declares ranks its candidates,
+            // which no TRIR chunk does (`compiler/frame_lexical_family.rs`).
+            && !cf.code.sub_decl_plans.iter().any(|p| p.multi && p.frame_lexical.is_some())
             // A body that reads its caller's frame (`CALLER::`,
             // `nqp::getlexcaller`) needs the frame-pushing call path, which a
             // TRIR call skips (#16888).

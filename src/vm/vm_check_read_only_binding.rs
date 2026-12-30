@@ -175,7 +175,8 @@ impl Interpreter {
         let (Some(code), Some(source)) = (code, source) else {
             // A Proxy stores what it is assigned.
             if let ValueView::ContainerRef(cell) = boxed.view()
-                && !self.term_awaits_its_value(name, &cell.load())
+                && (code.is_some_and(|code| code.param_locals.contains(&code.locals_sym[slot]))
+                    || !self.term_awaits_its_value(name, &cell.load()))
             {
                 mark_term_value_cell(&cell);
             }
@@ -203,6 +204,20 @@ impl Interpreter {
     fn term_awaits_its_value(&self, name: &str, value: &Value) -> bool {
         matches!(value.view(), ValueView::Package(p) if p == crate::symbol::wk::any())
             && !self.term_marked_as_value(name)
+    }
+
+    /// After the declaration of a readonly term in `slot`: a cell its store
+    /// made around `Any` was left undecided ([`Self::term_awaits_its_value`]),
+    /// and `Any` is the value.
+    // Cost: O(1).
+    pub(super) fn settle_term_of_type_object(&self, slot: usize) {
+        if let Some(held) = self.locals.get(slot)
+            && let ValueView::ContainerRef(cell) = held.view()
+            && cell.binding_decision().is_none()
+            && matches!(cell.load().view(), ValueView::Package(p) if p == crate::symbol::wk::any())
+        {
+            mark_term_value_cell(&cell);
+        }
     }
 
     /// Whether the declaration of the running frame's term `name` found it

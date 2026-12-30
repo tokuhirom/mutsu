@@ -420,18 +420,27 @@ impl Compiler {
     /// The value of a routine or block just compiled is `expr`: a slice of a
     /// variable from outside of it is the List of the elements' containers.
     /// Nothing else sees the containers of a variable of its own.
-    // Cost: O(1), plus the parentheses around `expr`.
+    // Cost: O(d), d = depth of the subscript chain, plus the parentheses.
     pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
         let expr = expr.peel_parens();
         if let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = expr
-            && let Some(name) = match target.as_ref() {
+            && let Some(name) = chain_root(target).and_then(|root| match root {
                 Expr::ArrayVar(name) => Some(format!("@{name}")),
                 Expr::HashVar(name) => Some(format!("%{name}")),
+                Expr::Var(name) => Some(name.clone()),
                 _ => None,
-            }
-            && !self.local_map.contains_key(name.as_str())
+            })
+            // An attribute (`$!h`) is outside of the method it has a slot in.
+            && (name.starts_with('!') || !self.local_map.contains_key(name.as_str()))
         {
-            self.keep_slice_containers(expr);
+            if matches!(expr, Expr::Index { index, is_positional: false, .. }
+                if matches!(index.peel_parens(), Expr::ArrayLiteral(_) | Expr::ArrayVar(_)))
+            {
+                // `%h<a b>`, whose plain read has no container for a missing key.
+                self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+            } else {
+                self.keep_slice_containers(expr);
+            }
         }
     }
 

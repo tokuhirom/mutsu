@@ -122,7 +122,7 @@ impl Compiler {
             return;
         }
         let candidates: Vec<Symbol> = self
-            .frame_lexical_candidates(stmts)
+            .frame_lexical_candidates(stmts, false)
             .into_iter()
             .filter(|name| {
                 stmts.iter().any(|s| {

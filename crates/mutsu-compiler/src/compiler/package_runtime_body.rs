@@ -54,6 +54,11 @@ impl Compiler {
             .as_ref()
             .and_then(|body| self.declared_body_terms.get(body))
             .cloned();
+        let body_types = type_body
+            .as_ref()
+            .and_then(|body| self.declared_body_types.get(body))
+            .cloned()
+            .unwrap_or_default();
         let outer_keys = self.outer_cell_keys_of_next_scope(lexicals, type_body.as_deref());
         bound.extend(outer_keys.iter().map(String::as_str));
         if matches!(decl, PackageRuntimeDecl::Class { .. }) {
@@ -127,6 +132,7 @@ impl Compiler {
                 .filter(|name| name.starts_with('&'))
                 .cloned(),
         );
+        let types_around = self.enter_types_of_body(body_types);
         if !self.open_split_body_slots(body, lexicals) {
             self.push_local_scope();
         }
@@ -159,6 +165,7 @@ impl Compiler {
         self.package_body_level = outer_level;
         self.package_body_split = saved_split;
         self.pop_local_scope();
+        self.class_body_types = types_around;
         for key in &outer_keys {
             self.keys_shared_ahead.remove(key);
         }

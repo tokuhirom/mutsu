@@ -141,7 +141,7 @@ pub(crate) use vm_return_check_frame::{
 };
 mod vm_begin_time_error;
 pub(crate) use vm_begin_time_error::begin_time_exception;
-pub(crate) use vm_hyper_method_ops::vacant_element;
+pub(crate) use vm_hyper_method_ops::{settle_answered_entries, vacant_element};
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -187,6 +187,7 @@ mod vm_lean_store_value;
 mod vm_lex_import_builtin_op;
 mod vm_lex_import_call;
 mod vm_lex_import_light_call;
+mod vm_lexical_multi;
 mod vm_lexical_role;
 mod vm_lexsub_aliases;
 mod vm_lexsub_call_cells;
@@ -213,6 +214,7 @@ pub(crate) use vm_helpers_lazy_adaptor::{
 };
 pub(crate) use vm_helpers_lazy_adaptor_build::{failing_stage, rotor_stage};
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
+pub(crate) use vm_lexical_multi::LexicalFamilies;
 pub(crate) use vm_lexsub_aliases::{
     EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,
 };
