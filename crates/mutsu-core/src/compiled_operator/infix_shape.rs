@@ -37,6 +37,9 @@ pub enum MetaLayer {
     /// undefined left operand stands for the operator's value of no arguments
     /// (`@a X*= 5` starts an undefined element at `1`).
     Assign,
+    /// A hyper assignment that stores each result before it goes on to the next
+    /// pair, for a target that is met more than once.
+    Store,
     /// `!op` under another metaoperator (`X!~~`, `Z!eq`): the inner
     /// operator's result, negated.
     Negate,
@@ -129,6 +132,13 @@ impl<'a> InfixShape<'a> {
             shape.layers.insert(0, MetaLayer::Assign);
         }
         shape
+    }
+
+    /// This operator under [`MetaLayer::Store`].
+    // Cost: O(l), l = layers.
+    pub fn storing(mut self) -> Self {
+        self.layers.insert(0, MetaLayer::Store);
+        self
     }
 
     /// The borrowed cursor the VM walks. Cheap to copy, so recursing into an

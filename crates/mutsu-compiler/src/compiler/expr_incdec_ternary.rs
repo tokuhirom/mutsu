@@ -52,6 +52,16 @@ impl Compiler {
             self.compile_expr(&Self::incdec_of(var, &op, postfix));
             return true;
         }
+        if let Expr::DoStmt(stmt) = expr.peel_parens()
+            && matches!(stmt.as_ref(), Stmt::TempMethodAssign { .. })
+            && let Some(accessor) = crate::rakuast::assign_target::temporized_lvalue_of(stmt)
+        {
+            // `(temp $o.x)++`: save the attribute, then step the accessor.
+            self.compile_expr(expr);
+            self.code.emit(OpCode::Pop);
+            self.compile_expr(&Self::incdec_of(Box::new(accessor), &op, postfix));
+            return true;
+        }
         if let Some(var) = Self::bound_scalar(expr) {
             // `(my $c := $b)++`, `($c := $b)++`: a bind yields the container
             // it bound (#23261).

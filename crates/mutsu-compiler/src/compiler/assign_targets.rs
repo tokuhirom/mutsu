@@ -182,6 +182,9 @@ impl Compiler {
         self.compile_expr(right);
         if !dwim_left || dwim_right {
             self.keep_operand_cell(right);
+            // `@a »/=» @a[0]`: the steps after the first divide by the new
+            // element.
+            self.mark_trailing_index_as_invocant_ref(right.peel_parens(), false, false, true);
         }
         // Only a right side that sets the length can be the longer one.
         // Its cycled steps apply the operator again, so keep the right side.

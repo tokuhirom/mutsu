@@ -387,6 +387,30 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
             undefine_first: false,
             ..
         } if matches!(element.as_ref(), Expr::Index { .. }) => Some(element.as_ref().clone()),
+        // `(temp $o.x) = 3`: the accessor called again.
+        Stmt::TempMethodAssign {
+            var_name,
+            method_name,
+            method_args,
+            value: None,
+            is_attribute,
+            type_invocant,
+            invocant_expr,
+            method_expr: None,
+            ..
+        } => Some(Expr::MethodCall {
+            target: Box::new(match invocant_expr {
+                Some(invocant) => invocant.as_ref().clone(),
+                None if *is_attribute => Expr::BareWord("self".to_string()),
+                None if *type_invocant || var_name == "self" => Expr::BareWord(var_name.clone()),
+                None => Expr::Var(var_name.clone()),
+            }),
+            name: crate::symbol::Symbol::intern(method_name),
+            args: method_args.clone(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        }),
         _ => None,
     }
 }

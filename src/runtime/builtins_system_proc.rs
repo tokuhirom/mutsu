@@ -136,6 +136,10 @@ pub(super) fn make_proc_instance_bin(
         attrs.insert("bin".to_string(), Value::TRUE);
     }
     let mut pipe_ids = Vec::new();
+    // A stream nobody asked for answers the type.
+    for stream in ["in", "out", "err"] {
+        attrs.insert(stream.to_string(), Value::package(crate::sym!("IO::Pipe")));
+    }
     if let Some(err_content) = captured_err {
         let pipe = make_io_pipe_bin(err_content, bin);
         if let ValueView::Instance { attributes: a, .. } = pipe.view()
@@ -223,50 +227,6 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
         merge: false,
     };
     for value in args.iter().skip(skip) {
-        if let ValueView::Hash(map) = value.view() {
-            for (key, inner) in map.iter() {
-                match key.as_str() {
-                    "cwd" => {
-                        opts.cwd = Some(inner.to_string_value());
-                    }
-                    "env" => {
-                        opts.env_explicit = true;
-                        extract_env_option(inner, &mut opts);
-                    }
-                    "err" => {
-                        opts.err_explicit = true;
-                        extract_err_option(inner, &mut opts);
-                    }
-                    "out" => {
-                        opts.out_explicit = true;
-                        extract_out_option(inner, &mut opts);
-                    }
-                    "in" => {
-                        extract_in_option(inner, &mut opts);
-                    }
-                    "bin" => {
-                        opts.bin = inner.truthy();
-                    }
-                    "merge" => {
-                        opts.merge = inner.truthy();
-                    }
-                    "nl" | "nl-in" => {
-                        opts.nl = Some(inner.to_string_value());
-                    }
-                    "enc" => {
-                        opts.enc =
-                            crate::runtime::methods_string_encoding::encoding_option(inner);
-                    }
-                    "chomp" => {
-                        opts.chomp = Some(inner.truthy());
-                    }
-                    "win-verbatim-args" => {
-                        opts.win_verbatim_args = inner.truthy();
-                    }
-                    _ => {}
-                }
-            }
-        }
         if let ValueView::Pair(key, inner) = value.view() {
             match key.as_str() {
                 "cwd" => opts.cwd = Some(inner.to_string_value()),
@@ -435,15 +395,6 @@ mod tests {
     #[test]
     fn extract_proc_options_reads_win_verbatim_pair() {
         let args = vec![Value::pair("win-verbatim-args".to_string(), Value::TRUE)];
-        let opts = extract_proc_options(&args, 0);
-        assert!(opts.win_verbatim_args);
-    }
-
-    #[test]
-    fn extract_proc_options_reads_win_verbatim_hash() {
-        let mut map = ValueMap::default();
-        map.insert("win-verbatim-args".to_string(), Value::TRUE);
-        let args = vec![Value::hash(map)];
         let opts = extract_proc_options(&args, 0);
         assert!(opts.win_verbatim_args);
     }

@@ -6,6 +6,26 @@ use super::*;
 use super::CodeOp;
 
 impl Interpreter {
+    /// The wrapper of `.wrap(&wrapper)`: its one positional argument.
+    // Cost: O(a), a = arguments.
+    fn wrapper_argument(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        use crate::runtime::types::arity_message::{too_few_positionals, too_many_positionals};
+        let mut positional = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+        let Some(wrapper) = positional.next() else {
+            return Err(RuntimeError::new(too_few_positionals(2, Some(2), 1)));
+        };
+        let more = positional.count();
+        if more > 0 {
+            return Err(RuntimeError::new(too_many_positionals(2, 2, 2 + more)));
+        }
+        if !self.type_matches_value("Callable", wrapper) {
+            return Err(self.typecheck_binding_parameter_failure("&wrapper", "Callable", wrapper));
+        }
+        Ok(wrapper.clone())
+    }
+
     /// `wrap`/`unwrap` of a `&name` handle: a method regex's own chain, or a
     /// forwarding `Sub` that re-enters named dispatch.
     // Cost: as `sub_wrap` for a forwarding `Sub`; O(w) for a method regex,
@@ -39,8 +59,9 @@ impl Interpreter {
             if is_regex {
                 let (name, package) = (name.to_string(), package.to_string());
                 if op == CodeOp::Wrap {
-                    let Some(wrapper) = args.first().cloned() else {
-                        return Some(Err(RuntimeError::new("wrap requires a wrapper argument")));
+                    let wrapper = match self.wrapper_argument(&args) {
+                        Ok(wrapper) => wrapper,
+                        Err(error) => return Some(Err(error)),
                     };
                     let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
                     self.types.registry_mut()
@@ -127,10 +148,9 @@ impl Interpreter {
         }
         if op == CodeOp::Wrap {
             // .wrap(&wrapper) — add a wrapper to this sub's wrap chain
-            let wrapper = if let Some(w) = args.first() {
-                w.clone()
-            } else {
-                return Some(Err(RuntimeError::new("wrap requires a wrapper argument")));
+            let wrapper = match self.wrapper_argument(&args) {
+                Ok(wrapper) => wrapper,
+                Err(error) => return Some(Err(error)),
             };
             let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
             // Method candidate wrap: if this Sub came from ^lookup().candidates[N],

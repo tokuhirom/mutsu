@@ -177,6 +177,8 @@ impl Interpreter {
             );
         };
         match layer {
+            // The hyper that stores does so at its leaves (`hyper_store_pair`).
+            MetaLayer::Store => self.eval_infix_shape(inner, left, right),
             MetaLayer::Assign => {
                 let start = self.assign_start(inner, left)?;
                 self.eval_infix_shape(inner, &start, right)
