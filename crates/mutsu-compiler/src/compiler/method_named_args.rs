@@ -206,14 +206,18 @@ impl Compiler {
     /// Whether evaluating the argument `arg` can write no variable: a
     /// literal, a plain variable read, or a fat-arrow pair of those. Any
     /// other expression may run code (a call, an operator a class
-    /// overloads, an assignment).
+    /// overloads, an assignment). So may `$.x`, `@.x` and `%.x`: they are
+    /// method calls on `self`, which the parser spells as variables.
     // Cost: O(1).
     pub(super) fn cannot_write_variables(arg: &Expr) -> bool {
         fn plain(e: &Expr) -> bool {
-            matches!(
-                e,
-                Expr::Literal(_) | Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
-            )
+            match e {
+                Expr::Literal(_) => true,
+                Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) => {
+                    !name.starts_with('.')
+                }
+                _ => false,
+            }
         }
         match arg {
             Expr::Binary {
