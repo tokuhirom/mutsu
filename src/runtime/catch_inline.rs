@@ -193,6 +193,7 @@ impl Interpreter {
             match outcome {
                 CatchRunOutcome::Resumed(caught) => {
                     self.publish_caught(caught, (level, installing_base, installing_call_depth), (token, same_routine));
+                    self.async_state.gather_resumed_in_place = self.async_state.gather_suspend_pending;
                     return Ok(Value::package(crate::symbol::wk::any()));
                 }
                 CatchRunOutcome::Handled(mut e, value, caught) => {

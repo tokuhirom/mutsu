@@ -4781,6 +4781,10 @@ pub struct GatherCoroutineState {
     /// The dynamic variables declared in the body itself, outside its blocks
     /// and loops: those of a later puller do not replace them.
     pub own_dynamics: Vec<Symbol>,
+    /// What the body died with after its last `take` had satisfied the pull
+    /// (`CATCH { default { take 7; .rethrow } }`): the next pull raises it.
+    /// Copies of the list share it, and the first pull that asks gets it.
+    pub dies_with: Option<Arc<Mutex<Option<RuntimeError>>>>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

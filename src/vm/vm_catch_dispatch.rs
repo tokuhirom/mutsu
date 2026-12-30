@@ -220,7 +220,7 @@ impl Interpreter {
                 // Resume from the instruction after die
                 if let Some(resume_point) = self.take_resume_ip_for(code) {
                     // Run from the resume point to the end of the try body
-                    match self.run_range(code, resume_point, catch_begin, compiled_fns) {
+                    match self.run_resumed_range(code, resume_point, catch_begin, compiled_fns) {
                         Ok(()) => {}
                         // The resumed remainder of the body is still inside
                         // this CATCH's region: a further exception is handled

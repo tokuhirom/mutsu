@@ -527,6 +527,7 @@ impl Interpreter {
                 loop_scopes: Vec::new(),
                 let_saves: Vec::new(),
                 own_dynamics: Vec::new(),
+                dies_with: None,
             })),
             lazy_pipe: None,
             closure_seq: None,

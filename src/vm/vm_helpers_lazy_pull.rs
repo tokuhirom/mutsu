@@ -155,10 +155,19 @@ impl Interpreter {
 
         // Check if coroutine is finished (body completed, all elements produced)
         if let Some(ref coro_mutex) = list.coroutine {
-            let coro = coro_mutex.lock().unwrap();
+            let mut coro = coro_mutex.lock().unwrap();
             if coro.finished {
                 // Body is done; whatever we have cached is the whole list.
                 return Ok(None);
+            }
+            // The body died after the values cached so far.
+            if let Some(error) = coro.dies_with.take() {
+                coro.finished = true;
+                let error = error
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                return error.map_or(Ok(None), Err);
             }
         }
 
@@ -464,6 +473,15 @@ impl Interpreter {
         .map_or_else(Vec::new, |own| own.names);
         self.async_state.take_defer_to_op_end = saved_take_defer_to_op_end;
         self.async_state.lazy_take_boundary_defer = saved_lazy_take_boundary_defer;
+        // A handler or phaser took what the pull asked for and then died: hand
+        // the values out first, as rakudo does, which stops at the `take`.
+        let mut dies_with = None;
+        if self.async_state.gather_suspend_pending
+            && let Err(e) = run_result
+        {
+            dies_with = Some(Arc::new(std::sync::Mutex::new(Some(e))));
+            run_result = Ok(());
+        }
         // The body may finish (or error) with the deferred-suspension flag
         // still set (straight-line takes, last iteration); it must not leak
         // into an unrelated later loop.
@@ -510,6 +528,7 @@ impl Interpreter {
                 loop_scopes: std::mem::take(&mut self.async_state.suspended_loop_scopes),
                 let_saves: self.suspend_let_saves(let_mark),
                 own_dynamics,
+                dies_with,
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;
