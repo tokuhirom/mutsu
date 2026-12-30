@@ -3,7 +3,7 @@ use Test;
 # An attribute written and then read through an accessor in the same method
 # answers the new value once the method runs compiled.
 
-plan 34;
+plan 44;
 
 role Named {
     has $.tag is rw = 0;
@@ -53,6 +53,15 @@ class C is P does Named {
     method code($v)      { $!x = $v; &!f() }
     method param-code(&c, $v) { $!x = $v; c() }
     method through($v)   { $!x = $v; $!other.back-x }
+    method run-set($v)   { self.set($v) }
+    method run-dot($v)   { self.dot($v) }
+    method run-two($v)   { self.two($v) }
+    method run-typed($v) { self.typed($v) }
+    method run-mine($v)  { my $r = self.mine($v); $r }
+    method run-sum($v)   { self.set($v) + self.set($v) - $v }
+    method run-far($v)   { self.run-set($v) }
+    method run-via($v)   { self.via(self, $v) }
+    method run-loop($v)  { my $r; for ^2 { $r = self.set($v) }; $r }
     method set-other($o) { $!other = $o }
 }
 class Back { has $.c; method back-x() { $!c.x } }
@@ -83,4 +92,29 @@ is bad(-> $v { $c.param-code(&block, $v) }), 0, 'a block that reads the object';
     my $n = 0;
     for 1..400 { my $o = P.new; $n++ unless $c.obj-set($o) === $o }
     is $n, 0, 'an object';
+}
+
+# A method called from another one is built into its caller's code after more
+# calls than those above.
+for <run-set run-dot run-two run-typed run-mine run-sum run-far run-via run-loop> -> $m {
+    my $n = 0;
+    given $m {
+        when 'run-set'   { for 1..3000 { $n++ unless $c.run-set($_) == $_ } }
+        when 'run-dot'   { for 1..3000 { $n++ unless $c.run-dot($_) == $_ } }
+        when 'run-two'   { for 1..3000 { $n++ unless $c.run-two($_) == $_ } }
+        when 'run-typed' { for 1..3000 { $n++ unless $c.run-typed($_) == $_ } }
+        when 'run-mine'  { for 1..3000 { $n++ unless $c.run-mine($_) == $_ } }
+        when 'run-sum'   { for 1..3000 { $n++ unless $c.run-sum($_) == $_ } }
+        when 'run-far'   { for 1..3000 { $n++ unless $c.run-far($_) == $_ } }
+        when 'run-via'   { for 1..3000 { $n++ unless $c.run-via($_) == $_ } }
+        when 'run-loop'  { for 1..3000 { $n++ unless $c.run-loop($_) == $_ } }
+    }
+    is $n, 0, "$m, 3000 calls";
+}
+{
+    class Holder { has $.c; method run($v) { $!c.set($v) } }
+    my $h = Holder.new(:$c);
+    my $n = 0;
+    for 1..3000 { $n++ unless $h.run($_) == $_ }
+    is $n, 0, "a setter of another object, 3000 calls";
 }

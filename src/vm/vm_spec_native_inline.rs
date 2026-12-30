@@ -130,8 +130,9 @@ pub(super) fn accessor_name_ok(name: Symbol) -> bool {
     name != crate::sym!("elems") && name != crate::sym!("Str")
 }
 
-/// The one attribute a callee stores into, when it stores into one, once, and
-/// goes straight through.
+/// Whether a callee stores into one attribute, once, and goes straight through.
+/// The store is made at the callee's end, so nothing after it may read the
+/// attribute through an object.
 // Cost: O(n), n = ops.
 fn one_last_store(spec: &SpecBody) -> bool {
     let stores = |op: &&SOp| matches!(op, SOp::AttrStore(_));
@@ -141,7 +142,13 @@ fn one_last_store(spec: &SpecBody) -> bool {
             SOp::Jump(_) | SOp::JumpIfFalse(_) | SOp::JumpIfTrue(_) | SOp::Ret
         )
     };
-    spec.ops.iter().filter(stores).count() == 1 && !spec.ops.iter().any(jumps)
+    let reads_object = |op: &SOp| matches!(op, SOp::Accessor(..));
+    let Some(at) = spec.ops.iter().position(|op| stores(&op)) else {
+        return false;
+    };
+    spec.ops.iter().filter(stores).count() == 1
+        && !spec.ops.iter().any(jumps)
+        && !spec.ops[at..].iter().any(reads_object)
 }
 
 /// Whether `spec`, compiled from `body` for `arity` arguments, can be
