@@ -3,7 +3,7 @@ use Test;
 # Replacements that warn, matches at the end of a text under :m, adverbs of
 # `.subst`, ranges without an end as counts, and the digits of `:2[...]`.
 
-plan 47;
+plan 53;
 
 sub quietly-does(&code) {
     CONTROL { when CX::Warn { .resume } }
@@ -41,6 +41,16 @@ is "abc".match(/b/, :c(-1)), Nil, ':c(-1) finds nothing';
 is "abc".match(/a/, :pos(-1)), Nil, ':pos(-1) finds nothing';
 is "abc".subst("a", "x", :c(-1)), "abc", '... in .subst';
 nok "abc" ~~ m:c(-1)/b/, '... in m//';
+{
+    # A text whose graphemes are not its code points.
+    my $combined = "x\x[301]abc";
+    is $combined.subst(/b/, "X", :c(-1)), $combined, ':c(-1) of .subst with a combining character';
+    is "\r\nabc".subst(/b/, "X", :c(-1)), "\r\nabc", '... and with a CRLF';
+    nok $combined ~~ m:c(-1)/b/, '... in m//';
+    nok $combined ~~ m:pos(-1)/x/, 'm:pos(-1) there';
+    is $combined.match(/b/, :c(-1)), Nil, '... in .match';
+    is $combined.subst(/b/, "X", :c(2)), "x\x[301]aXc", 'a count inside the text still finds it';
+}
 
 is-deeply "aba".split("b", 0..Inf).List, ("a", "a"), '.split with an endless limit';
 is-deeply "a b c".words(1..*).List, <a b c>.List, '.words';
