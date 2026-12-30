@@ -186,6 +186,21 @@ pub(super) fn bind_source_has_no_container(v: &Value) -> bool {
     }
 }
 
+/// Whether `v` is a container that holds an Array or a Hash as an item, as the
+/// one behind an element of a hash does.
+// Cost: O(1).
+pub(crate) fn cell_holds_item(v: &Value) -> bool {
+    v.is_container_ref()
+        && v.with_deref(|held| match held.view() {
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(_) => held.hash_is_itemized(),
+            ValueView::Scalar(inner) => {
+                matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_))
+            }
+            _ => false,
+        })
+}
+
 /// True when a `$`-sigil `:=` bind SOURCE is a container that is not a
 /// **Scalar** container, so a later whole-value `$x = v` through the bound
 /// name is rakudo's X::AdHoc "Cannot assign to an immutable value".

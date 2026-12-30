@@ -7705,7 +7705,7 @@ impl Compiler {
                         | Stmt::Print(_)
                         | Stmt::Note(_)
                         | Stmt::Take(..)
-                            if self.unit_tail_on_stack =>
+                            if !self.unit_tail_sinks =>
                         {
                             self.compile_tail_builtin_value(stmt);
                             self.emit_unit_tail_result();

@@ -44,7 +44,8 @@ pub(in crate::parser) fn claimant<'a>(input: &'a str, rest: &str) -> Option<&'a 
 ///
 /// An `EVAL` knows the types and packages of its caller, not the other names, and a program
 /// can add to `GLOBAL::` before the parse goes on, so such names are left to the
-/// check behind the parse and to the run.
+/// check behind the parse and to the run. The code block of a regex, parsed
+/// when it matches, knows none of the names around it.
 // Cost: as `names_known_term`; O(u) more, u = the unit's text, for a name that
 // is not known.
 fn is_unknown(name: &str) -> bool {
@@ -53,7 +54,7 @@ fn is_unknown(name: &str) -> bool {
     let (package, last) = name.rsplit_once("::").unwrap_or(("", name));
     let head = name.split("::").next().unwrap_or(name);
     // `EXPORT::ALL::` is a stash.
-    if last.is_empty() || head == "EXPORT" {
+    if last.is_empty() || head == "EXPORT" || crate::parser::parses_regex_code() {
         return false;
     }
     let exception = matches!(head, "X" | "CX") && !package.is_empty();
@@ -184,7 +185,12 @@ pub(super) fn call_with_term<'a>(
 pub(super) fn unknown_symbol(name: &str, input: &str) -> Option<PError> {
     // The parameter of a role is not declared yet in the role's traits:
     // `role R[::T] does Q[::T]`.
-    let captured = [format!("[::{name}"), format!(", ::{name}")];
+    // `require ::name` looks for the module when it runs.
+    let captured = [
+        format!("[::{name}"),
+        format!(", ::{name}"),
+        format!("require ::{name}"),
+    ];
     let captured = captured.each_ref().map(String::as_str);
     if crate::parser::primary::source_mentions(&captured) {
         return None;
