@@ -22,10 +22,15 @@ impl Interpreter {
     ) -> Option<RuntimeError> {
         let registry = self.types.registry();
         // A user's class of that name (`class Order {}`) hides the core enum.
-        if registry.classes.contains_key(parent) {
+        // The entry an `augment` made for the enum itself is no such class,
+        // and nothing composes it.
+        let is_enum = parent == "Bool" || registry.enum_types.contains_key(parent);
+        if registry.classes.contains_key(parent)
+            && (!is_enum || registry.composed_classes.contains(parent))
+        {
             return None;
         }
-        if parent == "Bool" || registry.enum_types.contains_key(parent) {
+        if is_enum {
             return Some(
                 crate::runtime::registration_class_parents::inheritance_unsupported_error(
                     &crate::value::user_facing_type_name(parent),

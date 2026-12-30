@@ -565,9 +565,10 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 named_child(node, "type")?,
             )?),
         }),
-        // `augment class/role C { ... }`.
-        RakuAstClass::Class | RakuAstClass::Role
-            if leaf_str(node, "scope").is_ok_and(|s| s == "augment") =>
+        // `augment class C { ... }` and the other package declarators.
+        class
+            if let Some(kind) = super::package_header::augment_kind(class)
+                && leaf_str(node, "scope").is_ok_and(|s| s == "augment") =>
         {
             let (node, roles) = take_does_roles(names, node)?;
             Ok(Stmt::AugmentClass {
@@ -577,7 +578,7 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                     .iter()
                     .map(|role| crate::symbol::Symbol::intern(role))
                     .collect(),
-                is_role: node.class == RakuAstClass::Role,
+                kind,
             })
         }
         RakuAstClass::Class => super::package_header::lower_with_header(names, node, lower_class),

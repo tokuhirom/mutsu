@@ -187,7 +187,7 @@ impl Interpreter {
             }
             let is_param = args.is_some();
             let args = args.unwrap_or_default();
-            result = self.compose_role_on_value(result, &role_name, &args, is_param)?;
+            result = self.compose_role_on(result, &role_name, &args, is_param, false)?;
             result = self.types.stamp_role_application_group(result, std::slice::from_ref(&role_name));
         }
         Ok(result)

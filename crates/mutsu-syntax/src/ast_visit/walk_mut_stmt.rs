@@ -360,7 +360,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             name: _,
             body,
             does_roles: _,
-            is_role: _,
+            kind: _,
         } => v.visit_stmts_mut(body),
         Stmt::SubsetDecl {
             spans: _,
