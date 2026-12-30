@@ -2626,7 +2626,6 @@ mod tests {
             body: Vec::new(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw: false,
             is_raw: false,
             declarator: crate::ast::RoutineDeclarator::Method,

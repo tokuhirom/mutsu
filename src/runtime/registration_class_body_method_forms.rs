@@ -167,7 +167,6 @@ impl Interpreter {
             body,
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw: false,
             is_raw: false,
             // The importable function form still reports as a Method in Raku

@@ -1,12 +1,97 @@
 //! Directory navigation (`chdir`/`indir`/`tmpdir`/`homedir`) and link (`link`/`symlink`) builtins.
 use super::builtins_io::{
-    check_null_in_path, has_required_mode_bits, io_exception_failure, parse_io_requirements,
+    check_null_in_path, has_required_mode_bits, parse_io_requirements,
 };
 use super::*;
 
+/// Why `target` cannot become the current directory, as a Failure naming it
+/// `shown`; `None` when it can. The `:d` adverb (default `True`) asks for the
+/// directory test, and existence is part of it: `chdir :!d, $path` takes a
+/// path that does not exist, as `$*CWD` is only a value.
+// Cost: O(1), at most three `stat(2)`.
+fn refuse_directory(
+    target: &Path,
+    shown: &str,
+    (directory, read, write, execute): (bool, bool, bool, bool),
+) -> Option<Value> {
+    // `f/` of a file `f` is there, but no directory.
+    let reason = if directory && !target.components().collect::<PathBuf>().exists() {
+        "does not exist"
+    } else if directory && !target.is_dir() {
+        "is not a directory"
+    } else if !has_required_mode_bits(target, read, write, execute) {
+        "permission denied"
+    } else {
+        return None;
+    };
+    use crate::runtime::native_io::fs_errors::{failure_of, path_exception};
+    let message = format!("Failed to change the working directory to '{shown}': {reason}");
+    Some(failure_of(path_exception("X::IO::Chdir", message, Path::new(shown), reason, &[])))
+}
+
 impl Interpreter {
+    /// The directory that `chdir` makes of the text `path`, seen from `cwd`. An
+    /// absolute path stays as written; of a relative one, each `..` takes the
+    /// last part off, `.` adds nothing and an empty part adds its `/`.
+    // Cost: O(p), p = length of the paths.
+    fn chdir_target(&self, cwd: &Path, path: &str) -> PathBuf {
+        if path.starts_with('/') || cfg!(not(unix)) {
+            return self.resolve_path_as_written(path);
+        }
+        let mut target = cwd.to_string_lossy().into_owned();
+        if target == "/" {
+            target.clear();
+        }
+        for part in path.split('/') {
+            match part {
+                ".." => target.truncate(target.rfind('/').unwrap_or(0)),
+                "." => {}
+                _ => {
+                    target.push('/');
+                    target.push_str(part);
+                }
+            }
+        }
+        if target.is_empty() {
+            target.push('/');
+        }
+        self.resolve_path_as_written(&target)
+    }
+
+    /// `IO::Path.chdir($path, :d, :r, :w, :x)`: the directory that `$path` is seen
+    /// from the invocant, as a new path; `$*CWD` stays.
+    // Cost: O(p), p = length of the paths, plus the tests.
+    pub(crate) fn io_path_chdir(
+        &self,
+        attributes: &crate::value::AttrMap,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let base = attributes.get("path").map(Value::to_string_value).unwrap_or_default();
+        let base = self.resolve_io_path_buf(attributes, &base);
+        let Some(path) = args.iter().find(|arg| !matches!(arg.view(), ValueView::Pair(..))) else {
+            return Ok(Value::NIL);
+        };
+        let text = path.to_string_value();
+        check_null_in_path(&text)?;
+        let target = match path.view() {
+            ValueView::Instance { attributes, .. } if attributes.as_map().contains_key("cwd") => {
+                self.resolve_io_path_buf(&attributes.as_map(), &text)
+            }
+            _ => self.chdir_target(&base, &text),
+        };
+        let shown = target.to_string_lossy();
+        Ok(refuse_directory(&target, &shown, parse_io_requirements(args)).unwrap_or_else(|| {
+            let made = self.make_io_path_instance(&shown);
+            let ValueView::Instance { attributes, .. } = made.view() else {
+                return made;
+            };
+            let mut fields = attributes.as_map().clone();
+            fields.insert("cwd".to_string(), Value::str_from(&base.to_string_lossy()));
+            Value::make_instance(crate::sym!("IO::Path"), fields)
+        }))
+    }
+
     pub(super) fn builtin_chdir(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (require_dir, require_read, require_write, require_exec) = parse_io_requirements(args);
         // `chdir` accepts its path either before or after the adverbs
         // (`chdir :!d, $path` and `chdir $path, :!d` both name $path), so a
         // `Pair` argument (an adverb) must never be mistaken for the
@@ -45,62 +130,25 @@ impl Interpreter {
             requested_cwd_opt = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
         }
         check_null_in_path(&requested)?;
-        let path_buf = if Path::new(&requested).is_absolute() {
-            self.resolve_path(&requested)
-        } else if let Some(cwd) = &requested_cwd_opt {
-            self.resolve_path_from(Path::new(cwd), &requested)
-        } else {
-            self.resolve_path(&requested)
+        // An `IO::Path` names the file its own directory gives it.
+        let target = match &requested_cwd_opt {
+            Some(cwd) => self.resolve_path_from(Path::new(cwd), &requested),
+            None => self.chdir_target(&self.get_cwd_path(), &requested),
         };
-        let absolute_target = if path_buf.is_absolute() {
-            path_buf
-        } else {
-            self.resolve_path(&crate::runtime::io_env::stringify_path(&path_buf))
-        };
-        // The `:d` adverb (default `True`) is what requests the directory
-        // test, and existence is part of that test: `chdir :!d, $path` must
-        // succeed against a path that need not exist at all, because
-        // `$*CWD` is a *virtual* working directory, not a real process one
-        // (verified against rakudo: even a `chdir` to a real, existing
-        // directory never issues an OS-level `chdir(2)` — `/proc/self/cwd`
-        // is unchanged afterwards, only `$*CWD` and subprocess-spawn `:cwd`
-        // move). See `builtin_indir` for the identical reasoning.
-        let skip_existence_test = !require_dir;
-        if !skip_existence_test && !absolute_target.exists() {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': does not exist",
-                    absolute_target.display()
-                ),
-            ));
+        let shown = target.to_string_lossy();
+        if let Some(failure) = refuse_directory(&target, &shown, parse_io_requirements(args)) {
+            return Ok(failure);
         }
-        if require_dir && !absolute_target.is_dir() {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': is not a directory",
-                    absolute_target.display()
-                ),
-            ));
-        }
-        if !has_required_mode_bits(&absolute_target, require_read, require_write, require_exec) {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': permission denied",
-                    absolute_target.display()
-                ),
-            ));
-        }
-        let canonical = fs::canonicalize(&absolute_target).unwrap_or(absolute_target);
+        let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         // Raku's chdir primarily updates $*CWD. We attempt the OS-level
         // chdir for directories but do not treat failure as fatal — the
         // real validation comes from the :d/:r/:w/:x test adverbs above.
         if canonical.is_dir() {
             let _ = std::env::set_current_dir(&canonical);
         }
-        let cwd_val = self.make_io_path_instance(&crate::runtime::io_env::stringify_path(&canonical));
+        // `$*CWD` keeps the links of the path, so a later `chdir ".."` goes back
+        // to where the link is.
+        let cwd_val = self.make_io_path_instance(&shown);
         self.env.insert("$*CWD".to_string(), cwd_val.clone());
         self.env.insert("*CWD".to_string(), cwd_val.clone());
         // Carry the write across the return of every enclosing routine, as
@@ -111,7 +159,6 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_indir(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (require_dir, require_read, require_write, require_exec) = parse_io_requirements(args);
         let mut path_arg: Option<Value> = None;
         let mut body_arg: Option<Value> = None;
         for arg in args {
@@ -125,15 +172,6 @@ impl Interpreter {
             }
         }
         let path_arg = path_arg.ok_or_else(|| RuntimeError::new("indir requires a path"))?;
-        // The `:d` adverb (default `True`) is what asks for the directory
-        // test, and existence is part of that test: `indir :!d, $path, {...}`
-        // runs its block against a path that need not exist at all, because
-        // `$*CWD` is a *virtual* working directory rather than a process
-        // chdir. Testing existence unconditionally (`skip_existence_test`
-        // false below) made every `:!d` call return a Failure instead —
-        // invisible until `[+]` stopped silently numifying an unhandled
-        // Failure to `0` (roast S32-io/indir.t reduces exactly such a list).
-        let skip_existence_test = !require_dir;
         let mut requested = path_arg.to_string_value();
         let mut requested_cwd_opt: Option<String> = None;
         if let ValueView::Instance {
@@ -151,48 +189,15 @@ impl Interpreter {
             requested_cwd_opt = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
         }
         check_null_in_path(&requested)?;
-        let path_buf = if Path::new(&requested).is_absolute() {
-            self.resolve_path(&requested)
-        } else if let Some(cwd) = &requested_cwd_opt {
-            self.resolve_path_from(Path::new(cwd), &requested)
-        } else {
-            self.resolve_path(&requested)
+        let target = match &requested_cwd_opt {
+            Some(cwd) => self.resolve_path_from(Path::new(cwd), &requested),
+            None => self.resolve_path(&requested),
         };
-        let absolute_target = if path_buf.is_absolute() {
-            path_buf
-        } else {
-            self.resolve_path(&crate::runtime::io_env::stringify_path(&path_buf))
-        };
-        if !skip_existence_test && !absolute_target.exists() {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': does not exist",
-                    requested
-                ),
-            ));
-        }
-        if require_dir && !absolute_target.is_dir() {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': is not a directory",
-                    requested
-                ),
-            ));
-        }
-        if !has_required_mode_bits(&absolute_target, require_read, require_write, require_exec) {
-            return Ok(io_exception_failure(
-                "X::IO::Chdir",
-                format!(
-                    "Failed to change the working directory to '{}': permission denied",
-                    requested
-                ),
-            ));
+        if let Some(failure) = refuse_directory(&target, &requested, parse_io_requirements(args)) {
+            return Ok(failure);
         }
         let saved = self.env.get("$*CWD").cloned();
-        let canonical = fs::canonicalize(&absolute_target).unwrap_or(absolute_target);
-        let cwd_val = self.make_io_path_instance(&crate::runtime::io_env::stringify_path(&canonical));
+        let cwd_val = self.make_io_path_instance(&crate::runtime::io_env::stringify_path(&target));
         self.env.insert("$*CWD".to_string(), cwd_val.clone());
         self.env.insert("*CWD".to_string(), cwd_val);
         let result = if let Some(body) = body_arg {

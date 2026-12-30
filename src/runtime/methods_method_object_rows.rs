@@ -7,6 +7,28 @@ use super::*;
 use super::CodeOp;
 
 impl Interpreter {
+    /// A precedence query or `is-implementation-detail` of a method object,
+    /// `None` for one of `Operator`'s own, which a method does not have.
+    // Cost: as `method_object_cell` and `routine_prec`.
+    fn method_object_prec(&mut self, target: &Value, query: super::PrecQuery) -> Option<Value> {
+        use super::PrecQuery;
+        match query {
+            PrecQuery::Category | PrecQuery::Properties => return None,
+            PrecQuery::Iffy => return Some(Value::FALSE),
+            _ => {}
+        }
+        let name = match target.view() {
+            ValueView::Instance { attributes, .. } => attributes
+                .as_map()
+                .get(crate::sym!("name"))
+                .map(Value::to_string_value)
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        let cell = self.types.method_object_cell(target).unwrap_or_default();
+        Some(self.code_prec(crate::sym!(""), Symbol::intern(&name), Some(&cell), query))
+    }
+
     /// `method` of the method object `target`, or `None` when the object does
     /// not answer it (a `Regex` object's `cando`, a candidate with no wrap
     /// slot).
@@ -30,6 +52,9 @@ impl Interpreter {
         };
         if !self.types.is_method_object_class(class_name.as_str()) {
             return None;
+        }
+        if let CodeOp::Prec(query) = op {
+            return self.method_object_prec(&target, query).map(Ok);
         }
         // A `Method`'s `candidates`/`dispatchees` are its dispatcher's own
         // method objects; the row's `current_candidates` gives each the roles

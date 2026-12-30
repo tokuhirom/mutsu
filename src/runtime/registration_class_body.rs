@@ -745,6 +745,8 @@ impl Interpreter {
             return_type,
             body: proto_body,
             trait_args,
+            custom_traits,
+            is_hidden_from_backtrace,
             is_method: true,
             ..
         } = stmt
@@ -757,6 +759,15 @@ impl Interpreter {
             .iter()
             .map(|p| p.name.clone())
             .collect();
+        // A proto a slang's action worked on at parse time keeps that
+        // object's cell (ADR-19903, #19949).
+        let cell = crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
+            .unwrap_or_default();
+        cell.note_declared_traits(
+            custom_traits.iter().map(String::as_str),
+            *is_hidden_from_backtrace,
+            None,
+        );
         Some(FunctionDef {
             is_cached: false,
             package: Symbol::intern(lexical_package),
@@ -766,7 +777,6 @@ impl Interpreter {
             body: proto_body.clone(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw: false,
             is_raw: false,
             declarator: crate::ast::RoutineDeclarator::Method,
@@ -787,11 +797,8 @@ impl Interpreter {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
-            // A proto a slang's action worked on at parse time keeps that
-            // object's cell (ADR-19903, #19949).
             composed_role: None,
-            routine_host: crate::value::routine_cell_slot(crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
-                .unwrap_or_default()),
+            routine_host: crate::value::routine_cell_slot(cell),
         })
     }
 
