@@ -1347,6 +1347,7 @@ impl Compiler {
             && (!use_autovivify || stash.starts_with("CLIENT::") || stash == "DYNAMIC::")
             && !is_positional
             && !Self::is_lexical_stash_name(stash)
+            && self.class_body_stash_type(stash).is_none()
             // `OUTER::{$k}` reads the pad of that scope. That of an `EVAL` is
             // the caller's, which its env holds.
             && (self.in_eval_unit

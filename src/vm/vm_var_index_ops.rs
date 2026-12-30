@@ -3379,6 +3379,18 @@ impl Interpreter {
                             self.exec_index_op_with_positional(is_positional)?;
                             self.stack.pop().unwrap_or(Value::NIL)
                         }
+                        // `$h{1, 2}` of an `is Hash` object: numbers are keys.
+                        ValueView::Int(_) | ValueView::Num(_)
+                            if !is_positional
+                                && matches!(target.view(), ValueView::Instance { attributes, .. }
+                                    if attributes.contains_key(crate::symbol::wk::hash_storage())) =>
+                        {
+                            self.try_compiled_method_or_interpret(
+                                target.clone(),
+                                "AT-KEY",
+                                vec![k.clone()],
+                            )?
+                        }
                         ValueView::Int(_)
                         | ValueView::Num(_)
                         | ValueView::Range(_, _)

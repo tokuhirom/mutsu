@@ -225,8 +225,10 @@ pub(super) fn scan_ops(
 impl Compiler {
     /// The `my sub` declarations directly in `body` that are shaped for the
     /// frame-lexical treatment on their own (no traits, no multi, a plain
-    /// name that no builtin answers to, not the body's value).
-    pub(super) fn frame_lexical_candidates(&self, body: &[Stmt]) -> Vec<Symbol> {
+    /// name that no builtin answers to, not the body's value). With `multi`,
+    /// the `my multi` ones, one entry for each candidate.
+    // Cost: O(d * p), d = the statements of `body`, p = parameters of one.
+    pub(super) fn frame_lexical_candidates(&self, body: &[Stmt], multi: bool) -> Vec<Symbol> {
         let last_decl = match crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers) {
             Some(Stmt::SubDecl { name, .. }) => Some(*name),
             _ => None,
@@ -240,7 +242,8 @@ impl Compiler {
                 associativity: None,
                 precedence_trait: None,
                 signature_alternates,
-                multi: false,
+                multi: declared_multi,
+                scope,
                 is_rw: false,
                 is_raw: false,
                 is_export: false,
@@ -253,6 +256,11 @@ impl Compiler {
             else {
                 continue;
             };
+            // Without its own scope word a `multi` is lexical too, but an
+            // `our` one is not.
+            if *declared_multi != multi || (multi && !scope.is_lexical()) {
+                continue;
+            }
             let s = name.as_str();
             let plain = s.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && s.chars()
@@ -260,9 +268,10 @@ impl Compiler {
             if !plain
                 || !signature_alternates.is_empty()
                 || !export_tags.is_empty()
-                || !custom_traits
-                    .iter()
-                    .all(|(t, _)| crate::ast::routine_trait::is_core_mark(t))
+                || !custom_traits.iter().all(|(t, _)| {
+                    crate::ast::routine_trait::is_core_mark(t)
+                        || mutsu_syntax::compile_time_loader::is_parse_stamp_trait(t)
+                })
                 || Some(*name) == last_decl
                 || self.lexical_dup_routines.contains(s)
                 || crate::builtin_functions::is_builtin_function(s)
@@ -284,24 +293,45 @@ impl Compiler {
     // Cost: O(d), d = the statements of `body`, when no declaration is shaped
     // for it; else O(n), n = size of `body`'s AST.
     pub(super) fn frame_lexical_names(&self, body: &[Stmt]) -> (HashSet<Symbol>, AstScan) {
-        let candidates = self.frame_lexical_candidates(body);
-        if candidates.is_empty() {
+        let candidates = self.frame_lexical_candidates(body, false);
+        // The candidates of a `my multi` make one routine of the name
+        // (#25495). A block's family keeps the registry path.
+        let families = if self.in_closure_body && !self.is_routine {
+            Vec::new()
+        } else {
+            self.frame_lexical_candidates(body, true)
+        };
+        if candidates.is_empty() && families.is_empty() {
             return Default::default();
         }
         let mut scan = AstScan {
-            names: candidates.iter().map(|n| n.as_str().to_string()).collect(),
+            names: candidates
+                .iter()
+                .chain(&families)
+                .map(|n| n.as_str().to_string())
+                .collect(),
             ..AstScan::default()
         };
         scan.scan(body);
         if scan.reject_all {
             return (HashSet::new(), scan);
         }
+        // A declaration of the name anywhere else in the body (a nested
+        // block's candidate, an `only` sub) is one more than the scan expects.
+        let declared_once = |n: &Symbol, count: usize| {
+            let s = n.as_str();
+            !scan.rejected.contains(s) && scan.decls.get(s) == Some(&count)
+        };
+        let family_size = |n: &Symbol| families.iter().filter(|other| *other == n).count();
         let names = candidates
-            .into_iter()
-            .filter(|n| {
-                let s = n.as_str();
-                !scan.rejected.contains(s) && scan.decls.get(s) == Some(&1)
-            })
+            .iter()
+            .filter(|n| declared_once(n, 1))
+            .chain(families.iter().filter(|n| {
+                // Its code object is the dispatcher, which only the registry
+                // path builds.
+                declared_once(n, family_size(n)) && !scan.values.contains(n.as_str())
+            }))
+            .copied()
             .collect();
         (names, scan)
     }
@@ -316,8 +346,24 @@ impl Compiler {
 
         // Each name's declaration plans (the hoisted and the in-sequence
         // registration) must agree on one compiled body.
-        let mut refs: HashMap<Symbol, (FrameLexicalRef, Symbol)> = HashMap::new();
+        let mut refs: HashMap<Symbol, (FrameLexicalRef, Vec<Symbol>)> = HashMap::new();
         for name in names.clone() {
+            if self
+                .code
+                .sub_decl_plans
+                .iter()
+                .any(|p| p.name == name && p.multi)
+            {
+                match self.lexical_family(name, body) {
+                    Some(found) => {
+                        refs.insert(name, found);
+                    }
+                    None => {
+                        names.remove(&name);
+                    }
+                }
+                continue;
+            }
             let keys: Vec<&Vec<Symbol>> = self
                 .code
                 .sub_decl_plans
@@ -336,35 +382,7 @@ impl Compiler {
                 names.remove(&name);
                 continue;
             };
-            // `state`/`once` storage is keyed by the routine's registration
-            // clone, which a frame-lexical routine never gets.
-            let mut stateful = cf.is_cached;
-            visit_code(&cf.code, &mut |c| {
-                stateful |= !c.state_locals.is_empty() || c.has_once;
-            });
-            // A block's (a pointy or bare closure body's) routine is called
-            // with the env of the frame it is called from, not a capture of
-            // the block's activation, and a routine body's per-activation
-            // free-variable aliases (`bind_lexsub_free_aliases`) are not
-            // built for a block. So a block's routine with free variables, or
-            // one reading its call's capture, keeps the registry path and its
-            // per-activation capture (#17875), as for a mainline block
-            // (`block_lexical_routines.rs`).
-            let reads_outer = self.in_closure_body && !self.is_routine && {
-                let mut any = false;
-                visit_code(&cf.code, &mut |c| {
-                    any |= !c.free_var_syms.is_empty() || c.uses_capture;
-                });
-                any
-            };
-            // A regex literal calls a rule of this body as `<g>`. The rule
-            // leaves the registry when the body ends, so the routine carries
-            // it in its activation capture.
-            let calls_rule = self
-                .code
-                .lexical_rule_names()
-                .any(|rule| cf.code.regex_calls_lexsub(rule));
-            if stateful || reads_outer || calls_rule {
+            if self.registers_its_activation(&key) {
                 names.remove(&name);
                 continue;
             }
@@ -373,7 +391,7 @@ impl Compiler {
                 package: Symbol::intern(&cf.package),
                 fingerprint: cf.fingerprint,
             };
-            refs.insert(name, (r, key));
+            refs.insert(name, (r, vec![key]));
         }
         // A block's frame-lexical routine calling a sibling that keeps the
         // registry path would miss it once the block has exited (an escaped
@@ -400,17 +418,19 @@ impl Compiler {
                 }
                 let before = names.len();
                 names.retain(|name| {
-                    let Some(cf) = refs
-                        .get(name)
-                        .and_then(|(_, key)| self.compiled_functions.get(key))
-                    else {
+                    let Some((_, keys)) = refs.get(name) else {
                         return false;
                     };
-                    let mut calls = false;
-                    visit_code(&cf.code, &mut |c| {
-                        calls |= !scan_chunk(c, &fallen).0.is_empty()
-                    });
-                    !calls
+                    keys.iter().all(|key| {
+                        let Some(cf) = self.compiled_functions.get(key) else {
+                            return false;
+                        };
+                        let mut calls = false;
+                        visit_code(&cf.code, &mut |c| {
+                            calls |= !scan_chunk(c, &fallen).0.is_empty()
+                        });
+                        !calls
+                    })
                 });
                 if names.len() == before {
                     break;

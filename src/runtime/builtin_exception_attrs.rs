@@ -23,6 +23,8 @@ pub(crate) struct Row {
     default: &'static str,
     build: &'static str,
     required: bool,
+    /// Whether rakudo declares it with an accessor (`$.name`).
+    public: bool,
 }
 
 static TSV: &str = mutsu_core::rakudo_data::EXCEPTION_ATTRS;
@@ -34,13 +36,14 @@ fn table() -> &'static FxHashMap<&'static str, Vec<Row>> {
         let mut table: FxHashMap<&'static str, Vec<Row>> = FxHashMap::default();
         for line in TSV.lines() {
             let mut cols = line.split('\t');
-            let (Some(class), Some(sigil), Some(name), Some(_public)) =
+            let (Some(class), Some(sigil), Some(name), Some(public)) =
                 (cols.next(), cols.next(), cols.next(), cols.next())
             else {
                 continue;
             };
             table.entry(class).or_default().push(Row {
                 name,
+                public: public == "1",
                 sigil: sigil.chars().next().unwrap_or('$'),
                 default: cols.next().unwrap_or(""),
                 build: cols.next().unwrap_or(""),
@@ -49,6 +52,14 @@ fn table() -> &'static FxHashMap<&'static str, Vec<Row>> {
         }
         table
     })
+}
+
+/// Whether rakudo's built-in exception class `class` declares the attribute
+/// `name` with an accessor; `None` when it declares no such attribute.
+// Cost: O(r), r = the class's table rows (plus the one-time table parse).
+pub(crate) fn has_accessor(class: &str, name: &str) -> Option<bool> {
+    let rows = may_declare(class).then(|| table().get(class))??;
+    rows.iter().find(|row| row.name == name).map(|row| row.public)
 }
 
 /// Whether built-in class `class` may have table rows: the classes the table
