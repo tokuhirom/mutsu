@@ -32,6 +32,10 @@ impl Interpreter {
         } else {
             target.descalarize()
         };
+        // An argument of a Capture that brought its container.
+        if let Some(argument) = Self::captured_element_reference(target, index, is_positional) {
+            return argument.is_container_ref().then_some(argument);
+        }
         if is_positional {
             listed_reference(target, index).or_else(|| self.buf_element_reference(target, index))
         } else {
@@ -255,7 +259,7 @@ impl Interpreter {
             return false;
         };
         self.stack.truncate(self.stack.len() - 2);
-        self.stack.push(cell);
+        self.stack.push(Self::bound_aggregate_or_cell(cell));
         true
     }
 
@@ -522,15 +526,22 @@ fn quanthash_element_reference(target: &Value, index: &Value) -> Option<Value> {
 }
 
 /// The error of `target[i] := v` / `target{k} := v` when `target` keeps its
-/// elements in no container to replace: a `Buf`, or a QuantHash. `None` for
-/// any other target. The user's own `BIND-POS` / `BIND-KEY` is the caller's to
+/// elements in no container to replace: a `Buf`, or a QuantHash; or when it is a
+/// Hash and `i` a position. `None` for any other target. The user's own `BIND-POS` / `BIND-KEY` is the caller's to
 /// have dispatched first.
 // Cost: O(1).
 pub(crate) fn element_bind_refusal(target: &Value, is_positional: bool) -> Option<RuntimeError> {
     let target = target.deref_container();
     let target = target.descalarize();
     let mut attrs = crate::value::ValueMap::default();
-    if is_positional {
+    if is_positional
+        && matches!(
+            target.view(),
+            ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    {
+        // `Any.BIND-POS` refuses: a Hash has no positions.
+    } else if is_positional {
         let ValueView::Instance {
             class_name,
             attributes,

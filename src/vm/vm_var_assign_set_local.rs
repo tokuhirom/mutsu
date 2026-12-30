@@ -3324,6 +3324,16 @@ impl Interpreter {
                     let constraint = self.types.bound_container_constraint(name, &inner);
                     self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
                 }
+                // `my Array $a; my $r := $a`: `$r = 5` is checked as `$a = 5` is.
+                if !effective_source.starts_with(['@', '%', '&'])
+                    && crate::value::attr_twigil_base(&effective_source).is_none()
+                    && crate::value::lookup_container_constraint(&cell).is_none()
+                    && let Some(ty) =
+                        self.bind_source_scalar_type(code, bind_source_slot, &effective_source)
+                {
+                    let display = format!("${}", effective_source.trim_start_matches('$'));
+                    crate::value::register_container_constraint_named(&cell, &ty, &display);
+                }
                 let container = Value::container_ref(cell);
                 // What the SOURCE's own stores hold: its binding cell when it
                 // has one, else the shared container.

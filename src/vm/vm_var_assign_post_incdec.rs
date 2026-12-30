@@ -446,6 +446,15 @@ impl Interpreter {
         let container = self
             .gate_local_slot_value_at(code, slot, &name)
             .or_else(|| self.get_env_with_main_alias_sym(&name, name_sym));
+        // `$array<z>++`, `@a<z>++`: an Array or a List has no keys.
+        if !is_positional
+            && !name.starts_with('%')
+            && let Some(held) = container.as_ref().map(Value::deref_container)
+            && matches!(held.descalarize().view(), ValueView::Array(..))
+            && let Some(refusal) = self.scalar_subscript_protocol_error(held.descalarize(), false)
+        {
+            return Err(refusal);
+        }
         // A user QuantHash subclass instance steps the weight in its backing
         // storage (#21569).
         if !is_positional

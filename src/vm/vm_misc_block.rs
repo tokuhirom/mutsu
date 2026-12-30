@@ -267,7 +267,12 @@ impl Interpreter {
                     .unwrap_or(Value::NIL),
             },
         };
-        // `temp %h.AT-KEY("k")` of a key the hash does not have.
+        // `temp %h.AT-KEY("k")` of a key the hash does not have, and `temp s`
+        // of an `s` bound to one.
+        let old_val = match old_val.view() {
+            ValueView::ContainerRef(cell) if cell.load().is_missing_element() => cell.load(),
+            _ => old_val,
+        };
         if old_val.is_hash_entry_ref_value() {
             let held = old_val.deref_container();
             self.control

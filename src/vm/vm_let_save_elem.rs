@@ -34,7 +34,13 @@ impl Interpreter {
                 "let"
             }));
         }
-        if is_positional && let Some(item) = self.listed_item(&container, &key)? {
+        let captured = matches!(key.view(), ValueView::Int(_));
+        let captured = Self::captured_element_reference(&container, &key, captured);
+        let listed = match captured {
+            None if is_positional => self.listed_item(&container, &key)?,
+            captured => captured,
+        };
+        if let Some(item) = listed {
             // An item of a List or a Seq that is a container: what it holds is
             // saved, and stored back into it.
             if !item.is_container_ref() {

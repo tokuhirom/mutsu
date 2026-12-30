@@ -1265,10 +1265,21 @@ pub(crate) fn replace_array_refs_in_value(
     if v.is_scalar_leaf() || v.is_lazy_match_value() {
         return;
     }
-    if matches!(
-        v.view(),
-        ValueView::Array(inner_arc, _) if crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr
-    ) {
+    let found = match v.view() {
+        ValueView::Array(inner_arc, held)
+            if crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr =>
+        {
+            Some(held)
+        }
+        _ => None,
+    };
+    if let Some(held) = found {
+        // What was in a Scalar stays in one.
+        let kind = if held.is_itemized() {
+            kind.itemize()
+        } else {
+            kind
+        };
         *v = Value::array_with_kind(new_array.clone(), kind);
         return;
     }
@@ -1371,8 +1382,17 @@ pub(super) fn fixup_circular_array_refs(new_val: &mut Value, old_ptr: &Option<us
             "fixup_circular_array_refs: aliased &mut requires a uniquely-owned freshly-created node"
         );
         let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
+        // An element of an Array is in a Scalar.
+        let element_kind = if kind.is_real_array() {
+            kind.itemize()
+        } else {
+            *kind
+        };
         for idx in &circular_indices {
-            data.replace_elem_raw(*idx, Value::array_with_kind(result_arc.clone(), *kind));
+            data.replace_elem_raw(
+                *idx,
+                Value::array_with_kind(result_arc.clone(), element_kind),
+            );
         }
         for idx in &hash_fixup_indices {
             let mut seen = Vec::new();
