@@ -482,7 +482,9 @@ impl RuntimeError {
         Self::typed("X::TypeCheck::Assignment", attrs)
     }
 
-    /// X::Parameter::InvalidConcreteness - Invocant concreteness mismatch
+    /// X::Parameter::InvalidConcreteness - Invocant concreteness mismatch.
+    /// `param` is the parameter as an error names it, or a scalar's bare name;
+    /// `self` is an invocant without a name.
     pub fn parameter_invalid_concreteness(
         expected: &str,
         got: &str,
@@ -494,7 +496,10 @@ impl RuntimeError {
         // A lexical class is known here by its internal name.
         let expected = &*crate::value::user_facing_type_name(expected);
         let got = &*crate::value::user_facing_type_name(got);
-        let display_param = if crate::value::signature::is_anonymous_param_name(param) {
+        let is_anonymous = crate::value::signature::is_anonymous_param_name(param)
+            || param == "<anon>"
+            || (param_is_invocant && param == "self");
+        let display_param = if is_anonymous {
             "<anon>".to_string()
         } else if let Some(sigilless) = param.strip_prefix('\\') {
             sigilless.to_string()
@@ -514,8 +519,10 @@ impl RuntimeError {
         let mut attrs = ValueMap::default();
         attrs.insert("expected".to_string(), Value::str(expected.to_string()));
         attrs.insert("got".to_string(), Value::str(got.to_string()));
-        attrs.insert("routine".to_string(), Value::str(routine.to_string()));
-        attrs.insert("param".to_string(), Value::str(param.to_string()));
+        // An anonymous routine has no name; only the message says `<anon>`.
+        let routine_name = if routine == "<anon>" { "" } else { routine };
+        attrs.insert("routine".to_string(), Value::str(routine_name.to_string()));
+        attrs.insert("param".to_string(), Value::str(display_param));
         attrs.insert(
             "should-be-concrete".to_string(),
             Value::Bool(should_be_concrete),

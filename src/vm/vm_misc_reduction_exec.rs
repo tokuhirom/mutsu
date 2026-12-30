@@ -161,6 +161,18 @@ impl Interpreter {
             }
             return Ok(());
         }
+        if !scan
+            && !negate
+            && !reverse
+            && !item_operand
+            && op_callable.is_none()
+            && input_is_lazy
+            && !self.user_declares_routine(&format!("infix:<{base_op}>"))
+            && let Some(answer) = self.reduce_endless(base_op, &list_value)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        }
         let operand_is_buf = value_is_buf(&list_value);
         // Nor does a Set/SetHash/Bag/BagHash/Mix/MixHash — `Set ~~ Iterable`
         // is False in rakudo — so a QuantHash operand is likewise ONE operand
