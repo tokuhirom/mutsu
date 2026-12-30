@@ -1065,6 +1065,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod assign_operator_routine;
+mod assign_value_operand;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod class_body_order;
@@ -1520,6 +1521,9 @@ pub struct Compiler {
     /// the name resolves by name again after the loop. Reused by
     /// [`Self::alloc_local`] for the next binding of the same name.
     retired_loop_param_slots: HashMap<String, u32>,
+    /// The slot a name had in an ended sibling block before a `state` variable
+    /// of the name took one of its own (`declare_state_local`).
+    slots_before_state: HashMap<String, u32>,
     /// The `&`-names whose declaration-only half the BEGIN prologue split off
     /// (`VarMarks::static_bind_half`) and whose binding declaration has not
     /// compiled yet. Once the prologue has ended (`prologue_ended`), a closure
@@ -2738,6 +2742,10 @@ pub struct Compiler {
     /// which for a non-`rw` scalar accessor is a throwaway -- see
     /// `OpCode::AssignExpr`'s flag, which this becomes.
     dot_twigil_rmw_assign: bool,
+    /// Set for the assignment a consumer of plain values is about to compile
+    /// (`assign_value_operand`), and consumed by the very next
+    /// `compile_expr_assign`: nobody asks which variable its value is of.
+    assign_value_only: bool,
     /// Set by the `Expr::CompoundAssign` arm for the `AssignExpr` its
     /// expansion emits: a read-modify-write, whose read-only refusal names
     /// an immutable binding's value (#18986).
@@ -2967,6 +2975,7 @@ impl Compiler {
             pending_wc_source: None,
             whatever_closure_sites: Default::default(),
             retired_loop_param_slots: HashMap::new(),
+            slots_before_state: HashMap::new(),
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
@@ -3211,6 +3220,7 @@ impl Compiler {
             current_distribution: None,
             escaping_position: false,
             dot_twigil_rmw_assign: false,
+            assign_value_only: false,
             compound_assign_target: false,
             compound_element_read: false,
             compiling_our_sub: false,
@@ -3685,15 +3695,20 @@ impl Compiler {
         // variable the sub rebinds with `:=`: the frame gives that capture a
         // binding cell, as for a rebind in a sibling closure (#24390).
         for key in keys {
-            let rebound: Vec<u32> = self
+            let rebound: Vec<_> = self
                 .compiled_functions
                 .get(key)
                 .into_iter()
                 .flat_map(|cf| &cf.code.free_var_rebinds)
-                .filter_map(|sym| sym.with_str(|s| self.local_map.get(s).copied()))
+                .map(|&sym| (sym, sym.with_str(|s| self.local_map.get(s).copied())))
                 .collect();
-            for slot in rebound {
-                self.code.note_rebound_slot(Some(slot));
+            for (sym, slot) in rebound {
+                if slot.is_some() {
+                    self.code.note_rebound_slot(slot);
+                } else if !self.code.rebound_free_names.contains(&sym) {
+                    // A variable of a scope further out (#25692).
+                    self.code.rebound_free_names.push(sym);
+                }
             }
         }
         // A body that names lexicals by string (`EVAL`, `::('$x')`) may read any
@@ -4724,6 +4739,12 @@ impl Compiler {
                     .iter()
                     .any(|f| f.contains_key(name))
         };
+        if !is_ancestor_shadow
+            && self.local_map.contains_key(name)
+            && let Some(slot) = self.slots_before_state.remove(name)
+        {
+            self.local_map.insert(name.to_string(), slot);
+        }
         let prev = self.local_map.get(name).copied();
         let slot = if is_ancestor_shadow {
             self.alloc_fresh_local(name)

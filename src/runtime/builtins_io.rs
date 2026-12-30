@@ -33,16 +33,6 @@ pub(super) fn io_exception_error(class_name: &str, message: String) -> RuntimeEr
     err
 }
 
-/// Create a Failure value wrapping an IO exception.
-pub(super) fn io_exception_failure(class_name: &str, message: String) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message));
-    let ex = Value::make_instance(Symbol::intern(class_name), attrs);
-    let mut failure_attrs = HashMap::new();
-    failure_attrs.insert("exception".to_string(), ex);
-    crate::value::failure_class::new_failure(failure_attrs)
-}
-
 #[cfg(unix)]
 pub(super) fn has_required_mode_bits(path: &Path, read: bool, write: bool, execute: bool) -> bool {
     use std::os::unix::fs::PermissionsExt;

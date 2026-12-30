@@ -91,7 +91,14 @@ fn soft(_i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> 
     if super::code_regex::is_regex(t) {
         return super::code_regex::answer(t, CodeOp::Soft);
     }
-    matches!(t.view(), ValueView::Sub(_) | ValueView::Routine { .. }).then(|| Ok(Value::NIL))
+    match t.view() {
+        ValueView::Sub(_) | ValueView::Routine { .. } => true,
+        ValueView::Instance { class_name, .. } => {
+            crate::sym_in!(class_name, "Method" | "Submethod")
+        }
+        _ => false,
+    }
+    .then(|| Ok(Value::NIL))
 }
 
 /// `Routine.derive_dispatcher`: a new dispatcher starting from this one's

@@ -1772,7 +1772,10 @@ impl Compiler {
                 let early_slot = (init_sees_self
                     || (marks.init_sees_self && name.starts_with('&'))
                     || preapply_container_default)
-                    .then(|| self.declare_marked_local(name, marks));
+                    .then(|| match *is_state {
+                        true => self.declare_state_local(name, marks),
+                        false => self.declare_marked_local(name, marks),
+                    });
                 let declaring_scope =
                     (self.enclosing_scopes.len() + self.local_scopes.len()).saturating_sub(1);
                 self.decl_in_flight = (early_slot.is_none() && !*is_our && !*is_state)
@@ -2167,6 +2170,7 @@ impl Compiler {
                 self.decl_in_flight = None;
                 let slot = match early_slot {
                     Some(slot) => slot,
+                    None if *is_state => self.declare_state_local(name, marks),
                     None => self.declare_marked_local(name, marks),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
@@ -3137,7 +3141,7 @@ impl Compiler {
                         self.code.emit(OpCode::Not);
                     }
                 } else {
-                    self.compile_condition_expr(cond);
+                    self.compile_tested_condition(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
                 let body_start = self.code.ops.len();
@@ -3311,7 +3315,7 @@ impl Compiler {
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
                     self.exempt_condition(cond_expr);
-                    self.compile_condition_expr(cond_expr);
+                    self.compile_tested_condition(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
                 }

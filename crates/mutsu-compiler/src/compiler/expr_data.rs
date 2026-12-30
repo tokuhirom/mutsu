@@ -41,6 +41,7 @@ impl Compiler {
         // the right-hand side compiles as an ordinary one.
         let dot_twigil_rmw = std::mem::take(&mut self.dot_twigil_rmw_assign);
         let modifies = std::mem::take(&mut self.compound_assign_target);
+        let value_only = std::mem::take(&mut self.assign_value_only);
         // Statement assignment has a dedicated marker too, because plain
         // `AssignExpr("self")` would rebind an ordinary object invocant.  The
         // VM accepts this marker only when the implicit invocant is a live
@@ -190,10 +191,7 @@ impl Compiler {
         // stack, exactly what expression context wants.
         let bound = modifies && !is_bind && self.unit_writes.bound.contains(name);
         if !bound && self.try_compile_fused_compound_assign(name, expr, None) {
-            let source_slot = self.local_map.get(name).copied();
-            let name_idx = self.variable_name_constant(name);
-            self.code
-                .emit(OpCode::TagContainerRef(name_idx, source_slot));
+            self.emit_assigned_tag(name, value_only);
             return;
         }
         // The RHS value is stored into the target, so a closure literal here
@@ -245,10 +243,7 @@ impl Compiler {
         }
         // Preserve lvalue container identity for expression-context consumers
         // (e.g. collected postfix `for` results).
-        let source_slot = self.local_map.get(name).copied();
-        let name_idx = self.variable_name_constant(name);
-        self.code
-            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+        self.emit_assigned_tag(name, value_only);
         if let Some(stored) = stored {
             self.code.patch_jump(stored);
         }

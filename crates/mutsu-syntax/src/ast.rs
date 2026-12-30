@@ -1081,12 +1081,6 @@ pub struct FunctionDef {
     /// Whether this routine carries Raku's `is hidden-from-backtrace` trait.
     #[serde(default)]
     pub is_hidden_from_backtrace: bool,
-    /// `is implementation-detail` -- read back via `Code.is-implementation-detail`
-    /// (`dispatch_sub_method`'s `"line" | "file"` neighbor arm). `false` for
-    /// anything with no declaration to carry the trait (a builtin like `&say`),
-    /// matching real Raku.
-    #[serde(default)]
-    pub is_implementation_detail: bool,
     #[serde(default)]
     pub is_cached: bool,
     pub is_rw: bool,
