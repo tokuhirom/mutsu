@@ -70,6 +70,12 @@ impl Drop for SpecLocals {
     }
 }
 
+/// Whether `OpCode::ReplaceBelow` leaves `entry`, a container, where it is.
+// Cost: O(1).
+pub(super) fn keeps_its_place(entry: &Value) -> bool {
+    entry.is_container_ref() || entry.is_hash_entry_ref_value() || entry.is_proxy_value()
+}
+
 impl Drop for SpecStack {
     // Cost: O(len).
     fn drop(&mut self) {
@@ -146,8 +152,7 @@ impl SpecStack {
         let value = self.pop()?;
         let at = self.len.checked_sub(n)?;
         let entry = self.items.get_mut(at)?;
-        if !entry.is_container_ref() && !entry.is_hash_entry_ref_value() && !entry.is_proxy_value()
-        {
+        if !keeps_its_place(entry) {
             *entry = value;
         }
         Some(())

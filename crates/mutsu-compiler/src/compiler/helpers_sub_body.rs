@@ -1102,7 +1102,9 @@ impl Compiler {
             // What a non-rw routine hands back is decontainerized below.
             let decont = self.is_routine && !self.rw_tail;
             let value_only = self.note_value_only(decont.then_some(expr));
-            if !self.compile_assigned_slice(expr) {
+            if let Some(cells) = self.returned_slip_cells(expr) {
+                self.with_stmt_root(|c| c.compile_expr(&cells));
+            } else if !self.compile_assigned_slice(expr) {
                 self.with_stmt_root(|c| c.compile_expr(expr));
                 self.keep_returned_slice(expr);
             }

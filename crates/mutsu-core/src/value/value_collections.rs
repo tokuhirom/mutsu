@@ -164,6 +164,13 @@ impl HashData {
         let value = value.deref_container();
         Value::value_pair(self.typed_key(str_key), value)
     }
+
+    /// [`Self::typed_pair`] for an entry of a hash that holds bare values,
+    /// where a container is one the program put there: the Pair keeps it.
+    // Cost: O(k), k = key bytes.
+    pub fn held_pair(&self, str_key: &str, value: Value) -> Value {
+        Value::value_pair(self.typed_key(str_key), value.without_readonly_cell())
+    }
 }
 
 impl std::ops::Deref for HashData {

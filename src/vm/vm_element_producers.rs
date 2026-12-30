@@ -361,16 +361,14 @@ impl Interpreter {
         match target.view() {
             ValueView::Hash(data) => {
                 // An immutable `Map`'s elements are not assignable, so promoting
-                // one would offer an alias that must not exist.
+                // one would offer an alias that must not exist; the ones that
+                // are containers already (`Map.new((a => $x))`) are handed out.
                 // A bare-valued Hash (slurpy named arguments, Match captures,
                 // and Maps before their declared-type tag is consulted) has no
                 // mutable element containers to expose either. Its producer
                 // must leave raw values raw; otherwise merely asking for
                 // `.pairs` changes `:a` into `:a(Bool::True)`.
-                if data.declared_type.as_deref() == Some("Map") {
-                    return None;
-                }
-                if data.bare_values {
+                if data.bare_values || data.declared_type.as_deref() == Some("Map") {
                     return bare_hash_containers(&data, method);
                 }
             }
@@ -411,7 +409,7 @@ impl Interpreter {
     }
 }
 
-/// `.values`, `.kv` or `.pairs` of a bare-valued hash that holds a container:
+/// `.values`, `.kv` or `.pairs` of a `Map` or a bare-valued hash that holds a container:
 /// a `*%o` keeps the caller's (`f(:$x)`, `f(|%h)`), and a loop over it writes
 /// there. A bare value among them stays read-only. `None` when every value is
 /// bare.

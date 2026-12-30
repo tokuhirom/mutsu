@@ -527,6 +527,7 @@ impl Interpreter {
                 loop_scopes: Vec::new(),
                 let_saves: Vec::new(),
                 own_dynamics: Vec::new(),
+                dies_with: None,
             })),
             lazy_pipe: None,
             closure_seq: None,
@@ -538,6 +539,7 @@ impl Interpreter {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         };
         if mode == crate::opcode::GatherMode::EndlessLoop {

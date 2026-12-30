@@ -478,6 +478,9 @@ pub(super) fn should_run_success_queue(
         Ok(()) => runtime::types::value_is_defined(
             &current_value.map_or(Value::NIL, |v| v.deref_container()),
         ),
+        // A `take` or `emit` that nothing collects: its value is not the
+        // block's.
+        Err(e) if e.is_take() || e.is_emit() => false,
         Err(e) if !is_exceptional_block_exit(e) => {
             runtime::types::value_is_defined(&e.return_value.clone().unwrap_or(Value::NIL))
         }

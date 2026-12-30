@@ -313,13 +313,14 @@ impl Interpreter {
         // A `Map` subclass names itself where it refuses a store.
         if method == "ASSIGN-KEY"
             && storage.is_immutable_map()
-            && let Some(key) = args.first()
+            && let [key, value] = args
         {
-            return Some(Err(crate::runtime::refuse_map_assignment_of(
+            return Some(self.store_into_map_entries(
                 &crate::value::types::what_type_name(target),
                 &storage,
                 key,
-            )));
+                value.clone(),
+            ));
         }
         // Seed a synthetic binding so the native xxKEY fast paths (which
         // write back into `self.env` by NAME — see `vm_call_method_mut_ops.rs`)
