@@ -40,8 +40,17 @@ impl Interpreter {
         }
         if let ValueView::Package(name) = arg.view() {
             let class = name.resolve();
-            if class == "Mu" {
-                return Err(directive_bad_type(base, "Mu", &arg, fmt, args));
+            // The type object of a numeric enum, of `Bool` or of a subset is
+            // refused where the one of a class formats as 0.
+            let is_enum = self.is_int_enum_type_name(&class);
+            if is_enum {
+                self.warn_type_object_numeric_context(&class)?;
+            }
+            if is_enum
+                || matches!(class.as_str(), "Mu" | "Bool" | "UInt")
+                || self.types.resolve_subset_base_type(&class) != class
+            {
+                return Err(directive_bad_type(base, &what_type_name(&arg), &arg, fmt, args));
             }
             if !self.has_user_method(&class, "Numeric") {
                 self.warn_type_object_numeric_context(&class)?;

@@ -161,6 +161,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        super::vm_undefined_operands::refuse_mu_operand("(cont)", &left, &right)?;
         if let Some(failure) = lazy_collection_failure(&left) {
             return Ok(failure);
         }
@@ -177,6 +178,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<bool, RuntimeError> {
+        super::vm_undefined_operands::refuse_mu_operand("(==)", &left, &right)?;
         refuse_lazy_sets(&left, &right)?;
         self.run_unread_set_operands(&left, &right)?;
         let (left, right) = self.walk_set_operands(None, left, right)?;
@@ -226,6 +228,11 @@ impl Interpreter {
         Self::unhandled_failure_error(&right)?;
         for operand in [&left, &right] {
             refuse_setless_operand(op, operand)?;
+            if let ValueView::Package(name) = operand.view()
+                && let Some(refusal) = self.failure_type_refusal(name.as_str(), "Set")
+            {
+                return Err(refusal);
+            }
         }
         let left = self.walk_set_operand(left)?;
         let right = self.walk_set_operand(right)?;
