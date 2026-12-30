@@ -4,7 +4,7 @@ use Test;
 # Rakudo judges a variable as it reads it, so an undeclared one is reported
 # ahead of what is wrong behind it, also in the same statement (#25039).
 
-plan 53;
+plan 63;
 
 sub error-of(Str $code --> Str) {
     try EVAL $code;
@@ -78,3 +78,15 @@ for 'my ($x, $y', 'my ($x, $y = 5', 'sub f(Int $x' -> $code {
 }
 is error-of('proto q2($x) { 1 2 }'), 'Two terms in a row', 'the body of a proto is parsed';
 is error-of('my $x = 5; $x + 1'), '', 'a program without an error';
+
+# The type of a declaration is read ahead of what the variable is set to.
+for 'my Nope $x = $zz;', 'my Nope @x = $zz, 1;', 'class A { has Nope $.x = $zz }',
+    'for 1 { my Nope $x = $zz }', 'my Array[Nope] $x = $zz;', 'my ($a, Nope $x) = $zz, 1;',
+    'sub f(Nope $x = $zz) { }' -> $code {
+    my $error = '';
+    { EVAL $code; CATCH { default { $error = .message } } }
+    ok $error.contains('Nope') && !$error.contains('$zz'), $code;
+}
+undeclared '$zz; my Nope $x = 1;', '$zz';
+undeclared 'my $y = $zz; my Nope $x = 1;', '$zz';
+undeclared 'say $zz; my Array[Nope] $x;', '$zz';

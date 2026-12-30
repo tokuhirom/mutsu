@@ -915,7 +915,7 @@ impl Interpreter {
             && match (&forward_vars, &undeclared_types) {
                 (Err(variable), Err(other)) => {
                     !super::type_name_place::refuses_a_type_name(other)
-                        || super::type_name_place::is_undeclared_ahead(variable, other, &preprocessed)
+                        || super::type_name_place::is_undeclared_ahead_of_type(variable, other, &preprocessed)
                 }
                 (Err(_), Ok(())) => true,
                 (Ok(()), _) => false,

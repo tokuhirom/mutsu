@@ -137,6 +137,8 @@ impl Interpreter {
 
     /// The CHECK-time checks of [`Self::validate_eval_source_with`] that
     /// `Str.AST` makes too, in order.
+    // Cost: O(n), n = size of the unit; O(n * s) when it is refused, s = its
+    // top-level statements.
     pub(super) fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
         self.check_eval_mainline_attributes(stmts)?;
@@ -144,9 +146,14 @@ impl Interpreter {
         if let Err(refused) = self.check_eval_declarations(stmts, imports_unseen) {
             // rakudo stops at an undeclared variable as it reads it, and finds
             // these when it has read the unit, but for a type's name.
-            if !super::type_name_place::refuses_a_type_name(&refused) {
-                self.check_eval_undeclared_vars(stmts)?;
-            }
+            let ahead = match super::type_name_place::refuses_a_type_name(&refused) {
+                true => (1..stmts.len())
+                    .find(|end| self.check_eval_declarations(&stmts[..*end], imports_unseen).is_err())
+                    .unwrap_or(stmts.len())
+                    .saturating_sub(1),
+                false => stmts.len(),
+            };
+            self.check_eval_undeclared_vars(&stmts[..ahead])?;
             return Err(refused);
         }
         self.check_eval_undeclared_vars(stmts)?;

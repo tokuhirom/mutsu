@@ -220,13 +220,16 @@ fn subscripted(text: &str, opener: usize) -> &str {
     &text[start.map_or(0, |(at, c)| at + c.len_utf8())..opener]
 }
 
+/// How many brackets [`unfinished_statement`] closes at most.
+const MOST_OPEN_BRACKETS: usize = 64;
+
 /// The statement at the byte `start` of `source`, whose parse failed at `end`,
 /// as far as it goes there: with a term where one is missing, and its brackets
 /// closed. `None` when that does not parse, or would load a module, and for a
 /// declaration of a routine or in brackets, whose names are its own. A variable
 /// is judged behind its postfixes: one whose subscript is open is declared.
 // Cost: O(l) and up to three parses of it, l = length of the statement;
-// O(l * b) with b brackets open at once.
+// O(l * b) with b <= `MOST_OPEN_BRACKETS` brackets open at once.
 fn unfinished_statement(source: &str, start: usize, end: usize) -> Option<Vec<Stmt>> {
     let text = source.get(start..end)?.trim_end();
     // Behind anything else, a keyword was read as a statement of its own.
@@ -271,6 +274,10 @@ fn unfinished_statement(source: &str, start: usize, end: usize) -> Option<Vec<St
         matches!(word, Some("my" | "our" | "state" | "has" | "anon"))
     };
     if open.iter().any(declares) {
+        return None;
+    }
+    // Each parse takes longer with every bracket that is open around a term.
+    if open.len() > MOST_OPEN_BRACKETS {
         return None;
     }
     let closers: String = open.iter().rev().map(|(_, closer)| closer).collect();

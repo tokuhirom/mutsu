@@ -752,6 +752,7 @@ pub(crate) fn refuses_a_type_name(err: &RuntimeError) -> bool {
         class.as_deref(),
         Some(
             "X::Undeclared"
+                | "X::Undeclared::Symbols"
                 | "X::InvalidType"
                 | "X::Parameter::InvalidType"
                 | "X::Syntax::Malformed"
@@ -769,8 +770,45 @@ pub(crate) fn is_undeclared_ahead(
     raised: &RuntimeError,
     source: &str,
 ) -> bool {
+    undeclared_places(err, raised, source).is_some_and(|(variable, raised)| {
+        variable < raised || !source[raised..variable].contains([';', '\n'])
+    })
+}
+
+/// Whether `err` is about a variable declared nowhere, written ahead of the
+/// type name that `refused` is about: rakudo stops at the first of the two
+/// (`my Nope $x = $zz` at the type).
+// Cost: O(s), s = length of `source`.
+pub(crate) fn is_undeclared_ahead_of_type(
+    err: &RuntimeError,
+    refused: &RuntimeError,
+    source: &str,
+) -> bool {
+    undeclared_places(err, refused, source).is_some_and(|(variable, name)| variable < name)
+}
+
+/// Where `source` first has the name that the list of undeclared names `err`
+/// shows, for a type argument (`my Array[Nope] $x`), whose report has no place.
+// Cost: O(s), s = length of `source`.
+fn listed_name(err: &RuntimeError, source: &str) -> Option<usize> {
+    let (name, _) = err.message.split_once("\n    ")?.1.split_once(" used at line")?;
+    let in_name = |c: char| c.is_alphanumeric() || "_-'$@%&".contains(c);
+    source
+        .match_indices(name)
+        .map(|(at, _)| at)
+        .find(|at| !source[..*at].ends_with(in_name) && !source[at + name.len()..].starts_with(in_name))
+}
+
+/// The byte offsets of the undeclared variable that `err` is about, and of what
+/// raised `raised`.
+// Cost: O(s), s = length of `source`.
+fn undeclared_places(
+    err: &RuntimeError,
+    raised: &RuntimeError,
+    source: &str,
+) -> Option<(usize, usize)> {
     if !err.message.contains("Variable '") || !err.message.contains("' is not declared") {
-        return false;
+        return None;
     }
     let shown_at = |err: &RuntimeError| {
         if let Some(pos) = err.parse_pos() {
@@ -783,11 +821,9 @@ pub(crate) fn is_undeclared_ahead(
         Some(start + at + before.len())
     };
     let raised = shown_at(raised)
+        .or_else(|| listed_name(raised, source))
         .or_else(|| word_of(raised, source, &["BEGIN", "CHECK", "constant", "enum", "use"]));
-    let (Some(variable), Some(raised)) = (shown_at(err), raised) else {
-        return false;
-    };
-    variable < raised || !source[raised..variable].contains([';', '\n'])
+    Some((shown_at(err)?, raised?))
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.
