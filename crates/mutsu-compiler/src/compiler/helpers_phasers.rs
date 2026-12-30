@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::TakeKind;
+use crate::ast::{ControlFlowKind, TakeKind};
 
 /// The loop whose phasers [`Compiler::expand_loop_phasers`] lowers.
 #[derive(Clone, Copy)]
@@ -336,6 +336,27 @@ impl Compiler {
         }
     }
 
+    /// `run`, the body of a `NEXT` (`exit` is a `next`) or `LAST` phaser, so
+    /// that an `exit` written in it ends the phaser: the loop is already doing
+    /// what it asks for. It becomes the body of a loop that runs once. One
+    /// that holds another loop exit as well is left alone.
+    // Cost: O(n), n = size of the phaser's body.
+    fn phaser_ended_by(exit: ControlFlowKind, run: Stmt) -> Stmt {
+        if !super::body_scans::only_exits_by(std::slice::from_ref(&run), exit) {
+            return run;
+        }
+        Stmt::Loop {
+            init: None,
+            cond: Some(Expr::Literal(crate::ast::Literal::FALSE)),
+            step: None,
+            body: vec![run],
+            repeat: true,
+            label: None,
+            is_until: false,
+            is_bare_term: false,
+        }
+    }
+
     /// `wants_value` is set by a caller that COLLECTS the body's trailing value
     /// (`ForParts::collect` — the expression form `do for ... { ... }`), and clear
     /// for the statement forms, which sink it.
@@ -395,6 +416,7 @@ impl Compiler {
                 }
             )
         });
+        let is_for = matches!(kind, PhasedLoop::For { .. });
         let mut hoisted_decls = Vec::new();
         // The types those declarations name exist from compile time on.
         if body_has_entry {
@@ -426,9 +448,17 @@ impl Compiler {
                     PhaserKind::Next => {
                         let at = Self::phaser_block_start(spans.as_deref());
                         let body = self.mark_phaser_state(body, *bare, true, at);
-                        next_ph.push(Self::loop_phaser_body(&body, *bare))
+                        let run = Self::loop_phaser_body(&body, *bare);
+                        next_ph.push(Self::phaser_ended_by(ControlFlowKind::Next, run))
                     }
-                    PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),
+                    PhaserKind::Last => {
+                        let run = Self::loop_phaser_body(body, *bare);
+                        last_ph.push(if is_for {
+                            Self::phaser_ended_by(ControlFlowKind::Last, run)
+                        } else {
+                            run
+                        })
+                    }
                     PhaserKind::Pre => pre_ph.push(stmt.clone()),
                     PhaserKind::Post => post_ph.push(stmt.clone()),
                     _ => body_main.push(stmt.clone()),
@@ -799,13 +829,25 @@ impl Compiler {
                         });
                     }
                     // A trailing `if`, `with`, `given` or bare block has the
-                    // value of the block that ran.
-                    block if Self::is_plain_block_stmt(block) => loop_body.push(Stmt::Assign {
-                        name: cap_var,
-                        expr: Expr::DoStmt(Box::new(block.clone())),
-                        op: AssignOp::Bind,
-                        target_is_sigilless: false,
-                    }),
+                    // value of the block that ran, a `when` that does not
+                    // match its false match.
+                    block
+                        if Self::is_plain_block_stmt(block)
+                            || matches!(
+                                block,
+                                Stmt::When {
+                                    is_statement_modifier: false,
+                                    ..
+                                }
+                            ) =>
+                    {
+                        loop_body.push(Stmt::Assign {
+                            name: cap_var,
+                            expr: Expr::DoStmt(Box::new(block.clone())),
+                            op: AssignOp::Bind,
+                            target_is_sigilless: false,
+                        })
+                    }
                     other => {
                         loop_body.push(other.clone());
                         loop_body.push(Stmt::Assign {

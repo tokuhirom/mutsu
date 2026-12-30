@@ -92,7 +92,11 @@ impl Interpreter {
             }
             let compiled = compiled_loop_phaser(&data.body, index, body);
             let (code, fns) = &*compiled;
-            self.run_reuse(code, fns)?;
+            let run = {
+                let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+                self.run_reuse(code, fns)
+            };
+            Self::settle_loop_phaser(&kind, run)?;
             self.coherence.record_eager_block_free_var_writeback(code, &[]);
         }
         Ok(())
@@ -128,9 +132,28 @@ impl Interpreter {
             let mut phaser_data = data.clone();
             crate::runtime::methods_block_phaser_rows::compile_phaser_body(&mut phaser_data, body.clone());
             let phaser = Value::sub_value(crate::gc::Gc::new(phaser_data));
-            self.call_sub_value(phaser, args.clone())?;
+            let run = {
+                let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+                self.call_sub_value(phaser, args.clone())
+            };
+            Self::settle_loop_phaser(&kind, run.map(drop))?;
         }
         Ok(())
+    }
+
+    /// How a `NEXT` or `LAST` phaser ended: a `next` in a `NEXT` and a `last`
+    /// in a `LAST` end the phaser only, for the loop does that already. A
+    /// `last` in a `NEXT` is left for the loop.
+    // Cost: O(1).
+    fn settle_loop_phaser(
+        kind: &PhaserKind,
+        run: Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        match run {
+            Err(e) if *kind == PhaserKind::Next && e.is_own_next() => Ok(()),
+            Err(e) if *kind == PhaserKind::Last && e.is_own_last() => Ok(()),
+            run => run,
+        }
     }
 
     /// [`OpCode::FirstPhaser`](crate::opcode::OpCode::FirstPhaser): take the

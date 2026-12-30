@@ -206,11 +206,26 @@ impl Interpreter {
     pub(super) fn builtin_succeed(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
-        Err(self.succeed_error(match args {
+        Err(self.succeed_error(Self::succeed_value(args)))
+    }
+
+    // Cost: O(n), n = number of arguments.
+    fn succeed_value(args: &[Value]) -> Option<Value> {
+        match args {
             [] => None,
             [single] => Some(single.clone()),
             multiple => Some(Value::array(multiple.to_vec())),
-        }))
+        }
+    }
+
+    /// A `succeed` that the compiler found in a block with a `when` of its
+    /// own: that block, in the same frame, takes the signal.
+    // Cost: O(n), n = number of arguments.
+    pub(super) fn succeed_of_when_block(&mut self, args: &[Value]) -> RuntimeError {
+        self.note_control_raise();
+        let mut signal = RuntimeError::succeed_signal();
+        signal.return_value = Self::succeed_value(args);
+        signal
     }
 
     pub(super) fn builtin_return_rw(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

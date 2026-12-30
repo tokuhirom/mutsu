@@ -1329,8 +1329,59 @@ impl Compiler {
             body_end: 0,
             has_value,
         });
+        let outer_when = self.enter_when_block(stmts);
         f(self);
+        self.in_when_block = outer_when;
         self.code.patch_succeed_barrier_body_end(idx);
+    }
+
+    /// Note that the body of a block, `stmts`, is compiled next, and answer
+    /// what [`Self::in_when_block`] was. A block with a `when` or `default`
+    /// block among its statements is what a `succeed` leaves, also one written
+    /// outside of the clauses (`given 5 { succeed 3 when Int; when 6 { } }`).
+    /// A `when` as a statement modifier does not count (rakudo).
+    // Cost: O(s), s = statements of the block.
+    pub(super) fn enter_when_block(&mut self, stmts: &[Stmt]) -> bool {
+        let outer = self.in_when_block;
+        self.in_when_block |= stmts.iter().any(|stmt| {
+            matches!(
+                stmt,
+                Stmt::Default(_)
+                    | Stmt::When {
+                        is_statement_modifier: false,
+                        ..
+                    }
+            )
+        });
+        outer
+    }
+
+    /// Whether the signal of [`Self::succeed_of_when_block`] would end in
+    /// `stmt` rather than reach the block around it: a loop takes it for the
+    /// end of a pass. A `succeed` in a clause has that clause to leave.
+    // Cost: O(1).
+    pub(super) fn catches_succeed(stmt: &Stmt) -> bool {
+        matches!(
+            stmt,
+            Stmt::For { .. }
+                | Stmt::While { .. }
+                | Stmt::Loop { .. }
+                | Stmt::Default(_)
+                | Stmt::When {
+                    is_statement_modifier: false,
+                    ..
+                }
+        )
+    }
+
+    /// `succeed(ARGS)` in a block that [`Self::enter_when_block`] noted.
+    // Cost: O(1).
+    pub(super) fn succeed_of_when_block(args: Vec<Expr>) -> Expr {
+        Expr::Call {
+            name: Symbol::intern("__mutsu_succeed"),
+            args,
+            listop: true,
+        }
     }
 
     /// Compile a block body, automatically wrapping in implicit try if it contains

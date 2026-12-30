@@ -1933,6 +1933,10 @@ pub struct Compiler {
     /// of a routine's own body, which runs before the routine can take a
     /// `return`.
     pub(super) in_routine_entry_phaser: bool,
+    /// The code is inside a block with a `when` or `default` block of its own,
+    /// which an explicit `succeed` leaves from any statement
+    /// (`Self::enter_when_block`).
+    pub(super) in_when_block: bool,
     /// Whether the next phaser scope compiled is a routine's own body.
     pub(super) next_phaser_scope_is_routine: bool,
     /// Whether this routine has a definite return value other than `Nil`
@@ -3050,6 +3054,7 @@ impl Compiler {
             is_routine: false,
             routine_top_stmt: false,
             in_routine_entry_phaser: false,
+            in_when_block: false,
             next_phaser_scope_is_routine: false,
             definite_return_marks_nested: false,
             unit_tail_discards: false,

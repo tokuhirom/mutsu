@@ -663,7 +663,10 @@ impl Compiler {
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
         let unsunk = std::mem::take(&mut self.unsunk_tail);
         let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
+        let in_when_block = self.in_when_block;
+        self.in_when_block &= !Self::catches_succeed(stmt);
         self.compile_stmt_body(stmt);
+        self.in_when_block = in_when_block;
         self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
@@ -3585,7 +3588,12 @@ impl Compiler {
                 self.code.emit(OpCode::Proceed);
             }
             Stmt::Succeed => {
-                self.code.emit(OpCode::Succeed);
+                if self.in_when_block {
+                    self.compile_expr(&Self::succeed_of_when_block(Vec::new()));
+                    self.code.emit(OpCode::Pop);
+                } else {
+                    self.code.emit(OpCode::Succeed);
+                }
             }
             Stmt::ReactDone => {
                 self.code.emit(OpCode::ReactDone);
@@ -3616,6 +3624,21 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                // `succeed when Int` in a block with a `when`: the signal is
+                // for that block, not for the `$_` the modifier brings along.
+                if self.in_when_block
+                    && *is_statement_modifier
+                    && matches!(topic, Expr::Var(name) if name == "_")
+                    && let [
+                        when @ Stmt::When {
+                            is_statement_modifier: true,
+                            ..
+                        },
+                    ] = &body[..]
+                {
+                    self.compile_stmt(when);
+                    return;
+                }
                 if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
                     c.compile_stmt(given)
                 }) {
@@ -3980,6 +4003,7 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
+                let outer_when = self.enter_when_block(body);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {
@@ -4096,6 +4120,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {

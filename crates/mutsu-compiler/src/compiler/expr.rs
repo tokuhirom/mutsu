@@ -1251,6 +1251,11 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            Expr::Call { name, args, .. }
+                if self.in_when_block && *name == crate::sym!("succeed") =>
+            {
+                self.compile_expr(&Self::succeed_of_when_block(args.clone()));
+            }
             // `list($a, $b)` is the List `($a, $b)`.
             Expr::Call { name, .. }
                 if *name == crate::sym!("list")
@@ -2642,6 +2647,8 @@ impl Compiler {
                 if !crate::ast::is_blockless_prefix(expr)
                     && self.emit_block_placeholder_die(body) => {}
             Expr::Try { body, catch } => {
+                let valued = super::sunk_tail::valued_loop(body);
+                let body = valued.as_ref().unwrap_or(body);
                 let top = self.enter_inner_block_if(true);
                 if !self.compile_try_statement_require(body, catch) {
                     let own_topic = super::body_scans::rebinds_topic(body);
@@ -2665,6 +2672,11 @@ impl Compiler {
                     c.compile_do_block_node(body, label, *origin)
                 });
                 self.routine_top_stmt = top;
+            }
+            Expr::DoStmt(stmt) if self.in_when_block && Self::catches_succeed(stmt) => {
+                self.in_when_block = false;
+                self.compile_expr(expr);
+                self.in_when_block = true;
             }
             Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
             Expr::DoStmt(stmt) => {
