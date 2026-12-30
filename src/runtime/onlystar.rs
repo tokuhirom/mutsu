@@ -23,9 +23,9 @@ impl Interpreter {
     // Cost: O(1) plus `f`.
     #[inline]
     pub(crate) fn in_method_call<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.dispatch.enter_method_call();
+        let call = self.dispatch.enter_method_call();
         let result = f(self);
-        self.dispatch.leave_method_call();
+        self.dispatch.leave_method_call(call);
         result
     }
 
@@ -91,20 +91,32 @@ impl crate::runtime::dispatch_state::DispatchState {
         self.proto_dispatch_stack.pop();
     }
 
-    /// Open a method call for `resolve_onlystar`; pair with
-    /// `leave_method_call` on every path, the error path included.
+    /// Open a method call: it has a dispatcher of its own, so neither a `{*}`
+    /// (`resolve_onlystar`) nor a `callsame` (`innermost_dispatch_stack`)
+    /// inside it reaches the ones around it. Pair with `leave_method_call` on
+    /// every path, the error path included.
     // Cost: O(1).
     #[inline]
-    pub(crate) fn enter_method_call(&mut self) {
+    pub(crate) fn enter_method_call(&mut self) -> OpenMethodCall {
         self.method_call_depth += 1;
+        OpenMethodCall {
+            outer_floor: self.method_dispatch_floor.replace(self.dispatch_token_counter),
+        }
     }
 
     /// Close the method call opened by `enter_method_call`.
     // Cost: O(1).
     #[inline]
-    pub(crate) fn leave_method_call(&mut self) {
+    pub(crate) fn leave_method_call(&mut self, call: OpenMethodCall) {
         self.method_call_depth -= 1;
+        self.method_dispatch_floor = call.outer_floor;
     }
+}
+
+/// What a method call in progress puts back when it ends.
+#[must_use]
+pub(crate) struct OpenMethodCall {
+    outer_floor: Option<u64>,
 }
 
 impl crate::runtime::dispatch_state::DispatchState {

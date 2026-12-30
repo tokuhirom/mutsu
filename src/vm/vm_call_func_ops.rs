@@ -2091,11 +2091,14 @@ impl Interpreter {
         bare_args: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let on_receiver = usize::from(code.is_receiver_call(ip));
-        self.dispatch.called_on_receiver += on_receiver;
+        let hidden = code
+            .is_receiver_call(ip)
+            .then(|| self.dispatch.enter_method_call());
         let result =
             self.call_value_on_stack(code, arity, arg_sources_idx, bare_args, compiled_fns);
-        self.dispatch.called_on_receiver -= on_receiver;
+        if let Some(hidden) = hidden {
+            self.dispatch.leave_method_call(hidden);
+        }
         result
     }
 
@@ -3838,9 +3841,9 @@ impl Interpreter {
         }
         // The winning candidate runs as a method call: a `{*}` inside it finds
         // the candidate's own dispatcher, not this proto body again.
-        self.dispatch.enter_method_call();
+        let call = self.dispatch.enter_method_call();
         let result = self.vm_dispatch_proto_frame(code, compiled_fns, frame, site);
-        self.dispatch.leave_method_call();
+        self.dispatch.leave_method_call(call);
         result
     }
 

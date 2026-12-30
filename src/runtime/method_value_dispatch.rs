@@ -89,7 +89,7 @@ impl Interpreter {
     // Cost: O(b), b = blocks running inside the routine.
     pub(crate) fn in_empty_dispatcher(&self) -> bool {
         use mutsu_core::routine_frame::FrameDisplay;
-        self.dispatch.called_on_receiver > 0
+        self.dispatch.method_dispatch_floor.is_some()
             || self
                 .routine_stack
                 .iter()

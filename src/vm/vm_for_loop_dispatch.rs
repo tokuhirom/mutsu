@@ -41,6 +41,9 @@ impl Interpreter {
                 Some((name, outer))
             })
             .collect();
+        // A `for` whose values are wanted is a `.map` in rakudo, so its body
+        // runs inside a method call (`innermost_dispatch_stack`).
+        let hidden = spec.collect.then(|| self.dispatch.enter_method_call());
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
@@ -56,6 +59,9 @@ impl Interpreter {
             self.close_routine_region(code, loop_ip, snapshot, suspended);
             result
         };
+        if let Some(hidden) = hidden {
+            self.dispatch.leave_method_call(hidden);
+        }
         for (name, kind) in saved_readonly {
             self.lexicals.restore_readonly(name, kind);
         }

@@ -2491,7 +2491,9 @@ impl crate::runtime::dispatch_state::DispatchState {
             best = Some((entry.4, DispatchFrameKind::Multi));
         }
         // The frame around an `EVAL` is no context of the code inside it.
-        let floor = self.eval_dispatch_floor.unwrap_or(0);
+        // Nor is one from before the method call in progress, a built-in's
+        // that runs a block included.
+        let floor = self.eval_dispatch_floor.max(self.method_dispatch_floor).unwrap_or(0);
         best.filter(|(token, _)| *token > floor).map(|(_, kind)| kind)
     }
 
