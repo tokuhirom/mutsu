@@ -285,10 +285,13 @@ impl Interpreter {
             return Err(RuntimeError::bind_lhs());
         }
         if current.is_immutable_map() {
-            return Err(super::refuse_map_assignment(
-                current.descalarize(),
-                &index,
-            ));
+            if is_bind {
+                return Err(super::refuse_map_assignment(
+                    current.descalarize(),
+                    &index,
+                ));
+            }
+            return self.store_into_map_entries("Map", &current, &index, value);
         }
         if !is_bind
             && let Some(done) =

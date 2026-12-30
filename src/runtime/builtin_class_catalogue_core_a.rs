@@ -273,6 +273,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                     "slurp",
                     "open",
                     "copy",
+                    "chdir",
                     "rename",
                     "move",
                     "chmod",

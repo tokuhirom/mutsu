@@ -68,7 +68,6 @@ impl Interpreter {
             body: body.to_vec(),
             is_test_assertion: false,
             is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
             is_rw,
             is_raw,
             declarator: crate::ast::RoutineDeclarator::Sub,

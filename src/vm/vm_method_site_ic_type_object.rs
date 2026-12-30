@@ -36,7 +36,7 @@ const TYPE_OBJECT_SITE: u32 = 1 << 31;
 /// The key of `site` for a type-object receiver.
 // Cost: O(1).
 #[inline]
-fn type_object_site(site: (usize, u32)) -> (usize, u32) {
+pub(super) fn type_object_site(site: (usize, u32)) -> (usize, u32) {
     (site.0, site.1 | TYPE_OBJECT_SITE)
 }
 
@@ -69,6 +69,9 @@ impl Interpreter {
                 self.param_role_pun_memo_get(base_name, type_args, method)?,
                 true,
             ),
+            ValueView::Mixin(inner, _) if inner.is_package_value() => {
+                return self.try_mixin_type_object_site(code, ip, key, method, arity);
+            }
             _ => return None,
         };
         let (action, write_generation) = self.method_site_ic_entry(key, class, method)?;

@@ -248,6 +248,18 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
         match candidate.view() {
+            // An `.assuming` wrapper takes what its own signature has left.
+            ValueView::Sub(data)
+                if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() =>
+            {
+                let left = crate::runtime::methods_signature::assumed_signature_param_defs(
+                    &data,
+                    &data.assumed_positional,
+                    &data.assumed_named,
+                )
+                .unwrap_or_default();
+                self.args_match_param_types(args, &left)
+            }
             ValueView::Sub(data) => {
                 if data.empty_sig && !args.is_empty() {
                     return Ok(false);

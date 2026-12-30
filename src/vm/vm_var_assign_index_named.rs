@@ -1739,16 +1739,17 @@ impl Interpreter {
             && let Some(map) = self.bound_positional_store_holder(code, &var_name, var_sym)
             && map.is_immutable_map()
         {
-            return Err(if bind_mode {
-                RuntimeError::typed(
+            if bind_mode {
+                return Err(RuntimeError::typed(
                     "X::Bind",
                     [("target".to_string(), Value::str_from("Map"))]
                         .into_iter()
                         .collect(),
-                )
-            } else {
-                crate::runtime::refuse_map_assignment(&map, &idx)
-            });
+                ));
+            }
+            let stored = self.store_into_map_entries("Map", &map, &idx, val)?;
+            self.stack.push(stored);
+            return Ok(());
         }
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
             if bind_mode {
@@ -1764,10 +1765,12 @@ impl Interpreter {
                 let map = self
                     .place_env_get_sym(place, var_sym)
                     .map(Value::deref_container);
-                return Err(match map {
-                    Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
-                    None => RuntimeError::assignment_ro_typename("Map", "Map"),
-                });
+                let Some(map) = map else {
+                    return Err(RuntimeError::assignment_ro_typename("Map", "Map"));
+                };
+                let stored = self.store_into_map_entries("Map", &map, &idx, val)?;
+                self.stack.push(stored);
+                return Ok(());
             }
         }
         // A Pair value (either flavour) answers `<key>` element access
@@ -5443,10 +5446,12 @@ impl Interpreter {
                         return Ok(true);
                     }
                     if !outer_positional && arr[inner_i].is_immutable_map() {
-                        return Err(crate::runtime::refuse_map_assignment(
-                            arr[inner_i].descalarize(),
+                        crate::vm::vm_map_entry_store::store_into_untyped_map_entry(
+                            &arr[inner_i],
                             &outer_idx,
-                        ));
+                            &val,
+                        )?;
+                        return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
@@ -7562,11 +7567,15 @@ hash.insert(
         let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
             // A `Map` subclass names itself where it refuses the store.
             Some(storage) if !is_positional && storage.is_immutable_map() => {
-                return Err(crate::runtime::refuse_map_assignment_of(
-                    &crate::value::types::what_type_name(&target),
-                    &storage,
-                    &idx,
-                ));
+                let type_name = crate::value::types::what_type_name(&target);
+                if Self::is_bind_index_value(&raw_val) {
+                    return Err(crate::runtime::refuse_map_assignment_of(
+                        &type_name, &storage, &idx,
+                    ));
+                }
+                let stored = self.store_into_map_entries(&type_name, &storage, &idx, raw_val)?;
+                self.stack.push(stored);
+                return Ok(());
             }
             Some(storage) => storage,
             None => target,
@@ -7683,10 +7692,15 @@ hash.insert(
         // An immutable `Map` reached through an expression (`@rows[0].raw<k> =
         // v`) refuses the store, as a Map held in a variable does.
         if !is_positional && target.deref_container().is_immutable_map() {
-            return Err(crate::runtime::refuse_map_assignment(
-                target.deref_container().descalarize(),
-                &idx,
-            ));
+            if Self::is_bind_index_value(&raw_val) {
+                return Err(crate::runtime::refuse_map_assignment(
+                    target.deref_container().descalarize(),
+                    &idx,
+                ));
+            }
+            let stored = self.store_into_map_entries("Map", &target, &idx, raw_val)?;
+            self.stack.push(stored);
+            return Ok(());
         }
         let idx = if is_positional {
             self.storage_store_index(idx, &target)
@@ -8923,10 +8937,11 @@ pub(crate) fn assign_into_nested_container_keyed(
     } else if target.is_immutable_map() {
         // A Map reached through a chained subscript (`$m<a><b> = v`, where
         // `$m<a>` is a Map) is as immutable as one addressed directly.
-        return Err(crate::runtime::refuse_map_assignment(
-            target.descalarize(),
+        crate::vm::vm_map_entry_store::store_into_untyped_map_entry(
+            target,
             &Value::str(outer_key.to_string()),
-        ));
+            &val,
+        )?;
     } else if let Some(aggregate) =
         crate::runtime::Interpreter::pair_subscript_aggregate(target, Some(outer_key))
     {

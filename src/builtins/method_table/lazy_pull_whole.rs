@@ -18,11 +18,9 @@ fn read_whole(interp: &mut Interpreter, method: &str, target: &Value, args: &[Va
         return None;
     }
     Some(
-        crate::value::claim_lazy_seq_touch(&list)
-            .and_then(|()| interp.force_lazy_list_bridge(&list))
-            .and_then(|items| {
-                interp.call_method_with_values(Value::seq(items), method, args.to_vec())
-            }),
+        interp.force_lazy_list_bridge(&list).and_then(|items| {
+            interp.call_method_with_values(Value::seq(items), method, args.to_vec())
+        }),
     )
 }
 

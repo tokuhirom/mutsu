@@ -425,7 +425,6 @@ impl Interpreter {
                 body: method_sub_form_body(&effective_param_defs, &decl.body),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
-                is_implementation_detail: false,
                 is_rw: decl.is_rw,
                 is_raw: decl.is_raw,
                 declarator: crate::ast::RoutineDeclarator::Method,

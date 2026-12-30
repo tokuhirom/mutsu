@@ -940,9 +940,7 @@ impl Compiler {
     fn hoisted_class_sub_decl(raw: &Stmt) -> Stmt {
         let mut hoisted = raw.clone();
         if let Stmt::SubDecl { custom_traits, .. } = &mut hoisted {
-            custom_traits.retain(|(t, _)| {
-                t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED")
-            });
+            custom_traits.retain(|(t, _)| crate::ast::routine_trait::is_kept_ahead(t));
         }
         hoisted
     }

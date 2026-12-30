@@ -74,7 +74,10 @@ impl Interpreter {
             return None;
         };
         if hash.is_immutable_map() {
-            return None;
+            return super::vm_map_entry_store::map_entry_container(
+                hash,
+                &Value::str(key.to_string()),
+            );
         }
         let slot = if data.has_typed_keys() {
             // An object hash stores its elements by the identity of the key,

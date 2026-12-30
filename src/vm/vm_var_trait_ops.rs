@@ -580,12 +580,13 @@ impl Interpreter {
             }
             let name_str = name.to_string();
             // A Map holds its values bare, so `Map.STORE` keeps a `Nil` value
-            // as `Nil`. The declaration's hash assignment ran first and put each
-            // value in a Hash container, which turned a `Nil` into `Any`
-            // (`my %type is Map = a => Nil; %type<a> =:= Nil`, #12478): read
-            // which keys the initializer gives `Nil`, as `Map.new` would, and
-            // put the `Nil` back.
-            let nil_keys: Vec<_> = stashed_init
+            // as `Nil`, and a value that is a container (`a => $x`) as that
+            // container. The declaration's hash assignment ran first and put
+            // each value in a Hash container of its own, which turned a `Nil`
+            // into `Any` (`my %type is Map = a => Nil; %type<a> =:= Nil`,
+            // #12478): take those entries from the initializer, as `Map.new`
+            // would.
+            let kept: Vec<_> = stashed_init
                 .as_ref()
                 .filter(|raw| {
                     // A single Pair initializer arrives as the data flavour a
@@ -596,14 +597,22 @@ impl Interpreter {
                             | ValueView::Pair(..)
                             | ValueView::ValuePair(..)
                             | ValueView::Seq(..)
+                            | ValueView::Hash(..)
                     )
                 })
-                .and_then(|raw| crate::builtins::map_hash_coerce::to_map(raw.clone()).ok())
+                .and_then(|raw| {
+                    // A Hash is assigned as its Pairs, which hold its elements.
+                    let raw = match raw.view() {
+                        ValueView::Hash(_) => Value::array(raw.hash_pairs()?),
+                        _ => raw.clone(),
+                    };
+                    crate::builtins::map_hash_coerce::to_map(raw).ok()
+                })
                 .map(|map| match map.view() {
                     ValueView::Hash(h) => h
                         .iter()
-                        .filter(|(_, v)| v.is_nil())
-                        .map(|(k, _)| k.clone())
+                        .filter(|(_, v)| v.is_nil() || v.is_container_ref())
+                        .map(|(k, v)| (k.clone(), v.clone()))
                         .collect(),
                     _ => Vec::new(),
                 })
@@ -618,9 +627,9 @@ impl Interpreter {
                     for v in data.map.values_mut() {
                         *v = v.clone().deitemize_element();
                     }
-                    for key in nil_keys {
+                    for (key, value) in kept {
                         if let Some(v) = data.map.get_mut(&key) {
-                            *v = Value::NIL;
+                            *v = value;
                         }
                     }
                 });

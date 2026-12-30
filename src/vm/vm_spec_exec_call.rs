@@ -289,8 +289,21 @@ impl Interpreter {
     /// cached.
     // Cost: O(1).
     pub(super) fn spec_attr_read(&self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
-        let body = run.body;
-        let ValueView::Instance { attributes, .. } = run.receiver.view() else {
+        let target = (run.target.def, run.cc, run.target.owner);
+        self.spec_attr_read_of(target, run.body, run.receiver, idx)
+    }
+
+    /// [`Self::spec_attr_read`] of the method `def` of class `owner`, compiled
+    /// as `cc`, on `receiver`.
+    // Cost: O(1).
+    pub(super) fn spec_attr_read_of(
+        &self,
+        (def, cc, owner): (&crate::runtime::MethodDef, &CompiledCode, Symbol),
+        body: &CompiledCode,
+        receiver: &Value,
+        idx: usize,
+    ) -> Option<Value> {
+        let ValueView::Instance { attributes, .. } = receiver.view() else {
             return None;
         };
         let read = || {
@@ -305,8 +318,7 @@ impl Interpreter {
         if let Some(v) = read() {
             return Some(v);
         }
-        let (def, owner) = (run.target.def, run.target.owner);
-        super::vm_attr_site::warm_attr_site((def, run.cc, owner), body, idx, &attributes.as_map())?;
+        super::vm_attr_site::warm_attr_site((def, cc, owner), body, idx, &attributes.as_map())?;
         read()
     }
 
