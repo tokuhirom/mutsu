@@ -4,7 +4,7 @@ use Test;
 # interpolates as that of `$(&b)`. With a blank behind it, it is the
 # conjunction operator.
 
-plan 38;
+plan 41;
 
 my &b   = /x/;
 my &b-c = /y/;
@@ -81,3 +81,8 @@ throws-like 'class B { has &!b; method m { "a" ~~ /a &!b/ } }', Exception, 'an a
 # the syntax tree
 is Q｢my &b; /a &b/｣.AST.DEPARSE.contains('&b'), True, 'DEPARSE keeps the variable';
 is Q｢my &b = /x/; "ax" ~~ /a &b/｣.AST.EVAL.Str, 'ax', 'the tree runs';
+
+# a conjunction written back from its tree does not turn into a variable
+is Q｢"abc" ~~ /a.c & ab./｣.AST.EVAL.Str, 'abc', 'a name behind & in a tree';
+is Q｢"abc" ~~ /a.c && ab./｣.AST.EVAL.Str, 'abc', 'a name behind && in a tree';
+is Q｢"abc" ~~ /a.c & .bc/｣.AST.EVAL.Str, 'abc', 'a dot behind & in a tree';
