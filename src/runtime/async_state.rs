@@ -150,6 +150,9 @@ pub(crate) struct AsyncState {
     /// (`while $n > 1 { take $n; $n div= 2 }` yielded 6,6,6... —
     /// 99problems-31-to-40.t P37).
     pub(crate) gather_suspend_pending: bool,
+    /// A handler that ran at its throw site has resumed it with
+    /// `gather_suspend_pending` set: the call it resumed is where to suspend.
+    pub(crate) gather_resumed_in_place: bool,
     /// True while the innermost enclosing loop op is condition-driven
     /// (`while`/`until`/C-style/`repeat`), i.e. a take-limit hit should defer
     /// to its iteration boundary (`gather_suspend_pending`). `for` loops keep

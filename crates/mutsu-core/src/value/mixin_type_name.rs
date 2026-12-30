@@ -15,6 +15,8 @@
 //! on its own (ADR-12814 §2.1, guarantee 2).
 
 use super::MixinOverrides;
+use crate::symbol::Symbol;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 impl MixinOverrides {
@@ -54,8 +56,11 @@ impl MixinOverrides {
 /// `&mut self` accessor of `overrides` clears the memo; the role cell and the
 /// `.^set_name` name do not take part. The lock only guards the memo slot
 /// (a composition node is shared across threads, see the module doc).
+///
+/// Beside it stands the class a mixin type object calls its methods on, a
+/// function of the same markers ([`MixinOverrides::type_object_class_memo`]).
 #[derive(Debug, Default)]
-pub struct NameSuffixMemo(std::sync::Mutex<Option<RenderedSuffix>>);
+pub struct NameSuffixMemo(std::sync::Mutex<Option<RenderedSuffix>>, AtomicU64);
 
 /// The base name a suffix was rendered against, and the suffix (`None`: the
 /// composition adds no `+{...}` to that base).
@@ -66,10 +71,45 @@ impl NameSuffixMemo {
     // Cost: O(1).
     pub(super) fn forget(&mut self) {
         *self.0.get_mut().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.1.get_mut() = 0;
     }
 }
 
+/// The low half of a class memo that says "this composition has none".
+const NO_CLASS: u32 = u32::MAX;
+
 impl MixinOverrides {
+    /// What [`Self::remember_type_object_class`] recorded under `generation`:
+    /// the class, or that there is none. `None`: nothing recorded.
+    // Cost: O(1).
+    pub fn type_object_class_memo(&self, generation: u64) -> Option<Option<Symbol>> {
+        let word = self.name_suffix.1.load(Ordering::Acquire);
+        if word == 0 || (word >> 32) as u32 != Self::generation_tag(generation) {
+            return None;
+        }
+        let class = word as u32;
+        Some((class != NO_CLASS).then(|| Symbol::from_raw(class)))
+    }
+
+    /// Record the class a type object with this composition calls its methods
+    /// on, under the caller's registry generation. Interpreters of several
+    /// threads may share the node with registries of their own: the name is a
+    /// function of the markers, and its reader looks it up in its own registry.
+    // Cost: O(1).
+    pub fn remember_type_object_class(&self, generation: u64, class: Option<Symbol>) {
+        let tag = u64::from(Self::generation_tag(generation)) << 32;
+        let class = class.map_or(NO_CLASS, Symbol::raw);
+        self.name_suffix
+            .1
+            .store(tag | u64::from(class), Ordering::Release);
+    }
+
+    /// `generation` as the tag of a recorded class, never zero.
+    // Cost: O(1).
+    fn generation_tag(generation: u64) -> u32 {
+        (generation as u32) | (1 << 31)
+    }
+
     /// The memoized suffix for `base`, rendering it with `render` on a miss.
     // Cost: O(1) plus an O(|suffix|) copy on a hit; a miss is `render`.
     pub fn name_suffix_for(

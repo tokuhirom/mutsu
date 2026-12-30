@@ -18,6 +18,21 @@ pub(crate) enum ProtoMethodCall {
 }
 
 impl Interpreter {
+    /// Whether a call of `class_name.method_name` is more than the dispatch
+    /// to its method: a wrapper on the dispatcher or the `proto method`'s own
+    /// body, signature or traits take part in it.
+    // Cost: O(1) in a program without proto methods; otherwise as
+    // `lookup_proto_method`, plus `proto_method_call`.
+    pub(crate) fn proto_takes_part(&mut self, class_name: &str, method_name: &str) -> bool {
+        let Some((owner, proto)) = self.lookup_proto_method(class_name, method_name) else {
+            return false;
+        };
+        self.dispatcher_wrap_chain(class_name, method_name)
+            .is_some()
+            || self.proto_method_call(class_name, &owner, method_name, &proto)
+                != ProtoMethodCall::Transparent
+    }
+
     /// Look up a `proto method` body for `method_name` in `class_name`'s MRO.
     /// Returns the nearest (owner_class, proto `FunctionDef`). Cheap no-op when
     /// no proto methods are declared anywhere (ADR-0019 E8c: reads

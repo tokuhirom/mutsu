@@ -83,7 +83,7 @@ pub(super) fn hash_assign_key(
     // A `Map` is immutable: Rakudo's `Map.ASSIGN-KEY` dies, naming whether the
     // key would have been added or changed.
     if hash.is_immutable_map() {
-        return Some(Err(crate::runtime::refuse_map_assignment(&hash, &key_arg)));
+        return Some(interp.store_into_map_entries("Map", &hash, &key_arg, value));
     }
     let value = match assigned_hash_value(interp, &hash, value) {
         Ok(value) => value,
