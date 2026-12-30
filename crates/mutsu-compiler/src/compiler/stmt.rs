@@ -696,6 +696,9 @@ impl Compiler {
             self.compile_complaining_decl(&bare, &block);
             return;
         }
+        if self.compile_declaration_bound_to_bind(stmt) {
+            return;
+        }
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {

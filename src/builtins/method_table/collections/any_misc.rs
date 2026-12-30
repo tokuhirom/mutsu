@@ -362,6 +362,11 @@ pub(crate) fn supply_of(target: &Value) -> Option<Value> {
         _ => crate::runtime::Interpreter::buf_as_byte_items(target)
             .unwrap_or_else(|| vec![target.clone()]),
     };
+    // `Supply.from-list(self.list)`.
+    let values = values
+        .into_iter()
+        .map(crate::runtime::Interpreter::as_supplied_item)
+        .collect();
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("values".to_string(), Value::array(values));
     attrs.insert("taps".to_string(), Value::array(Vec::new()));

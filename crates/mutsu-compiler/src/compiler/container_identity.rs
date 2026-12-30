@@ -46,6 +46,17 @@ fn stored_scalar(operand: &Expr) -> Option<Expr> {
     declared(name, TermMark::No)
 }
 
+/// The scalar that the bind `operand` leaves bound: `v` for `($v := $y)` and
+/// `(my $v := $y)`; `None` for any other expression.
+// Cost: O(l), l = the length of the name.
+pub(super) fn bound_scalar(operand: &Expr) -> Option<Expr> {
+    match operand.peel_parens() {
+        Expr::AssignExpr { is_bind: true, .. } => stored_scalar(operand),
+        Expr::DoStmt(stmt) if matches!(&**stmt, Stmt::BindGroup(_)) => stored_scalar(operand),
+        _ => None,
+    }
+}
+
 /// The read of the scalar or term that a declaration of `name` makes.
 // Cost: O(l), l = the length of the name.
 fn declared(name: &str, term: TermMark) -> Option<Expr> {

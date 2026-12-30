@@ -206,7 +206,9 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         if family.by_name_only
             || args.iter().any(|arg| {
-                arg.passes_junction() || super::vm_call_helpers::bound_proxy(arg).is_some()
+                arg.passes_junction()
+                    || Self::extract_junction_from_arg(arg).is_some()
+                    || super::vm_call_helpers::bound_proxy(arg).is_some()
             })
         {
             return Ok(None);
@@ -265,9 +267,7 @@ impl Interpreter {
         }
         self.with_lexical_family_registered(r.name, family, |this| {
             let name = r.name.as_str();
-            if args.iter().any(Value::passes_junction)
-                && let Some(threaded) = this.autothread_family_call_by_name(name, &args)?
-            {
+            if let Some(threaded) = this.autothread_family_call_by_name(name, &args)? {
                 return Ok(threaded);
             }
             this.call_function_at(name, args, site)

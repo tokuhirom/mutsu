@@ -187,7 +187,14 @@ impl Interpreter {
             self.decl_type_constraint(decl, &name)
         };
         let typed = constraint.is_some();
-        if let Err(err) = self.exec_check_read_only_op(code, name_idx) {
+        // Without a slot the name is an enclosing scope's: a term of that name
+        // in a nested scope of this chunk has no say (#25663).
+        let check = if target_slot.is_none() && name.starts_with('\\') {
+            self.check_free_term_store(code, name_idx)
+        } else {
+            self.exec_check_read_only_op(code, name_idx)
+        };
+        if let Err(err) = check {
             // A typed parameter's type object has no `AT-POS` that vivifies
             // into the caller, so it is itself what cannot be modified. A
             // parameter that may hold a list keeps its read-only Scalar.
