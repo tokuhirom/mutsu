@@ -2,6 +2,21 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// Whether an instance of `class` may have attributes no declaration shows:
+    /// a built-in class, or one that inherits from such a class.
+    // Cost: O(d), d = MRO depth.
+    fn may_hide_attributes(&mut self, class: Symbol) -> bool {
+        let mro = self.types.class_mro(class.as_str());
+        mro.iter().any(|ancestor| {
+            !matches!(ancestor.as_str(), "Any" | "Mu")
+                && !self
+                    .types
+                    .user_declared_classes
+                    .contains(ancestor.as_str())
+                && !self.types.has_role(ancestor.as_str())
+        })
+    }
+
     /// The native attribute-copying clone of an `Instance` value, with `:attr(v)`
     /// twiddle args applied. Shared between the direct `.clone` dispatch arm and
     /// the `callsame` base candidate of a user `clone` override
@@ -21,8 +36,9 @@ impl Interpreter {
         else {
             return None;
         };
-        // Build sigil map from class attributes to coerce values properly
-        let class_attrs_info = self.types.collect_class_attributes(class_name.as_str());
+        // The declarations tell what a twiddle is assigned to, and whether an
+        // empty container is shared.
+        let class_attrs_info = self.class_attributes_shared(class_name.as_str());
         let mut attrs = attributes.to_clone_map(&|name| {
             class_attrs_info
                 .iter()
@@ -38,19 +54,20 @@ impl Interpreter {
         if args.is_empty() {
             return Some(Ok(Value::make_instance(class_name, attrs)));
         }
-        let sigil_map: HashMap<String, char> = class_attrs_info
-            .iter()
-            .map(|attr| (attr.name.clone(), attr.sigil))
-            .collect();
+        // A later declaration of a name is the one a twiddle goes by.
+        let sigil_of = |name: &str| {
+            let declared = class_attrs_info.iter().rev().find(|attr| attr.name == name);
+            declared.map(|attr| attr.sigil)
+        };
         // An attribute that several classes of the hierarchy declare is one of
         // each: a twiddle goes to every one that has an accessor.
         let redeclared = self.per_class_attrs_shared(class_name.as_str());
-        let public_attrs: std::collections::HashSet<&str> = class_attrs_info
-            .iter()
-            .chain(redeclared.iter().map(|(_, attr)| attr))
-            .filter(|attr| attr.is_public)
-            .map(|attr| attr.name.as_str())
-            .collect();
+        let is_public = |name: &str| {
+            let mut declared = class_attrs_info
+                .iter()
+                .chain(redeclared.iter().map(|(_, attr)| attr));
+            declared.any(|attr| attr.is_public && attr.name == name)
+        };
         let cn = class_name.resolve();
         // rakudo's `Mu.clone` takes two paths. Without twiddles only Scalar
         // containers are cloned, so an `@`/`%` attribute stays the very same
@@ -63,12 +80,12 @@ impl Interpreter {
         // one gives that slot a container of its own (`src/vm/vm_attr_detach.rs`).
         let twiddled = args.iter().any(|a| matches!(a.view(), ValueView::Pair(..)));
         if twiddled {
-            for (name, sigil) in &sigil_map {
+            for name in class_attrs_info.iter().map(|attr| &attr.name) {
                 // A twiddled attribute gets the twiddle's value: nothing shared.
                 let twiddled_here = args.iter().any(
                     |a| matches!(a.view(), ValueView::Pair(k, _) if k.as_str() == name.as_str()),
                 );
-                if matches!(sigil, '@' | '%')
+                if matches!(sigil_of(name), Some('@' | '%'))
                     && !twiddled_here
                     && attrs.get(name.as_str()).is_some_and(|v| {
                         matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_))
@@ -82,11 +99,13 @@ impl Interpreter {
         for arg in args {
             if let ValueView::Pair(key, boxed) = arg.view()
                 // A twiddle goes by the accessor: `has $!a is built` has none.
-                && (public_attrs.contains(key.as_str())
-                    || !sigil_map.contains_key(key.as_str())
-                        && self.types.is_attribute_buildable(&cn, key))
+                && (is_public(key)
+                    || sigil_of(key).is_none()
+                        && self.types.is_attribute_buildable(&cn, key)
+                        && (attrs.contains_key(key.as_str())
+                            || self.may_hide_attributes(class_name)))
             {
-                let sigil = sigil_map.get(key.as_str()).copied().unwrap_or('$');
+                let sigil = sigil_of(key).unwrap_or('$');
                 // A container the declaration names (`has @.b is buf8`) takes
                 // the twiddle as it takes an assignment.
                 if matches!(sigil, '@' | '%')
@@ -110,14 +129,16 @@ impl Interpreter {
                 // a Block), so its container carries no such constraint and the
                 // twiddle is not checked either.
                 let incoming = boxed.deref_container();
+                let untyped = sigil == '$' && !self.attr_store_has_constraint(&cn, key);
                 let slot_is_unchecked = sigil == '$'
+                    && !untyped
                     && attrs.get(key.as_str()).is_some_and(|existing| {
                         !existing.is_nil()
                             && self
                                 .check_attr_store_type(&cn, key, sigil, existing.deref_container())
                                 .is_err()
                     });
-                let checked = if slot_is_unchecked {
+                let checked = if untyped || slot_is_unchecked {
                     incoming
                 } else {
                     match self.check_attr_store_type(&cn, key, sigil, incoming) {
@@ -175,9 +196,7 @@ impl Interpreter {
         }
         Some(Ok(Value::make_instance(class_name, attrs)))
     }
-
 }
-
 
 /// A copy of an instance's element storage with the values of its element
 /// containers in their place; `None` when no element is held in one.

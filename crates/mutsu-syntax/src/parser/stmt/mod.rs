@@ -45,7 +45,7 @@ use assign::{
 };
 use class::class_decl_body;
 pub(in crate::parser) use lead::check_statement_lead;
-use lead::{digit_led_expression, statement_lead_word};
+use lead::{ANY, WORD, digit_led_expression, skips_parser, statement_lead_word};
 pub(super) use modifier::is_stmt_modifier_keyword;
 use modifier::parse_statement_modifier;
 pub(in crate::parser) use sub::declared_paren_name;
@@ -187,13 +187,11 @@ type StmtParser = fn(&str) -> PResult<'_, Stmt>;
 /// A parser listed with words takes its first step as `keyword(w, input)` for
 /// one of them and otherwise fails softly, touching no state: on a statement
 /// whose leading word is none of them it would fail without looking further,
-/// so [`statement`] skips it (#19807). `ANY` is a parser that may start
-/// anywhere (a sigil, a label, a block, a dynamically registered declarator,
-/// or a head that does more than one keyword test).
+/// so [`statement`] skips it (#19807). `WORD` is one that starts with a word it
+/// has no list of (a label, a dynamically registered declarator, a head that
+/// does more than one keyword test): only a statement that starts with a sigil
+/// skips it. `ANY` is a parser that may start anywhere.
 type GatedParser = (StmtParser, &'static [&'static str]);
-
-/// The leading words of a parser that is always tried.
-const ANY: &[&str] = &[];
 
 /// Dispatch table for statement parsers.
 /// Each parser is tried in order until one succeeds.
@@ -204,15 +202,15 @@ const STMT_PARSERS: &[GatedParser] = &[
     (decl::no_stmt, &["no"]),
     (decl::need_stmt, &["need"]),
     (class::unit_module_stmt, &["unit"]),
-    (decl::my_decl, ANY),
-    (decl::constant_stmt, ANY),
+    (decl::my_decl, WORD),
+    (decl::constant_stmt, WORD),
     (class::augment_class_decl, &["augment"]),
     (class::anon_class_decl, &["anon"]),
     (class::class_decl, &["class"]),
     (class::native_decl, &["native"]),
-    (class::declare_decl, ANY),
+    (class::declare_decl, WORD),
     (class::role_decl, &["role"]),
-    (class::grammar_decl, ANY),
+    (class::grammar_decl, WORD),
     (class::module_stmt, &["module"]),
     (decl::subset_decl, &["subset"]),
     (decl::anon_enum_decl, &["anon"]),
@@ -221,11 +219,11 @@ const STMT_PARSERS: &[GatedParser] = &[
     (class::does_decl, &["does"]),
     (class::trusts_decl, &["trusts"]),
     (class::proto_decl, &["proto"]),
-    (sub::anon_multi_check, ANY),
-    (sub::sub_decl, ANY),
-    (sub::method_decl, ANY),
-    (sub::submethod_decl, ANY),
-    (class::token_stmt, ANY),
+    (sub::anon_multi_check, WORD),
+    (sub::sub_decl, WORD),
+    (sub::method_decl, WORD),
+    (sub::submethod_decl, WORD),
+    (class::token_stmt, WORD),
     (simple::say_stmt, &["say"]),
     (simple::put_stmt, &["put"]),
     (simple::print_stmt, &["print"]),
@@ -233,11 +231,11 @@ const STMT_PARSERS: &[GatedParser] = &[
     (control::if_stmt, &["if"]),
     (control::unless_stmt, &["unless"]),
     (control::with_stmt, &["with", "without"]),
-    (control::labeled_loop_stmt, ANY),
+    (control::labeled_loop_stmt, WORD),
     (control::foreach_stmt, &["foreach"]),
     (control::race_for_stmt, &["race"]),
     (control::hyper_for_stmt, &["hyper"]),
-    (control::for_stmt, ANY),
+    (control::for_stmt, WORD),
     (control::while_stmt, &["while"]),
     (control::until_stmt, &["until"]),
     (control::loop_stmt, &["loop"]),
@@ -245,23 +243,23 @@ const STMT_PARSERS: &[GatedParser] = &[
     (control::given_stmt, &["given"]),
     (control::when_stmt, &["when"]),
     (control::default_stmt, &["default"]),
-    (simple::return_stmt, ANY),
+    (simple::return_stmt, WORD),
     (simple::goto_stmt, &["goto"]),
     (simple::last_stmt, &["last"]),
     (simple::next_stmt, &["next"]),
     (simple::redo_stmt, &["redo"]),
     (simple::die_stmt, &["fail", "die"]),
-    (simple::take_stmt, ANY),
+    (simple::take_stmt, WORD),
     (simple::catch_stmt, &["CATCH"]),
     (simple::control_stmt, &["CONTROL"]),
-    (simple::phaser_stmt, ANY),
+    (simple::phaser_stmt, WORD),
     (control::react_stmt, &["react"]),
     (control::whenever_stmt, &["whenever"]),
-    (class::package_stmt, ANY),
+    (class::package_stmt, WORD),
     (class::also_trait_stmt, &["also"]),
     (simple::let_stmt, &["let"]),
     (simple::temp_stmt, &["temp"]),
-    (simple::known_call_stmt, ANY),
+    (simple::known_call_stmt, WORD),
     (assign_stmt, ANY),
     (simple::block_stmt, ANY),
 ];
@@ -396,10 +394,7 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         if early_success.is_some() {
             break;
         }
-        if let Some(lead) = lead
-            && !leads.is_empty()
-            && !leads.contains(&lead)
-        {
+        if skips_parser(input, lead, leads) {
             continue;
         }
         match parser(input) {
@@ -519,8 +514,9 @@ fn offer_in_table_order(
             best_error.offer(err, input_len);
             continue;
         }
-        let skipped = lead.is_some_and(|lead| !leads.is_empty() && !leads.contains(&lead));
-        if skipped && let Err(err) = parser(input) {
+        if skips_parser(input, lead, leads)
+            && let Err(err) = parser(input)
+        {
             best_error.offer(err, input_len);
         }
     }

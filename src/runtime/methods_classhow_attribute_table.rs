@@ -78,7 +78,8 @@ impl Interpreter {
         }
         let type_name = self.mop_receiver_owner(receiver);
         Err(RuntimeError::new(format!(
-            "No {name} attribute in {type_name}"
+            "No {name} attribute in {}",
+            crate::value::user_facing_type_name(&type_name)
         )))
     }
 }

@@ -27,6 +27,25 @@ pub(super) fn statement_lead_word(input: &str) -> Option<&str> {
     Some(&input[..len])
 }
 
+/// The leading words of a statement parser that is always tried.
+pub(super) const ANY: &[&str] = &[];
+
+/// Those of one that starts with a word, whichever it is.
+pub(super) const WORD: &[&str] = &["<word>"];
+
+/// Whether the statement `input`, whose leading word is `lead`, cannot be read by
+/// a parser of the table with the leading words `leads`.
+// Cost: O(k), k = `leads`.
+pub(super) fn skips_parser(input: &str, lead: Option<&str>, leads: &[&str]) -> bool {
+    let Some(lead) = lead else {
+        return false;
+    };
+    if leads == WORD {
+        return input.starts_with(['$', '@', '%']);
+    }
+    !leads.is_empty() && !leads.contains(&lead)
+}
+
 /// A statement that starts with an ASCII digit is an expression: no
 /// declaration or control statement does (ADR-23291 D5). `None` when it starts
 /// otherwise or does not parse; the statement table then runs and its errors

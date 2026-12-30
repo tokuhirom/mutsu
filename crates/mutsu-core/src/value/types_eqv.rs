@@ -449,12 +449,20 @@ impl Value {
             // A signature with no structured data compares by its `.raku`.
             (
                 ValueView::Instance {
-                    class_name: cn_a, ..
+                    class_name: cn_a,
+                    id: id_a,
+                    ..
                 },
                 ValueView::Instance {
-                    class_name: cn_b, ..
+                    class_name: cn_b,
+                    id: id_b,
+                    ..
                 },
             ) if cn_a == crate::sym!("Signature") && cn_b == crate::sym!("Signature") => {
+                // Its `where` clauses are the same objects then.
+                if id_a == id_b {
+                    return true;
+                }
                 if let (Some(a), Some(b)) = (
                     super::signature::extract_sig_info(self),
                     super::signature::extract_sig_info(other),
