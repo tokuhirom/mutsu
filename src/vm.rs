@@ -771,6 +771,7 @@ mod vm_method_site_ic_late;
 mod vm_method_site_ic_mixin;
 mod vm_method_site_ic_proxy;
 mod vm_method_site_ic_type_object;
+pub(crate) mod vm_method_site_ic_value_mixin;
 pub(crate) mod vm_method_slot_frame;
 pub(crate) mod vm_method_slot_replay;
 mod vm_method_straight;
