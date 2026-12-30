@@ -459,7 +459,7 @@ impl Interpreter {
             | OpCode::ProtectRegion { .. }
             | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
-            | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnum { .. }
             | OpCode::RegisterEnumShell { .. }
             | OpCode::ResetStateLocals { .. }
             | OpCode::RoutineScope { .. }

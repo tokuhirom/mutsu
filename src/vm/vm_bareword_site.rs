@@ -705,7 +705,7 @@ pub(super) fn chunk_declares_no_types(code: &CompiledCode) -> bool {
             && !code.ops.iter().any(|op| {
                 matches!(
                     op,
-                    OpCode::RegisterEnum(..)
+                    OpCode::RegisterEnum { .. }
                         | OpCode::RegisterEnumShell { .. }
                         | OpCode::RegisterSubset { .. }
                         | OpCode::RegisterPackage { .. }

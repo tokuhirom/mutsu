@@ -5111,6 +5111,15 @@ impl Compiler {
         self.local_scopes.push(std::rc::Rc::new(frame));
     }
 
+    /// A number that tells the lexical scopes of this code object apart: where
+    /// the innermost one starts and how deep it is.
+    // Cost: O(1).
+    fn lexical_scope_number(&self) -> u32 {
+        let start = self.local_scopes.last().and_then(|frame| frame.first_op);
+        let depth = self.local_scopes.len() as u32;
+        start.map_or(0, |start| start.wrapping_add(1)) ^ (depth << 24)
+    }
+
     /// Leave the innermost lexical scope. Behavior-preserving today: it only drops
     /// the scope frame. When the §1.4/§1.5/§1.3 campaign gives shadows distinct
     /// slots, this is where a `Some(prev)` entry will restore the outer binding in

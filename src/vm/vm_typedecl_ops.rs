@@ -197,6 +197,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         idx: u32,
+        scope: u32,
     ) -> Result<(), RuntimeError> {
         let stmt = &code.stmt_pool[idx as usize];
         if let Stmt::EnumDecl {
@@ -244,9 +245,9 @@ impl Interpreter {
                     {
                         EnumSite::Early(*decl_id)
                     } else if *is_my {
-                        EnumSite::My(*decl_id)
+                        EnumSite::My(*decl_id, scope)
                     } else {
-                        EnumSite::Package(*decl_id)
+                        EnumSite::Package(*decl_id, scope)
                     },
                 )
             );

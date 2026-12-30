@@ -8826,9 +8826,9 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.
-            OpCode::RegisterEnum(idx) => {
+            OpCode::RegisterEnum { idx, scope } => {
                 self.sync_source_line(code, *ip);
-                self.exec_register_enum_op(code, *idx)?;
+                self.exec_register_enum_op(code, *idx, *scope)?;
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.

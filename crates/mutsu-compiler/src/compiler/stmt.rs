@@ -5585,7 +5585,8 @@ impl Compiler {
                     self.record_block_enum_key_decl(variant);
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
-                self.code.emit(OpCode::RegisterEnum(idx));
+                let scope = self.lexical_scope_number();
+                self.code.emit(OpCode::RegisterEnum { idx, scope });
                 self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
