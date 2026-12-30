@@ -4463,7 +4463,9 @@ impl Interpreter {
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
             OpCode::JumpIfNotRole(name_idx, target, enums) => {
                 let name = code.const_sym(*name_idx);
-                let role = if *enums {
+                // `Int but E(v)` finds no candidate for the value of a role,
+                // where `$n but E(v)` mixes the member in.
+                let role = if *enums || self.stack.last().is_some_and(super::vm_but_refusals::is_type_object_operand) {
                     self.mixin_role_or_enum(name)?
                 } else if self.resolve_enum_type_key(name.as_str()).is_some() {
                     // An enum composed before is registered as a role too.

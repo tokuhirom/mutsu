@@ -129,12 +129,8 @@ impl Interpreter {
             self.stack.push(composed);
             return Ok(());
         }
-        // A type object / class (not a role) on the RHS: into a type-object
-        // invocant it is X::Does::TypeObject; otherwise not composable.
+        // A class on the right composes into nothing.
         if matches!(right.view(), ValueView::Package(_)) {
-            if let Some(tn) = &left_type_object {
-                return Err(self.but_on_type_object_error(tn));
-            }
             return Err(mixin_not_composable_error(&left, &right));
         }
         let result = Self::apply_but_mixin(left, right)?;
@@ -221,9 +217,8 @@ impl Interpreter {
         for member in members {
             if matches!(member.view(), ValueView::Package(_)) && !self.is_role_application(member) {
                 return Err(match left_type_object {
-                    Some(tn) if op == "but" => self.but_on_type_object_error(tn),
-                    Some(tn) => does_type_object_error(op, tn),
-                    None => mixin_not_composable_error(left, member),
+                    Some(tn) if op != "but" => does_type_object_error(op, tn),
+                    _ => mixin_not_composable_error(left, member),
                 });
             }
         }

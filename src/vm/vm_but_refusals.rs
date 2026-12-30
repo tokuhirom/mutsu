@@ -14,6 +14,13 @@ const BUT_CANDIDATES: [&str; 6] = [
     "(Mu:U \\obj, **@roles)",
 ];
 
+/// Whether the left operand of a mixin operator is a type object.
+// Cost: O(m), m = mixin layers.
+pub(super) fn is_type_object_operand(left: &Value) -> bool {
+    matches!(left.view(), ValueView::Package(_) | ValueView::Nil)
+        || crate::vm::vm_type_object_attributes::is_mixed_in_type_object(left)
+}
+
 /// The value `R(v)` gives the role's attribute.
 // Cost: O(1).
 fn initializer_value(role: &Value) -> Option<Value> {
@@ -77,9 +84,7 @@ impl Interpreter {
         let Some(value) = initializer_value(right) else {
             return Ok(());
         };
-        let on_type_object = matches!(left.view(), ValueView::Package(_) | ValueView::Nil)
-            || crate::vm::vm_type_object_attributes::is_mixed_in_type_object(left);
-        if !on_type_object {
+        if !is_type_object_operand(left) {
             return Ok(());
         }
         let name = "infix:<but>";
