@@ -10,13 +10,14 @@ use crate::value::{LazyList, RuntimeError, Value};
 /// `HyperSeq`/`RaceSeq`; its stages then stream like any lazy `map`/`grep`
 /// (nothing is batched across threads, as for a settled `HyperSeq`). A list
 /// that will end declines and is reified into the settled `HyperSeq`.
-// Cost: O(c), c = elements already cached (the list is cloned).
+// Cost: O(c + p), c = elements already cached (the list is cloned),
+// p = pipe stages walked.
 fn hyperize(
     list: &LazyList,
     kind: crate::value::HyperKind,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    if !list.renders_lazy_placeholder() {
+    if !list.renders_lazy_placeholder() || ends_without_mark(list) {
         return None;
     }
     let method = if kind == crate::value::HyperKind::Hyper {
@@ -31,6 +32,19 @@ fn hyperize(
     Some(Ok(Value::lazy_list(crate::gc::Gc::new(
         list.with_hyper_kind(kind, Some(config)),
     ))))
+}
+
+/// Whether only the `lazy` mark makes this list lazy, and its source ends:
+/// a hyper sequence does not carry the mark on (`(lazy 1..4).hyper.elems` is
+/// 4). A source that is not known to end keeps it.
+// Cost: as `hyperize`, plus O(n) for a `.flat` over n elements.
+fn ends_without_mark(list: &LazyList) -> bool {
+    if !list.is_lazy_marked() || !list.surely_ends() {
+        return false;
+    }
+    let mut plain = list.clone();
+    plain.unmark_lazy();
+    !plain.renders_lazy_placeholder()
 }
 
 // Cost: as `hyperize`.

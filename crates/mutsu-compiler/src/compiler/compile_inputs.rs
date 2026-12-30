@@ -43,6 +43,11 @@ pub enum InputKey {
     /// (`Compiler::note_static_view_plans`), and the latch is process-global,
     /// set by whichever unit a process read first (#19166).
     StaticOuterObserved,
+    /// Whether a unit read so far may hold a `succeed`
+    /// (`parser::succeed_latch::succeed_observed`): only then does a block with
+    /// a `when` of its own take one that code it calls raises. As process-global
+    /// as [`Self::StaticOuterObserved`].
+    SucceedObserved,
     /// The variables, constants and types a `use` of `module` with `tags`
     /// binds in its block, by the parse-time scan of `module`
     /// (`Compiler::block_imported_vars_fingerprint`).
@@ -207,6 +212,9 @@ fn ask(key: &InputKey) -> InputValue {
         InputKey::StaticOuterObserved => {
             InputValue::Bool(crate::parser::static_outer_latch::static_outer_observed())
         }
+        InputKey::SucceedObserved => {
+            InputValue::Bool(crate::parser::succeed_latch::succeed_observed())
+        }
         InputKey::BlockImportedVars { module, tags } => InputValue::Text(
             super::Compiler::block_imported_vars_fingerprint(module, tags),
         ),
@@ -273,6 +281,15 @@ pub fn no_user_infix_decls() -> bool {
 pub fn static_outer_observed() -> bool {
     matches!(
         ask_and_record(InputKey::StaticOuterObserved),
+        InputValue::Bool(true)
+    )
+}
+
+/// Recorded `parser::succeed_latch::succeed_observed`.
+// Cost: O(1) plus the recording probe.
+pub fn succeed_observed() -> bool {
+    matches!(
+        ask_and_record(InputKey::SucceedObserved),
         InputValue::Bool(true)
     )
 }

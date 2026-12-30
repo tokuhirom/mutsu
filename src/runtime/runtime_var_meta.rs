@@ -605,6 +605,9 @@ impl Interpreter {
         if !env_type_constraint_seen_for(name_sym) {
             return None;
         }
+        if self.bound_to_other_container(name_sym) {
+            return None;
+        }
         let meta_key = self.type_meta_key_cached(name_sym);
         // A unit's own `@`/`%` lexical keeps its lane in the unit's record
         // once its load ended (#13086).
@@ -636,6 +639,9 @@ impl Interpreter {
     // Cost: as `own_var_type_constraint_value_sym`.
     pub(crate) fn own_var_type_constraint_record(&self, name_sym: Symbol) -> Option<Value> {
         if !env_type_constraint_seen_for(name_sym) {
+            return None;
+        }
+        if self.bound_to_other_container(name_sym) {
             return None;
         }
         let meta_key = self.type_meta_key_cached(name_sym);

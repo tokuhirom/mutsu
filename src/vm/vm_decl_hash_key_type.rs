@@ -37,6 +37,7 @@ impl Interpreter {
                 }) if *preceding_name == name_idx => Some(*slot as usize),
                 _ => None,
             })
+            .or_else(|| guarded_state_slot(code, ip))
             .or_else(|| self.find_local_slot(code, name))
             .filter(|&slot| slot < self.locals.len());
         // A slot that holds no hash yet starts a fresh one: an env lookup by
@@ -83,5 +84,18 @@ impl Interpreter {
             }
             None => self.set_env_with_main_alias(name, tagged),
         }
+    }
+}
+
+/// The slot of the `state` variable whose type the op at `ip` declares, when
+/// its guard follows: another variable of the name may have a slot of its own.
+// Cost: O(1).
+fn guarded_state_slot(code: &CompiledCode, ip: usize) -> Option<usize> {
+    let Some(OpCode::StateVarInitGuard(_, init)) = code.ops.get(ip + 1) else {
+        return None;
+    };
+    match code.ops.get(*init as usize) {
+        Some(OpCode::StateVarInit(slot, _)) => Some(*slot as usize),
+        _ => None,
     }
 }

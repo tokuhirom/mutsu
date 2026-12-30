@@ -357,12 +357,12 @@ pub(crate) fn lazy_arrays_as_lists(name: &str, mut args: Vec<Value>) -> Vec<Valu
     args
 }
 
-/// [`lazy_array_receiver_view`] for a call with `args`: a `.map` whose callback
+/// [`lazy_array_receiver_view`] for a call with `args`: a `.map` or `.flatmap` whose callback
 /// only reads the element gets the values, which costs no container for each.
 // Cost: as `lazy_array_receiver_view`, plus O(p + n) for a `.map`, p =
 // parameters and n = instructions of the callback.
 fn lazy_receiver_elements(target: &Value, method: &str, args: &[Value]) -> Option<Value> {
-    if method == "map"
+    if matches!(method, "map" | "flatmap")
         && let [callback] = args
         && !crate::runtime::callback_containers::map_callback_takes_containers(callback)
     {
@@ -382,6 +382,7 @@ fn hands_out_elements(method: &str) -> bool {
             | "kv"
             | "pairs"
             | "map"
+            | "flatmap"
             | "grep"
             | "first"
             | "head"

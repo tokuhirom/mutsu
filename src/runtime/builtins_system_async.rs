@@ -373,6 +373,7 @@ impl Interpreter {
         for arg in &await_targets {
             match arg.view() {
                 ValueView::Promise(shared) => {
+                    let bare = shared.awaits_bare_result();
                     let (result, output, stderr) = shared.wait();
                     self.io.emit_output(&output);
                     self.io.output_sink_mut().stderr_output.push_str(&stderr);
@@ -385,6 +386,11 @@ impl Interpreter {
                     // result, or those of a settled component of an
                     // allof/anyof composite.
                     self.replay_settled_proc_taps(&shared, &result);
+                    let result = if bare {
+                        result.deitemize_element()
+                    } else {
+                        result
+                    };
                     results.push(result);
                     // Sync shared variables after each thread completes
                     self.sync_shared_vars_to_env();

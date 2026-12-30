@@ -214,12 +214,13 @@ impl Compiler {
                 if let Some(first) = operands.last() {
                     self.expect_late_writes(&[current, first]);
                 }
-                self.compile_expr(current);
+                let value_only = Self::reads_operand_values_only(&opcode);
+                self.compile_operand(current, value_only);
                 // Operands were collected right-to-left, reverse to emit
                 // left-to-right
                 let mut left_operand = Some(current);
                 for operand in operands.into_iter().rev() {
-                    self.compile_expr(operand);
+                    self.compile_operand(operand, value_only);
                     // Only the first operator of the chain has a variable on
                     // its left; the others have the previous one's result.
                     if let Some(first) = left_operand {
@@ -855,7 +856,8 @@ impl Compiler {
             }
             let native_unsigned = self.native_int_binary_mode(left, right, &opcode);
             self.expect_late_writes(&[left, right]);
-            self.compile_expr(left);
+            let value_only = Self::reads_operand_values_only(&opcode);
+            self.compile_operand(left, value_only);
             let left_call = self.last_call_func_ip();
             // `but`/`does` with a role initializer (`X but R(v)`, `99 does
             // R(v)`); the `does`+variable path above does the same.
@@ -867,7 +869,7 @@ impl Compiler {
                     tuple: self.compile_mixin_rhs(right, true),
                 },
                 other => {
-                    self.compile_expr(right);
+                    self.compile_operand(right, value_only);
                     self.reread_late_written_left(left, right);
                     other
                 }

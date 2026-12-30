@@ -46,8 +46,9 @@ pub(crate) fn store_into_untyped_map_entry(
 
 impl Interpreter {
     /// `$map{KEY} = VALUE`, and `$map{KEYS} = VALUES` when `key` is a list of
-    /// keys: assign to the containers that the entries are, or refuse at the
-    /// first key whose entry is none, naming the type `type_name`.
+    /// keys: assign to the containers that the entries are, in order, and refuse
+    /// at the first key whose entry is none, naming the type `type_name`. The
+    /// entries before it keep what they were assigned.
     // Cost: O(k + v), k = keys, v = assigned values; plus their type checks.
     pub(crate) fn store_into_map_entries(
         &mut self,
@@ -67,17 +68,17 @@ impl Interpreter {
                 };
             }
         };
+        let mut values = crate::runtime::utils::value_to_list(&val)
+            .into_iter()
+            .map(|value| value.deref_container())
+            .collect::<Vec<_>>()
+            .into_iter();
         let mut slots = Vec::with_capacity(keys.len());
         for key in &keys {
-            match map_entry_container(map, key) {
-                Some(slot) => slots.push(slot),
-                None => return Err(refuse_map_assignment_of(type_name, map, key)),
-            }
-        }
-        let mut values = crate::runtime::utils::value_to_list(&val).into_iter();
-        for slot in &slots {
-            let value = values.next().map_or(Value::NIL, |v| v.deref_container());
-            self.assign_map_entry(slot, value)?;
+            let slot = map_entry_container(map, key)
+                .ok_or_else(|| refuse_map_assignment_of(type_name, map, key))?;
+            self.assign_map_entry(&slot, values.next().unwrap_or(Value::NIL))?;
+            slots.push(slot);
         }
         Ok(Value::array(slots))
     }

@@ -10,6 +10,19 @@ impl Interpreter {
         } else {
             val
         };
+        // A plain number is itself, and a `Bool` (an `nqp::` test's answer) is
+        // 0 or 1: none of the questions below is about them.
+        match val.view() {
+            ValueView::Int(_) | ValueView::Num(_) => {
+                self.stack.push(val);
+                return Ok(());
+            }
+            ValueView::Bool(truth) => {
+                self.stack.push(Value::int(i64::from(truth)));
+                return Ok(());
+            }
+            _ => {}
+        }
         // An unread Seq whose source knows its count (`+permutations(12)`).
         if let ValueView::Seq(body) = val.view()
             && let Some(count) = body.unread_known_count()

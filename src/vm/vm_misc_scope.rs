@@ -566,7 +566,12 @@ impl Interpreter {
         let scalar_type_constraint: Option<String> = (!name.starts_with('@')
             && !name.starts_with('%')
             && crate::runtime::runtime_var_meta::env_type_constraint_seen())
-        .then(|| self.held_slot_scalar_type(code, slot_idx, name))
+        .then(|| {
+            // Until the store below, the name may still be bound to what
+            // another variable of the name was (#25692).
+            self.rebound_declared_type(name)
+                .or_else(|| self.held_slot_scalar_type(code, slot_idx, name))
+        })
         .flatten()
         .filter(|t| t != "Mu");
         let type_constrained_scalar = scalar_type_constraint.as_deref().is_some_and(|t| {
@@ -765,6 +770,10 @@ impl Interpreter {
             self.set_state_var(scoped_key, val.clone());
             val
         };
+        // The container is this variable's, wherever a store reaches it from.
+        if !name.starts_with(['@', '%']) {
+            crate::value::name_container_cell(&val, name);
+        }
         // A slot nothing reads by name (`opcode/state_slot_flags.rs`) is not
         // mirrored into the env at all: the slot and the state store already
         // share this cell, and in a routine's fresh call scope the insert was
