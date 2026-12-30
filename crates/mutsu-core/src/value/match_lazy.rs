@@ -223,7 +223,7 @@ impl MatchNode {
             "str" => Some(self.span_value()),
             "from" => Some(Value::Int(self.cap.from as i64)),
             "to" => Some(Value::Int(self.cap.to as i64)),
-            "orig" => Some(Value::str_arc(Arc::clone(self.target.text()))),
+            "orig" => Some(self.target.orig()),
             "ast" => self.cap.made.get(),
             "sym_variant" => self.cap.sym.map(|s| Value::str(s.resolve())),
             "action_name" => self.cap.action_name.map(|s| Value::str(s.resolve())),
@@ -294,10 +294,7 @@ impl MatchNode {
         if !silent_caps_vals.is_empty() {
             attrs.insert(wk::match_silent_caps(), Value::real_array(silent_caps_vals));
         }
-        attrs.insert(
-            wk::match_orig(),
-            Value::str_arc(Arc::clone(self.target.text())),
-        );
+        attrs.insert(wk::match_orig(), self.target.orig());
         if let Some(sym) = &cap.sym {
             attrs.insert(wk::match_sym_variant(), Value::str(sym.resolve()));
         }
@@ -618,7 +615,7 @@ impl Value {
         attrs.insert("to", Value::Int(s.chars().count() as i64));
         attrs.insert("list", Value::array(Vec::new()));
         attrs.insert("named", Value::hash_bare_values(ValueMap::default()));
-        attrs.insert("orig", Value::str_arc(Arc::clone(target.text())));
+        attrs.insert("orig", target.orig());
         Value::make_instance(match_class_symbol(), attrs)
     }
 }

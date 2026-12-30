@@ -4,7 +4,7 @@ use Test;
 # of a `gather`, which can stop in the middle, and the block of `map`, `grep`,
 # `sort` and `first`.
 
-plan 24;
+plan 31;
 
 {
     my $x = 5;
@@ -83,4 +83,32 @@ plan 24;
     is $x, 5, 'after sort';
     (1, 2).first({ temp $x += 1; $_ == 2 });
     is $x, 5, 'after first';
+}
+
+# A `let` looks at the value the body of the gather ends with.
+{
+    my $x = 1;
+    sub five { 5 }
+    sub undefined { Any }
+    my @o;
+    my @r = gather { let $x = 9; take 1; "a".uc };
+    is $x, 9, 'a let in a gather that ends with a method call';
+    $x = 1;
+    @r = gather { let $x = 9; take 1; five() };
+    is $x, 9, 'and with a call of a sub';
+    $x = 1;
+    @r = gather { let $x = 9; take 1; @o.push: 3 };
+    is $x, 9, 'and with a push';
+    $x = 1;
+    @r = gather { let $x = 9; take 1; undefined() };
+    is $x, 1, 'a call that answers an undefined value takes the let back';
+    @r = lazy gather { let $x = 9; take 1; "a".uc };
+    @r[3];
+    is $x, 9, 'a lazy gather';
+    my @a = 1, 2;
+    @r = gather { let @a[1] = 9; take 1; "a".uc };
+    is-deeply @a, [1, 9], 'a let of an element';
+    $x = 1;
+    @r = gather { let $x = 9; (1, 2).map({ take $_ }) };
+    is $x, 9, 'a map at the end of the body is a defined value';
 }

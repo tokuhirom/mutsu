@@ -31,7 +31,8 @@ impl Interpreter {
         let Some(index) = index else {
             return Some(cannot_unbox_to(ty, val));
         };
-        let operation = format!("assignment to {ty} array element #{index}");
+        let family = crate::runtime::native_types::native_family_name(ty);
+        let operation = format!("assignment to {family} array element #{index}");
         let message = format!(
             "Type check failed in {operation}; expected {ty} but got {} {}",
             crate::runtime::utils::got_type_name(val),

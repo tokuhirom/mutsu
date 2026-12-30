@@ -382,6 +382,17 @@ impl Interpreter {
         {
             let old = Self::normalize_incdec_source(raw_val.hash_entry_read());
             let new = self.incdec_step(k, &old)?;
+            if slot.is_none()
+                && self.materialize_entry_in_captured_cell(
+                    name,
+                    name_sym,
+                    &terminal,
+                    new.clone(),
+                )?
+            {
+                self.stack.push(k.result(old, new));
+                return Ok(());
+            }
             let cell = Value::container_ref(self.materialize_entry_cell(&terminal, new.clone())?);
             if let Some(slot) = slot.map(|s| s as usize)
                 && code.locals.get(slot).is_some_and(|local| local == name)

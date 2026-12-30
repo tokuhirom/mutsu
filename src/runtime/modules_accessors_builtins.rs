@@ -92,7 +92,7 @@ mod control_inline;
 mod handler_frame;
 mod cool_routine_forward;
 pub(crate) mod default_order;
-mod cool_type_object_gate;
+pub(crate) mod cool_type_object_gate;
 mod undefined_argument;
 mod undefined_receiver_argument;
 mod refused_type_object_argument;

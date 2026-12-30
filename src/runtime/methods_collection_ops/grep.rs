@@ -17,6 +17,18 @@ fn binds_element_containers(callback: &Value) -> bool {
     })
 }
 
+/// What the grep loop is given for the matcher of a `.grep` with `:k`, `:kv` or
+/// `:p`. The loop takes a regex for a plain `.grep(/x/)`, which searches the text
+/// of an element; a numbered one asks `ACCEPTS`, which searches the elements of
+/// a list, and so does a junction of the one regex.
+// Cost: O(1).
+fn matcher_of_numbered_grep(matcher: Value) -> Value {
+    if Interpreter::is_regex_like_value(&matcher) {
+        return Value::junction(crate::value::JunctionKind::Any, vec![matcher]);
+    }
+    matcher
+}
+
 /// Make the unread grep stage `pipe` answer the form `adverb` names (`:k`,
 /// `:kv`, `:p`), with the positions of its source. False for a stage whose
 /// matcher takes several elements at a time.
@@ -89,8 +101,9 @@ impl Interpreter {
             return None;
         }
         let group = self.routine_group(matcher);
+        let stage_matcher = matcher_of_numbered_grep((*matcher).clone());
         let stage = |over: Value| {
-            crate::runtime::methods_collection::make_lazy_pipe(over, matcher.clone(), true, group)
+            crate::runtime::methods_collection::make_lazy_pipe(over, stage_matcher.clone(), true, group)
                 .filter(|pipe| number_grep_stage(pipe, &form))
         };
         let silent = self.matcher_is_silent(matcher);
@@ -639,6 +652,10 @@ impl Interpreter {
         plan: &mut crate::runtime::map_grep_plan::MapGrepPlanSlot,
         partial: &mut crate::value::PullOut,
     ) -> Result<(Value, usize), RuntimeError> {
+        let func = match grep_adverb {
+            GrepAdverb::V => func,
+            _ => func.map(matcher_of_numbered_grep),
+        };
         // `items` is the LIVE Array's node even once a second mutator thread
         // exists (#12484, ADR-0068 §16.1): every read and the promotion below
         // take its container stripe, and the callback runs with nothing held.

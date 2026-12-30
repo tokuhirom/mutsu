@@ -756,6 +756,8 @@ impl Compiler {
     /// same `once` under the same key, which (with the shared `once_values`
     /// store) is what makes `once` fire once across threads.
     pub(super) fn compile_expr_once(&mut self, body: &[Stmt]) {
+        let valued = super::sunk_tail::valued_loop(body);
+        let body = valued.as_deref().unwrap_or(body);
         let once_idx = self.code.emit(OpCode::OnceExpr {
             body_end: 0,
             candidate: 0,

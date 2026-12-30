@@ -48,14 +48,16 @@ impl Interpreter {
             }
             // Through `Channel.send`/`.close`/`.fail`'s own delivery, so a
             // tap of the channel's Supplies (`$s.Channel.Supply`) sees it.
-            ("__mutsu_collector_emit", CollectorSink::Channel(ch)) => {
-                self.channel_send_value(&ch, arg().deitemize_element());
+            ("__mutsu_collector_emit", CollectorSink::Channel(ch, received)) => {
+                let value = arg();
+                let value = if received { value.deitemize_element() } else { value };
+                self.channel_send_value(&ch, value);
             }
-            ("__mutsu_collector_done", CollectorSink::Channel(ch)) => {
+            ("__mutsu_collector_done", CollectorSink::Channel(ch, _)) => {
                 unregister_supply_collector(collector_id as u64);
                 self.channel_close(&ch, None)?;
             }
-            ("__mutsu_collector_quit", CollectorSink::Channel(ch)) => {
+            ("__mutsu_collector_quit", CollectorSink::Channel(ch, _)) => {
                 unregister_supply_collector(collector_id as u64);
                 self.channel_close(&ch, Some(arg()))?;
             }

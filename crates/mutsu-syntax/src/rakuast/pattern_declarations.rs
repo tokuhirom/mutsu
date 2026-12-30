@@ -94,7 +94,11 @@ impl Declared {
             return;
         }
         self.names.push(key);
-        let mut ahead = declaration(name.clone(), type_constraint.clone());
+        // A term has no container for the type: the match checks its value.
+        let own_type = (!marks.sigilless_decl)
+            .then(|| type_constraint.clone())
+            .flatten();
+        let mut ahead = declaration(name.clone(), own_type);
         if marks.sigilless_decl
             && let Stmt::VarDecl { marks: own, .. } = &mut ahead
         {

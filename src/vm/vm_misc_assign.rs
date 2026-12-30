@@ -972,6 +972,17 @@ impl Interpreter {
                 && let Some(token) = current.as_ref()
                 && let Some(terminal) = self.entry_terminal(token)?
             {
+                let captured = !code.locals.iter().any(|n| n == &name)
+                    && self.materialize_entry_in_captured_cell(
+                        &name,
+                        Symbol::intern(&name),
+                        &terminal,
+                        val.clone(),
+                    )?;
+                if captured {
+                    self.stack.push(val);
+                    return Ok(());
+                }
                 let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                 let cell_val = Value::container_ref(cell);
                 if let Some(idx) = code.locals.iter().position(|n| n == &name)

@@ -409,6 +409,7 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
+                let outer_when = self.enter_when_block(body, true);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -421,6 +422,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
@@ -1833,6 +1835,19 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
+            // As the first `BindGroup` arm: a name that hides an outer one gets
+            // its slot in the enclosing scope.
+            Stmt::DestructureGroup(inner)
+                if let Some((value, decls)) = inner.split_last()
+                    && decls.iter().any(|decl| {
+                        matches!(decl, Stmt::VarDecl { name, .. } if self.shadows_outer_local(name))
+                    }) =>
+            {
+                for decl in decls {
+                    self.compile_stmt(decl);
+                }
+                self.compile_tail_stmt_value(value);
+            }
             Stmt::DestructureGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }

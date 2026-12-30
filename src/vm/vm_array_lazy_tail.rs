@@ -287,6 +287,8 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
         "WHICH"
             // `List.sink` is a no-op: sinking a lazy array never forces it.
             | "sink"
+            // `.list` of an Array is that Array.
+            | "list"
             | "WHERE"
             | "VAR"
             | "WHAT"

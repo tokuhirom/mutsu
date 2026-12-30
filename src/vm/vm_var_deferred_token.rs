@@ -18,14 +18,7 @@ use super::*;
 /// the element existed. `None` for any other value and while there is none.
 // Cost: O(1) for any other value; else O(k), k = length of the token's path.
 fn made_element_container(held: &Value) -> Option<Value> {
-    let inner;
-    let token = match held.view() {
-        ValueView::ContainerRef(cell) => {
-            inner = cell.load();
-            &inner
-        }
-        _ => held,
-    };
+    let token = held.with_deref(Value::clone);
     if !matches!(token.view(), ValueView::HashEntryRef { eager: false, .. }) {
         return None;
     }
@@ -76,7 +69,16 @@ impl Interpreter {
         // an outer variable too (`-> $e is rw { my $e; $e[0] = 7 }`).
         let slot = match target_slot {
             Some(slot) => slot as usize,
-            None => *code.local_slots_of(code.const_sym(name_idx)).first()? as usize,
+            None => {
+                let sym = code.const_sym(name_idx);
+                match code.local_slots_of(sym).first() {
+                    Some(slot) => *slot as usize,
+                    None => {
+                        self.settle_captured_element(sym);
+                        return None;
+                    }
+                }
+            }
         };
         let token = self.locals.get(slot)?.clone();
         // The element was made since, through another reference to it: the
@@ -156,6 +158,35 @@ impl Interpreter {
         }
         self.stack.push(Self::itemize_value(raw_val));
         Some(Ok(()))
+    }
+
+    /// The captured variable `sym` was bound to an element that did not exist
+    /// when this frame captured it. Once another closure has made the element,
+    /// the variable is its container here too.
+    // Cost: O(d), d = env tiers walked, for any other value; plus O(k), k =
+    // length of the token's path.
+    pub(super) fn settle_captured_element(&mut self, sym: Symbol) {
+        let token = match self.env().get_sym(sym) {
+            Some(held) if held.names_missing_element() => held.with_deref(Value::clone),
+            _ => return,
+        };
+        let made = token
+            .hash_entry_locate()
+            .and_then(|terminal| terminal.promote());
+        let Some(container) = made else {
+            return;
+        };
+        // A variable that some block binds again keeps its binding cell, which
+        // all its blocks share.
+        let binding = self.env().get_sym(sym).and_then(Self::binding_cell_of);
+        match binding {
+            Some(cell) => {
+                cell.store(container);
+            }
+            None => {
+                self.env_mut().insert_sym(sym, container);
+            }
+        }
     }
 
     /// What a `Nil` assigned through `bound` resets to when `bound` stands for

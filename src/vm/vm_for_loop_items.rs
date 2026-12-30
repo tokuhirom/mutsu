@@ -96,6 +96,13 @@ pub(crate) fn for_live_array_item(array: &Value, idx: usize) -> Option<Value> {
     (!item.is_iteration_end()).then_some(item)
 }
 
+/// Whether `v` is an `Array` with a lazy tail still to pull (ADR-19760).
+// Cost: O(1).
+pub(crate) fn has_lazy_tail(v: &Value) -> bool {
+    v.with_array_inplace(|data, _| data.lazy_tail.as_deref().is_some_and(|t| !t.done))
+        .unwrap_or(false)
+}
+
 impl Interpreter {
     /// The exception of a `Failure` standing where the loop's source should be.
     // Cost: O(1).
@@ -162,7 +169,15 @@ impl Interpreter {
             ended,
         } = items
         else {
-            return Ok(items.next_ready());
+            let ready = items.next_ready();
+            if ready.is_none()
+                && let ForItemIter::Live { array, next } = &*items
+                && has_lazy_tail(array)
+            {
+                self.reify_array_to(&array.clone(), next + 1)?;
+                return Ok(items.next_ready());
+            }
+            return Ok(ready);
         };
         let item = if spec.chunks_items() {
             let mut chunk = Vec::with_capacity(arity);

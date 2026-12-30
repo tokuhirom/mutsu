@@ -19,7 +19,7 @@ static ANY_TERM: AtomicBool = AtomicBool::new(false);
 /// Note that a pattern declares the term `name`.
 // Cost: O(log t), t = the names noted.
 pub(super) fn note_term(name: &str) {
-    TERMS.write().expect("no panic under this lock").insert(name.to_string());
+    TERMS.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(name.to_string());
     ANY_TERM.store(true, Ordering::Release);
 }
 
@@ -61,7 +61,7 @@ pub(super) fn live_terms(code: &str, is_bound: impl Fn(&str) -> bool) -> Vec<Str
         .map(ToString::to_string)
         .collect();
     if ANY_TERM.load(Ordering::Acquire) {
-        for name in TERMS.read().expect("no panic under this lock").iter() {
+        for name in TERMS.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
             if is_live(name) && !live.contains(name) {
                 live.push(name.clone());
             }

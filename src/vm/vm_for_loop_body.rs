@@ -1177,24 +1177,8 @@ impl Interpreter {
                 {
                     item = unboxed;
                 }
-                if param_name.is_none()
-                    && !spec.multi_param_type_constraints.is_empty()
-                    && let ValueView::Array(chunk, ..) = item.view()
-                {
-                    for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {
-                        let Some(tc) = tc else { continue };
-                        let Some(v) = chunk.items().get(i) else {
-                            continue;
-                        };
-                        if !self.type_matches_value(tc, v) {
-                            let display = spec
-                                .multi_param_names
-                                .get(i)
-                                .map(|n| for_param_display_name(n))
-                                .unwrap_or_default();
-                            return Err(self.typecheck_binding_parameter_failure(&display, tc, v));
-                        }
-                    }
+                if param_name.is_none() {
+                    self.check_loop_chunk_types(spec, &item)?;
                 }
                 // ADR-0045 slice 5: an `is rw` / `<->` parameter binds the item the
                 // iterator YIELDS. When the source can only ever yield bare values
@@ -1549,13 +1533,7 @@ impl Interpreter {
                 // Temporarily clear readonly flags for multi-param names
                 // so the bind stmts (Stmt::Assign) at the start of the body can
                 // re-bind variables that may be readonly from an outer scope.
-                for mp_name in &spec.multi_param_names {
-                    // Clear regular readonly flag
-                    self.lexicals.unmark_readonly(mp_name);
-                    // Clear sigilless readonly flag
-                    let key = crate::runtime::sigilless_readonly_key(mp_name);
-                    self.env_mut().insert_sym_noting(key, Value::FALSE);
-                }
+                self.open_multi_params(spec);
                 item
             };
             'body_redo: loop {
@@ -1806,6 +1784,7 @@ impl Interpreter {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
+                            self.open_multi_params(spec);
                             if batched {
                                 self.bind_loop_slots(
                                     &mp_syms,
@@ -2033,6 +2012,7 @@ impl Interpreter {
                                 // Assigned by this very iteration (#23222).
                                 *array = detached;
                             }
+                            let mut lazy_rest = None;
                             let mut resume_items = match (live, &mut loop_items) {
                                 (Some(live_array), current) => {
                                     // A detached source (#22125) is what the
@@ -2041,7 +2021,14 @@ impl Interpreter {
                                         ForItemIter::Live { array, .. } => &*array,
                                         _ => live_array,
                                     };
+                                    // The rest of a lazy tail is still to be
+                                    // pulled: the loop goes on in the Array.
+                                    let lazy = has_lazy_tail(array);
+                                    lazy_rest = lazy.then(|| array.clone());
                                     match array.view() {
+                                        ValueView::Array(current, _) if lazy => {
+                                            current.iter().take(idx + 1).cloned().collect()
+                                        }
                                         ValueView::Array(current, _) => current.to_vec(),
                                         _ => Vec::new(),
                                     }
@@ -2067,7 +2054,7 @@ impl Interpreter {
                             self.async_state.gather_for_loop_resume =
                                 Some(crate::value::ForLoopResumeState::List {
                                     items: resume_items,
-                                    live: None,
+                                    live: lazy_rest,
                                     next_index: if nested.is_some() || resume_body_ip.is_some() {
                                         idx
                                     } else {
