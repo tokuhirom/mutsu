@@ -3411,6 +3411,38 @@ impl Interpreter {
         }
     }
 
+    /// [`Self::update_local_if_exists`] for an op that carries the slot the
+    /// compiler resolved the name to: the search by name finds the outer one of
+    /// two variables of that name (`my $e; { my $e; $e<a>++ }`).
+    // Cost: O(1).
+    pub(crate) fn update_resolved_local(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        val: &Value,
+    ) {
+        match slot {
+            Some(slot) => self.update_local_at_slot(code, slot as usize, name, val),
+            None => self.update_local_if_exists(code, name, val),
+        }
+    }
+
+    /// What the variable `name` holds in this frame's slots; `slot` as for
+    /// [`Self::update_resolved_local`].
+    // Cost: O(1).
+    pub(crate) fn resolved_local(
+        &self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+    ) -> Option<Value> {
+        match slot {
+            Some(slot) => self.locals.get(slot as usize).cloned(),
+            None => self.locals_get_by_name(code, name),
+        }
+    }
+
     pub(crate) fn update_local_at_slot(
         &mut self,
         code: &CompiledCode,

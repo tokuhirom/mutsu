@@ -6746,6 +6746,7 @@ impl Interpreter {
             && self.bind_shaped_multidim_leaf(
                 code,
                 &var_name,
+                target_slot,
                 &indices_val,
                 &val_unitemized,
                 bind_cell.as_ref(),
