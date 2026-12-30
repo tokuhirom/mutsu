@@ -917,7 +917,7 @@ impl Interpreter {
         block: &Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
-        if crate::builtins::methods_0arg::is_value_lazy(target) {
+        if Self::is_lazy_for_coerce(target) {
             return Err(RuntimeError::cannot_lazy_action("nodemap"));
         }
         if let Some(list) = range_as_list(target) {

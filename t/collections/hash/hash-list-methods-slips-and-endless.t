@@ -2,7 +2,7 @@ use Test;
 
 # `:as`, `deepmap`, object hashes, typed hashes and endless reductions.
 
-plan 33;
+plan 34;
 
 is-deeply (1, 2, 3).classify(* %% 2, :as({ Empty })){False}.elems, 0, 'an Empty of :as adds nothing';
 is-deeply (1, 2, 3).classify(* %% 2, :as({ Empty })).keys.sort.List, (False, True), 'but makes the bucket';
@@ -65,3 +65,4 @@ throws-like { my $s = (1, 2).grep(True) }, X::Match::Bool, 'grep(True) fails at 
     $first.so;
 }
 is <a>.SetHash.pairs.raku, '(:a(Bool::True),).Seq', 'the value of a SetHash pair is a container';
+is-deeply :10[5, "."], 5, 'a dot without digits after it leaves an Int';
