@@ -604,6 +604,12 @@ pub(crate) enum NativeBase {
     Metamodel,
     /// A grammar's own `ws` / `alpha` / ...: the built-in rule on the cursor.
     GrammarRule,
+    /// A grammar method that overrides an inherited rule: the rule, of the
+    /// grammar or role named here.
+    InheritedRule(crate::symbol::Symbol),
+    /// A rule that overrides an inherited method: the method, of the grammar
+    /// or role named here.
+    InheritedMethod(crate::symbol::Symbol),
     /// A container-protocol override on a subclass of `Array` / `Hash` /
     /// a baggy: the native behavior on the backing storage, else `Value`.
     Storage,
