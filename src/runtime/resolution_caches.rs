@@ -647,6 +647,10 @@ pub(crate) struct ResolutionCaches {
     /// `(class, method)` pairs whose calls on an instance go to the class's
     /// `FALLBACK` (`vm_fallback_lane`). Cleared with `classhow_can_cache`.
     pub(crate) fallback_sites: rustc_hash::FxHashSet<(Symbol, Symbol)>,
+    /// Answers of `.isa` and `.does`, keyed `(method, receiver's class, is it
+    /// an instance, type asked for)` (`vm_type_question_lane`). Cleared with
+    /// `fallback_sites`.
+    pub(crate) type_answers: rustc_hash::FxHashMap<(Symbol, Symbol, bool, Symbol), bool>,
     /// Memoized `(class, method) -> can this name's deferral frame be built
     /// after the call has started` (see `method_dispatch_lazy`). Structural,
     /// cleared with `dispatch_multi_candidate`.

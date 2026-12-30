@@ -48,6 +48,10 @@ impl Interpreter {
         if let Some(result) = self.try_can_lane(code, name.raw, arity, modifier_idx, quoted) {
             return Some(result);
         }
+        // `.isa(T)` / `.does(T)` (`vm_type_question_lane`).
+        if let Some(result) = self.try_type_question_lane(name.sym, arity, modifier_idx, quoted) {
+            return Some(result);
+        }
         // `.^m` on a class with a user metaclass that declares `m`.
         if let Some(result) = self.try_custom_how_caret_lane(
             code,
