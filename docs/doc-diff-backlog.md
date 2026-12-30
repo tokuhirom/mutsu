@@ -57,6 +57,12 @@ means the corpus has more such examples, not that mutsu got worse.
 
 ## Corpus snapshot
 
+- **Latest numbers:** 2026-12-31, debug `mutsu` 2.1.0 (main of 2026-12-30), `raku` v2026.11:
+  462 files, match = 2514, mismatch = 54, crash = 3, error parity = 56 (13 of them
+  `mutsu-accepts`). Every finding was read: the real bugs are
+  [#25707](https://github.com/tokuhirom/mutsu/issues/25707); the rest is hash order, the
+  `Perl6::` prefix of metaclasses, version and thread numbers, or a bug or an internal of
+  Rakudo. The committed reports and the lists below are still those of 2026-09-27.
 - **Date:** 2026-09-27 (full re-sweep) · release `mutsu` at `8458a31f` ·
   `raku` v2026.07
 - **443 files scanned · 130 have signal**
@@ -111,7 +117,8 @@ that the nondeterminism heuristic used to drop before the oracle ever ran.
 | 2026-09-07b | 2402 | 59 | 28 | 114 | — | — |
 | 2026-09-09 | 2409 | 129 | 21 | *(retired)* | — | 59 |
 | 2026-09-09b | 2416 | 132 | 22 | *(retired)* | 294 | 60 |
-| **2026-09-27** | **2430** | **120** | **16** | *(retired)* | **252** | **62** |
+| 2026-09-27 | 2430 | 120 | 16 | *(retired)* | 252 | 62 |
+| **2026-12-31** | **2514** | **54** | **3** | *(retired)* | **56** | **57** |
 
 Two bucket changes have moved these numbers for reasons that are not mutsu
 regressions, and both are one-time: #7590 retired `raku-drift-from-doc` (its

@@ -72,16 +72,6 @@ fn unhandled_failure_exception(target: &Value) -> Option<Value> {
     }
 }
 
-/// Mark a `Failure` handled: asking its definedness or truth handles it.
-// Cost: O(1).
-fn handle_failure(target: &Value) {
-    if let ValueView::Instance { class_name, .. } = target.view()
-        && crate::value::failure_class::is_failure_class(class_name)
-    {
-        target.mark_failure_handled();
-    }
-}
-
 /// `Mu.self`: the receiver's value. An unhandled `Failure` throws its
 /// exception; an itemized aggregate loses its `$` marker (`{a=>1}.self.raku`
 /// is `{:a(1)}`, #8490), as `deitemize_element` does for `$x<>`.
@@ -108,7 +98,10 @@ pub(crate) fn value_defined(v: &Value) -> bool {
         }
         ValueView::VarRef { value, .. } => crate::runtime::types::value_is_defined(value),
         ValueView::Junction { kind, values } => {
-            let mut answers = values.iter().map(value_defined);
+            let mut answers = values.iter().map(|v| {
+                v.handle_if_failure();
+                value_defined(v)
+            });
             match kind {
                 JunctionKind::Any => answers.any(|b| b),
                 JunctionKind::All => answers.all(|b| b),
@@ -124,7 +117,7 @@ pub(crate) fn value_defined(v: &Value) -> bool {
 /// `Failure` (which it handles); a `Junction` autothreads and collapses.
 // Cost: O(1); O(e) for a `Junction`, e = eigenstates.
 fn defined(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    handle_failure(target);
+    target.handle_if_failure();
     Ok(Value::truth(value_defined(target)))
 }
 
@@ -149,7 +142,7 @@ fn bool_(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>>
         | ValueView::RegexWithAdverbs(..)
         | ValueView::Routine { is_regex: true, .. } => None,
         _ => {
-            handle_failure(target);
+            target.handle_if_failure();
             Some(Ok(Value::truth(target.truthy())))
         }
     }

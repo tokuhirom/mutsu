@@ -1,7 +1,7 @@
 use Test;
 use nqp;
 
-plan 10;
+plan 12;
 
 # A `.^add_fallback` handler is part of every method lookup.
 class Falls { }
@@ -18,3 +18,10 @@ nok Falls.^find_method('other').defined, 'not for another name';
 class Fallback { method FALLBACK($name) { $name } }
 is nqp::can(Fallback.new, 'zork'), 1, 'a FALLBACK method answers nqp::can for every name';
 is nqp::findmethod(Fallback, 'zork')(Fallback.new), 'zork', 'and nqp::findmethod';
+
+{
+    my class None { }
+    None.^add_fallback(-> $, $name { $name eq 'zork' }, -> $, $ { Nil });
+    is nqp::can(None.new, 'zork'), 0, 'a handler that calculates Nil has no method';
+    nok None.^find_method('zork').defined, 'nor has .^find_method one';
+}

@@ -7902,10 +7902,15 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
-        // Nobody takes the value: it is sunk before the exit phasers run.
-        let sunk = matches!(mode, PhaserBlockResult::Discard)
-            .then(|| sunk_tail::sunk_body(stmts))
-            .flatten();
+        // Nobody takes the value: it is sunk before the exit phasers run. A
+        // `let` asks for it, and is undone after a loop.
+        let sunk = match mode {
+            PhaserBlockResult::Discard if Self::has_real_let_deep(stmts) => {
+                sunk_tail::body_after_loop(stmts)
+            }
+            PhaserBlockResult::Discard => sunk_tail::sunk_body(stmts),
+            _ => None,
+        };
         let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.

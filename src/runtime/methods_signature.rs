@@ -229,6 +229,8 @@ pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
         // for everything else, so `C.new(a => 5)` stored a bare `Int` in an
         // `@` attribute and `has @.w = 1..3` (whose parse-time wrap this
         // change also drops) stored the Range as one element.
+        // `has @.a = lazy 1..4`: an Array that takes its elements as they are read.
+        '@' if let Some(array) = crate::runtime::utils::stored_lazy_array(&val) => array,
         '@' => match val.view() {
             // A genuinely deferred `Seq` (`Seq.new($iterator)`,
             // `IO::Handle.lines`, `(1..Inf).map(…)`) passes through

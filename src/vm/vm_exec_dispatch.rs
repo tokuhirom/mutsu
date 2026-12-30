@@ -7129,6 +7129,7 @@ impl Interpreter {
                 ..
             } => {
                 self.sync_source_line(code, *ip);
+                let region = *ip;
                 self.exec_try_catch_op(
                     code,
                     *catch_start,
@@ -7144,6 +7145,7 @@ impl Interpreter {
                     ip,
                     compiled_fns,
                 )?;
+                self.suspend_after_region(code, region, ip)?;
             }
 
             // -- Error handling --
@@ -8285,6 +8287,7 @@ impl Interpreter {
                 asks_result,
             } => {
                 self.sync_source_line(code, *ip);
+                let region = *ip;
                 self.exec_block_scope_op(
                     code,
                     [
@@ -8305,6 +8308,7 @@ impl Interpreter {
                     ip,
                     compiled_fns,
                 )?;
+                self.suspend_after_region(code, region, ip)?;
             }
             // Cost: O(w + d) plus the body, w = names it wrote by name, d = names it declared (see exec_block_local_scope_op).
             OpCode::BlockLocalScope {
