@@ -862,6 +862,7 @@ mod vm_attribute_meta_lane;
 mod vm_attribute_meta_row;
 mod vm_bind_decl_aggregate_lane;
 mod vm_bind_decl_lane;
+mod vm_bind_decl_term_lane;
 mod vm_bound_decont;
 mod vm_capture_cells;
 mod vm_chained_slice_bind;

@@ -89,6 +89,16 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("method lvalue on the read-only parameter {n}"));
             return None;
         }
+        // `($a, @$r) = LIST`: which target takes what is worked out by the
+        // compiler of the VM (`list_assign_slices`), not by the builtin.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name, args)
+            && let Expr::ArrayLiteral(targets) = call.callable
+            && !targets.iter().all(|target| matches!(target, Expr::Var(_)))
+        {
+            self.note_decline(|| "a list assignment to more than scalars".to_string());
+            return None;
+        }
         let operands: Vec<&Expr> = args.iter().collect();
         if crate::compiler::late_writes::has_late_write(&operands) {
             self.note_decline(|| format!("an argument of {name} writes an earlier one"));

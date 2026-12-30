@@ -7773,6 +7773,11 @@ impl Compiler {
         // variable from the env.
         if self.body_statement_unit {
             self.record_my_over_our();
+            for (slot, name) in self.code.locals.iter().enumerate() {
+                if name.starts_with(crate::term_names::TERM_PREFIX) {
+                    self.code.needs_env_sync[slot] = true;
+                }
+            }
         }
         for slot in body_slots {
             self.code.needs_env_sync[slot as usize] = true;

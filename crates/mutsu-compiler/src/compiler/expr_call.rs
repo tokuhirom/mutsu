@@ -1,6 +1,6 @@
 use super::list_assign_slices::{
-    Takes, declared_variable, flatten_variable_lists, is_list_assign_target, is_variable_list,
-    split_saves, target_width,
+    Takes, declared_variable, flatten_variable_lists, is_aggregate, is_list_assign_target,
+    is_variable_list, split_saves, target_width,
 };
 use super::*;
 use crate::lvalue_call::LvalueCallForm;
@@ -1499,13 +1499,13 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                         offset += usize::from(!nothing);
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) if nothing => {
+                    _ if nothing && is_aggregate(target) => {
                         self.assign_list_rest(target, None);
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) if rest_is_late => {
+                    _ if rest_is_late && is_aggregate(target) => {
                         late_rest = Some(target.clone());
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) => {
+                    _ if is_aggregate(target) => {
                         self.assign_list_rest(target, Some((&tmp_name, offset)));
                     }
                     Expr::Index {
