@@ -1621,6 +1621,16 @@ impl Interpreter {
                             ) {
                                 continue;
                             }
+                            // An array that a closure keeps in the cell of its
+                            // slot, which a declaration that stores by name (a
+                            // constant) left there: env has no such cell
+                            // (#25706).
+                            if name.starts_with(['@', '%'])
+                                && self.locals[idx].is_container_ref()
+                                && !restored_env.get(name).is_some_and(Value::is_container_ref)
+                            {
+                                continue;
+                            }
                             // The block-entry shadow prelude clears the formerly
                             // visible outer slot before initializing the fresh
                             // declaration slot. Restore that exact outer slot;
@@ -1655,9 +1665,13 @@ impl Interpreter {
             if !restored_env.contains_key_sym(local_sym) || fresh_keys.contains(&local_sym) {
                 continue;
             }
-            // A constant of the block goes with it, and leaves the variable of
-            // the enclosing scope that it hid.
-            if facts.constant_slots.contains(slot) {
+            // A constant keeps its value. One of this block goes with it, and
+            // one of another block (`{ constant $q = 5 }; { constant $q = 6 }`)
+            // is not what the name means here: both leave the variable of the
+            // enclosing scope that they hid. A declaration further down has not
+            // come yet either.
+            if code.is_constant_slot(*slot) || code.first_decl_ip(*slot).is_some_and(|ip| ip >= end)
+            {
                 continue;
             }
             // The name means an enclosing `my` after the block (#23622).

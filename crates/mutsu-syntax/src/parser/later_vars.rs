@@ -469,9 +469,7 @@ fn moves_as_term(decl: &Stmt) -> bool {
             expr,
             ..
         } => {
-            custom_traits.is_empty()
-                && !matches!(sigil, ConstantSigil::Code)
-                && names_nothing(expr)
+            custom_traits.is_empty() && !matches!(sigil, ConstantSigil::Code) && names_nothing(expr)
         }
         _ => false,
     }
