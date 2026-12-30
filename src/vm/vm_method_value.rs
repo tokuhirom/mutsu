@@ -5,8 +5,10 @@ use super::*;
 impl Interpreter {
     /// The declaration the method literal at `site` is the value of. A role's
     /// body runs in the package of the class it is composed into, while the
-    /// role owns the declaration.
-    // Cost: O(1) expected; prototype metadata is looked up by exact site and owner.
+    /// role owns the declaration; a method's body may run in its caller's
+    /// package.
+    // Cost: O(1) expected; prototype metadata is looked up by exact site and
+    // owner. O(b) in a method's body, b = the blocks around the literal.
     fn method_value_prototype(
         &self,
         site: Option<Symbol>,
@@ -26,6 +28,7 @@ impl Interpreter {
                 self.composing_role_body(package.as_str())
                     .and_then(declared_in)
             })
+            .or_else(|| declared_in(self.lexical_closure_package_sym()))
             .map(Some)
             .ok_or_else(|| {
                 RuntimeError::new("Method initializer has no registered declaration prototype")

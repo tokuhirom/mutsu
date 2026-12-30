@@ -3,7 +3,7 @@ use Test;
 # A method or a regex that a class body declares is a term when a postfix
 # follows its `}`.
 
-plan 36;
+plan 39;
 
 {
     my $name;
@@ -134,4 +134,16 @@ throws-like 'class Bad2 { method !p { 5 }.name; method m { self!nope } }', X::Me
     is-deeply @list, [4, 5], 'an array bound to an element is assigned as a whole';
     @a.BIND-POS(4, my %map) = a => 5;
     is-deeply %map, %(a => 5), 'and so is a hash';
+}
+
+{
+    class Within {
+        method outer { my $m = method inner { 7 }; $m.name }
+        method calls { my $m = method !hidden { 8 }; self!hidden }
+    }
+    role WithinRole { method outer { (method inner { 7 }).name } }
+    class DoesWithin does WithinRole { }
+    is Within.outer, 'inner', 'a method declared in the body of a method';
+    is Within.calls, 8, 'a private one';
+    is DoesWithin.outer, 'inner', 'in the body of a method of a role';
 }

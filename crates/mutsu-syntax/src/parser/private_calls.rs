@@ -220,6 +220,11 @@ impl<'ast> Visit<'ast> for Classes {
                 };
                 for member in body {
                     info.take_into_account(member);
+                    let mut terms = MethodTerms::default();
+                    crate::ast_visit::walk_stmts(&mut terms, std::slice::from_ref(member));
+                    for method in terms.0 {
+                        info.take_into_account(method);
+                    }
                 }
                 // Two classes of one name in different scopes: neither is
                 // known by the name.
@@ -237,7 +242,7 @@ impl<'ast> Visit<'ast> for Classes {
 
 impl ClassInfo {
     /// Takes the statement `stmt` of the class body into account.
-    // Cost: O(1) for a declaration, else O(n), n = size of `stmt`.
+    // Cost: O(1).
     fn take_into_account(&mut self, stmt: &Stmt) {
         if has_user_trait(stmt) {
             self.closed = false;
@@ -272,16 +277,17 @@ impl ClassInfo {
                 ..
             } => self.closed = false,
             Stmt::TrustsDecl { .. } => self.trusts = true,
-            _ => MethodTerms(self).visit_stmt(stmt),
+            _ => {}
         }
     }
 }
 
-/// Takes the methods into account that an expression of the class body declares
+/// The methods that expressions of a class body declare
 /// (`my $m = method !p { }`).
-struct MethodTerms<'a>(&'a mut ClassInfo);
+#[derive(Default)]
+struct MethodTerms<'ast>(Vec<&'ast Stmt>);
 
-impl<'ast> Visit<'ast> for MethodTerms<'_> {
+impl<'ast> Visit<'ast> for MethodTerms<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         // A nested type has methods of its own.
         if !matches!(
@@ -299,7 +305,7 @@ impl<'ast> Visit<'ast> for MethodTerms<'_> {
         if let Expr::DoStmt(stmt) = expr
             && matches!(**stmt, Stmt::MethodDecl { .. })
         {
-            self.0.take_into_account(stmt);
+            self.0.push(stmt);
         }
         walk_expr(self, expr);
     }
