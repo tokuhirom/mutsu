@@ -373,6 +373,59 @@ impl Interpreter {
         val: Value,
     ) -> Result<crate::gc::Gc<crate::value::ContainerCell>, RuntimeError> {
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+        self.store_first_element_value(&cell, terminal, val)?;
+        terminal.insert(Value::container_ref(cell.clone()));
+        Ok(cell)
+    }
+
+    /// [`Self::materialize_entry_cell`] for the captured variable `name`, whose
+    /// cell the declaring frame shares: that cell holds the token, and becomes
+    /// the container of the element itself. `false`, with nothing done, when
+    /// the variable has no such cell or the element exists by now.
+    // Cost: O(d) lookups, d = env tiers walked, plus the type check of `val`.
+    pub(super) fn materialize_entry_in_captured_cell(
+        &mut self,
+        name: &str,
+        name_sym: Symbol,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<bool, RuntimeError> {
+        let Some(held) = self.unit_lexical_slot(name, Some(name_sym)) else {
+            return Ok(false);
+        };
+        let ValueView::ContainerRef(cell) = held.view() else {
+            return Ok(false);
+        };
+        self.materialize_entry_in_cell(&cell, terminal, val)
+    }
+
+    /// Makes `cell`, which holds the token of the element `terminal` stands
+    /// for, the container of that element. `false`, with nothing done, when it
+    /// holds something else or the element exists by now.
+    // Cost: O(1) plus the type check of `val`.
+    pub(super) fn materialize_entry_in_cell(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<bool, RuntimeError> {
+        if !cell.load().is_hash_entry_ref_value() || terminal.peek().is_some() {
+            return Ok(false);
+        }
+        // The store through the cell puts it at the element's place.
+        self.store_first_element_value(cell, terminal, val)?;
+        Ok(true)
+    }
+
+    /// The first store into `cell`, the container of the element `terminal`
+    /// stands for, with the element's default and type.
+    // Cost: O(1) plus the type check of `val`.
+    fn store_first_element_value(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        terminal: &crate::value::EntryTerminal,
+        val: Value,
+    ) -> Result<(), RuntimeError> {
         if let Some(default) = terminal.declared_default() {
             cell.set_default(default);
         }
@@ -384,14 +437,13 @@ impl Interpreter {
         };
         let val = match terminal.element_constraint() {
             Some((ty, owner)) => {
-                crate::value::register_element_constraint(&cell, &ty, &owner);
-                self.coerce_container_cell_store(&cell, val)?
+                crate::value::register_element_constraint(cell, &ty, &owner);
+                self.coerce_container_cell_store(cell, val)?
             }
             None => val,
         };
-        Value::store_through_cell(&cell, &val);
-        terminal.insert(Value::container_ref(cell.clone()));
-        Ok(cell)
+        Value::store_through_cell(cell, &val);
+        Ok(())
     }
 
     /// Enforce a NAME-keyed scalar's registered `var_type_constraint` before a

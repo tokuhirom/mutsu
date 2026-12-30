@@ -1721,8 +1721,30 @@ impl Value {
         if inner.is_hash_entry_ref_value()
             && let Some(terminal) = inner.hash_entry_terminal()
         {
-            terminal.insert(Value::ContainerRef(arc.clone()));
-            inner.clone_from(val);
+            // The element has a container of its own by now: this cell is
+            // bound to it, and a plain value goes there. `val` can be that
+            // container (`sub s { $x++ }` makes the element first).
+            let made = if val.is_container_ref() {
+                Some(val.clone())
+            } else {
+                terminal
+                    .peek()
+                    .filter(|held| held.is_container_ref() && !held.is_element_share_word())
+            };
+            match made.as_ref().map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) if !crate::gc::Gc::ptr_eq(&cell, arc) => {
+                    let cell = cell.clone();
+                    inner.clone_from(&Value::ContainerRef(cell.clone()));
+                    drop(inner);
+                    if !val.is_container_ref() {
+                        Self::store_through_cell(&cell, val);
+                    }
+                }
+                _ => {
+                    terminal.insert(Value::ContainerRef(arc.clone()));
+                    inner.clone_from(val);
+                }
+            }
             return;
         }
         // A cell whose CONTENTS is itself a `ContainerRef` is a nested-cell

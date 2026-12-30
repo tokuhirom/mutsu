@@ -76,7 +76,16 @@ impl Interpreter {
         // an outer variable too (`-> $e is rw { my $e; $e[0] = 7 }`).
         let slot = match target_slot {
             Some(slot) => slot as usize,
-            None => *code.local_slots_of(code.const_sym(name_idx)).first()? as usize,
+            None => {
+                let sym = code.const_sym(name_idx);
+                match code.local_slots_of(sym).first() {
+                    Some(slot) => *slot as usize,
+                    None => {
+                        self.settle_captured_element(sym);
+                        return None;
+                    }
+                }
+            }
         };
         let token = self.locals.get(slot)?.clone();
         // The element was made since, through another reference to it: the
@@ -156,6 +165,24 @@ impl Interpreter {
         }
         self.stack.push(Self::itemize_value(raw_val));
         Some(Ok(()))
+    }
+
+    /// The captured variable `sym` was bound to an element that did not exist
+    /// when this frame captured it. Once another closure has made the element,
+    /// the variable is its container here too.
+    // Cost: O(d), d = env tiers walked, for any other value; plus O(k), k =
+    // length of the token's path.
+    pub(super) fn settle_captured_element(&mut self, sym: Symbol) {
+        let token = match self.env().get_sym(sym) {
+            Some(held) if held.names_missing_element() => held.with_deref(Value::clone),
+            _ => return,
+        };
+        let made = token
+            .hash_entry_locate()
+            .and_then(|terminal| terminal.promote());
+        if let Some(container) = made {
+            self.env_mut().insert_sym(sym, container);
+        }
     }
 
     /// What a `Nil` assigned through `bound` resets to when `bound` stands for

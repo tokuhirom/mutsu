@@ -235,8 +235,18 @@ impl Interpreter {
                 && let Some(terminal) = self.entry_terminal(&token)?
             {
                 let (container, _) = self.vivified_container(type_name, positional)?;
-                let cell =
-                    self.materialize_entry_cell(&terminal, container.itemize_for_element_store())?;
+                let container = container.itemize_for_element_store();
+                if target_slot.is_none()
+                    && self.materialize_entry_in_captured_cell(
+                        &name,
+                        code.const_sym(name_idx),
+                        &terminal,
+                        container.clone(),
+                    )?
+                {
+                    return Ok(None);
+                }
+                let cell = self.materialize_entry_cell(&terminal, container)?;
                 let element = Value::container_ref(cell);
                 self.set_env_with_main_alias(&name, element.clone());
                 self.write_local_slot_or_name(code, target_slot, &name, element);
