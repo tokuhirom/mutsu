@@ -1688,6 +1688,7 @@ impl Interpreter {
                 && let Some(sym) = code.readonly_sym(idx)
                 && self.env().contains_key_sym(sym)
             {
+                self.note_shadowed_term_mark(code, sym, idx as u32);
                 self.env_mut().remove_sym(sym);
             }
             // A fresh `my $x = ...` (or `my $x := ...`) declaration drops the

@@ -87,7 +87,8 @@ impl Interpreter {
     /// `OpCode::SigillessAggregateStore`: when the sigilless name (local
     /// `slot`, or `env` when `slot` is `u32::MAX`) is bound to a mutable
     /// Array/Hash, replace the right-hand side on the stack with that
-    /// aggregate after storing the right-hand side into it.
+    /// aggregate after storing the right-hand side into it. For a term of an
+    /// enclosing scope this is the read-only check too.
     // Cost: O(n), n = elements of the right-hand side when the name holds a
     // mutable aggregate (plus one type check each when it is typed);
     // otherwise O(1) (one slot read or env probe).
@@ -98,6 +99,9 @@ impl Interpreter {
         slot: u32,
     ) -> Result<(), RuntimeError> {
         let bound = if slot == u32::MAX {
+            if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('\\') {
+                self.check_free_term_store(code, name_idx)?;
+            }
             self.free_scalar_binding(
                 crate::vm::vm_value_helpers::const_str(code, name_idx),
                 code.const_sym(name_idx),

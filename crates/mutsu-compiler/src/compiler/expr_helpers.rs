@@ -154,6 +154,15 @@ impl Compiler {
         true
     }
 
+    /// Whether `name` is a sigilless term of a scope outside this chunk. Its
+    /// `SigillessAggregateStore` makes the read-only check too: the chunk can
+    /// have a term of that name in a nested scope, which a check by name would
+    /// find instead (#25644).
+    // Cost: O(1).
+    pub(super) fn names_free_term(&self, name: &str) -> bool {
+        name.starts_with('\\') && !self.local_map.contains_key(name)
+    }
+
     /// The read-only check of an assignment to the name at `name_idx`:
     /// `CheckReadOnlyModify` for a read-modify-write (#18986).
     // Cost: O(1).
@@ -222,7 +231,9 @@ impl Compiler {
         // unfused `$x = $x OP rhs` would take); a call-arg compile can itemize /
         // escape-box the operand, which is wrong for a scalar binary operand.
         self.compile_expr(right);
-        if let Some((check_idx, modifies)) = check_read_only {
+        // `AtomicCompoundVar` checks a term of an enclosing scope itself.
+        if let Some((check_idx, modifies)) = check_read_only.filter(|_| !self.names_free_term(name))
+        {
             self.code
                 .emit(Self::read_only_check_op(check_idx, modifies));
         }
