@@ -593,8 +593,18 @@ fn attribute(exception: &Value, key: &str) -> Option<Value> {
 /// Points `err` at the byte `at` of `source`.
 // Cost: O(s), s = length of `source`.
 fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
-    let line = 1 + source[..at].matches('\n').count();
+    place_exception(exception, source, at);
     let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    err.set_line(Some(1 + source[..at].matches('\n').count()));
+    err.set_column(Some(source[line_start..at].chars().count() + 1));
+    err.set_parse_pos(source[..at].chars().count());
+}
+
+/// Points `exception` alone at the byte `at` of `source`.
+// Cost: O(s), s = length of `source`.
+fn place_exception(exception: &Value, source: &str, at: usize) {
+    let line = 1 + source[..at].matches('\n').count();
     let pos = source[..at].chars().count();
     let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
     let instance = match exception.view() {
@@ -608,10 +618,6 @@ fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
         attributes.store_through_container("post", Value::str(post));
         attributes.store_through_container("is-compile-time", Value::TRUE);
     }
-    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-    err.set_line(Some(line));
-    err.set_column(Some(source[line_start..at].chars().count() + 1));
-    err.set_parse_pos(pos);
 }
 
 /// `err` at the declaration of the operator or routine `name`, where rakudo
@@ -637,7 +643,55 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
 /// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
 // Cost: O(s), s = length of `source`.
 pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
-    place_word(err, source, &["BEGIN", "CHECK", "constant"]);
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    let words = ["BEGIN", "CHECK", "constant"];
+    let Some(at) = word_of(err, source, &words).or_else(|| unfinished_constant(err, source)) else {
+        return;
+    };
+    place(err, &exception, source, at);
+    // The exception itself is at the start of the initializer.
+    if source[at..].starts_with("constant")
+        && let Some(initializer) = initializer_of(source, at)
+        && let Some(raised) = attribute(&exception, "exception")
+    {
+        place_exception(&raised, source, initializer);
+    }
+}
+
+/// The `constant` whose initializer the line of `err`, which has no position,
+/// is a later line of.
+// Cost: O(s), s = length of `source`.
+fn unfinished_constant(err: &RuntimeError, source: &str) -> Option<usize> {
+    let line = err.line().filter(|_| err.column().is_none())?;
+    let ahead = &source[..line_offset(source, line)];
+    let (at, word) = ahead.rmatch_indices("constant").next()?;
+    let starts_word = !ahead[..at].ends_with(|c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c));
+    let declares = ahead[at + word.len()..].starts_with(char::is_whitespace);
+    let unfinished = !ahead[at..].contains([';', '#', '}']);
+    (starts_word && declares && unfinished).then_some(at)
+}
+
+/// Where the initializer of the declaration at `at` starts: behind its first
+/// `=` outside of brackets.
+// Cost: O(d), d = length of the declaration up to there.
+fn initializer_of(source: &str, at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, c) in source[at..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+            ';' if depth == 0 => return None,
+            '=' if depth == 0 => {
+                let behind = at + offset + 1;
+                let gap = source[behind..].find(|c: char| !c.is_whitespace())?;
+                return Some(behind + gap);
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `err` at the one of `words` on its line that introduces what raised it.
@@ -689,6 +743,24 @@ fn word_of(err: &RuntimeError, source: &str, words: &[&str]) -> Option<usize> {
     Some(start + at)
 }
 
+/// Whether `err` is about the type a declaration names, which rakudo looks up as
+/// it parses the declaration.
+// Cost: O(1).
+pub(crate) fn refuses_a_type_name(err: &RuntimeError) -> bool {
+    let class = err.exception.as_deref().and_then(class_of);
+    matches!(
+        class.as_deref(),
+        Some(
+            "X::Undeclared"
+                | "X::Undeclared::Symbols"
+                | "X::InvalidType"
+                | "X::Parameter::InvalidType"
+                | "X::Syntax::Malformed"
+                | "X::Comp::Group"
+        )
+    )
+}
+
 /// Whether `err` is about a variable declared nowhere, written ahead of what
 /// raised `raised` at compile time or in that very statement: rakudo stops at
 /// the variable as it reads it, so nothing behind it has run.
@@ -698,8 +770,45 @@ pub(crate) fn is_undeclared_ahead(
     raised: &RuntimeError,
     source: &str,
 ) -> bool {
+    undeclared_places(err, raised, source).is_some_and(|(variable, raised)| {
+        variable < raised || !source[raised..variable].contains([';', '\n'])
+    })
+}
+
+/// Whether `err` is about a variable declared nowhere, written ahead of the
+/// type name that `refused` is about: rakudo stops at the first of the two
+/// (`my Nope $x = $zz` at the type).
+// Cost: O(s), s = length of `source`.
+pub(crate) fn is_undeclared_ahead_of_type(
+    err: &RuntimeError,
+    refused: &RuntimeError,
+    source: &str,
+) -> bool {
+    undeclared_places(err, refused, source).is_some_and(|(variable, name)| variable < name)
+}
+
+/// Where `source` first has the name that the list of undeclared names `err`
+/// shows, for a type argument (`my Array[Nope] $x`), whose report has no place.
+// Cost: O(s), s = length of `source`.
+fn listed_name(err: &RuntimeError, source: &str) -> Option<usize> {
+    let (name, _) = err.message.split_once("\n    ")?.1.split_once(" used at line")?;
+    let in_name = |c: char| c.is_alphanumeric() || "_-'$@%&".contains(c);
+    source
+        .match_indices(name)
+        .map(|(at, _)| at)
+        .find(|at| !source[..*at].ends_with(in_name) && !source[at + name.len()..].starts_with(in_name))
+}
+
+/// The byte offsets of the undeclared variable that `err` is about, and of what
+/// raised `raised`.
+// Cost: O(s), s = length of `source`.
+fn undeclared_places(
+    err: &RuntimeError,
+    raised: &RuntimeError,
+    source: &str,
+) -> Option<(usize, usize)> {
     if !err.message.contains("Variable '") || !err.message.contains("' is not declared") {
-        return false;
+        return None;
     }
     let shown_at = |err: &RuntimeError| {
         if let Some(pos) = err.parse_pos() {
@@ -712,11 +821,9 @@ pub(crate) fn is_undeclared_ahead(
         Some(start + at + before.len())
     };
     let raised = shown_at(raised)
+        .or_else(|| listed_name(raised, source))
         .or_else(|| word_of(raised, source, &["BEGIN", "CHECK", "constant", "enum", "use"]));
-    let (Some(variable), Some(raised)) = (shown_at(err), raised) else {
-        return false;
-    };
-    variable < raised || !source[raised..variable].contains([';', '\n'])
+    Some((shown_at(err)?, raised?))
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.

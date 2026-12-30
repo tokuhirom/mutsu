@@ -432,7 +432,7 @@ fn stmt_list_inner(
     // (see `trace::empty_statements`).
     let mut open_terminator = false;
     loop {
-        stmts.next_statement();
+        stmts.next_statement(rest);
         // Use ws_bol (beginning-of-line) so that Pod blocks at the start of
         // the file or after newlines are consumed.  The regular ws() defaults
         // to at_line_start=false, which is correct for mid-line positions.

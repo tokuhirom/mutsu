@@ -173,6 +173,15 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
 
     push_positioned(&mut out, err, source, program_name);
 
+    let details = err.exception.as_deref().and_then(|exception| {
+        let unit = Some(program_name);
+        crate::builtins::method_table::begin_time_details(exception, unit)
+    });
+    if let Some(details) = details {
+        out.push('\n');
+        out.push_str(&details);
+    }
+
     if let Some(hint) = err.hint() {
         out.push('\n');
         out.push_str(hint);

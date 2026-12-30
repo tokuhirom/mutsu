@@ -190,7 +190,8 @@ fn proto_decl_named(
         }
         let (rest, parsed_body) = match parsed {
             Ok(ok) => ok,
-            Err(error) if error.is_fatal() => return Err(error),
+            // Only the braces of a rule's proto hold no statements.
+            Err(error) if error.is_fatal() || !is_regex_proto => return Err(error),
             Err(_) => consume_raw_braced_body(rest)?,
         };
         crate::parser::stmt::statement_boundary::require_proto_body_boundary(rest)?;

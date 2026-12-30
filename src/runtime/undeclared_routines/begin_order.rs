@@ -14,7 +14,8 @@
 //!
 //! The calls of a nested block of the expression are not looked at: rakudo
 //! compiles it as a thunk or a closure, whose calls resolve when it runs. A
-//! `&name` in a block of a `BEGIN` is looked up with the `BEGIN` itself.
+//! `&name` in a block of a `BEGIN` or of the initializer of a `constant` is
+//! looked up with the `BEGIN` or the initializer itself.
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::require_targets::is_prefix_try_body;
@@ -294,6 +295,12 @@ impl<'ast> Visit<'ast> for Walk {
                 self.list(body, true);
                 self.nested = outer;
             }
+            // A block of a constant's initializer is compiled with it.
+            Region::Initializer if self.place == Place::Constant => {
+                let outer = std::mem::replace(&mut self.nested, true);
+                self.list(body, true);
+                self.nested = outer;
+            }
             Region::Initializer => {}
         }
     }
@@ -317,6 +324,10 @@ impl<'ast> Visit<'ast> for Walk {
             Stmt::ClassDecl { custom_traits, parent_args, .. } => {
                 self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
                 self.traits(parent_args.iter().flat_map(|(_, args)| args));
+                // So is the body of a type that is the value of a constant.
+                if self.region == Region::Initializer && !self.nested {
+                    return;
+                }
             }
             Stmt::VarDecl { expr, constant, custom_traits, .. } => {
                 if constant.is_some() {
@@ -381,6 +392,13 @@ impl<'ast> Visit<'ast> for Walk {
                 if self.region == Region::Initializer && is_prefix_try_body(body) =>
             {
                 walk_stmts(self, body);
+                return;
+            }
+            // A closure that is a value is compiled when it is first needed; one
+            // in a block of the initializer is compiled with that block.
+            Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
+                if self.region == Region::Initializer && !self.nested =>
+            {
                 return;
             }
             Expr::BareWord(name) => self.judge(name, false),
