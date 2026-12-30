@@ -117,6 +117,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::ListRepeat { .. }
         | SOp::Divide(_)
         | SOp::NumCmp(_)
+        | SOp::Order(_)
         | SOp::StrCmp(_)
         | SOp::Index
         | SOp::Slice { .. }

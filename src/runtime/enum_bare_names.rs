@@ -58,8 +58,9 @@
 //! package as its lexical package, so the running package's chain still finds
 //! the key when the closure is called (or a `supply` block tapped) from outside.
 
+use crate::env::Env;
 use crate::runtime::Interpreter;
-use crate::value::Value;
+use crate::value::{Value, ValueView};
 
 /// Key prefix under which an enum key's value is stored in `env`.
 ///
@@ -86,6 +87,31 @@ fn type_body_owner(package: &str) -> String {
 /// The `env` key an enum key `name` is stored under.
 pub(crate) fn enum_bare_key(name: &str) -> String {
     format!("{ENUM_BARE_PREFIX}{name}")
+}
+
+/// [`enum_bare_key`] as a symbol.
+// Cost: O(1), O(|name|) once per name.
+fn enum_bare_key_sym(name: crate::symbol::Symbol) -> crate::symbol::Symbol {
+    static KEYS: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
+    KEYS.get(name, |name| crate::symbol::Symbol::intern(&enum_bare_key(name)))
+}
+
+/// Whether `bound`, the binding of an enum key's bare name, is what `key does R`
+/// made of the key `value`.
+// Cost: O(m), m = roles mixed in.
+fn is_mixed_in_key(bound: &Value, value: &Value) -> bool {
+    matches!(bound.view(), ValueView::Mixin(..)) && crate::value::peel_mixins(bound).0 == value
+}
+
+/// Whether `env` binds the bare name of the enum key `value` to that key with a
+/// role mixed in.
+// Cost: O(1), one env probe.
+pub(crate) fn binds_mixed_enum_key(env: &Env, value: &Value) -> bool {
+    let ValueView::Enum { key, .. } = value.view() else {
+        return false;
+    };
+    env.get_sym(enum_bare_key_sym(key))
+        .is_some_and(|bound| is_mixed_in_key(bound, value))
 }
 
 /// Whether `key` is an `env` key [`enum_bare_key`] made.
@@ -376,6 +402,24 @@ impl Interpreter {
             .get(&enum_bare_key(name))
             .cloned()
             .or_else(|| self.toplevel_enum_key(name))
+    }
+
+    /// What `key does R` made of the enum key `value`, held by the binding of
+    /// its bare name here.
+    // Cost: one env probe, and on a miss the `toplevel_enum_key` probe.
+    pub(crate) fn mixed_in_enum_key(&self, value: &Value) -> Option<Value> {
+        let ValueView::Enum { key, .. } = value.view() else {
+            return None;
+        };
+        if !enum_bare_keys_in_use() {
+            return None;
+        }
+        match self.env.get_sym(enum_bare_key_sym(key)) {
+            Some(bound) => is_mixed_in_key(bound, value).then(|| bound.clone()),
+            None => self
+                .toplevel_enum_key(key.as_str())
+                .filter(|bound| is_mixed_in_key(bound, value)),
+        }
     }
 
     /// An enum key a loaded module's mainline declared at its top level and

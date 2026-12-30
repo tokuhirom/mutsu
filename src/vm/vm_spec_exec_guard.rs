@@ -61,7 +61,9 @@ impl Interpreter {
                 stack.pop()?;
             }
             SOp::BareWord(idx) => {
-                let v = self.bare_word_memo_answer(body, idx)?;
+                let v = self
+                    .bare_word_memo_answer(body, idx)
+                    .or_else(|| self.enum_key_of_written_word(body, idx))?;
                 if !matches!(v.view(), ValueView::Package(_) | ValueView::Enum { .. }) {
                     return None;
                 }
