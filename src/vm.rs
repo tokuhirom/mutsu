@@ -441,6 +441,7 @@ pub(crate) mod vm_do_block;
 mod vm_dynamic_stash;
 pub(crate) mod vm_element_producers;
 pub(crate) mod vm_element_reference;
+mod vm_empty_collection_lane;
 mod vm_env_helpers;
 mod vm_eval_capture_cells;
 mod vm_eval_unit_package_capture;

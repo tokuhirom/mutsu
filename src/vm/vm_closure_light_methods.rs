@@ -8,7 +8,9 @@
 //! a by-name routine call gets, over the closure's capture, with the
 //! parameters in it.
 
+use super::vm_method_site_lane::{pack, payload_matches};
 use super::*;
+use crate::builtins::method_table::{self, Receiver};
 use crate::light_closure_shape::LightClosureShape;
 
 impl Interpreter {
@@ -35,6 +37,76 @@ impl Interpreter {
                     }
                 })
             })
+    }
+
+    /// Remember the pure rows of the body's method calls on the arguments
+    /// `args`, for [`Self::light_method_rows_answer`] to find. A call fills its
+    /// own site's memo, but a map or grep loop runs its own compiled copy of the
+    /// block, so the sites of a closure only ever called by one would stay
+    /// empty and every call of it would decline.
+    // Cost: O(m), m = the body's method calls on parameters: O(1) each, plus a
+    // table lookup and the memoized augment probe for a receiver type the site
+    // does not remember.
+    pub(super) fn note_light_method_rows(
+        &mut self,
+        code: &CompiledCode,
+        shape: &LightClosureShape,
+        args: &[Value],
+    ) {
+        if shape.needs_names || self.dispatch.native_base_bypass.is_some() {
+            return;
+        }
+        let generation = self.types.registry_write_generation();
+        let sites = code.constants.len();
+        for &(slot, ip) in shape.param_method_sites.iter() {
+            let ip = ip as usize;
+            let Some(target) = shape.arg_of_slot(slot).and_then(|arg| args.get(arg)) else {
+                return;
+            };
+            let Some(name_idx) = code
+                .ops
+                .get(ip)
+                .and_then(super::vm_scalar_row_front::scalar_row_front_name)
+            else {
+                return;
+            };
+            if !(super::vm_scalar_row_front::is_inert_scalar_receiver(target)
+                || target.is_array_view_value())
+                || !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
+            {
+                return;
+            }
+            let Some(receiver) = Receiver::of(target) else {
+                return;
+            };
+            let site = name_idx as usize;
+            if code
+                .method_sites
+                .cached(sites, site, generation)
+                .is_some_and(|payload| payload_matches(payload, receiver, 0))
+            {
+                continue;
+            }
+            let method_sym = code.const_sym(name_idx);
+            let method = method_sym.as_str();
+            if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+                || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
+                    method,
+                )
+            {
+                return;
+            }
+            let Some(row) = method_table::resolve(receiver, method_sym, 0)
+                .filter(|&row| method_table::row(row).is_pure())
+            else {
+                return;
+            };
+            if self.native_lever_a_user_override_sym(target, method_sym) {
+                return;
+            }
+            let payload = pack(receiver, 0, Some(row));
+            code.method_sites.remember(sites, site, generation, payload);
+        }
     }
 
     /// Whether a block whose topic is held in a slot may call its methods with
