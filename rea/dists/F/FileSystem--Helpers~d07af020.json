@@ -13,11 +13,11 @@
       "cmp": "no_baseline",
       "path": "t/copy-dir.t",
       "raku": {
-        "first_failure": "rm: cannot remove '/tmp/tmp-9587': No such file or directory",
+        "first_failure": "rm: cannot remove '/tmp/tmp-6198': No such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.6,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -27,11 +27,11 @@
       "cmp": "no_baseline",
       "path": "t/modified-recursive-copy.t",
       "raku": {
-        "first_failure": "rm: cannot remove '/tmp/tmp-5914': No such file or directory",
+        "first_failure": "rm: cannot remove '/tmp/tmp-0251': No such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 0.6,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -41,11 +41,11 @@
       "cmp": "no_baseline",
       "path": "t/temp-dir.t",
       "raku": {
-        "first_failure": "rm: cannot remove '/tmp/filesysem-test-0247': No such file or directory",
+        "first_failure": "rm: cannot remove '/tmp/filesysem-test-9862': No such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.74,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -57,10 +57,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-29",
+    "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fdba7969",
+    "mutsu_commit": "d929cadd",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

@@ -13,23 +13,22 @@
   "dist": "Getopt::Subcommands",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "/home/runner/.cache/mutsu-ecosystem/run/ecosweep-mud9bpm9/dist/Getopt-Subcommands-0.1.0/t/01-basic.t: No command given",
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.22,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/01-basic.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.76,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -41,10 +40,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-29",
+    "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fdba7969",
+    "mutsu_commit": "d929cadd",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -55,13 +54,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/G/Getopt%3A%3ASubcommands/Getopt%3A%3ASubcommands%3Aver%3C0.1.0%3E%3Aauth%3Ccpan%3ALEONT%3E.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 1,
     "baseline_files": 1,
     "mutsu_assertions": 1,
-    "parity_files": 0,
-    "regressed_files": 1
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.1.0"
 }

@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 4,
         "plan": null,
-        "secs": 0.96,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -26,7 +26,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.52,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -38,10 +38,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-29",
+    "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fdba7969",
+    "mutsu_commit": "d929cadd",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
