@@ -146,6 +146,7 @@ pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
     for (ip, op) in body.ops.iter().enumerate().skip(at + 1) {
         match op {
             OpCode::GetLocal(_)
+            | OpCode::GetCodeVarLocal { .. }
             | OpCode::GetLexFree { .. }
             | OpCode::GetBareWord(..)
             | OpCode::LoadConst(_)

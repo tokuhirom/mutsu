@@ -545,6 +545,23 @@ impl Interpreter {
 
         // Handle class-level attributes (our $.x / my $.x)
         if decl.is_our || decl.is_my {
+            // Its accessor is a method of the class, so a second one of the
+            // name is refused, whichever of the two is written first.
+            if decl.is_public
+                && self
+                    .types
+                    .registry()
+                    .user_method_overloads(cx.name, &attr_name_str)
+                    .is_some_and(|defs| {
+                        defs.iter()
+                            .any(|d| d.role_origin.is_none() && !d.is_private && !d.is_multi)
+                    })
+            {
+                return Err(super::registration_class::already_has_method(
+                    cx.name,
+                    &attr_name_str,
+                ));
+            }
             let initial_value = self.class_level_attr_initial_value(cx.name, &decl)?;
             cx.class_def
                 .class_level_attrs

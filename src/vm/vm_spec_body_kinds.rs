@@ -29,6 +29,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Param(_)
         | SOp::ParamCell(_)
         | SOp::Named(_)
+        | SOp::CodeParam(_)
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::Upvalue(_)
@@ -187,6 +188,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Free(_)
             | SOp::AttrIndex { .. }
             | SOp::Named(_)
+            | SOp::CodeParam(_)
             | SOp::Accessor(..)
             | SOp::NoArrayShare
             | SOp::Arith(_)

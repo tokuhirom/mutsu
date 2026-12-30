@@ -463,9 +463,13 @@ pub(super) enum SOp {
     IndexKey,
     /// `%h{$k}:exists` (`:!exists` when negated) of a plain Hash.
     ExistsKey(bool),
-    /// `&!f(args)`: the private code attribute of `self`, called with the
+    /// `&!f(args)`: the private code attribute of `self`, or `f(args)` of a
+    /// `&f` parameter (`vm_spec_param_code`), called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// `&f` as a value: the code object of the `&f` parameter at this index
+    /// (`vm_spec_param_code`).
+    CodeParam(u16),
     /// Before `|@args` of the `CallAttrCode` at body op `at`: a failure when
     /// that callee binds the elements' containers (`vm_spec_slip_call`).
     SlipCallee(u16),
