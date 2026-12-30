@@ -8,6 +8,7 @@ pub(crate) use expr::precedence::operator_adverb::{RefuseLater, refusal_of_call}
 mod fat_arrow;
 mod fatal_worries;
 pub mod static_outer_latch;
+pub mod succeed_latch;
 mod type_qualify;
 pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
 // ADR-0033: `crate::whatever_curry::build_closure` (the WhateverCode closure
@@ -1017,6 +1018,7 @@ pub fn parse_fragment_unfinalized(
     // See the matching call in `parse_program`.
     crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
+    crate::parser::succeed_latch::note_mention(input);
     let saved_warnings = PARSE_WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()));
     let saved_markers = VCS_CONFLICT_MARKERS.with(|m| std::mem::take(&mut *m.borrow_mut()));
     let saved_source_state = primary::snapshot_source_state();
@@ -2046,6 +2048,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // the frame). See `opcode::dispatcher_possible`.
     crate::parse_hooks::note_source(input);
     crate::parser::static_outer_latch::note_mention(input);
+    crate::parser::succeed_latch::note_mention(input);
     // Clear any stale parse warnings from previous/backtracked parses
     PARSE_WARNINGS.with(|w| w.borrow_mut().clear());
     VCS_CONFLICT_MARKERS.with(|m| m.borrow_mut().clear());

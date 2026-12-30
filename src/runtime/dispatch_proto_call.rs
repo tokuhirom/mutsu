@@ -752,11 +752,13 @@ pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
                     format!(":{}({})", key, type_name)
                 }
                 _ => {
-                    // `Nil` is a type object too (`match(Str:D: Nil:U)`).
+                    // `Nil` is a type object too (`match(Str:D: Nil:U)`), and
+                    // an empty Slip is not defined.
                     let smiley = if matches!(
                         arg.view(),
                         ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
-                    ) {
+                    ) || matches!(arg.view(), ValueView::Slip(items) if items.is_empty())
+                    {
                         ":U"
                     } else {
                         ":D"

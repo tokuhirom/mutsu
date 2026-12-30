@@ -548,6 +548,9 @@ impl<'ast> Visit<'ast> for NameMention<'_, '_> {
 #[derive(Default)]
 struct TopicWriteScan {
     found: bool,
+    /// Look into the closures too: a block called without arguments has the
+    /// topic around it.
+    in_closures: bool,
 }
 
 impl<'ast> Visit<'ast> for TopicWriteScan {
@@ -563,7 +566,8 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        let is_topic = |e: &Expr| matches!(e, Expr::Var(name) if name == "_");
+        let closures = self.in_closures;
+        let is_topic = |e: &Expr| matches!(e, Expr::Var(name) if name == "_" || closures && name == "OUTER::_");
         match expr {
             _ if self.found => {}
             Expr::AssignExpr { name, .. } if name == "_" => self.found = true,
@@ -583,12 +587,24 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
                 non_destructive: false,
                 ..
             } => self.found = true,
-            _ if is_code_object(expr) => {}
+            _ if !closures && is_code_object(expr) => {}
             _ => walk_expr(self, expr),
         }
     }
 
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// As [`writes_topic`], and also whether a closure in `stmts` writes a `$_`,
+/// which is the one of `stmts` when the closure is called without arguments.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn may_write_topic(stmts: &[Stmt]) -> bool {
+    let mut scan = TopicWriteScan {
+        in_closures: true,
+        ..TopicWriteScan::default()
+    };
+    walk_stmts(&mut scan, stmts);
+    scan.found
 }
 
 /// Whether the block body `stmts` writes the `$_` it was called with. Such a

@@ -3,7 +3,7 @@ use Test;
 # `move` copies and deletes, so it writes through links and refuses directories
 # (the review of #25714); `chdir` takes `..` off the path it was given.
 
-plan 25;
+plan 29;
 
 my $dir = $*TMPDIR.add("mutsu-move-chdir-$*PID");
 mkdir $dir;
@@ -49,6 +49,15 @@ chdir 'to-d';
 is $*CWD.Str, "$dir/to-d", '$*CWD keeps a link';
 chdir '..';
 is $*CWD.Str, $dir.Str, '... so ".." goes back to where the link is';
+
+for "d/", "./", "$dir/d/", "to-d//inner/" -> $to {
+    chdir $dir.Str;
+    chdir $to;
+    my $there = $*CWD;
+    chdir '..';
+    is $*CWD.absolute, $there.parent.absolute, "chdir '..' after chdir '$to' goes one up";
+}
+chdir $dir.Str;
 
 is (chdir './no//x').exception.message,
     "Failed to change the working directory to '$dir/no//x': does not exist",

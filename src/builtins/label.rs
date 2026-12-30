@@ -60,18 +60,20 @@ pub(crate) fn loop_control_call(control: Control, args: &[Value]) -> RuntimeErro
             crate::runtime::loop_handler_depth::loop_control_signal(control, Some(name))
         }
         _ => {
-            let types: Vec<String> = args
+            let given = args
                 .iter()
-                .map(|a| match a.view() {
-                    ValueView::Package(name) => format!("{name}:U"),
-                    _ => format!("{}:D", crate::runtime::utils::value_type_name(a)),
-                })
-                .collect();
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .count();
+            if let Some(arity) = crate::builtins::rakudo_protos::proto_arity(word)
+                && !arity.takes(given)
+            {
+                return RuntimeError::new(arity.mismatch_message(given));
+            }
+            let call = crate::runtime::dispatch_proto_call::multi_call_profile(word, args);
             crate::runtime::Interpreter::multi_no_match_exception(
                 word,
                 format!(
-                    "Cannot resolve caller {word}({}); none of these signatures matches:\n    ( --> Nil)\n    (Label:D $x --> Nil)",
-                    types.join(", ")
+                    "Cannot resolve caller {call}; none of these signatures matches:\n    ( --> Nil)\n    (Label:D $x --> Nil)"
                 ),
             )
         }
