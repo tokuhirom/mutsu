@@ -247,16 +247,28 @@ impl Interpreter {
             }
             // A missing element (`$_[0] = 1 for $s<a b>`): the container is
             // made in the element, not in the variable bound to it.
-            let token = held.map(|held| match held.view() {
-                ValueView::ContainerRef(cell) => cell.load(),
-                _ => held,
-            });
+            let token = held.as_ref().map(|held| held.with_deref(Value::clone));
             if let Some(token) = token.filter(Value::is_hash_entry_ref_value)
                 && let Some(terminal) = self.entry_terminal(&token)?
             {
                 let (container, _) = self.vivified_container(type_name, positional)?;
-                let cell =
-                    self.materialize_entry_cell(&terminal, container.itemize_for_element_store())?;
+                let container = container.itemize_for_element_store();
+                let in_place = match held.as_ref().map(Value::view) {
+                    Some(ValueView::ContainerRef(cell)) => {
+                        self.materialize_entry_in_cell(&cell, &terminal, container.clone())?
+                    }
+                    _ if target_slot.is_none() => self.materialize_entry_in_captured_cell(
+                        &name,
+                        code.const_sym(name_idx),
+                        &terminal,
+                        container.clone(),
+                    )?,
+                    _ => false,
+                };
+                if in_place {
+                    return Ok(None);
+                }
+                let cell = self.materialize_entry_cell(&terminal, container)?;
                 let element = Value::container_ref(cell);
                 self.set_env_with_main_alias(&name, element.clone());
                 self.write_local_slot_or_name(code, target_slot, &name, element);
@@ -417,7 +429,7 @@ impl Interpreter {
     /// containers on its way, each under the declared type of the variable or
     /// element that holds it.
     // Cost: O(k), k = path length.
-    pub(super) fn entry_terminal(
+    pub(crate) fn entry_terminal(
         &mut self,
         token: &Value,
     ) -> Result<Option<crate::value::EntryTerminal>, RuntimeError> {

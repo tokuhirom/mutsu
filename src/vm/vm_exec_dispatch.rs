@@ -2630,8 +2630,10 @@ impl Interpreter {
                             && matches!(inner.view(), ValueView::HashEntryRef { .. })
                             && let Some(terminal) = self.entry_terminal(&inner)?
                         {
-                            let cell = self.materialize_entry_cell(&terminal, val.clone())?;
-                            arc.store(Value::container_ref(cell));
+                            if !self.materialize_entry_in_cell(&arc, &terminal, val.clone())? {
+                                let cell = self.materialize_entry_cell(&terminal, val.clone())?;
+                                arc.store(Value::container_ref(cell));
+                            }
                             *ip += 1;
                             return Ok(());
                         }
@@ -2713,8 +2715,15 @@ impl Interpreter {
                         && matches!(token.view(), ValueView::HashEntryRef { .. })
                         && let Some(terminal) = self.entry_terminal(&token)?
                     {
-                        let cell = self.materialize_entry_cell(&terminal, val.clone())?;
-                        self.set_env_with_main_alias(&name, Value::container_ref(cell));
+                        if !self.materialize_entry_in_captured_cell(
+                            &name,
+                            name_sym,
+                            &terminal,
+                            val.clone(),
+                        )? {
+                            let cell = self.materialize_entry_cell(&terminal, val.clone())?;
+                            self.set_env_with_main_alias(&name, Value::container_ref(cell));
+                        }
                         *ip += 1;
                         return Ok(());
                     }
@@ -5901,6 +5910,9 @@ impl Interpreter {
                 });
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
+                    if slot.is_none() {
+                        self.settle_captured_element(code.const_sym(*name_idx));
+                    }
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     let below = self.stack.len().saturating_sub(1);
                     let count = self
@@ -6452,6 +6464,9 @@ impl Interpreter {
                 };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
+                    if slot.is_none() {
+                        self.settle_captured_element(code.const_sym(*name_idx));
+                    }
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
@@ -6478,6 +6493,9 @@ impl Interpreter {
                 };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
+                    if slot.is_none() {
+                        self.settle_captured_element(code.const_sym(*name_idx));
+                    }
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
@@ -6793,6 +6811,9 @@ impl Interpreter {
                 };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
+                    if slot.is_none() {
+                        self.settle_captured_element(code.const_sym(*name_idx));
+                    }
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
@@ -6819,6 +6840,9 @@ impl Interpreter {
                 };
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
+                    if slot.is_none() {
+                        self.settle_captured_element(code.const_sym(*name_idx));
+                    }
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_key_site(code, *ip, 0, |vm| {
                             vm.exec_inc_dec_index_dispatch(
