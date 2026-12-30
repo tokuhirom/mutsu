@@ -140,7 +140,12 @@ impl Interpreter {
         let walked = if foreign {
             crate::runtime::native_io::resolve::resolve_foreign_path(kind, &absolute, completely)
         } else {
-            let path_buf = self.resolve_io_path_buf(attributes, &p);
+            // `/..` keeps its `..`, which `:completely` refuses.
+        let path_buf = if p.starts_with('/') {
+            self.resolve_path_as_written(&p)
+        } else {
+            self.resolve_io_path_buf(attributes, &p)
+        };
             crate::runtime::native_io::resolve::resolve_io_path(&path_buf, completely, &p)
         };
         let resolved = match walked {

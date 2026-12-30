@@ -253,7 +253,8 @@ impl Interpreter {
                         return Err(nothing_given());
                     }
                     // A number that does not fit is out of range as well.
-                    let number = value.as_int().ok_or_else(|| invalid_port(&value.to_string_value()))?;
+                    let number = crate::runtime::seq_helpers::allomorph_number(&value);
+                    let number = number.as_int().ok_or_else(|| invalid_port(&value.to_string_value()))?;
                     if key.as_str() == "port" {
                         given.port = Some(number);
                     } else {

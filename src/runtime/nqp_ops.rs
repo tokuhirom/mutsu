@@ -335,7 +335,7 @@ impl Interpreter {
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let path_buf = self.resolve_path(&path);
+                let path_buf = self.resolve_path_as_written(&path);
                 crate::runtime::nqp_stat::nqp_stat_field(
                     &path_buf,
                     &path,
@@ -355,7 +355,7 @@ impl Interpreter {
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let path_buf = self.resolve_path(&path);
+                let path_buf = self.resolve_path_as_written(&path);
                 let entries = match fs::read_dir(&path_buf) {
                     Ok(entries) => entries,
                     Err(_) => {
@@ -441,7 +441,7 @@ impl Interpreter {
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let path_buf = self.resolve_path(&path);
+                let path_buf = self.resolve_path_as_written(&path);
                 Ok(Value::int(i64::from(
                     fs::symlink_metadata(path_buf)
                         .map(|metadata| metadata.file_type().is_symlink())
@@ -454,7 +454,7 @@ impl Interpreter {
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let path_buf = self.resolve_path(&path);
+                let path_buf = self.resolve_path_as_written(&path);
                 Ok(Value::int(i64::from(
                     fs::metadata(&path_buf)
                         .map(|_| path_is_readable(&path_buf))
@@ -896,7 +896,7 @@ impl Interpreter {
                         ))));
                     }
                 };
-                let path_buf = self.resolve_path(&path);
+                let path_buf = self.resolve_path_as_written(&path);
                 self.open_file_handle(
                     &path_buf,
                     read,
