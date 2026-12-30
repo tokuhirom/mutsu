@@ -1,47 +1,98 @@
-//! A `$` attribute bound to a container of somebody else (`$!x := $typed`),
-//! assigned through its accessor: the store goes to that container, which
-//! brings its own type and default, not the attribute's.
+//! Stores into a `$` attribute whose slot holds a container: the attribute's
+//! own, once something asked for it (`.VAR`, an `is rw` argument), or the one
+//! of somebody else that `$!x := $var` bound. Either brings its own type,
+//! `where` clause and default (`describe_attr_cell` gives the attribute's own
+//! container those of the declaration), so the store goes by the container's
+//! rules and not by the attribute's.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 type Cell = crate::gc::Gc<crate::value::ContainerCell>;
 
-/// Whether a store into `cell`, held by the attribute `$!attr`, goes by rules
-/// the attribute's declaration does not know: a type given to the cell under
-/// another name, a default, a custom descriptor or a QuantHash's weight. The
-/// attribute's own container carries the type under the attribute's name.
-// Cost: O(n), n = length of the attribute's name.
-pub(super) fn cell_brings_rules(cell: &Cell, attr: &str) -> bool {
-    if cell.may_have_side_edges() {
-        return true;
+/// Whether some object's `$` attribute was ever bound to a container. A store
+/// by a method (`$!x = 1`) looks at the attribute's slot only then: without a
+/// bind the slot's container has the rules of the declaration.
+static ANY_ATTR_BOUND_TO_CONTAINER: AtomicBool = AtomicBool::new(false);
+
+/// Note that a `$` attribute was bound to a container.
+// Cost: O(1).
+#[inline]
+pub(crate) fn note_attr_bound_to_container() {
+    if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed) {
+        ANY_ATTR_BOUND_TO_CONTAINER.store(true, Ordering::Relaxed);
     }
-    crate::value::lookup_cell_constraint_unless_trivial(cell)
-        .is_some_and(|c| c.assign_to.as_deref().and_then(|n| n.strip_prefix("$!")) != Some(attr))
+}
+
+/// The container a store into the attribute slot that holds `slot` goes to.
+/// `None` for a plain value and for a share of an itemized value, which a
+/// store replaces.
+// Cost: O(1).
+fn slot_container(slot: &Value) -> Option<Cell> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) if !slot.container_ref_is_itemized() => Some(cell.clone()),
+        _ => None,
+    }
 }
 
 impl Interpreter {
-    /// `$obj.attr = value` where the attribute's slot holds `slot`. When that
-    /// is a container that brings its own rules, checks and stores the value
+    /// `value` as `cell`, the container of the attribute `attr` of an object
+    /// of `class`, takes it; an error where its type or `where` clause refuses
+    /// the value.
+    // Cost: O(1) plus the check of `value` against the container's type.
+    pub(crate) fn check_attr_cell_store(
+        &mut self,
+        cell: &Cell,
+        class: &str,
+        attr: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.coerce_container_cell_store(cell, value)
+            .map_err(|err| {
+                let named_after =
+                    crate::value::lookup_cell_constraint(cell).and_then(|c| c.assign_to);
+                if named_after.as_deref().and_then(|n| n.strip_prefix("$!")) == Some(attr) {
+                    self.with_attribute_complaint(class, attr, err)
+                } else {
+                    err
+                }
+            })
+    }
+
+    /// `$obj.attr = value` where the slot of the attribute of a `class` object
+    /// holds `slot`. When that is a container, checks and stores the value
     /// there and answers what was stored; else `None`, and the caller stores
     /// by the attribute's declaration.
     // Cost: O(1) plus the check of `value` against the container's type.
     pub(crate) fn store_into_bound_attr_cell(
         &mut self,
         slot: Option<Value>,
+        class: &str,
         attr: &str,
         value: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(slot) = slot.filter(|slot| !slot.container_ref_is_itemized()) else {
+        let Some(cell) = slot.as_ref().and_then(slot_container) else {
             return Ok(None);
         };
-        let ValueView::ContainerRef(cell) = slot.view() else {
-            return Ok(None);
-        };
-        if value.is_container_ref() || !cell_brings_rules(&cell, attr) {
+        if value.is_container_ref() {
             return Ok(None);
         }
-        let checked = self.coerce_container_cell_store(&cell, value.clone())?;
+        if value.is_nil()
+            && let Some(ty) = crate::value::lookup_container_constraint(&cell)
+            && cell.default_value().is_none()
+            && self.constraint_refuses_nil(&ty)
+        {
+            let reset = self.cell_nil_reset_value(&cell);
+            return Err(self
+                .check_attr_cell_store(&cell, class, attr, reset)
+                .err()
+                .unwrap_or_else(|| {
+                    RuntimeError::new("X::TypeCheck::Assignment: Nil resets no :D container")
+                }));
+        }
+        let checked = self.check_attr_cell_store(&cell, class, attr, value.clone())?;
         let stored = if checked.is_nil() {
             self.cell_nil_reset_value(&cell)
         } else {
@@ -49,5 +100,65 @@ impl Interpreter {
         };
         Value::store_through_cell(&cell, &stored);
         Ok(Some(stored))
+    }
+
+    /// The container that the `$` attribute `name` (`!x` / `.x`) of the
+    /// current `self` holds, once some attribute was bound to one.
+    // Cost: O(1), a flag read while no attribute was bound to a container;
+    // else O(m) as `with_self_attr`.
+    pub(super) fn self_attr_container(&self, name: &str) -> Option<Cell> {
+        if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed) || name.starts_with(['@', '%', '&'])
+        {
+            return None;
+        }
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let self_val = self.get_env_self()?;
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            '$',
+            |_, map, key| map.get(key.as_str()).and_then(slot_container),
+        )
+        .flatten()
+    }
+
+    /// [`Self::scalar_attr_type_constraint_sym`] for an assignment: the type
+    /// of the container the attribute holds, where it holds one.
+    // Cost: O(1) on a memo hit, plus `self_attr_container`.
+    pub(super) fn scalar_attr_store_constraint(
+        &self,
+        name: &str,
+        name_sym: Option<crate::symbol::Symbol>,
+    ) -> Option<String> {
+        let declared = match name_sym {
+            Some(sym) => self.scalar_attr_type_constraint_sym(name, sym),
+            None => self.scalar_attr_type_constraint(name),
+        }?;
+        match self.self_attr_container(name) {
+            Some(cell) => crate::value::lookup_cell_constraint_unless_trivial(&cell)
+                .map(|c| c.ty.clone())
+                .filter(|ty| !matches!(ty.as_str(), "Any" | "Mu")),
+            None => Some(declared),
+        }
+    }
+
+    /// What `$!x = Nil` leaves in the container that the attribute `name`
+    /// holds. `None` where the attribute holds none, or one whose type has no
+    /// type object to reset to (the store refuses the `Nil`).
+    // Cost: O(1), plus `self_attr_container`.
+    pub(super) fn self_attr_container_reset(&mut self, name: &str) -> Option<Value> {
+        let cell = self.self_attr_container(name)?;
+        if cell.is_readonly()
+            || crate::value::cell_descriptor_hook::is_hooked(&cell)
+            || cell.load().is_proxy_value()
+            || (cell.default_value().is_none()
+                && crate::value::lookup_container_constraint(&cell)
+                    .is_some_and(|ty| self.constraint_refuses_nil(&ty)))
+        {
+            return None;
+        }
+        Some(self.cell_nil_reset_value(&cell))
     }
 }

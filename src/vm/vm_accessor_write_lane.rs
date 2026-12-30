@@ -68,27 +68,26 @@ fn plain_store_value(value: &Value) -> bool {
 /// once something asked for it (`.VAR`, an `is rw` argument, `{ $o.x = 5 }`,
 /// whose value is that container) or the one a `:=` bound. `None` for a Proxy,
 /// a deferred hash entry, a value share (which a store replaces), a
-/// readonly cell and one with a type of its own, all of which the builtin
+/// readonly cell and a cell with a side edge, all of which the builtin
 /// handles.
-// Cost: O(n), n = length of the attribute's name.
-fn slot_takes_plain_store(current: &Value, attr: &str) -> Option<bool> {
+// Cost: O(1).
+fn slot_takes_plain_store(
+    current: &Value,
+) -> Option<Option<crate::gc::Gc<crate::value::ContainerCell>>> {
     if current.is_proxy_value() {
         return None;
     }
     let ValueView::ContainerRef(cell) = current.view() else {
-        return Some(false);
+        return Some(None);
     };
-    if current.container_ref_is_itemized()
-        || cell.is_readonly()
-        || super::vm_attr_bound_cell::cell_brings_rules(&cell, attr)
-    {
+    if current.container_ref_is_itemized() || cell.is_readonly() || cell.may_have_side_edges() {
         return None;
     }
     let held = cell.load();
     (!held.is_container_ref()
         && !held.is_proxy_value()
         && !matches!(held.view(), ValueView::HashEntryRef { .. }))
-    .then_some(true)
+    .then(|| Some(cell.clone()))
 }
 
 impl Interpreter {
@@ -221,7 +220,7 @@ impl Interpreter {
         // One bound to a value has no container, which the builtin refuses.
         let in_cell = {
             let map = attributes.as_map();
-            let in_cell = slot_takes_plain_store(map.get(method)?, method)?;
+            let in_cell = slot_takes_plain_store(map.get(method)?)?;
             if super::vm_rw_attr_container::attr_bound_value(&map, method).is_some() {
                 return None;
             }
@@ -231,9 +230,15 @@ impl Interpreter {
             return None;
         }
         let attributes = attributes.clone();
-        // An attribute with neither a type nor a `where` constraint has
-        // nothing to check: `check_attr_store_type` would return the value.
-        let checked = if constrained {
+        // A container brings its own type. An attribute with neither a type
+        // nor a `where` constraint has nothing to check:
+        // `check_attr_store_type` would return the value.
+        let checked = if let Some(cell) = &in_cell {
+            match self.check_attr_cell_store(cell, cn, method, value) {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }
+        } else if constrained {
             match self.check_attr_store_type(cn, method, '$', value) {
                 Ok(v) => v,
                 Err(e) => return Some(Err(e)),
@@ -242,7 +247,7 @@ impl Interpreter {
             value
         };
         let stored = Self::itemize_attr_store_value('$', checked);
-        if in_cell {
+        if in_cell.is_some() {
             attributes.bind_attr_through(method_sym, stored.clone());
         } else {
             attributes.write_keys(vec![(method_sym, Some(stored.clone()))]);
