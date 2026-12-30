@@ -45,7 +45,11 @@ pub fn to_float_value(val: &Value) -> Option<f64> {
                 None
             }
         }
-        ValueView::Enum { value, .. } => Some(value.as_i64() as f64),
+        ValueView::Enum { value, .. } => match value {
+            crate::value::EnumValue::Int(i) => Some(*i as f64),
+            crate::value::EnumValue::Str(_) => Some(0.0),
+            crate::value::EnumValue::Generic(v) => to_float_value(v),
+        },
         // A `Duration` is a `Real` holding its seconds (`sleep($deadline - now)`).
         ValueView::Instance {
             class_name,
@@ -64,7 +68,13 @@ pub fn to_float_value(val: &Value) -> Option<f64> {
             if t.is_empty() {
                 Some(0.0)
             } else {
-                t.parse::<f64>().ok()
+                t.parse::<f64>().ok().or_else(|| {
+                    // `0x1F`, `1/2`, `:2<11>`: the notations of Raku.
+                    crate::value::str_numeric::parse_raku_str_to_numeric(t)
+                        .as_ref()
+                        .filter(|number| number.as_str().is_none())
+                        .and_then(to_float_value)
+                })
             }
         }
         ValueView::Nil => Some(0.0),

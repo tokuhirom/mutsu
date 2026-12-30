@@ -909,6 +909,10 @@ impl Interpreter {
         if self.exec_set_local_bind_decl_var_fast(code, idx) {
             return Ok(());
         }
+        // And `my @b := @a` (see `vm_bind_decl_aggregate_lane`).
+        if self.exec_set_local_bind_decl_aggregate_fast(code, idx) {
+            return Ok(());
+        }
         // And `my $x := @a[EXPR]` whose subscript ran on its own ops (see
         // `exec_set_local_bind_decl_elem_fast`).
         if self.exec_set_local_bind_decl_elem_fast(code, idx) {
