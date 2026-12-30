@@ -115,10 +115,12 @@ pub fn defer_until_yield(f: Task) -> Result<(), Task> {
 pub fn while_blocking<R>(f: impl FnOnce() -> R) -> R {
     let mut f = Some(f);
     let mut out = None;
-    host().while_blocking(&mut || {
-        if let Some(f) = f.take() {
-            out = Some(f());
-        }
+    crate::value::lazy_producer::while_blocked(|| {
+        host().while_blocking(&mut || {
+            if let Some(f) = f.take() {
+                out = Some(f());
+            }
+        });
     });
     out.expect("the scheduler host ran the blocking body")
 }

@@ -29,6 +29,7 @@ impl Interpreter {
 
     fn force_lazy_list_body(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
         crate::runtime::utils::refuse_permutations(list)?;
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         // A lazy map/grep pipeline is rooted at an infinite source. It can still
         // terminate when the callback runs `last`; attempt a bounded force and
         // return the result if the pipe became `done`, otherwise throw
