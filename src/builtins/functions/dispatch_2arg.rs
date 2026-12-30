@@ -266,9 +266,7 @@ pub(crate) fn native_function_2arg(
                 return None;
             }
             // An element that is not there counts as what a read of it answers.
-            if arg1.with_deref(Value::is_hash_entry_ref_value)
-                || arg2.with_deref(Value::is_hash_entry_ref_value)
-            {
+            if arg1.names_missing_element() || arg2.is_missing_element() {
                 let (mut arg1, mut arg2) = (arg1.clone(), arg2.clone());
                 arg1.read_missing_element();
                 arg2.read_missing_element();

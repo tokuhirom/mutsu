@@ -1699,8 +1699,12 @@ impl Interpreter {
         if item.is_container_ref()
             && let ValueView::ContainerRef(cell) = item.view()
         {
+            let inner = cell.load();
+            if inner.is_hash_entry_ref_value() {
+                return self.step_missing_element(&inner, method);
+            }
             // An Array that is shared with a variable is in a cell of its own.
-            let inner = cell.load().deref_container();
+            let inner = inner.deref_container();
             if steps_in_place(&inner) {
                 return self.hyper_step_nested(&inner, method, method_sym, skip_native);
             }

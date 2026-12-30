@@ -778,7 +778,7 @@ impl Interpreter {
                 matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_))
             };
             // An element that is not there is read, unless it is stepped.
-            if value.with_deref(Value::is_hash_entry_ref_value)
+            if value.names_missing_element()
                 && !matches!(routine, "prefix:<++>" | "prefix:<-->")
             {
                 let read = value.deref_container().hash_entry_read();

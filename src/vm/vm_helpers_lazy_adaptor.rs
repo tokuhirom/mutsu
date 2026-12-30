@@ -199,8 +199,19 @@ impl Interpreter {
     pub(super) fn combine_row(
         &mut self,
         combine: &RowCombine,
-        row: Vec<Value>,
+        mut row: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // An operator reads an element that is not there (`sub f { %h<a c> };
+        // f() Z// 1, 2`); the value of a Pair and the rows of a plain `Z` keep
+        // its container.
+        let operands = match combine {
+            RowCombine::Pair => 1,
+            RowCombine::Infix(_) | RowCombine::SmartMatch => row.len(),
+            RowCombine::List | RowCombine::With { .. } => 0,
+        };
+        row.iter_mut()
+            .take(operands)
+            .for_each(Value::read_missing_element);
         match combine {
             RowCombine::List => Ok(Value::array(row)),
             // ADR-0021 I2: data-minted pairs default positional, and the key
