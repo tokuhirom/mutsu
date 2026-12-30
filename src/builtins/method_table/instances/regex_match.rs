@@ -64,7 +64,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
-    row!("raku", raku_row),
+    MethodRow {
+        owner: "Match",
+        name: "raku",
+        arity: 0,
+        handler: Handler::Interp(raku_row),
+        flags: RowFlags::NONE,
+        named: &[],
+    },
     // The numeric and text views of the matched text: what `Cool` gives any
     // value, applied to `Match.Str`, so the answers are the string's own
     // (`"42".Int`, a `Failure` for `"b".Int`).
@@ -432,6 +439,23 @@ pub(crate) fn raku(attributes: &AttrMap) -> Value {
     Value::str(match_helpers::match_raku_repr(attributes))
 }
 
+/// [`raku`], which shows what `make` left: a `.map` in it runs first.
+// Cost: as `raku`, plus the callbacks of what was made.
+fn raku_row(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if let Err(error) = interp.reify_made_of_match(target) {
+        return Some(Err(error));
+    }
+    match target.view() {
+        ValueView::Instance { attributes, .. } => Some(Ok(raku(&attributes.as_map()))),
+        _ => None,
+    }
+}
+
 fn from_row(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(from(target))
 }
@@ -498,7 +522,6 @@ attr_row_fns! {
     actions_row => actions,
     caps_row => caps,
     chunks_row => chunks,
-    raku_row => raku,
 }
 
 /// A zero-argument method of the matched text, answered by the string's own.

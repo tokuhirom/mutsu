@@ -76,7 +76,8 @@ fn real(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     if let ValueView::Package(name) = target.view() {
         let name = name.resolve();
         let zero = type_object_zero(&name)?;
-        let msg = format!("Use of uninitialized value of type {name} in numeric context");
+        let shown = crate::value::user_facing_type_name(&name);
+        let msg = format!("Use of uninitialized value of type {shown} in numeric context");
         return Some(Err(RuntimeError::warn_signal_with_resume(msg, zero)));
     }
     if target.is_range() {

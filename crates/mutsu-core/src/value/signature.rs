@@ -954,7 +954,8 @@ pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {
         .as_deref()
         .map(|ty| match ty.strip_suffix("()") {
             Some(target) => format!("{target}(Any)"),
-            None => ty.to_string(),
+            // `Int:_` is the type `Int`.
+            None => ty.strip_suffix(":_").unwrap_or(ty).to_string(),
         });
     // Infer type from literal value if no explicit type constraint
     let type_constraint = type_constraint.or_else(|| {
@@ -1563,7 +1564,9 @@ fn build_parameter_attrs(
 
     // .usage-name: the variable name minus sigil and twigil (rakudo: the name
     // Cro's route-URL generator uses to build a placeholder).
-    let usage_name = {
+    let usage_name = if p.target == crate::ast::ParamTarget::Literal {
+        String::new()
+    } else {
         let var = variable_param(p);
         let twigil = extract_twigil(&var.name);
         var.name[twigil.len()..].to_string()
@@ -1666,7 +1669,7 @@ fn build_parameter_attrs(
 
 /// The `:U` / `:D` definedness smiley trailing a type-constraint string, or
 /// `""` when the parameter is untyped or carries no smiley. `:_` (explicitly
-/// "either") is a modifier too and reports as written.
+/// "either") is none.
 fn definedness_modifier(type_constraint: Option<&str>) -> &'static str {
     let Some(tc) = type_constraint else {
         return "";
@@ -1677,8 +1680,6 @@ fn definedness_modifier(type_constraint: Option<&str>) -> &'static str {
         ":U"
     } else if tc.ends_with(":D") {
         ":D"
-    } else if tc.ends_with(":_") {
-        ":_"
     } else {
         ""
     }

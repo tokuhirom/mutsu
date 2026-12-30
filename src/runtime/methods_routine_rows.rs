@@ -40,6 +40,7 @@ impl Interpreter {
             // All but a few built-in routines are protos in Rakudo.
             ValueView::Routine { name, package, .. } => Some(Value::truth(
                 self.routine_name_is_multi(package.as_str(), name.as_str())
+                    || is_core_operator_handle(name.as_str())
                     || (is_core_routine_handle(name.as_str())
                         && !super::methods_code_render::CORE_ONLY_SUBS.contains(&name.as_str())),
             )),
@@ -302,6 +303,15 @@ impl Interpreter {
         let role = roles.next()??;
         roles.all(|other| other == Some(role)).then(|| Symbol::intern(role))
     }
+}
+
+/// Whether `name` spells an operator (`infix:<+>`): of a built-in one, always
+/// a proto in Rakudo.
+// Cost: O(1).
+fn is_core_operator_handle(name: &str) -> bool {
+    ["infix:<", "prefix:<", "postfix:<", "circumfix:<", "postcircumfix:<"]
+        .iter()
+        .any(|category| name.starts_with(category))
 }
 
 /// Whether `name` (a `Routine` handle's) names a built-in routine.

@@ -72,7 +72,10 @@ impl Interpreter {
         if let ValueView::Package(name) = item.view() {
             return Err(RuntimeError::typed_msg(
                 "X::Numeric::Uninitialized",
-                format!("Use of uninitialized value of type {name} in numeric context"),
+                format!(
+                    "Use of uninitialized value of type {} in numeric context",
+                    crate::value::user_facing_type_name(&name.resolve())
+                ),
             ));
         }
         if let Some(count) = crate::builtins::sampling::list_count(&item) {

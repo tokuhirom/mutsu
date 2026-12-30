@@ -73,6 +73,16 @@ impl Interpreter {
                 }
             }
         };
+        // An array or a hash with typed values is of the class `Array[Int]` or
+        // `Hash[Int]`, on top of the one its dispatch goes by.
+        if matches!(class_name.as_str(), "Array" | "Hash")
+            && matches!(invocant.view(), ValueView::Array(..) | ValueView::Hash(..))
+            && let Ok(what) = self.dispatch_what(invocant, Vec::new())
+            && let ValueView::Package(own) = what.view()
+            && own.as_str() != class_name
+        {
+            mro.insert(0, own.resolve());
+        }
         // A RakuAST role's MRO is the role alone, as rakudo prints it.
         if crate::rakuast::type_object_is_role(&class_name) {
             return mro;
