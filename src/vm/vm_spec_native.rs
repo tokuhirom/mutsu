@@ -79,7 +79,7 @@ pub(super) struct StepEnv<'a, 'r> {
     pub(super) interp: &'a mut Interpreter,
     pub(super) run: &'a SpecRun<'r>,
     pub(super) stores: &'a mut SpecStores,
-    effected: &'a mut bool,
+    pub(super) effected: &'a mut bool,
     lr: &'a mut LoopRun,
     /// The op and step that ended the run.
     exit: Option<(usize, Option<Step>)>,
@@ -126,7 +126,7 @@ impl SpecBody {
     /// the run that reaches the count. `None`: not yet, or it cannot be
     /// lowered (then never).
     // Cost: O(1), plus the compile once per body.
-    pub(super) fn native_entry(&self, body: &CompiledCode) -> Option<usize> {
+    pub(super) fn native_entry(&self, interp: &Interpreter, body: &CompiledCode) -> Option<usize> {
         if let Some(entry) = self.native.get() {
             return *entry;
         }
@@ -134,9 +134,10 @@ impl SpecBody {
         if self.native_runs.fetch_add(1, Relaxed).saturating_add(1) < after {
             return None;
         }
-        *self
-            .native
-            .get_or_init(|| super::vm_spec_native_build::lower(self, body))
+        *self.native.get_or_init(|| {
+            let sites = self.inlined.get_or_init(|| interp.inline_sites(self));
+            super::vm_spec_native_build::lower(self, body, sites)
+        })
     }
 }
 

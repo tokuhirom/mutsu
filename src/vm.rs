@@ -1022,6 +1022,10 @@ mod vm_spec_native;
 #[cfg(feature = "jit")]
 mod vm_spec_native_build;
 #[cfg(feature = "jit")]
+mod vm_spec_native_callee;
+#[cfg(feature = "jit")]
+mod vm_spec_native_inline;
+#[cfg(feature = "jit")]
 mod vm_spec_native_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_native_reads;

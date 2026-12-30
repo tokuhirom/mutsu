@@ -1291,6 +1291,8 @@ impl SpecBody {
             native_runs: AtomicU32::new(0),
             #[cfg(feature = "jit")]
             native: std::sync::OnceLock::new(),
+            #[cfg(feature = "jit")]
+            inlined: std::sync::OnceLock::new(),
             ret,
             ret_kinds: [AtomicU32::new(0), AtomicU32::new(0)],
             args_proved: AtomicBool::new(false),
