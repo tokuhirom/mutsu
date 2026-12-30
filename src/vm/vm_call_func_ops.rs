@@ -1309,6 +1309,19 @@ impl Interpreter {
         {
             return result;
         }
+        // `callwith(...)` / `nextwith(...)` with plain arguments
+        // (`vm_call_dispatcher_builtin`).
+        if !call_has_slip
+            && !call_has_named
+            && let Some(result) = self.try_dispatcher_builtin_call_with(
+                code,
+                code.const_sym(name_idx),
+                arity,
+                arg_sources_idx,
+            )
+        {
+            return result;
+        }
         // An `is native` routine this site already reached the same way
         // (`vm_native_routine_site.rs`, #22471).
         if !call_has_named
