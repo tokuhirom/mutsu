@@ -762,7 +762,10 @@ impl Interpreter {
                 // An immutable `Map`'s element is a value, not a location:
                 // an `is rw` parameter must refuse it (#17954), and promoting
                 // its leaf would rewrite the published, shared node (#17149).
-                ValueView::Hash(_) if target.is_immutable_map() => return None,
+                // One that is a container already is handed out.
+                ValueView::Hash(_) if target.is_immutable_map() => {
+                    return super::vm_map_entry_store::map_entry_container(target, index);
+                }
                 // One key of a hash with several dimensions names no element.
                 ValueView::Hash(_)
                     if crate::value::shaped_hash::shaped_hash_dims(target).is_some() =>
@@ -1007,7 +1010,14 @@ impl Interpreter {
             return None;
         };
         if hash.is_immutable_map() {
-            return None;
+            // Only the entries that are containers already have one.
+            let ValueView::Array(keys, _) = index.view() else {
+                return None;
+            };
+            return keys
+                .iter()
+                .map(|key| super::vm_map_entry_store::map_entry_container(hash, key))
+                .collect();
         }
         if matches!(index.view(), ValueView::Whatever) {
             return hash.hash_element_cells(|_, cell| cell);

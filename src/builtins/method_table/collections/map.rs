@@ -255,7 +255,7 @@ fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>>
 
 /// `Map.list` and `Map.List`: a Hash is its pairs (`%h.List` is `(:a(1),)`,
 /// not `({:a(1)},)`). A mutable Hash exposes its element cells; an immutable
-/// Map and a bare-valued hash keep their values bare.
+/// Map and a bare-valued hash hand out what they hold.
 // Cost: O(e + k), e = entries, k = total key bytes for a mutable Hash.
 pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
