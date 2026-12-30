@@ -27,7 +27,22 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Result<Value, Runt
     {
         return Err(crate::builtins::methods_0arg::str_numeric_error(text));
     }
-    let n_int = match n_arg.view() {
+    let n_number = runtime::coerce_to_numeric(n_arg.clone());
+    // `Inf`, `NaN` and a complex number are no `Int`.
+    if let ValueView::Complex(re, im) = n_number.view()
+        && im != 0.0
+    {
+        return Err(crate::builtins::methods_0arg::complex_not_real_error(
+            re, im, "Int", &n_number,
+        ));
+    }
+    if matches!(n_number.view(), ValueView::Num(_) | ValueView::Complex(..))
+        && let Some(int) =
+            crate::builtins::methods_0arg::native_method_0arg(&n_number, crate::sym!("Int"))
+    {
+        crate::runtime::Interpreter::unhandled_failure_error(&int?)?;
+    }
+    let n_int = match n_number.view() {
         ValueView::Int(i) => i,
         ValueView::Num(f) => f as i64,
         ValueView::Rat(n, d) if d != 0 => n / d,
@@ -36,7 +51,7 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Result<Value, Runt
             bi.to_i64().unwrap_or(0)
         }
         ValueView::Bool(b) => i64::from(b),
-        _ => runtime::to_int(&runtime::coerce_to_numeric(n_arg.clone())),
+        _ => runtime::to_int(&n_number),
     };
 
     // n < 1: a bare NaN, not a list.
@@ -70,7 +85,10 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Result<Value, Runt
     }
 
     let mag = r.powf(1.0 / n as f64);
-    let mut roots = Vec::with_capacity(n);
+    let mut roots = Vec::new();
+    if roots.try_reserve_exact(n).is_err() {
+        return Err(RuntimeError::new(format!("Cannot compute {n} roots")));
+    }
     for k in 0..n {
         let angle = (theta + 2.0 * std::f64::consts::PI * k as f64) / n as f64;
         roots.push(Value::complex(mag * angle.cos(), mag * angle.sin()));
