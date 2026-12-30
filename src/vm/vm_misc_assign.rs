@@ -1227,6 +1227,25 @@ impl Interpreter {
         self.stack.push(held);
     }
 
+    /// The container of the file's or package's own scalar `sym`, which the
+    /// running code closes over, when the read-only mark the registry holds
+    /// under that name is that of a calling routine's variable.
+    // Cost: as `readonly_mark_is_a_callers`, plus `own_unit_variable`.
+    #[cold]
+    fn own_cell_under_callers_mark(&mut self, code: &CompiledCode, sym: Symbol) -> Option<Value> {
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\', '!', '.', '*', '?']) || name == "_" {
+            return None;
+        }
+        if !self.readonly_mark_is_a_callers(name, sym) {
+            return None;
+        }
+        self.outer_store_lexical_cell(code, sym)
+            .or_else(|| self.own_unit_variable(name, sym))
+            .filter(|bound| bound.is_container_ref())
+            .map(Self::bound_container)
+    }
+
     /// For `my $t := a` of a sigilless name `a` that stands for an Array or a
     /// Hash, or for a Scalar that holds one: leave on the stack what the name
     /// is bound to, and answer `true`. The bind would find the variable by
@@ -1356,6 +1375,16 @@ impl Interpreter {
         if self.hand_on_readonly_binding_value(code, sym, slot) {
             return;
         }
+        // A binder that looks the name up would take a caller's mark on its own
+        // variable of this name for this one's (#25620).
+        if slot == u32::MAX
+            && self.lexicals.is_readonly_sym(sym)
+            && let Some(cell) = self.own_cell_under_callers_mark(code, sym)
+        {
+            self.stack.pop();
+            self.stack.push(cell);
+            return;
+        }
         let mut value = self.stack.pop().unwrap_or(Value::NIL);
         // `$.x` names whatever container `self.x` returns. A user `x` method
         // that returns a `Proxy` hands back its own container: binding the
@@ -1427,6 +1456,20 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = Self::bound_container(cell);
+            // A `:=` finds its source by name, which can be that of a calling
+            // routine's variable (#25620).
+            let named_here = self.env().get_sym(sym).is_some_and(|named| {
+                named.is_container_ref()
+                    && Self::bound_container(named.clone()).same_binding(&value)
+            });
+            if scalar_bind_source && !named_here {
+                if matches!(value.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none())
+                {
+                    crate::value::name_container_cell(&value, sym.as_str());
+                }
+                self.stack.push(value);
+                return;
+            }
         } else if slot == u32::MAX
             && code.writable_free_scalars.contains(&sym)
             // The variable the running code closes over, not a parameter of
