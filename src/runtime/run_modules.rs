@@ -1406,7 +1406,7 @@ impl Interpreter {
             let result = result.map_err(|mut err| {
                 // A `fail` of the mainline has no routine to leave: whoever
                 // loads the module sees its exception.
-                if err.is_fail() && err.fail_target_callable_id().is_none() {
+                if err.is_fail() && err.fail_target().is_none() {
                     err.control = None;
                     err.clear_fail_in_routine_body();
                 }
