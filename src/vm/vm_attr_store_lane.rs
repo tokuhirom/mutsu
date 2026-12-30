@@ -14,7 +14,8 @@
 //! the registry: the site's `(layout, slot)` cache ([`super::vm_attr_site`])
 //! says where the attribute lives, and the layout's [`AttrStoreKind`] for that
 //! slot says the declaration is untyped or a native/core scalar type the value
-//! satisfies as is. Everything else (an `@`/`%` attribute, a class constraint, a
+//! satisfies as is, or `attr_store_admits` remembers that another nominal type
+//! takes it. Everything else (an `@`/`%` attribute, a `subset`, a
 //! `where` clause, a bound or promoted cell, a role method, a cold site) takes
 //! the general path, which also fills the site cache for the next store.
 //!
@@ -37,7 +38,7 @@ impl Interpreter {
         if !self
             .stack
             .last()
-            .is_some_and(Value::is_inert_scalar_store_payload)
+            .is_some_and(super::vm_spec_attr_typed_store::attr_store_payload)
             || !self.mark_ctx.store_flags_clear()
             || !self.locals[idx].is_plain_scalar_store_slot()
         {
@@ -75,8 +76,22 @@ impl Interpreter {
                 true
             }
             Err(v) => {
-                self.stack.push(v);
-                false
+                match self.spec_store_typed_object(
+                    code,
+                    &self_val,
+                    idx as u32,
+                    (layout_id, slot),
+                    v,
+                ) {
+                    Ok(()) => {
+                        self.locals[idx] = local;
+                        true
+                    }
+                    Err(v) => {
+                        self.stack.push(v);
+                        false
+                    }
+                }
             }
         }
     }
