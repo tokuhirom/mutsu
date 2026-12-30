@@ -235,6 +235,17 @@ impl Interpreter {
                 }
             }
         }
+        // A bare file's family shares `GLOBAL::name` with the candidates other
+        // files keep to themselves: those are no part of this export.
+        if let Some(own_unit) = self
+            .module
+            .module_own_families
+            .get(module)
+            .and_then(|own| own.declaring_unit_of(&self.io, name))
+        {
+            function_entries
+                .retain(|(_, def)| self.family_visible_to_unit(def.name, def, own_unit));
+        }
         let proto_def = self
             .types.routines()
             .proto_functions
