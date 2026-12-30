@@ -233,6 +233,11 @@ impl VisitMut for SupplyBody<'_> {
                     .into_iter()
                     .filter_map(|arg| match arg {
                         crate::ast::CallArg::Positional(expr) => Some(expr),
+                        crate::ast::CallArg::Slip(expr) => Some(Expr::Unary {
+                            op: crate::token_kind::TokenKind::Pipe,
+                            expr: Box::new(expr),
+                            word: false,
+                        }),
                         _ => None,
                     })
                     .collect();
