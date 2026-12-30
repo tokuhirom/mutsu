@@ -24,15 +24,14 @@ impl Interpreter {
         // Include all user-defined operators (infix, prefix, postfix,
         // circumfix, postcircumfix) so the EVAL parser can recognize them.
         // A multi candidate's key ends in its arity and types (`infix:</>/2`),
-        // so its definition tells the name; it is seen from its own package.
-        let current = self.current_package_sym();
+        // so its definition tells the name; the EVAL knows it where a call
+        // written here would find the candidate.
         for (key, def) in self.types.routines().functions.iter_materialized() {
             let name = crate::qualified::last_segment(*key).as_str();
             if is_operator_routine_name(name) && !name.contains(">/") {
                 names.push(name.to_string());
             } else if def.name.with_str(is_operator_routine_name)
-                && (crate::qualified::is_global_package(def.package)
-                    || crate::qualified::package_ancestors(current).any(|pkg| pkg == def.package))
+                && self.call_here_searches_candidate(*key, def)
             {
                 names.push(def.name.resolve());
             }
