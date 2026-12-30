@@ -432,10 +432,14 @@ fn unpack_binds(
             let rest = if sub.double_slurpy || sub.onearg {
                 rest_slice
             } else {
-                Expr::Call {
+                // The method: a program may have a `sub flat` of its own.
+                Expr::MethodCall {
+                    target: Box::new(rest_slice),
                     name: Symbol::intern("flat"),
-                    args: vec![rest_slice],
-                    listop: false,
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: false,
                 }
             };
             bind_stmts.push(if sub.sigilless {

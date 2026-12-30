@@ -231,7 +231,7 @@ impl Interpreter {
     }
 
     // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
-    fn holds_one_item(&mut self, held: &Value) -> bool {
+    pub(crate) fn holds_one_item(&mut self, held: &Value) -> bool {
         crate::runtime::types::value_is_defined(held)
             && (held.is_one_element_under_positional_subscript() || self.instance_is_one_item(held))
     }

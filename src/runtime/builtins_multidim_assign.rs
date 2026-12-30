@@ -9,7 +9,8 @@ impl Interpreter {
 
     /// `$obj.a{1} = v` on an Array and `$obj.h[1] = v` on a Hash, whose
     /// subscript is of the other kind: an Array does no Associative, and a Hash
-    /// is the one element of itself, so index 0 assigns the attribute. `None`
+    /// is the one element of itself, so index 0 assigns the attribute. So is
+    /// the plain value of a Pair (`$p.value[0] = v`). `None`
     /// for a store the container takes.
     // Cost: as `one_item_store_target`, besides the assignment for index 0.
     fn store_under_other_subscript(
@@ -33,7 +34,13 @@ impl Interpreter {
         if !matches!(
             index.view(),
             ValueView::Int(_) | ValueView::Sub(_) | ValueView::Whatever
-        ) || !Self::holds_keyed_container(held)
+        ) || !(Self::holds_keyed_container(held)
+            || call.method.as_str() == Some("value")
+                && matches!(
+                    call.invocant.deref_container().view(),
+                    ValueView::Pair(..) | ValueView::ValuePair(..)
+                )
+                && self.holds_one_item(held))
         {
             return None;
         }

@@ -548,9 +548,10 @@ pub fn vivifies_undefined_receiver(name: &str) -> bool {
 /// (or refuses a read-only one with the assignment's error). A receiver whose
 /// binding is a `for` parameter's slot only (#19625) takes such a call through
 /// the by-name binding instead (`for_topic_alias::param_alias_unobservable`).
+/// `subst-mutate` replaces the string its receiver's binding holds.
 // Cost: O(1), a short name compare.
 pub fn writes_undefined_receiver_binding(name: &str) -> bool {
-    vivifies_undefined_receiver(name)
+    vivifies_undefined_receiver(name) || name == "subst-mutate"
 }
 
 pub fn term_symbol_from_name(name: &str) -> Option<&str> {

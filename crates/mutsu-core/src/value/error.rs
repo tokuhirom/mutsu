@@ -167,6 +167,10 @@ pub struct RuntimeErrorCold {
     /// The value of the element an element store refused to replace. A
     /// read-modify-write names it instead of its list (#23183).
     pub refused_element: Option<Value>,
+    /// The value that store was given: `OP=` on an element that is itself an
+    /// Array or a Hash (`@l[2] := @v; @l[2] .= reverse`) is a list assignment
+    /// to it.
+    pub refused_store: Option<Value>,
     /// The error was thrown by a downstream tap callback while an `emit` was
     /// delivering to it (`runtime::supply_emit_frame::emit_to_supply`). It
     /// belongs to the consumer, not to the `supply` block that emitted: the
@@ -478,6 +482,17 @@ impl RuntimeError {
     pub fn refusing(mut self, held: Value) -> Self {
         self.cold_mut().refused_element = Some(held);
         self
+    }
+    /// This refusal of an element store, recording the value it was given.
+    // Cost: O(1).
+    pub fn storing(mut self, value: Value) -> Self {
+        self.cold_mut().refused_store = Some(value);
+        self
+    }
+    /// See `RuntimeErrorCold::refused_store`.
+    // Cost: O(1).
+    pub fn take_refused_store(&mut self) -> Option<Value> {
+        self.cold.as_mut().and_then(|c| c.refused_store.take())
     }
     /// See `RuntimeErrorCold::refused_element`.
     // Cost: O(1).

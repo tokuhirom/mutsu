@@ -182,6 +182,12 @@ impl Interpreter {
                 _ => None,
             };
             let fetched = contents.unwrap_or(fetched);
+            // `FETCH => { %h<new> }`: an element that does not exist yet.
+            let fetched = if fetched.is_hash_entry_ref_value() {
+                fetched.hash_entry_read()
+            } else {
+                fetched
+            };
             if !fetched.is_proxy_value() {
                 return Ok(fetched);
             }
@@ -502,8 +508,10 @@ impl Interpreter {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind.is_shaped() =>
             {
-                let value = match self.assign_from_shaped(Some(result), &value)? {
-                    Some(copied) => copied,
+                // A shaped array keeps its shape, whichever name it is
+                // assigned through.
+                let value = match self.refill_shaped_array(result, &value)? {
+                    Some(refilled) => refilled,
                     None => value,
                 };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)

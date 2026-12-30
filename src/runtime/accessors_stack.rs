@@ -1322,8 +1322,10 @@ impl Interpreter {
     pub(crate) fn stringify_value(&mut self, value: Value) -> Result<String, RuntimeError> {
         match value.view() {
             ValueView::Instance { .. } | ValueView::Package(_) => {
-                let result = self.call_method_with_values(value, "Str", vec![])?;
-                Ok(result.to_string_value())
+                let result = self.call_method_with_values(value, "Str", vec![]);
+                // A type object warns and is the empty string: the caller goes
+                // on with that.
+                Ok(self.settle_native_warning(result)?.to_string_value())
             }
             _ => Ok(value.to_string_value()),
         }

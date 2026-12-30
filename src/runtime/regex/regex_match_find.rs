@@ -424,7 +424,9 @@ impl Interpreter {
         let pkg = self.current_package_sym();
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
         let orig_chars = target.chars();
-        if parsed.anchor_start && min_pos > 0 {
+        // Past the end there is nothing to match; `:m` would clamp the position
+        // to the end of the stripped text and find `/$/` there again.
+        if min_pos > orig_chars.len() || (parsed.anchor_start && min_pos > 0) {
             return None;
         }
         if super::rx::ignoremark_strips_subject(parsed) {

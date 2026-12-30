@@ -355,6 +355,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // A grammar rule another thread declared is a method here too.
         self.sync_world_tokens();
+        let modifier_idx = self.maybe_call_as_plain(code, name.sym, arity, modifier_idx);
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
         if modifier_idx.is_none()

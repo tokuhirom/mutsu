@@ -316,7 +316,8 @@ impl Interpreter {
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
         // method-not-found for this receiver answers `Nil`, exactly as the
-        // full path's `.?` arm does.
+        // full path's `.?` arm does. Where the class has the method, that
+        // arm is not reached either: the exception is the method's own.
         let optional_receiver =
             site_is_optional_call(code, ip).then(|| self.stack[target_idx].clone());
         let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
@@ -327,7 +328,11 @@ impl Interpreter {
         }
         match (hit, optional_receiver) {
             (Some(Err(e)), Some(receiver))
-                if self.optional_call_missed_receiver(&e, method.as_str(), &receiver) =>
+                if self.optional_call_missed_receiver(&e, method.as_str(), &receiver)
+                    && !receiver
+                        .as_instance()
+                        .map(|instance| instance.class_name)
+                        .is_some_and(|class| self.class_answers_call(class, method)) =>
             {
                 self.stack.push(Value::NIL);
                 Some(Ok(()))
