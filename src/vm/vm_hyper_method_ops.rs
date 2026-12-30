@@ -58,8 +58,10 @@ impl Interpreter {
 
 /// What an element of type `of` holds after `Nil` was stored in it.
 // Cost: O(k), k = length of the type's name.
-fn vacant_element(of: Option<&str>) -> Value {
-    Value::package(Symbol::intern(of.unwrap_or("Any")))
+pub(crate) fn vacant_element(of: Option<&str>) -> Value {
+    Value::package(Symbol::intern(
+        of.filter(|of| !of.is_empty()).unwrap_or("Any"),
+    ))
 }
 
 /// The results of a hyper over an array of `kind` as the elements of its
