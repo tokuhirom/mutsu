@@ -104,6 +104,9 @@ pub(crate) struct RegexGrammarState {
     /// `Interpreter::with_rule_def_file`). Set right before the atom runs and
     /// taken by it.
     pub(crate) code_atom_rule: Option<crate::symbol::Symbol>,
+    /// The dispatcher of the rule whose code the engine's current op runs, lent
+    /// to that op (`lend_rule_dispatch`).
+    pub(crate) rule_dispatch: Option<Box<crate::runtime::MethodDispatchFrame>>,
 }
 
 impl RegexGrammarState {

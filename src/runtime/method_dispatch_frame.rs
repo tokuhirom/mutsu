@@ -131,6 +131,13 @@ impl Interpreter {
             && matches!(invocant.view(), ValueView::Instance { .. })
             && self.class_is_grammar(receiver_class)
             && self.has_user_method(receiver_class, method_name);
+        // A method that overrides an inherited rule: the rule is the next
+        // candidate, and what is behind it is the rule's to go on to.
+        let rule_behind = self.types.rule_behind_method(
+            Symbol::intern(receiver_class),
+            Symbol::intern(method_name),
+            winner.as_ref().map(|winner| winner.owner),
+        );
         let how_receiver = metamodel_base_override
             || (matches!(invocant.view(), ValueView::Mixin(..))
                 && Self::how_target_from_value(&invocant).is_some()
@@ -138,6 +145,7 @@ impl Interpreter {
         let native_base_override = grammar_parse_override
             || how_receiver
             || grammar_rule_override
+            || rule_behind.is_some()
             || core_type_override
             || any_base_override
             || metamodel_base_override
@@ -237,6 +245,15 @@ impl Interpreter {
             }
             remaining.push((owner, def));
         }
+        if let Some(rule_scope) = rule_behind {
+            let mro = self.types.mro_readonly(receiver_class);
+            let nearer: Vec<&str> = mro
+                .iter()
+                .map(|scope| scope.as_str())
+                .take_while(|scope| *scope != rule_scope.as_str())
+                .collect();
+            remaining.retain(|(owner, _)| nearer.contains(&owner.as_str()));
+        }
         // ADR-0019 E8a shadow probe (zero behavior change): see
         // `todo/deep/adr0019-e8-e11-candidate-sequence-semantics.md`.
         self.shadow_check_deferral_sequence(
@@ -291,6 +308,8 @@ impl Interpreter {
                 Some(super::NativeBase::MuBase)
             } else if how_receiver {
                 Some(super::NativeBase::Metamodel)
+            } else if let Some(scope) = rule_behind {
+                Some(super::NativeBase::InheritedRule(scope))
             } else if grammar_rule_override {
                 Some(super::NativeBase::GrammarRule)
             } else if container_protocol_override {

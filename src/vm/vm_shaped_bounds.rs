@@ -366,11 +366,16 @@ impl Interpreter {
     /// the env, or the slot of a frame that has it there only (a variable a
     /// closure captured). `Nil` when there is neither.
     // Cost: O(1) amortized.
-    pub(super) fn subscripted_variable(&self, code: &CompiledCode, var_name: &str) -> Value {
+    pub(super) fn subscripted_variable(
+        &self,
+        code: &CompiledCode,
+        var_name: &str,
+        target_slot: Option<u32>,
+    ) -> Value {
         self.env()
             .get(var_name)
             .cloned()
-            .or_else(|| self.locals_get_by_name(code, var_name))
+            .or_else(|| self.resolved_local(code, target_slot, var_name))
             .unwrap_or(Value::NIL)
     }
 }

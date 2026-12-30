@@ -4,6 +4,7 @@ use super::vm_hyper_modified_call::{
 };
 use super::vm_hyper_source::hyper_source_items;
 use super::*;
+use crate::opcode::HyperTargetVar;
 use crate::runtime::quanthash_map::{
     quanthash_hyper_kind, rebuild_quanthash_hyper, split_quanthash_items,
 };
@@ -333,12 +334,22 @@ impl Interpreter {
     /// a copy (`my @x = @a`) keeps its own backing and is not corrupted. This is
     /// the lvalue-precise alternative to the Arc-identity binding scan, which
     /// cannot tell a bound alias from a COW copy.
-    fn write_back_hyper_target_var(&mut self, code: &CompiledCode, var: &str, new_val: Value) {
+    fn write_back_hyper_target_var(
+        &mut self,
+        code: &CompiledCode,
+        var: &str,
+        slot: Option<u32>,
+        new_val: Value,
+    ) {
+        let slot = slot
+            .map(|slot| slot as usize)
+            .filter(|&slot| slot < self.locals.len())
+            .or_else(|| self.find_local_slot(code, var));
         if let Some(ValueView::ContainerRef(cell)) = self.env().get(var).map(Value::view) {
             cell.store(new_val);
             return;
         }
-        if let Some(slot) = self.find_local_slot(code, var)
+        if let Some(slot) = slot
             && let ValueView::ContainerRef(cell) = self.locals[slot].view()
         {
             cell.store(new_val);
@@ -351,9 +362,8 @@ impl Interpreter {
         // plus a block's own `my @r = (1,2,3)`) it wrote the OUTER slot and
         // `@r»++` answered `1 2 3`. Copying the result into the node the
         // binding already holds reaches every holder — the slot, a by-value
-        // capture, a `:=` alias — and needs no slot search at all. That is also
-        // why a compiler-baked `HyperMethodCall` target slot is unnecessary
-        // here.
+        // capture, a `:=` alias. The slot is the one the compiler resolved, for
+        // the same reason: the outer variable may be the bound one.
         //
         // Restricted to an `@`/`%` target on purpose. A scalar-held QuantHash
         // (`my $b := <a b>.BagHash; $b>>--`) must keep its node: the hyper
@@ -362,16 +372,17 @@ impl Interpreter {
         // "returns the original").
         if var.starts_with(['@', '%'])
             // A parameter that nothing captures is in its slot alone.
-            && let Some(current) = self.loop_source_aggregate(code, var).or_else(|| {
-                let slot = self.find_local_slot(code, var)?;
-                self.locals.get(slot).cloned()
-            })
+            && let Some(current) = self
+                .loop_source_aggregate(code, var)
+                .or_else(|| self.locals.get(slot?).cloned())
             && Self::container_rebuild_in_place(&current.into_deref(), &new_val).is_some()
         {
             return;
         }
         self.set_env_with_main_alias(var, new_val.clone());
-        self.locals_set_by_name(code, var, new_val);
+        if let Some(slot) = slot {
+            self.locals[slot] = new_val;
+        }
     }
 
     /// Cost: O(e) method calls, e = elements (leaves, for nested input) of the
@@ -384,7 +395,7 @@ impl Interpreter {
         arity: u32,
         modifier_idx: Option<u32>,
         quoted: bool,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         self.exec_hyper_method_call_named_op(
@@ -392,7 +403,7 @@ impl Interpreter {
             MethodName::from_const(code, name_idx, quoted),
             arity,
             modifier_idx,
-            target_name_idx,
+            target,
             arg_sources_idx,
         )
     }
@@ -439,7 +450,7 @@ impl Interpreter {
         name: MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         if let Some(at) = self.stack.len().checked_sub(arity as usize + 1)
@@ -462,7 +473,7 @@ impl Interpreter {
             arity,
             modifier_idx,
             // The object keeps its elements where the step wrote them.
-            target_name_idx.filter(|_| object.is_none()),
+            target.filter(|_| object.is_none()),
             arg_sources_idx,
         )?;
         self.answer_hyper_object(object, nodal);
@@ -535,7 +546,7 @@ impl Interpreter {
         name: MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
-        target_name_idx: Option<u32>,
+        target: Option<HyperTargetVar>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         // Read before anything below can make another call.
@@ -547,8 +558,9 @@ impl Interpreter {
             None => (name.raw, false),
         };
         let quoted = name.quoted;
-        let target_var: Option<String> = target_name_idx
-            .map(|idx| crate::vm::vm_value_helpers::const_str(code, idx).to_string());
+        let target_slot = target.and_then(|var| var.slot);
+        let target_var: Option<String> = target
+            .map(|var| crate::vm::vm_value_helpers::const_str(code, var.name_idx).to_string());
         let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
@@ -1301,7 +1313,7 @@ impl Interpreter {
                     data.replace_items_raw(items.clone());
                     Value::array_with_kind(crate::gc::Gc::new(data), kind)
                 });
-                self.write_back_hyper_target_var(code, var, new_arr);
+                self.write_back_hyper_target_var(code, var, target_slot, new_arr);
             } else if let Some(shaped) = shaped {
                 if let ValueView::Array(new, _) = shaped.view() {
                     // SAFETY: as below.
@@ -1355,13 +1367,13 @@ impl Interpreter {
             {
                 // Precise writeback to the named `%`-variable (see the Array
                 // arm); avoids corrupting a COW copy `my %g = %h`.
-                self.write_back_hyper_target_var(code, var, new_hash);
+                self.write_back_hyper_target_var(code, var, target_slot, new_hash);
             } else if target_was_itemized && let Some(var) = target_var.as_ref() {
                 // A scalar-held container (`my $q = %p.item; $q>>++`): the
                 // identity scan below only sees plain-Hash bindings, so it would
                 // miss the `Scalar`-wrapped one and the increment would be lost.
                 // Write it back by name, re-itemized — `$q` stays a `${...}`.
-                self.write_back_hyper_target_var(code, var, new_hash.item());
+                self.write_back_hyper_target_var(code, var, target_slot, new_hash.item());
             } else {
                 self.overwrite_hash_bindings_by_identity(&existing, new_hash);
             }

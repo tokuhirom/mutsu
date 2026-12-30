@@ -722,6 +722,11 @@ impl Interpreter {
         };
         val = self.apply_attr_container_element_type(&name, val, false)?;
         if val.is_nil()
+            && bind_source.is_none()
+            && let Some(reset) = self.self_attr_container_reset(&name)
+        {
+            val = reset;
+        } else if val.is_nil()
             && let Some(def) = self.var_default(&name)
         {
             val = def.clone();
@@ -759,15 +764,18 @@ impl Interpreter {
         // registry, not in the name-keyed constraint lane (see
         // `scalar_attr_type_constraint`). Nil keeps the untyped path below,
         // which resets the attribute to its own type object.
-        let attr_constraint = self
-            .scalar_attr_type_constraint(&name)
-            .or_else(|| {
-                bind_source
-                    .is_none()
-                    .then(|| self.self_attr_bound_cell_constraint(&name))
-                    .flatten()
-            })
-            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
+        let attr_constraint = if bind_source.is_none() {
+            self.scalar_attr_store_constraint(&name, None)
+        } else {
+            self.scalar_attr_type_constraint(&name)
+        }
+        .or_else(|| {
+            bind_source
+                .is_none()
+                .then(|| self.self_attr_bound_cell_constraint(&name))
+                .flatten()
+        })
+        .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();

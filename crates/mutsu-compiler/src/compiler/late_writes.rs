@@ -510,11 +510,10 @@ impl Compiler {
         )
     }
 
-    /// `expr`, just compiled, is printed after an argument whose rendering can
-    /// run code: a plain `$` variable is printed from its container, as
-    /// Rakudo's `say(**@args)` holds it.
+    /// Keep a plain scalar operand live across earlier writes, whether
+    /// from rendering another argument or assigning a hyper element.
     // Cost: O(1).
-    pub(super) fn keep_printed_cell(&mut self, expr: &Expr) {
+    pub(super) fn keep_operand_cell(&mut self, expr: &Expr) {
         let arm = expr.peel_parens();
         let Expr::Var(name) = arm else {
             return;

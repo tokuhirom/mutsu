@@ -7,6 +7,26 @@ use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 use std::borrow::Cow;
 
+impl Interpreter {
+    /// Whether the current package is a grammar with a method `name` of its
+    /// own or an inherited one, which `<name>` calls instead of the built-in
+    /// rule of that name.
+    // Cost: O(d), d = MRO depth.
+    fn grammar_method_replaces_rule(&self, name: &str) -> bool {
+        let name = Symbol::intern(name);
+        let grammar = Interpreter::current_package(self);
+        let mro = self.types.mro_readonly(&grammar);
+        mro.iter().any(|scope| scope.as_str() == "Grammar")
+            && mro
+                .iter()
+                .any(|scope| {
+                    let is_ancestor = scope.as_str() != grammar;
+                    self.types
+                        .scope_has_public_method(Symbol::intern(scope), name, is_ancestor)
+                })
+    }
+}
+
 impl RegexParseHost for Interpreter {
     fn current_package_sym(&self) -> Symbol {
         Interpreter::current_package_sym(self)
@@ -17,13 +37,13 @@ impl RegexParseHost for Interpreter {
     }
 
     fn defines_token(&self, name: &str) -> bool {
-        self.resolve_token_defs(name).is_some()
+        self.resolve_token_defs(name).is_some() || self.grammar_method_replaces_rule(name)
     }
 
     // Cost: `defines_token`'s without lexical rules, else one registry walk.
     fn has_rule_method(&self, name: &str) -> bool {
         if !crate::runtime::lexical_tokens::lexical_tokens_exist() {
-            return self.defines_token(name);
+            return self.resolve_token_defs(name).is_some();
         }
         let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
         !self

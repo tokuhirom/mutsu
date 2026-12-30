@@ -59,12 +59,13 @@ pub(crate) fn record_token_delegate(name: &str, from: usize, to: usize) {
 }
 
 /// Leave the captures of the rule a `subparse` instance call just ran, for a
-/// regex atom that called a user method delegating to it (#17179).
+/// regex atom that called a user method delegating to it (#17179). A rule
+/// called by its qualified name (`self.G::a`) goes by its own.
 pub(crate) fn stash_delegate_caps(name: &str, pkg: &str, from: usize, to: usize, caps: RegexCaptures) {
     LAST_TOKEN_METHOD_MATCH.with(|slot| {
         *slot.borrow_mut() = Some(TokenMethodMatch {
             pkg: pkg.to_string(),
-            name: name.to_string(),
+            name: crate::qualified::last_segment(Symbol::intern(name)).to_string(),
             from,
             to,
             caps,

@@ -1010,7 +1010,8 @@ impl Interpreter {
         // container to assign into yet (`my $x := %h<g>; $x[0] = 'x'`); every
         // helper below resolves the token to `Any` and drops the write. Handle
         // it first: walk-create the path and promote the binding to a cell.
-        if let Some(result) = self.try_deferred_token_index_assign(code, name_idx, &[is_positional])
+        if let Some(result) =
+            self.try_deferred_token_index_assign(code, name_idx, target_slot, &[is_positional])
         {
             return result;
         }

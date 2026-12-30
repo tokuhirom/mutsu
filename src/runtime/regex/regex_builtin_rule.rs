@@ -101,10 +101,14 @@ impl Interpreter {
         let (orig, pos) = {
             let attrs = attributes.as_map();
             let orig = attrs.get("orig")?.clone();
-            let pos = attrs
-                .get("pos")
-                .and_then(|p| p.as_int())
-                .filter(|p| *p >= 0)?;
+            let pos = attrs.get("pos").and_then(|p| p.as_int())?;
+            // A failed cursor stays failed.
+            if pos == CURSOR_FAIL_POS {
+                return Some(invocant.clone());
+            }
+            if pos < 0 {
+                return None;
+            }
             (orig, pos as usize)
         };
         orig.as_str()?;
