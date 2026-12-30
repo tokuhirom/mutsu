@@ -171,6 +171,16 @@ pub(super) fn sub_def(
     }
 }
 
+/// Whether `cf`, whose light frame names the routine on a root of its own
+/// (`light_body_needs_own_frame`), does so only because its body calls a code
+/// value. A compiled body creates no closure that would capture up to that
+/// root, and it ends with whatever a callee throws, a `return` of an outer
+/// routine included.
+// Cost: O(1).
+fn only_calls_code_values(cf: &CompiledFunction) -> bool {
+    cf.inner_subs_are_closures && cf.code.closure_compiled_codes.is_empty()
+}
+
 impl Interpreter {
     /// Whether the feedback of `cf` has settled and the tier is on: its light
     /// calls try a specialized body.
@@ -421,22 +431,23 @@ impl Interpreter {
             && !cf.keeps_returned_proxy
             && !cf.has_rw_positional_param
             && !cf.has_raw_positional_param
-            && !cf.has_inner_subs
+            && (!cf.has_inner_subs || only_calls_code_values(cf))
             && !cf.declares_inner_routines
             && cf.deprecated_info.is_none()
             && cf.code.is_routine
             && (0..cf.code.locals.len()).all(|i| cf.code.local_attr_key(i).is_none())
             && param_defs.iter().all(|pd| {
-                super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true, false)
-                    && !pd.slurpy
-                    && !pd.is_invocant
-                    && pd.type_constraint.as_deref().is_none_or(|tc| {
-                        let class = tc.strip_suffix(":D").unwrap_or(tc);
-                        class == "UInt"
-                            || super::vm_method_lean_shapes::lean_type_ok(tc)
-                            || self.types.is_lean_nominal_class(class)
-                            || super::vm_method_lean_shapes::container_type(tc).is_some()
-                    })
+                crate::opcode::FastParamCheck::is_plain_code(pd)
+                    || super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true, false)
+                        && !pd.slurpy
+                        && !pd.is_invocant
+                        && pd.type_constraint.as_deref().is_none_or(|tc| {
+                            let class = tc.strip_suffix(":D").unwrap_or(tc);
+                            class == "UInt"
+                                || super::vm_method_lean_shapes::lean_type_ok(tc)
+                                || self.types.is_lean_nominal_class(class)
+                                || super::vm_method_lean_shapes::container_type(tc).is_some()
+                        })
             })
     }
 

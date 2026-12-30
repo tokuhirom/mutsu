@@ -128,7 +128,7 @@ impl Interpreter {
             let target = &self.lexicals.frame_lexical_routines[&r];
             if plan_value {
                 let package = target.package;
-                self.mint_frame_lexical_callable_id(package, r.name);
+                self.mint_callable_id(crate::meta_ns::MetaNs::CallableId.key_pair(package, r.name));
             }
             return Ok(());
         }
@@ -141,7 +141,7 @@ impl Interpreter {
             crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines)
                 .insert(r, target);
             if plan_value {
-                self.mint_frame_lexical_callable_id(package, r.name);
+                self.mint_callable_id(crate::meta_ns::MetaNs::CallableId.key_pair(package, r.name));
             }
             return Ok(());
         }
@@ -188,7 +188,7 @@ impl Interpreter {
         }
         crate::runtime::cow_table_mut(&mut self.lexicals.frame_lexical_routines).insert(r, target);
         if plan_value {
-            self.mint_frame_lexical_callable_id(package, r.name);
+            self.mint_callable_id(crate::meta_ns::MetaNs::CallableId.key_pair(package, r.name));
         }
         Ok(())
     }
@@ -196,10 +196,25 @@ impl Interpreter {
     /// Give this activation of a frame-lexical routine used as a value its
     /// own callable identity, as a registration would: every `&name` read
     /// until the declaration runs again denotes the same routine object.
-    fn mint_frame_lexical_callable_id(&mut self, package: Symbol, name: Symbol) {
-        let key = crate::meta_ns::MetaNs::CallableId.key_pair(package, name);
-        self.env_mut()
-            .insert_sym_noting(key, Value::int(crate::value::next_instance_id() as i64));
+    // Cost: O(1) expected.
+    fn mint_callable_id(&mut self, key: Symbol) -> i64 {
+        let id = crate::value::next_instance_id() as i64;
+        self.env_mut().insert_sym_noting(key, Value::int(id));
+        id
+    }
+
+    /// The callable id that names the running frame of `cf`, whose marker is
+    /// `key` (`called_routine_id_key`): the one its registration made, else, when the body creates
+    /// closures, a new one for this activation. A frame-lexical routine has no
+    /// registration, and a `return` in a block it creates would otherwise carry
+    /// the id of the routine around it and leave that one. 0 for neither.
+    // Cost: O(1) expected.
+    pub(super) fn frame_callable_id(&mut self, cf: &CompiledFunction, key: Symbol) -> i64 {
+        match self.registration_callable_id(key) {
+            Some(id) => id,
+            None if cf.code.closure_compiled_codes.is_empty() => 0,
+            None => self.mint_callable_id(key),
+        }
     }
 
     /// `&name` for a frame-lexical routine this chunk lists: the routine's
