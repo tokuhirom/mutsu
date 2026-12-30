@@ -28,8 +28,8 @@ plan 12;
 # An explicitly `.lazy`-marked list keeps its List/cache coercions lazy too.
 {
     my $lazy = lazy (1, 2, 3);
-    is $lazy.List.^name,  'List', '.List of an explicitly-lazy list reports List';
     is $lazy.cache.^name, 'List', '.cache of an explicitly-lazy list reports List';
+    is $lazy.List.^name,  'List', '.List of an explicitly-lazy list reports List';
 }
 
 # Regression: `is-deeply` on two Seq values recurses through

@@ -167,7 +167,8 @@ impl Interpreter {
             // the product is a lazy `PipeAdaptor::Cross` stage: O(1) pulls per
             // pair produced, as in Rakudo (#9159).
             MetaKind::Cross => {
-                let columns = [left, right];
+                let mut columns = [left, right];
+                crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
                 let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
                 match Self::lazy_cross_pipe(&columns, combine) {
                     Some(pipe) => pipe,
@@ -230,7 +231,8 @@ impl Interpreter {
             // the zip is a lazy `PipeAdaptor::Zip` stage: O(1) pulls per row
             // produced, as in Rakudo (#9159).
             MetaKind::Zip => {
-                let columns = [left, right];
+                let mut columns = [left, right];
+                crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
                 let combine = self.captured_row_combine(meta_row_combine(op_sym, true));
                 match Self::lazy_zip_pipe(&columns, combine) {
                     Some(pipe) => pipe,
@@ -468,6 +470,9 @@ impl Interpreter {
                 self.stack.push(rows);
                 return Ok(());
             }
+        }
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
+            crate::value::lazy_iterator_use::own_lazy_operands(&mut operands)?;
         }
         // A plain gather or a deferred `.map` / `.grep` operand is read whole,
         // as `exec_meta_op` reads its two.

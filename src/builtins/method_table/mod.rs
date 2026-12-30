@@ -178,7 +178,7 @@ pub(crate) use table::{
     Receiver, RowId, base_row, max_row_arity, names_a_row, owner_binds_named, owner_declares,
     owner_declares_late, owner_declares_sym, owner_has_row, owner_row, owner_row_names,
     owner_rows_at, resolve, row, row_arity_range, seq_consumes, seq_lazy_ok, seq_pulls_one,
-    seq_resolved_owner, shape_has_row, some_row_binds_named, walks_mro_early,
+    seq_refuses_arity, seq_resolved_owner, shape_has_row, some_row_binds_named, walks_mro_early,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};

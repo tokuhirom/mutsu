@@ -52,6 +52,7 @@ impl Clone for LazyList {
             cached_no_sink: self.cached_no_sink,
             generator_origin: self.generator_origin.clone(),
             exhausted: std::sync::atomic::AtomicBool::new(self.is_exhausted()),
+            iterator_use: self.iterator_use.clone(),
             itemized: self.itemized,
         }
     }
@@ -657,6 +658,10 @@ impl LazyList {
         let mut cloned = self.clone();
         cloned.list_context = false;
         cloned.itemized = false;
+        if self.list_context {
+            // `$list.Seq` is a new Seq over the list.
+            cloned.iterator_use = Default::default();
+        }
         cloned
     }
 

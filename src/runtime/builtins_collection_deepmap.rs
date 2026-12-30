@@ -133,6 +133,7 @@ impl Interpreter {
                     _ => columns.push(arg.clone()),
                 }
             }
+            crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
             let combine = match with_func {
                 Some(func) => crate::value::RowCombine::With { func },
                 None => crate::value::RowCombine::List,
@@ -332,10 +333,11 @@ impl Interpreter {
         }
         // An `Array` with a lazy tail is a stream of its elements: its lazy
         // view, not its reified prefix alone (ADR-19760, #20142).
-        let effective_args: Vec<Value> = effective_args
+        let mut effective_args: Vec<Value> = effective_args
             .into_iter()
             .map(|a| Self::lazy_array_view(&a.deref_container()).unwrap_or(a))
             .collect();
+        crate::value::lazy_iterator_use::own_lazy_operands(&mut effective_args)?;
 
         let stream_items = |arg: &Value| -> Vec<Value> {
             match arg.view() {

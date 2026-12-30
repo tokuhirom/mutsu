@@ -266,22 +266,8 @@ impl Interpreter {
         args: &[Value],
         env_policy: crate::builtins::method_table::lazy_pull::ReifyEnv,
     ) -> Result<Value, RuntimeError> {
-        // A single-pass `.lazy` Seq throws on a second consuming touch
-        // (`claim_lazy_seq_touch`'s doc comment, #9789); the table also names
-        // non-consuming methods (`gist`, `elems`, ...) that must keep reading
-        // it repeatably, so gate on the same `seq_consumes` row flag a
-        // real `Value::Seq` uses.
-        if crate::builtins::method_table::seq_consumes(method) {
-            crate::value::claim_lazy_seq_touch(list)?;
-        }
         let saved_env = self.env.clone();
         let items = self.force_lazy_list_bridge(list)?;
-        // A successful `.sink` consumes the original gather Seq as well as the
-        // temporary Seq used for re-dispatch. Mark only after the bridge
-        // returns: a gather body that throws was not sunk.
-        if method == "sink" && list.is_from_gather() {
-            crate::value::lazylist_consume(list);
-        }
         if env_policy == crate::builtins::method_table::lazy_pull::ReifyEnv::Restore {
             self.env = saved_env;
         }
