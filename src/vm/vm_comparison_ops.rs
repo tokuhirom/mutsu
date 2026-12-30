@@ -1,7 +1,7 @@
 use super::vm_arith_ops::numeric_pair_through_cells;
 use super::vm_comparison_order_ops::pair_parts;
 use super::vm_small_real_order::small_real_order;
-use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
+use super::vm_undefined_operands::version_operands;
 use super::*;
 
 impl Interpreter {
@@ -520,7 +520,7 @@ impl Interpreter {
             vm.read_hyper_seq(&l, crate::value::HyperRead::Cache)?;
             vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
-            refuse_mu_operand("==", &l, &r)?;
+            vm.refuse_outside_any("==", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Numeric")?;
             if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Numeric")? {
                 return Ok(failure);
@@ -737,7 +737,7 @@ impl Interpreter {
                 return Ok(value);
             }
             let (l, r) = version_operands(l, r);
-            refuse_mu_operand("<", &l, &r)?;
+            vm.refuse_outside_any("<", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Real")? {
                 return Ok(failure);
@@ -795,7 +795,7 @@ impl Interpreter {
     // Cost: O(1) besides the operands' own numeric coercions.
     fn num_le_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
-        refuse_mu_operand("<=", &l, &r)?;
+        self.refuse_outside_any("<=", &l, &r)?;
         self.check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = self.left_first_pair_failure(&l, &r, "Real")? {
             return Ok(failure);
@@ -855,7 +855,7 @@ impl Interpreter {
                 return Ok(value);
             }
             let (l, r) = version_operands(l, r);
-            refuse_mu_operand(">", &l, &r)?;
+            vm.refuse_outside_any(">", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = vm.left_first_pair_failure(&l, &r, "Real")? {
                 return Ok(failure);
@@ -913,7 +913,7 @@ impl Interpreter {
     // Cost: O(1) besides the operands' own numeric coercions.
     fn num_ge_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
-        refuse_mu_operand(">=", &l, &r)?;
+        self.refuse_outside_any(">=", &l, &r)?;
         self.check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = self.left_first_pair_failure(&l, &r, "Real")? {
             return Ok(failure);
@@ -987,7 +987,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        refuse_mu_operand("=~=", &left, &right)?;
+        self.refuse_outside_any("=~=", &left, &right)?;
         crate::runtime::require_numeric_candidate(&left)?;
         crate::runtime::require_numeric_candidate(&right)?;
         for operand in [&left, &right] {
@@ -996,6 +996,8 @@ impl Interpreter {
                 crate::vm::vm_var_ops::throw_if_failure(&failure)?;
             }
         }
+        let left = self.warn_of_cool_operand(left)?;
+        let right = self.warn_of_cool_operand(right)?;
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         let tolerance = loan_env!(self, current_tolerance());
         // Extract Complex components, treating Real as Complex with im=0
@@ -1020,6 +1022,17 @@ impl Interpreter {
         let result = (approx_f64(lr, rr) && ((li == 0.0 && ri == 0.0) || approx_f64(li, ri)))
             || ((li != 0.0 || ri != 0.0) && lr == rr && negligible(li) && negligible(ri));
         Ok(Value::truth(result))
+    }
+
+    /// The type object `Cool` beside `=~=` counts as 0, with the warning.
+    // Cost: O(1).
+    fn warn_of_cool_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        match operand.view() {
+            ValueView::Package(name) if name == crate::sym!("Cool") => {
+                self.numify_undefined_operand(operand, "Numeric", None)
+            }
+            _ => Ok(operand),
+        }
     }
 }
 

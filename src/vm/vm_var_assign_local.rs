@@ -408,6 +408,8 @@ impl Interpreter {
                     ));
                 }
                 val = reset_value;
+            } else if let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val) {
+                return Err(refused);
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(name, &constraint, &val));
             }

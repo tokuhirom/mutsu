@@ -18,7 +18,7 @@ use crate::runtime::methods_signature_errors::{
 };
 use crate::runtime::type_object_refusal::core_arity_refusal;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
 /// Which declarations a type object's numeric methods come from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,7 +159,11 @@ pub(crate) fn routine_no_match(name: &str, args: &[Value]) -> RuntimeError {
                 return format!(":{key}({})", crate::value::types::what_type_name(value));
             }
             let smiley = if arg.is_package_value() || arg.is_nil() { "U" } else { "D" };
-            format!("{}:{smiley}", crate::value::types::what_type_name(arg))
+            let type_name = match arg.view() {
+                ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList) => "List".to_string(),
+                _ => crate::value::types::what_type_name(arg),
+            };
+            format!("{type_name}:{smiley}")
         })
         .collect::<Vec<_>>()
         .join(", ");

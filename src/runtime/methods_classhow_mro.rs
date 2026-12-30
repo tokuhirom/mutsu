@@ -3,11 +3,24 @@ use crate::symbol::Symbol;
 use crate::runtime::types::strip_type_smiley;
 
 impl Interpreter {
+    /// The type whose ancestors `.^mro` and `.^parents` of `invocant` list:
+    /// `my int @a` is an `array[int]`, which is no `Array`.
+    // Cost: O(1), plus the class of a value that is no array.
+    pub(super) fn mop_type_name(&mut self, invocant: &Value) -> String {
+        if matches!(invocant.view(), ValueView::Array(..))
+            && let Some(info) = self.types.container_type_metadata(invocant)
+            && let Some(declared) = info.declared_type
+            && declared.starts_with("array[")
+        {
+            return declared.to_string();
+        }
+        self.mop_receiver_owner(invocant)
+    }
 
     pub(super) fn classhow_mro_names(&mut self, invocant: &Value) -> Vec<String> {
         let class_name = match invocant.view() {
             ValueView::RakuAst(node) => node.class.printed_name().to_string(),
-            _ => self.mop_receiver_owner(invocant),
+            _ => self.mop_type_name(invocant),
         };
         let refined_type = self
             .types

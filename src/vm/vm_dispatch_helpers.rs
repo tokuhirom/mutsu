@@ -1,5 +1,5 @@
 use super::vm_closure_dispatch::{ClosureTopic, TopicArgSite};
-use super::vm_undefined_operands::{is_undefined_operand, numifies_operands, refuse_mu_operand};
+use super::vm_undefined_operands::{is_undefined_operand, numifies_operands};
 use super::*;
 use crate::value::compare::may_hold_object;
 
@@ -671,9 +671,7 @@ impl Interpreter {
         } else {
             right
         };
-        if is_undefined_operand(&left) || is_undefined_operand(&right) {
-            refuse_mu_operand(op, &left, &right)?;
-        }
+        self.refuse_outside_any(op, &left, &right)?;
         // A bare concrete-numeric type object has no infix candidate in rakudo,
         // for the arithmetic ops just as for the comparisons: `Int + 1` throws
         // X::Numeric::Uninitialized. The assignment metaop (`my Int $a; $a += 1`)

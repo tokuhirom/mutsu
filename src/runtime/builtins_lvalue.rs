@@ -434,6 +434,15 @@ impl Interpreter {
         result: Value,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        // `f() = g()` stores what the container `g` answered holds, not the
+        // container.
+        let value = match value.view() {
+            ValueView::ContainerRef(_) if !value.container_ref_is_itemized() => {
+                value.deref_container()
+            }
+            ValueView::HashEntryRef { .. } => value.hash_entry_read(),
+            _ => value,
+        };
         if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
             return assigned;
         }

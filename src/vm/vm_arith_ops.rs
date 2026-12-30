@@ -569,7 +569,9 @@ impl Interpreter {
         operand: Value,
         (moment, moment_is_left): (&Value, bool),
     ) -> Result<Result<Value, Value>, RuntimeError> {
-        use crate::builtins::arith::{instance_instant_value, is_duration};
+        use crate::builtins::arith::{
+            instance_datetime_parts, instance_instant_value, is_duration,
+        };
         // The bridge takes a pair: an Int is left alone in it. Beside a `Date`
         // or a `DateTime`, which are no `Real`s, a type object is not refused
         // but read as its zero, as beside a string.
@@ -584,9 +586,9 @@ impl Interpreter {
             Value::str("0".to_string())
         };
         let pair = self.coerce_numeric_bridge_pair_strict(op, operand, beside)?;
-        // The seconds of a `Duration` or an `Instant` are finite; a number
-        // minus one of them is a plain number.
-        if real
+        // The seconds of a `Duration`, an `Instant` or a `DateTime` are finite;
+        // a number minus one of them is a plain number.
+        if (real || instance_datetime_parts(moment).is_some())
             && (op == "+" || op == "-" && moment_is_left)
             && let Ok((operand, _)) = &pair
             && let ValueView::Num(number) = operand.view()
@@ -931,13 +933,8 @@ impl Interpreter {
         }
         if let ValueView::Package(name) = val.view() {
             let n = name.resolve();
-            if n == "Mu" {
-                return Err(RuntimeError::typed_msg(
-                    "X::Multi::NoMatch",
-                    format!(
-                        "Cannot resolve caller prefix:<->({n}:U); none of these signatures matches:\n    (\\a)"
-                    ),
-                ));
+            if self.is_outside_any(&val) {
+                return Err(routine_no_match("prefix:<->", &[val]));
             }
             let cn = n;
             if let Some(err) =
