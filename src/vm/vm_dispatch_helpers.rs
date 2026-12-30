@@ -890,6 +890,7 @@ impl Interpreter {
                 let values: Vec<Value> = values.to_vec();
                 let mut seen_true = 0usize;
                 for value in &values {
+                    value.handle_if_failure();
                     let truth = self.eval_truthy_impl(value, error);
                     if error.is_some() {
                         return false;
