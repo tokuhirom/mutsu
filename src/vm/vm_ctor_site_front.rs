@@ -10,7 +10,8 @@
 //! instance front, the parametric-role pun, the scalar, array-count and MOP
 //! lanes). For a type-object receiver and the method `new` every one of them
 //! declines: they act on a `.VAR`/`.perl` name, a built-in shaped receiver, an
-//! instance, a role pun, an `@!`/`%!` attribute receiver, or a receiver whose
+//! instance's user method or accessor (there is no user `new` for an object the
+//! lane takes, `ctor_lane_receiver_class`), a role pun, an `@!`/`%!` attribute receiver, or a receiver whose
 //! name the method rebinds, and a constructor rebinds no name.
 //!
 //! The front calls the very same early lane from the site, keeping what
@@ -35,7 +36,6 @@ impl Interpreter {
         let OpCode::CallMethodMut {
             name_idx,
             arity,
-            target_slot: None,
             modifier_idx: None,
             quoted: false,
             arg_sources_idx,
@@ -52,7 +52,8 @@ impl Interpreter {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity as usize + 1)?;
-        if !self.stack[target_idx].is_package_value()
+        if !(self.stack[target_idx].is_package_value()
+            || self.stack[target_idx].is_instance_value())
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
         {

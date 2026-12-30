@@ -1673,8 +1673,31 @@ impl Compiler {
                 sugar,
             } if matches!(
                 target.peel_parens(),
-                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Ternary { .. }
+                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } | Expr::Ternary { .. }
             ) && let Some(target) = super::list_item_cells::answering_kept_slices(target) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(target),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
+            }
+            // `(do $r).push(3)`, `($c ?? $r !! $s)<k>.push(3)`: the container
+            // that answers gets an Array when it holds nothing.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if crate::compile_shared::vivifies_undefined_receiver(name.as_str())
+                && let Some(target) = self
+                    .hold_choice(target)
+                    .or_else(|| self.hold_choice_root(target)) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(target),

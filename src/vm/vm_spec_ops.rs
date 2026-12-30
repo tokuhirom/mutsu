@@ -559,6 +559,9 @@ pub(super) enum SOp {
     /// Pop the top value into the place of the `n`th below it, unless a
     /// container is there (`OpCode::ReplaceBelow`).
     ReplaceBelow(u8),
+    /// Replace the entry `n` below the top by the value its container holds
+    /// (`OpCode::DecontBelow`).
+    DecontBelow(u8),
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.

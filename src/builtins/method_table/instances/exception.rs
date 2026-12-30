@@ -93,7 +93,8 @@ static INHERITED_ROWS: &[MethodRow] = &[
 ];
 
 /// Ask the inherited receiver-state row before a pure exception row answers.
-// Cost: O(m + r), m = receiver MRO length, r = five inherited rows.
+// Cost: O(m + r), m = receiver MRO length, r = rows of this group, plus the message of an
+// `X::TypeCheck` subclass.
 pub(crate) fn inherited_answer(
     interp: &mut Interpreter,
     target: &Value,
@@ -102,6 +103,38 @@ pub(crate) fn inherited_answer(
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
+    }
+    if let Some(row) = ROWS
+        .iter()
+        .find(|row| row.owner == "X::TypeCheck" && row.name == method)
+    {
+        // A built-in class below `X::TypeCheck` is found by its name.
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        let class = class_name.as_str();
+        if !interp.types.user_declared_classes.contains(class)
+            || interp.has_user_method(class, method)
+        {
+            return None;
+        }
+        // The rows know the message of the built-in classes only.
+        let base = interp
+            .types
+            .class_mro(class)
+            .iter()
+            .copied()
+            .find(|class| type_check::is_type_check(class.as_str()))?;
+        let as_base = Value::make_instance(base, attributes.as_map().clone());
+        return match row.handler {
+            Handler::Narrow(handler) => handler(&as_base, args),
+            _ => None,
+        };
     }
     let row = INHERITED_ROWS.iter().find(|row| row.name == method)?;
     let Handler::Interp(handler) = row.handler else {

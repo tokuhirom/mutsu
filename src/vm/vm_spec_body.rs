@@ -1043,6 +1043,7 @@ impl SpecBody {
                 OpCode::ReplaceBelow(n) if (1..=depth).contains(&(*n as usize + 1)) => {
                     SOp::ReplaceBelow(u8::try_from(*n).ok()?)
                 }
+                OpCode::DecontBelow(n) => SOp::DecontBelow(u8::try_from(*n).ok()?),
                 OpCode::Not => SOp::Not,
                 OpCode::InfixMin { chained: false } => SOp::MinMax(true),
                 OpCode::InfixMax { chained: false } => SOp::MinMax(false),

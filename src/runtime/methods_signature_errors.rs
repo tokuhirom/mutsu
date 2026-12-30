@@ -363,6 +363,29 @@ pub(crate) fn builtin_method_no_match(
     make_builtin_method_no_match_error(target, method_name, profile)
 }
 
+/// `err`, raised by the `new` of the built-in type `base` for its subclass
+/// `class`: when no candidate took the arguments, the message names `class`.
+// Cost: O(n + c) for that refusal, n = arguments, c = candidates; else O(1).
+pub(super) fn no_match_of_subclass(
+    err: RuntimeError,
+    class: Symbol,
+    base: &str,
+    args: &[Value],
+) -> RuntimeError {
+    if err.message.starts_with("Default constructor for '") {
+        return super::methods_object_dispatch_new::constructor_positional_error(class.as_str());
+    }
+    if !err.message.starts_with("Cannot resolve caller new(") {
+        return err;
+    }
+    let candidates: Vec<String> = super::builtin_method_sigs::candidate_signatures(base, "new")
+        .map(|sigs| sigs.iter().map(|sig| (*sig).to_string()).collect())
+        .unwrap_or_default();
+    let call = crate::runtime::dispatch_proto_call::multi_call_profile("new", args);
+    let profile = call.trim_start_matches("new(").trim_end_matches(')');
+    make_multi_no_match_error_detailed("new", class.as_str(), false, profile, &candidates)
+}
+
 /// Build an `X::Multi::NoMatch` error with a Raku-style message that names the
 /// dispatch target (invocant type + method name) and lists the candidate
 /// signatures, e.g.:

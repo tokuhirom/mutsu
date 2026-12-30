@@ -647,6 +647,40 @@ impl Interpreter {
         Some(Ok(Value::str(body)))
     }
 
+    /// The error of an accessor `method` called on a type object: with a
+    /// positional argument, or on a role. `None` for a class's accessor called
+    /// without one, which may be wrapped, and for any other method.
+    // Cost: O(m), m = the class's MRO, or the attributes of a role.
+    fn accessor_of_type_object_refusal(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let name = match target.view() {
+            ValueView::Package(name) => name,
+            ValueView::ParametricRole { base_name, .. } => base_name,
+            _ => return None,
+        };
+        let of_role = self.types.role_has_accessor(name.as_str(), method);
+        if !of_role && (args.is_empty() || !self.types.has_public_accessor(name.as_str(), method)) {
+            return None;
+        }
+        let positionals = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
+        if positionals > 0 {
+            return Some(RuntimeError::new(
+                super::types::arity_message::too_many_positionals(1, 1, positionals + 1),
+            ));
+        }
+        of_role.then(|| {
+            let shown = crate::value::what_type_name(target);
+            RuntimeError::new(format!(
+                "Invocant of method '{method}' must be an object instance of type 'Mu',\n\
+                 not a type object of type '{shown}'. Did you forget a '.new'?"
+            ))
+        })
+    }
+
     /// The error of `method` (`default`, `name`), which reads the container
     /// descriptor of an `Array` or `Hash`, on a type object of either: it has
     /// no descriptor. `None` for any other receiver.
@@ -2093,6 +2127,9 @@ impl Interpreter {
                 // accessor name, generalizing the `.name`-only special case
                 // above (which needs its own arm since `.name` also has a
                 // type-name-introspection meaning).
+                if let Some(refused) = self.accessor_of_type_object_refusal(&target, method, &args) {
+                    return Err(refused);
+                }
                 if let ValueView::Package(name) = target.view()
                     && args.is_empty()
                     && self.types.has_public_accessor(name.as_str(), method)
