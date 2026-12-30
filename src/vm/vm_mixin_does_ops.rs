@@ -18,6 +18,7 @@ impl Interpreter {
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
         let right = self.types.normalize_role_type_object(&right);
+        let written = right.clone();
         let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
         let left = self.fetch_operand_proxy(left)?;
@@ -36,6 +37,7 @@ impl Interpreter {
             self.stack.push(composed);
             return Ok(());
         }
+        self.refuse_but_initializer(&left, &written)?;
         // `$obj but R` runs role R's `submethod TWEAK`/`BUILD` via the interpreter,
         // which can mutate a captured-outer caller lexical (`my $invoked; role R
         // { submethod TWEAK { $invoked = True } }`). A captured-and-mutated
@@ -311,7 +313,7 @@ impl Interpreter {
         // If so, delegate to the interpreter which manages role state.
         if self.is_role_application(&right) {
             if let Some(tn) = &left_type_object {
-                return Err(does_type_object_error("does", tn));
+                return Err(super::vm_but_refusals::does_type_object_role_error(tn, &right));
             }
             return loan_env!(self, eval_does_values_mutating(left, right));
         }
@@ -574,7 +576,7 @@ fn refuse_does_on_immutable(left: &Value) -> Result<(), RuntimeError> {
 /// `does`/`but` used with a type object as the invocant is illegal —
 /// there is no instance to mix into (`Bool does role {...}`,
 /// `(my $x) does Int`).
-fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
+pub(super) fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
     let msg = format!(
         "Cannot use '{}' operator on a type object {}.",
         op, type_name
@@ -593,7 +595,7 @@ fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
 /// Mixing a non-composable type (a class or type object, not a role or a
 /// concrete value) into an object is illegal (`5 does Int`, `obj does NC`).
 /// `target` is the object being mixed into, `rolish` the offending type.
-fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
+pub(super) fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
     // Raku names the offending type by its bare name (`B`), not the type
     // object's gist (`(B)`), so use the type name for a Package/type object.
     let mixin_type = match rolish.view() {

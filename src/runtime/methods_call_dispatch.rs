@@ -1927,6 +1927,13 @@ impl Interpreter {
                 return Err(err);
             }
             let base = inner.as_ref().clone();
+            if args.is_empty()
+                && let ValueView::Package(class) = base.view()
+                && self.is_bare_accessor(class, method)
+                && let Some(refusal) = crate::vm::vm_type_object_attributes::attribute_refusal(&target, false)
+            {
+                return Err(refusal);
+            }
             return self
                 .call_method_with_values_unviewed(base.clone(), method, args)
                 .map_err(|err| self.name_roles_in_not_found(err, method, &target, &base));

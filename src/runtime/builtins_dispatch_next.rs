@@ -337,6 +337,9 @@ impl Interpreter {
         if let Some(res) = self.native_builtin_new_base(&invocant, &args) {
             return Some(res);
         }
+        if let Some(res) = self.mixin_new_base(&invocant, &args) {
+            return Some(res);
+        }
         // `Mu.new(*%attrinit)` takes named arguments only, whether it
         // is called directly or reached by `callwith`/`nextwith` from a
         // user `new` — `bless` would silently drop the positionals
@@ -348,7 +351,7 @@ impl Interpreter {
             let class_name = match invocant.view() {
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Instance { class_name, .. } => class_name.resolve(),
-                _ => crate::runtime::value_type_name(&invocant).to_string(),
+                _ => crate::value::types::what_type_name(&invocant),
             };
             let mro = self.types.class_mro(&class_name);
             // A subclass of a RakuAST node class: rakudo's next

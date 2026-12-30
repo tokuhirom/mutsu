@@ -53,7 +53,14 @@ impl Interpreter {
                 .any(|k| k.starts_with("__mutsu_role__") || k.starts_with("__mutsu_attr__"))
         {
             let inner_owned = inner.as_ref().clone();
-            let mut new_mixins = mixins.as_ref().clone();
+            // `Code.clone` copies the object alone and takes no attributes:
+            // the roles' attributes are the ones of the original.
+            let is_code = matches!(inner.view(), ValueView::Sub(_) | ValueView::Routine { .. })
+                || inner.is_regex_shape();
+            let mut new_mixins = match is_code {
+                true => mixins.clone_sharing_attributes(),
+                false => mixins.as_ref().clone(),
+            };
             // An override names either a role attribute (a `__mutsu_attr__`
             // marker) or an attribute of the inner class. Apply the former to the
             // marker; forward the rest to the inner clone so `$w.clone(:id(99))`
@@ -65,6 +72,7 @@ impl Interpreter {
             let mut inner_args: Vec<Value> = Vec::new();
             for arg in args {
                 if let ValueView::Pair(key, val) = arg.view()
+                    && !is_code
                     && new_mixins.contains_key(&MetaNs::Attr.owned_key_for_str(key))
                 {
                     // Assigned as `Mu.clone` assigns: a list into an `@`

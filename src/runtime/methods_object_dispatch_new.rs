@@ -553,7 +553,7 @@ impl Interpreter {
                 return self.dispatch_new(Value::package(Symbol::intern(&mixin_class)), args);
             }
             let base_instance = self.dispatch_new(inner.as_ref().clone(), args)?;
-            return self.compose_mixin_type_roles(base_instance, mixins);
+            return self.compose_roles_after_new(inner.as_ref(), base_instance, mixins);
         }
         // Calling .new() on a concrete Array delegates to the type constructor.
         // If the array has type metadata (e.g. array[str]), use the declared type.

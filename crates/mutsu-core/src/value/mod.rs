@@ -263,6 +263,19 @@ impl MixinOverrides {
         true
     }
 
+    /// A copy that keeps the attribute cell: both read and write the same
+    /// role attributes.
+    // Cost: O(m), m = marker entries.
+    pub fn clone_sharing_attributes(&self) -> Self {
+        Self {
+            overrides: self.overrides.clone(),
+            attributes: self.attributes.clone(),
+            type_name: RwLock::new(self.type_name()),
+            added_methods: RwLock::new(self.added_methods_snapshot()),
+            name_suffix: NameSuffixMemo::default(),
+        }
+    }
+
     /// Update one role's live attribute, preferring its owner-qualified cell
     /// entry and falling back to the legacy bare entry for pre-cell values.
     pub fn set_role_attribute(&self, owner: &str, name: &str, value: Value) -> bool {
