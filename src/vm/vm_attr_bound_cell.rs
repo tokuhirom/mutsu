@@ -163,6 +163,34 @@ impl Interpreter {
         .flatten()
     }
 
+    /// [`Self::self_attr_container`] or the cell of an attribute bound to an
+    /// element that does not exist yet (`$!x := %h<new>`), which a store makes.
+    // Cost: as `self_attr_container`.
+    pub(super) fn bound_attr_holder(&self, name: &str) -> Option<Cell> {
+        if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed) || !name.starts_with(['!', '.']) {
+            return None;
+        }
+        if let Some(cell) = self.self_attr_container(name) {
+            return Some(cell);
+        }
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let self_val = self.get_env_self()?;
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            '$',
+            |_, map, key| match map.get(key.as_str())?.view() {
+                ValueView::ContainerRef(cell) if cell.lock().unwrap().is_hash_entry_ref_value() => {
+                    Some(cell.clone())
+                }
+                _ => None,
+            },
+        )
+        .flatten()
+    }
+
     /// The cell that stands for the container of the `$` attribute `name`
     /// (`!x` / `.x`) of the current `self`, as the value the slot holds, once
     /// something asked for that container. The local slot of `$!x` may still

@@ -707,7 +707,15 @@ impl InstanceAttrs {
                 if let ValueView::ContainerRef(cell) = held.view()
                     && !held.container_ref_is_itemized()
                 {
-                    *cell.lock().unwrap_or_else(|e| e.into_inner()) = value;
+                    let mut content = cell.lock().unwrap_or_else(|e| e.into_inner());
+                    if content.is_hash_entry_ref_value() {
+                        drop(content);
+                        let cell = cell.clone();
+                        drop(guard);
+                        Value::store_through_cell(&cell, &value);
+                    } else {
+                        *content = value;
+                    }
                 } else {
                     *held = value;
                 }
@@ -813,7 +821,15 @@ impl InstanceAttrs {
                 if let ValueView::ContainerRef(cell) = slot.view()
                     && !slot.container_ref_is_itemized()
                 {
-                    cell.store(value);
+                    if cell.lock().unwrap().is_hash_entry_ref_value() {
+                        // Bound to an element that does not exist yet
+                        // (`$!x := %h<new>`): the store makes it.
+                        let cell = cell.clone();
+                        drop(guard);
+                        Value::store_through_cell(&cell, &value);
+                    } else {
+                        cell.store(value);
+                    }
                 } else {
                     *slot = value;
                 }

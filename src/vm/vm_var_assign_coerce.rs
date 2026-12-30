@@ -1298,6 +1298,12 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // `$!x`, bound to a container in another method (`$!x := $var`): this
+        // frame's slot may still hold the plain value the method started with.
+        if let Some(bound) = self.bound_attr_holder(&name) {
+            self.coerce_container_cell_store(&bound, val)?;
+            self.locals[idx] = Value::container_ref(bound);
+        }
         // The scalar owns a distinct container. Its value is the itemized
         // share word, while the source owns the plain word over the same cell.
         // Preserve an existing cell so a `:=` alias or captured lexical sees
