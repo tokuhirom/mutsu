@@ -8,3 +8,5 @@
   method it overrides, where they answered `Nil`.
 - `self.G::a` and `<.H::a>` reach the rule or method of that grammar, and
   `method p { self.G::pair }` keeps the captures of `pair`.
+- `self.alpha`, `self.ws` and the other built-in rules can be called as methods of
+  a cursor: `method foo { self.alpha }`.
