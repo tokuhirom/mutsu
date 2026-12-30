@@ -4,8 +4,8 @@
 //! (`vm_jit::try_enter`): the speed tier's optimizer costs several million
 //! instructions, which a loop of a few hundred iterations never earns back
 //! (#19631). Once the range has run [`loop_upgrade_threshold`] iterations, or
-//! [`jit_upgrade_threshold`] ones when its body makes calls, it compiles again
-//! in the speed tier. A range whose final tier is the fast one
+//! half of [`jit_upgrade_threshold`] when its body makes calls with arguments,
+//! it compiles again in the speed tier. A range whose final tier is the fast one
 //! (a large body, or one that runs statements) compiles once.
 //!
 //! `JitRangeState::calls` counts the iterations throughout and holds
@@ -33,8 +33,7 @@ pub(super) enum RangeEntry {
 /// `ahead` is how many iterations are known to follow it (0 when nothing is):
 /// a range that will reach its last tier anyway compiles there at once.
 /// `compile` compiles the range in a tier and gives the code's address.
-// Cost: O(1); past `loop_upgrade_threshold` iterations O(b) an entry until the
-// range settles, and O(b) at most twice to compile, b = the range's opcodes.
+// Cost: O(1); O(b) at most twice to compile, b = the range's opcodes.
 pub(super) fn enter(
     code: &CompiledCode,
     (start, end): (usize, usize),
@@ -56,17 +55,15 @@ pub(super) fn enter(
             _ => RangeEntry::Ready { addr, left: None },
         };
     };
-    let early = loop_upgrade_threshold();
-    if addr != 0 && calls < early {
-        return ready_until(addr, early, calls);
+    let known = st.moves_up_at.load(Ordering::Relaxed);
+    if addr != 0 && calls < known {
+        return ready_until(addr, known, calls);
     }
     if addr == 0 && super::vm_jit_heat::still_cold(code, start, end, calls) {
         return RangeEntry::Cold;
     }
     let up = upgrade_threshold(code, start, end);
-    if addr != 0 && calls < up {
-        return ready_until(addr, up, calls);
-    }
+    st.moves_up_at.store(up, Ordering::Relaxed);
     let final_tier = final_tier(code, start, end);
     let tier = if u64::from(calls).saturating_add(ahead) < u64::from(up) {
         Tier::Fast
@@ -104,7 +101,7 @@ pub(super) fn enter(
 /// 310M instructions with the speed tier alone, 340M moving up after 10,000
 /// iterations and 318M after 1,000.
 // Cost: O(1).
-pub(super) fn loop_upgrade_threshold() -> u32 {
+fn loop_upgrade_threshold() -> u32 {
     jit_upgrade_threshold().div_ceil(10)
 }
 
@@ -112,11 +109,12 @@ pub(super) fn loop_upgrade_threshold() -> u32 {
 /// body that calls routines goes to the callees, which its own tier does not
 /// change: the speed tier saves such a body 300 to 1,900 instructions an
 /// iteration and costs 4M to 13M once, so it pays off after 5,000 to 17,000
-/// iterations, not after [`loop_upgrade_threshold`].
+/// iterations. The low end is taken: `bench-class`, whose loop also runs small
+/// methods that the speed tier inlines, loses 6% at 10,000.
 // Cost: O(b), b = the range's opcodes.
 fn upgrade_threshold(code: &CompiledCode, start: usize, end: usize) -> u32 {
     if code.ops[start..end].iter().any(calls_with_arguments) {
-        jit_upgrade_threshold()
+        jit_upgrade_threshold().div_ceil(2)
     } else {
         loop_upgrade_threshold()
     }
