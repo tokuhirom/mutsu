@@ -81,4 +81,38 @@ Added.^add_method('Bool', method { False });
 Added.^compose;
 is late(Added.new), False, 'after ^add_method';
 
+# Each class at call sites of its own, so that its first call decides there.
+class Ra is Rat { }
+class Nu is Num { }
+class I2 is I { }
+{
+    sub so-i($x)  { $x.so }
+    sub not-i($x) { $x.not }
+    is (so-i(I.new(0)) for ^3), "False False False", 'so of an Int subclass zero';
+    is (not-i(I.new(0)) for ^3), "True True True", 'not of an Int subclass zero';
+    is so-i(I.new(3)), True, 'and of a non-zero one at the same site';
+}
+{
+    sub so-i($x) { $x.so }
+    is (so-i(I2.new(0)) for ^3), "False False False", 'a subclass of an Int subclass';
+}
+{
+    sub so-r($x) { $x.so }
+    is (so-r(Ra.new(0, 1)) for ^3), "False False False", 'a Rat subclass zero';
+}
+{
+    sub so-n($x) { $x.so }
+    is (so-n(Nu.new(0e0)) for ^3), "False False False", 'a Num subclass zero';
+}
+{
+    sub so-s($x) { $x.so }
+    is (so-s(St.new(value => '')) for ^3), "False False False", 'an empty Str subclass';
+}
+{
+    sub item-i($x) { $x.item }
+    sub self-i($x) { $x.self }
+    is (item-i(I.new(0)).^name for ^3), "I I I", 'item keeps the object';
+    is (self-i(I.new(0)).^name for ^3), "I I I", 'self keeps the object';
+}
+
 done-testing;

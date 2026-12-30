@@ -21,6 +21,8 @@
 //! - the receiver's type does not declare or inherit a user method of that
 //!   name (`user_shadows_builtin`, the probe the full path asks), nor has
 //!   user code `augment`ed it;
+//! - for `item`, `self`, `so` and `not`, an object's class has no built-in
+//!   ancestor but `Any` and `Mu` (`object_has_only_user_ancestors`);
 //! - `answer_shapeless`'s row for the call is a pure one, or the row of `so`
 //!   or `not` for a type without a user `Bool` or `defined`: its pure half
 //!   declines a receiver that carries its truth, which takes the full path.
@@ -47,6 +49,12 @@ pub(super) const SHAPELESS_LANE_METHODS: [&str; 7] =
 /// calling its `Bool`, and that by calling `defined`.
 fn asks_truth(method: crate::symbol::Symbol) -> bool {
     method == crate::sym!("so") || method == crate::sym!("not")
+}
+
+/// The methods that answer the object itself or its truth, which an object of
+/// a class derived from a built-in one may leave to the value it carries.
+fn answers_the_object(method: crate::symbol::Symbol) -> bool {
+    asks_truth(method) || method == crate::sym!("item") || method == crate::sym!("self")
 }
 
 /// The row of `Mu`'s built-in truth, for a receiver whose `method` resolved
@@ -132,6 +140,7 @@ impl Interpreter {
             .unwrap_or(true)
             || self.native_lever_a_user_override_sym(&target, method)
             || (asks_truth(method) && self.truth_is_user_code(&target))
+            || (answers_the_object(method) && !self.object_has_only_user_ancestors(&target))
         {
             None
         } else {
@@ -149,6 +158,18 @@ impl Interpreter {
                 .insert(key, (generation, row));
         }
         row
+    }
+
+    /// Whether the object `target` is of a class with no built-in ancestor but
+    /// `Any` and `Mu`. An object of an `is Int` class carries an `Int`, whose
+    /// methods answer before `Mu`'s (`native_base::redirect`): the truth of
+    /// such a zero is `False`. True for anything but an object.
+    // Cost: O(m), m = MRO length.
+    fn object_has_only_user_ancestors(&self, target: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return true;
+        };
+        self.types.mro_is_user_declared(class_name.as_str())
     }
 
     /// Whether the truth of `target` can run a `Bool` or `defined` that user
