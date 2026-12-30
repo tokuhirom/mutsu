@@ -244,7 +244,13 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        self.check_named_incdec_readonly(code, name, name_sym, k.routine_name())?;
+        self.check_named_incdec_readonly(
+            code,
+            name,
+            name_sym,
+            Some(slot as u32),
+            k.routine_name(),
+        )?;
         let new_value = Value::int(new);
         self.locals[slot] = new_value.clone();
         if code.needs_env_sync.get(slot).copied().unwrap_or(true) || code.mirrors_all_params() {
@@ -288,7 +294,7 @@ impl Interpreter {
         }
         // `++$n` on a read-only parameter (non-`is rw`/`is copy`) is an
         // X::Multi::NoMatch in Raku: the operator requires a mutable argument.
-        self.check_named_incdec_readonly(code, name, name_sym, k.routine_name())?;
+        self.check_named_incdec_readonly(code, name, name_sym, slot, k.routine_name())?;
         if let Some(r) = self.try_slotless_attr_incdec(code, name, k.increment, k.prefix) {
             return r;
         }
