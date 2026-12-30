@@ -1,6 +1,6 @@
 use Test;
 
-plan 38;
+plan 50;
 
 # The value of `@a[0] := $x` is the container that was bound (#25705).
 
@@ -99,4 +99,41 @@ plan 38;
     sub f($v is rw) { $v = 8 }
     f((@a[0] := $x));
     is $x, 8, 'an rw parameter gets the container';
+}
+
+# A hash or an array held in a scalar.
+{
+    my @b = 4, 5; my $h = { k => 1 };
+    ($h<k> := @b[0]) = 6;
+    is-deeply $h, { k => 6 }, 'an assignment to an element bound in a held hash';
+    is-deeply @b, [6, 5], '... reaches the source';
+    ($h<k> := @b[1])++;
+    is-deeply @b, [6, 6], '... as a step does';
+    ($h{'k'} := @b[0]) += 2;
+    is-deeply $h, { k => 8 }, '... and an operator assignment';
+    sub f($v is rw) { $v = 9 }
+    f($h<k> := @b[0]);
+    is-deeply @b, [9, 6], '... and an rw parameter';
+}
+{
+    my %b = a => 4; my $h = { k => { j => 1 } };
+    ($h<k><j> := %b<a>) = 6;
+    is-deeply $h, { k => { j => 6 } }, 'an element two levels down';
+    is-deeply %b, { a => 6 }, '... reaches a hash element';
+}
+{
+    class Holder { has %.h; has $.v is rw = 4 }
+    my $o = Holder.new; my @b = 4, 5;
+    ($o.h<k> := @b[0]) = 6;
+    is-deeply $o.h, { k => 6 }, 'an element of an attribute';
+    is-deeply @b, [6, 5], '... reaches the source';
+    my $h = { k => 1 };
+    ($h<k> := $o.v) = 7;
+    is $o.v, 7, 'an attribute as the source';
+}
+{
+    my %o{Any}; my @b = 4, 5;
+    (%o{1} := @b[0]) = 6;
+    is %o{1}, 6, 'an element of an object hash';
+    is-deeply @b, [6, 5], '... reaches the source';
 }

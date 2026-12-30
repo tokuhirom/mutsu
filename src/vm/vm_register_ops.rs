@@ -1823,7 +1823,12 @@ impl Interpreter {
         let Some(mainline) = table.get(bucket) else {
             return;
         };
-        for sym in &cc.free_var_syms {
+        for (i, sym) in cc.free_var_syms.iter().enumerate() {
+            // The running sub declares the variable itself: that one is in
+            // scope where the closure stands, not the mainline's (#25706).
+            if matches!(cc.free_var_parent_slots.get(i), Some(Some(_))) {
+                continue;
+            }
             // A routine has a `$_` of its own, which a `given` in it rebinds:
             // the closure's topic is the running frame's, never the mainline's.
             if *sym == crate::symbol::wk::topic() {

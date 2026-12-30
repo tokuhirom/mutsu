@@ -2389,7 +2389,9 @@ impl Compiler {
                         // Scalar constants and sigilless declarations (`my \x = ...`)
                         // also carry the mark: both bind the value itself (no Scalar
                         // container), so SetLocal must not itemize it.
-                        if is_constant || binds_term {
+                        // (Not the term of a pattern's `:my \x = ...`, declared
+                        // ahead of the match without a value.)
+                        if is_constant || binds_term && *has_initializer {
                             self.code.emit(OpCode::MarkConstantContext);
                         }
                         // A default-trait decl suppresses the explicit-initializer

@@ -237,6 +237,11 @@ impl Interpreter {
                 // The key existed when it was saved, so `note_env_key` has
                 // already latched it.
                 self.env_mut().insert_sym(name_sym, val.clone());
+                // An env entry without a value: the variable has its value in
+                // its slot only, which the scope did not touch (#25706).
+                if val.is_nil() {
+                    continue;
+                }
                 // Restore the local slot too: loop bodies mark every local
                 // `needs_env_sync`, so the shadowing `my` wrote the outer var's
                 // shared slot. `GetLocal`'s fast path returns a non-Nil slot value

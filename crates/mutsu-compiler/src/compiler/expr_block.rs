@@ -605,6 +605,26 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::CodeVar(name[1..].to_string()));
             }
+            // `(constant $q = 5)`: the declaration, and then the constant. It
+            // gets a slot of its own, which hides an enclosing `$q` (#25706).
+            Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                anonymous: false,
+                marks,
+                ..
+            } if marks.term == crate::ast::var_marks::TermMark::No
+                && !name.starts_with('&')
+                && !name.contains("__ANON")
+                && !self.promoted_expr_decl_names.contains(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&match name.strip_prefix(['@', '%']) {
+                    Some(bare) if name.starts_with('@') => Expr::ArrayVar(bare.to_string()),
+                    Some(bare) => Expr::HashVar(bare.to_string()),
+                    None => Expr::Var(name.clone()),
+                });
+            }
             Stmt::VarDecl {
                 name,
                 expr,

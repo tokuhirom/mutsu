@@ -2578,7 +2578,11 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
+                // (A constant that a routine or its pattern code declares is not
+                // the mainline variable of the name, #25706.)
+                if !constant_decl
+                    && self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)?
+                {
                     *ip += 1;
                     return Ok(());
                 }
@@ -2834,7 +2838,8 @@ impl Interpreter {
                 // env as well would re-create the collision the store removes, so
                 // this write is exclusive — the env/`our`/shared-var stores below
                 // are skipped for it.
-                let unit_lexical_write = self.unit_scope_lexical_write(&name, Some(name_sym), &val);
+                let unit_lexical_write =
+                    !constant_decl && self.unit_scope_lexical_write(&name, Some(name_sym), &val);
                 // An `our $x` of the package the running routine belongs to is
                 // reached by its BARE name from inside that package's own
                 // routines (the sub-body state-scope package disables
@@ -2887,6 +2892,10 @@ impl Interpreter {
                     // For `constant @x`, bypass set_shared_var's List→Array
                     // normalization so the container type (List) is preserved.
                     self.env_mut().insert(name.clone(), val.clone());
+                } else if constant_decl && self.regex_state.in_regex_code_block {
+                    // The code of a pattern runs in the scope of its match, and
+                    // the variable it finds there is not its constant (#25706).
+                    self.set_env_pattern_constant(&name, val.clone());
                 } else if fresh_binding_decl {
                     // See the `fresh_binding_decl` comment above: this store
                     // must not write through a same-named outer captured
