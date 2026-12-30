@@ -8,7 +8,12 @@
 //!   `token a:sym<x>` of a class ahead of it have no proto to be found by.
 //! - A `proto token a` calls the candidates `a:sym<…>` of the whole MRO, and
 //!   hides a plain `token a` of an ancestor.
-//! - `multi token a` declarations are one family across the MRO.
+//! - `multi token a` declarations are one family across the MRO. Below a
+//!   `proto token a` they are no candidates of it, and are never called.
+//!
+//! A `my token a` is no method, so it hides nothing: the rules of its own body
+//! call it by a name of its own (`crate::runtime::lexical_tokens`), and the
+//! walks keep it beside what the grammar inherits.
 //!
 //! The walks that collect a name's declarations merge the candidates of every
 //! class and keep the nearest `a`. [`TypeState::settle_rule_defs`] and
@@ -41,7 +46,8 @@ enum RuleHome {
     /// A `multi` of the plain name: the declarations of the family, each with
     /// the class it is in.
     Multi(Vec<(Symbol, Arc<FunctionDef>)>),
-    /// Candidates only, or a `proto` and a plain rule in one class.
+    /// Candidates only, a `proto` and a plain rule in one class, or a
+    /// `my token` beside them.
     Mixed,
 }
 
@@ -57,39 +63,59 @@ impl TypeState {
         self.routines().token_defs.get(&Symbol::intern(key.as_str())).cloned()
     }
 
-    /// Whether the nearest declaration of `name` in `mro` is a `proto`; `None`
-    /// when no class of it declares the plain name.
+    /// Whether the nearest declaration of `name` in `mro`, not counting `multi`
+    /// ones ahead of it, is a `proto`; `None` when no class of it declares the
+    /// plain name.
     // Cost: O(m), m = the classes ahead of the declaration (two probes each).
     pub(crate) fn nearest_rule_is_proto(&self, mro: &[String], name: &str) -> Option<bool> {
-        mro.iter().find_map(|scope| {
+        let mut multi = None;
+        for scope in mro {
             if self.declares_proto_rule(scope, name) {
                 return Some(true);
             }
-            self.plain_rules_in(scope, name).map(|_| false)
-        })
+            if let Some(defs) = self.plain_rules_in(scope, name) {
+                if !defs.iter().all(|def| def.is_multi_rule) {
+                    return multi.or(Some(false));
+                }
+                multi = Some(false);
+            }
+        }
+        multi
+    }
+
+    /// Whether `package`'s own body declares a `my token` of this name.
+    // Cost: O(1), one relaxed load, in a program without one.
+    fn has_own_lexical_rule(&self, package: &str, name: &str) -> bool {
+        if !crate::runtime::lexical_tokens::lexical_tokens_exist()
+            || !crate::runtime::lexical_tokens::lexical_is_packages_own(package, name)
+        {
+            return false;
+        }
+        let mut lexical = Vec::new();
+        self.collect_lexical_token_defs(package, name, &mut lexical, &mut Default::default());
+        !lexical.is_empty()
     }
 
     // Cost: as `nearest_rule_is_proto`; for a multi, the whole MRO.
     fn rule_home(&self, mro: &[String], name: &str) -> RuleHome {
-        // The package's own `my token` is nearer than any of them.
-        if let Some(own) = mro.first()
-            && crate::runtime::lexical_tokens::lexical_tokens_exist()
-            && crate::runtime::lexical_tokens::lexical_is_packages_own(own, name)
-        {
-            let mut lexical = Vec::new();
-            self.collect_lexical_token_defs(own, name, &mut lexical, &mut Default::default());
-            if !lexical.is_empty() {
-                return RuleHome::Plain;
-            }
-        }
+        let settled = |home| match mro.first() {
+            Some(own) if self.has_own_lexical_rule(own, name) => RuleHome::Mixed,
+            _ => home,
+        };
         for (at, scope) in mro.iter().enumerate() {
             let plain = self.plain_rules_in(scope, name);
             match (self.declares_proto_rule(scope, name), plain) {
                 (false, None) => {}
-                (true, None) => return RuleHome::Proto,
-                (true, Some(_)) => return RuleHome::Mixed,
+                (true, None) => return settled(RuleHome::Proto),
+                (true, Some(defs)) => {
+                    let only_multis = defs.iter().all(|def| def.is_multi_rule);
+                    return if only_multis { settled(RuleHome::Proto) } else { RuleHome::Mixed };
+                }
                 (false, Some(defs)) if !defs.iter().any(|def| def.is_multi_rule) => {
                     return RuleHome::Plain;
+                }
+                (false, Some(_)) if self.nearest_rule_is_proto(&mro[at..], name) == Some(true) => {
+                    return settled(RuleHome::Proto);
                 }
                 (false, Some(_)) => {
                     let family = mro[at..].iter().flat_map(|scope| {
@@ -100,7 +126,7 @@ impl TypeState {
                             .filter(|def| def.is_multi_rule)
                             .map(move |def| (class, def))
                     });
-                    return RuleHome::Multi(family.collect());
+                    return settled(RuleHome::Multi(family.collect()));
                 }
             }
         }
