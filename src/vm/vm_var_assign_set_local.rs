@@ -1354,6 +1354,11 @@ impl Interpreter {
                 None
             };
         let is_constant = marks.constant();
+        if is_constant {
+            // An enclosing variable of the name is another one, whose cell the
+            // stores of the constant must not go through (#25706).
+            self.drop_outlived_env_cell(code, idx);
+        }
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
         // The declaration's `TypeCheck` already matched this value.

@@ -913,9 +913,11 @@ impl Interpreter {
             // for this call only; the next call sees the original state
             // container, as in Rakudo (#22371).
             Some(stored) if stored.is_container_ref() && value.is_container_ref() => {}
-            // The slot of a variable whose block has ended: the block's exit
-            // took its cell out (`.map({ state $n; my class C { }; ... })`).
-            Some(stored) if stored.is_container_ref() && value.is_nil() => {}
+            // Every write of the variable goes through its cell, so a bare
+            // value is not its own: the variable's block has ended, and its
+            // exit took the cell out (`.map({ state $n; my class C { }; ... })`)
+            // or put an enclosing variable of the name back (#25706).
+            Some(stored) if stored.is_container_ref() => {}
             Some(_) => self.set_state_var(key, value),
         }
     }

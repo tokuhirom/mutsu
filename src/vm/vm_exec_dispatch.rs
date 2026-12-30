@@ -2570,7 +2570,11 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
+                // (A constant that a routine or its pattern code declares is not
+                // the mainline variable of the name, #25706.)
+                if !constant_decl
+                    && self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)?
+                {
                     *ip += 1;
                     return Ok(());
                 }

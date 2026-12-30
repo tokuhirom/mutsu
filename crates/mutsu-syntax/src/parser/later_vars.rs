@@ -18,8 +18,8 @@
 //! same goes for a variable of a sub that is called ahead of the declaration.
 //!
 //! Only a declaration that evaluates nothing itself moves: a core type or
-//! none, no traits but a literal `is default`, no `where`. `state` and `our`
-//! variables stay, and so do those of a package body, whose statements run
+//! none, no traits but a literal `is default`, no `where`. A constant made of
+//! literals moves whole. `state` and `our` variables stay, and so do those of a package body, whose statements run
 //! apart from its routines, and the unit's own top-level list.
 
 use std::slice;
@@ -447,9 +447,9 @@ pub fn split_group(stmt: &mut Stmt) -> Vec<Stmt> {
         .collect()
 }
 
-/// Whether `decl` declares a sigilless variable, or a term constant that is
-/// a literal.
-// Cost: O(1).
+/// Whether `decl` declares a sigilless variable, or a constant whose value
+/// needs nothing that stands ahead of it.
+// Cost: O(1), O(e) for a constant, e = size of its initializer.
 fn moves_as_term(decl: &Stmt) -> bool {
     match decl {
         Stmt::VarDecl {
@@ -462,15 +462,44 @@ fn moves_as_term(decl: &Stmt) -> bool {
             ..
         } => matches!(marks.term, TermMark::Readonly | TermMark::Bound),
         Stmt::VarDecl {
-            constant: Some(ConstantSigil::Term),
+            constant: Some(sigil),
             type_constraint: None,
             is_export: false,
             custom_traits,
-            expr: Expr::Literal(_),
+            expr,
             ..
-        } => custom_traits.is_empty(),
+        } => {
+            custom_traits.is_empty()
+                && !matches!(sigil, ConstantSigil::Code)
+                && names_nothing(expr)
+        }
         _ => false,
     }
+}
+
+/// Whether `expr` is made of literals and operators only.
+// Cost: O(n), n = size of `expr`.
+fn names_nothing(expr: &Expr) -> bool {
+    struct Names(bool);
+    impl<'ast> Visit<'ast> for Names {
+        fn visit_stmts(&mut self, _body: &'ast [Stmt]) {
+            self.0 = true;
+        }
+
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 |= matches!(expr, Expr::BareWord(_));
+            if !self.0 {
+                walk_expr(self, expr);
+            }
+        }
+
+        fn visit_name(&mut self, _name: &str, _kind: NameKind) {
+            self.0 = true;
+        }
+    }
+    let mut names = Names(false);
+    names.visit_expr(expr);
+    !names.0
 }
 
 /// The two halves of `stmt`, a declaration `my \s = ...` of one sigilless
@@ -508,8 +537,13 @@ fn split_term(decl: &mut Stmt) -> Option<Stmt> {
         return None;
     };
     let name = name.clone();
-    if constant.is_some() {
-        return Some(std::mem::replace(decl, Stmt::Expr(Expr::BareWord(name))));
+    if let Some(sigil) = constant {
+        let read = if *sigil == ConstantSigil::Term {
+            Expr::BareWord(name)
+        } else {
+            crate::ast::signature_decl::declared_var_read(&name)
+        };
+        return Some(std::mem::replace(decl, Stmt::Expr(read)));
     }
     let init = std::mem::replace(expr, Expr::BareWord("Mu".to_string()));
     let store = Stmt::Assign {

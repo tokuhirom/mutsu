@@ -735,7 +735,9 @@ impl Compiler {
                     self.code.emit(OpCode::SetVarDynamic {
                         name_idx,
                         dynamic: is_dynamic,
-                        local_slot: decl_slot,
+                        // A constant stores by name too, as in the statement
+                        // form, so what it hides has to be noted (#25706).
+                        local_slot: decl_slot.filter(|_| !is_constant_decl),
                         reset: if !*is_state
                             && !*is_our
                             && !is_constant_decl
