@@ -20,6 +20,7 @@ impl Interpreter {
             return true;
         }
         self.types.user_declared_classes.contains(name.as_str())
+            && !self.instance_matches_core_any(value)
             && !self.type_matches_value("Any", value)
     }
 
@@ -44,12 +45,16 @@ impl Interpreter {
 
     /// [`Self::refuse_outside_any`] for `eqv`, which takes a type object of
     /// any kind, but not beside an object outside `Any`.
-    // Cost: as `refuse_outside_any`.
+    // Cost: as `refuse_outside_any`; one operand is asked when both are of one
+    // class.
     pub(crate) fn refuse_unlikenable(
         &mut self,
         left: &Value,
         right: &Value,
     ) -> Result<(), RuntimeError> {
+        if of_one_class(left, right) && !self.is_outside_any(left.descalarize()) {
+            return Ok(());
+        }
         for operand in [left, right] {
             let operand = operand.descalarize();
             if !operand.is_package_value() && self.is_outside_any(operand) {
@@ -85,4 +90,16 @@ impl Interpreter {
         }
         self.refuse_outside_any("===", left, right)
     }
+}
+
+/// Whether both operands are objects of the same class.
+// Cost: O(1).
+pub(crate) fn of_one_class(left: &Value, right: &Value) -> bool {
+    matches!(
+        (left.descalarize().view(), right.descalarize().view()),
+        (
+            ValueView::Instance { class_name: a, .. },
+            ValueView::Instance { class_name: b, .. },
+        ) if a == b
+    )
 }
