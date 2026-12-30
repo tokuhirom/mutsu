@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # Objects of small classes: role puns, subclasses of core classes
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 71;
+plan 79;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -162,3 +162,22 @@ shows Q«my class F is X::TypeCheck { }; say F.new(got => 1, expected => Str).pr
     "\"\"\n";
 shows Q«my class F is X::TypeCheck::Binding { }; say F.new(got => 1, expected => Str).operation»,
     "binding\n";
+# What a class of the program declares comes before the accessors of a core
+# exception class above it.
+shows Q«my class E is X::TypeCheck { has $.got }; say E.new(got => 1).clone(got => 2).got»,
+    "2\n";
+shows Q«my class E is X::TypeCheck::Return { has $.expected }; say E.new(expected => 1).clone(expected => 2).expected»,
+    "2\n";
+shows Q«my class F is X::AdHoc { has $!payload = 7; method pp { $!payload } }; say F.new.clone(payload => 8).pp»,
+    "7\n";
+shows Q«my role G { has $.got }; my class E is X::TypeCheck does G { }; say E.new(got => 1).clone(got => 2).got»,
+    "2\n";
+# Index 0 of a Hash object is the variable, also once the object has a key.
+shows Q«my class H is Hash { }; my $h = H.new; $h<a> = 1; $h[0] = 5; say $h»,
+    "5\n";
+shows Q«my class H is Hash { }; my $h = H.new; $h<a> = 1; $h[0] += 5; say $h»,
+    "6\n";
+shows Q«my class H is Hash { }; sub f { my $h = H.new; $h<a> = 1; $h[0] = 5; say $h }; f»,
+    "5\n";
+shows Q«my class H is Hash { }; my $h = H.new; $h<a> = 1; my $o = $h; my &g = { $h }; $h[0] = 5; say $h, $o, g»,
+    "5\{a => 1}5\n";

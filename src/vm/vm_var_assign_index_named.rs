@@ -5874,7 +5874,22 @@ impl Interpreter {
         }
         self.stack.push(val.into_deref());
         match target_slot {
-            Some(slot) => self.exec_assign_expr_local_op_inner(code, slot),
+            Some(slot) => {
+                self.exec_assign_expr_local_op_inner(code, slot)?;
+                // The frame's environment may still hold the object an earlier
+                // `$x<k> = v` wrote to, and what follows an element store takes
+                // the variable's object from there.
+                if self.env().get_sym_in_frame(name_sym).is_some_and(|held| {
+                    matches!(
+                        held.view(),
+                        ValueView::Instance { .. } | ValueView::Mixin(..)
+                    )
+                }) && let Some(stored) = self.locals.get(slot as usize).cloned()
+                {
+                    self.env_mut().insert_sym(name_sym, stored);
+                }
+                Ok(())
+            }
             None => self.exec_assign_expr_op(code, name_idx, false),
         }
     }
