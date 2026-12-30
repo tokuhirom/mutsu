@@ -71,8 +71,11 @@ impl Interpreter {
             return None;
         };
         let src = src.trim_end();
-        if !is_operator_source(src) || self.session_hidden_type_names().is_some() {
+        if self.session_hidden_type_names().is_some() {
             return None;
+        }
+        if !is_operator_source(src) {
+            return self.eval_reads_lane(src);
         }
         self.materialize_all_pending();
         let op_names = self.collect_operator_sub_names();
@@ -118,6 +121,50 @@ impl Interpreter {
         self.module.fatal_mode = fatal;
         self.module.lexical_fatal_mode = lexical_fatal;
         ran
+    }
+
+    /// PROTOTYPE (ADR-23291 amendment): a unit that only reads variables and
+    /// calls routines and methods.
+    // Cost: O(n + r), as `eval_expression_lane`, plus the run.
+    fn eval_reads_lane(&mut self, src: &str) -> Option<Result<Value, RuntimeError>> {
+        if src.is_empty()
+            || src.bytes().any(|b| b"{};#`\\=!&:^".contains(&b))
+            || crate::unit_source_text::source_may_read_compunit(src)
+        {
+            return None;
+        }
+        self.materialize_all_pending();
+        let op_names = self.collect_operator_sub_names();
+        let caller_operators = self.caller_operators();
+        let subs = self.collect_eval_user_sub_names();
+        let terms = self.collect_eval_user_value_term_names();
+        let (user_types, _) = self.eval_world_names();
+        let parsed = crate::parser::parse_program_with_operators_and_user_subs(
+            src, &op_names, &caller_operators, &subs, &user_types, &terms,
+        );
+        let quiet = crate::parser::take_parse_warnings().is_empty();
+        let Ok((stmts, None)) = parsed else { return None };
+        if !quiet
+            || !crate::runtime::eval_pure_unit::declares_nothing(&stmts)
+            || self.check_eval_reads(&stmts, false).is_err()
+            || self.check_eval_static_refutations(&stmts, Some(src)).is_err()
+        {
+            return None;
+        }
+        #[cfg(debug_assertions)]
+        self.assert_lane_tree_agrees(&stmts, &op_names);
+        let fatal = std::mem::take(&mut self.module.fatal_mode);
+        let lexical_fatal = std::mem::take(&mut self.module.lexical_fatal_mode);
+        let frame = self.enter_lane_unit();
+        let (code, fns) = self.compile_block_value_opts(&stmts, true);
+        let through_caller = std::mem::take(&mut self.module.eval_through_caller);
+        self.push_eval_caller_frames(through_caller);
+        let ran = self.run_lane_code(&code, &fns);
+        self.pop_eval_caller_frames(through_caller);
+        self.leave_lane_unit(frame);
+        self.module.fatal_mode = fatal;
+        self.module.lexical_fatal_mode = lexical_fatal;
+        Some(ran)
     }
 
     /// Run a unit that calls no user code. Nothing can see its frames while it

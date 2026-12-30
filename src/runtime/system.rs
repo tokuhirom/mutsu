@@ -138,7 +138,7 @@ impl Interpreter {
     /// The checks of [`Self::check_eval_all`] that a unit which declares
     /// nothing can fail.
     // Cost: O(n), n = size of the unit, plus a registry lookup per call.
-    fn check_eval_reads(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
+    pub(super) fn check_eval_reads(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
         self.check_eval_mainline_attributes(stmts)?;
         super::undeclared_attributes::check_undeclared_attributes(
