@@ -65,6 +65,9 @@ impl Interpreter {
         values
             .into_iter()
             .map(|value| {
+                if let Some(held) = self.types.native_value_in_object(ty, &value) {
+                    return Ok(held);
+                }
                 if value.is_nil() || self.declared_type_accepts(ty, &value)? {
                     return Ok(value);
                 }

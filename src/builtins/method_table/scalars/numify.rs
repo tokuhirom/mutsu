@@ -42,6 +42,10 @@ pub(crate) fn numify(target: &Value) -> Result<Cow<'_, Value>, Value> {
             None => Err(crate::builtins::methods_0arg::str_numeric_failure(&s)),
         };
     }
+    // A value of an enum is the number it stands for.
+    if let ValueView::Enum { value, .. } = target.view() {
+        return numify(&value.to_value()).map(|number| Cow::Owned(number.into_owned()));
+    }
     // A `Match` numifies its matched text (`Match.Numeric` is
     // `self.Str.Numeric`), never its captures.
     if target.is_match_instance() {

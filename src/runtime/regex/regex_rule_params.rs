@@ -128,7 +128,7 @@ pub(crate) fn note_token_def_positional_params(param_defs: &[ParamDef]) {
 
 /// Whether `pd` is a positional parameter whose only trait is `rw`.
 // Cost: O(1).
-fn is_rw_param(pd: &ParamDef) -> bool {
+pub(super) fn is_rw_param(pd: &ParamDef) -> bool {
     !pd.is_does_target() && matches!(pd.traits.as_slice(), [t] if t == "rw")
 }
 
@@ -145,16 +145,16 @@ pub(super) fn is_copy_param(pd: &ParamDef) -> bool {
 /// signature once per argument list, so a type mismatch or a wrong arity
 /// raises as before; the window only re-binds what that binding accepted.
 // Cost: O(n), n = the parameter's name length.
-fn param_binds_positionally(pd: &ParamDef) -> bool {
+fn param_binds_positionally(pd: &ParamDef, passes_defaults: bool) -> bool {
     !pd.named
         && !pd.slurpy
         && !pd.double_slurpy
         && !pd.sigilless
         && !pd.optional_marker
         && !pd.is_invocant
-        // The call passes the default of an `is copy` parameter
+        // The call passes the defaults of a rule that may write a parameter
         // (`regex_param_defaults`).
-        && (pd.default.is_none() || is_copy_param(pd))
+        && (pd.default.is_none() || passes_defaults)
         && pd.where_constraint.is_none()
         && pd.sub_signature.is_none()
         && pd.outer_sub_signature.is_none()
@@ -216,9 +216,13 @@ fn def_runtime_param_names(def: &FunctionDef) -> Option<Vec<String>> {
                     | crate::ast::Stmt::Expr(crate::ast::Expr::Literal(_) | crate::ast::Expr::Host(_))
         )
     });
+    let passes_defaults = super::regex_param_defaults::has_written_param(&def.param_defs);
     if !constant_body
         || def.param_defs.is_empty()
-        || !def.param_defs.iter().all(param_binds_positionally)
+        || !def
+            .param_defs
+            .iter()
+            .all(|pd| param_binds_positionally(pd, passes_defaults))
     {
         return None;
     }

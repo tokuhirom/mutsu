@@ -1972,7 +1972,12 @@ impl Interpreter {
                     // Nil resets it to Any, as the SetLocal store does. Binds,
                     // raw parameter stores and declarations keep their value.
                     val = match self.env().get(&name).cloned() {
-                        Some(bound) => self.missing_element_nil(&bound)?,
+                        Some(bound) => match self.missing_element_nil(&bound)? {
+                            // An alias of another container: the default is
+                            // carried on the cell.
+                            None => crate::vm::vm_helpers::container_cell_default(&bound),
+                            default => default,
+                        },
                         None => None,
                     }
                     .unwrap_or_else(|| self.reset_nil_untyped_scalar(&name, val));
