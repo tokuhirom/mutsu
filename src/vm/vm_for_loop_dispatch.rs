@@ -1300,7 +1300,7 @@ fn for_iterates_array_in_place(spec: &ForLoopSpec, iterable: &Value) -> bool {
     !spec.threaded
         && !spec.chunks_items()
         && spec.arity <= 1
-        && spec.autothread_params == 0
+        && (spec.autothread_params == 0 || spec.do_writeback && crate::vm::has_lazy_tail(iterable))
         && !spec.zero_positional_params
         && !spec.scalar_list_source
         && spec.multi_param_names.is_empty()

@@ -716,8 +716,9 @@ fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
 /// Shared shape test for the array entry points. `idx` additionally
 /// requires that index to exist today.
 ///
-/// The kind test is a **denial list**, not an allow list. `Shaped` and
-/// `Lazy` are unable to hand out an element container, and an immutable
+/// The kind test is a **denial list**, not an allow list. `Shaped` is unable
+/// to hand out an element container (a `Lazy` array hands out those of the
+/// elements it has taken from its source), and an immutable
 /// `List`/`ItemList` has no element containers to hand out (#10349:
 /// promoting its items would turn raku's refusal into a silent write into
 /// the List); every other kind is an ordinary `ArrayData` whose elements
@@ -728,9 +729,7 @@ fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
 /// writeback — and that writeback rebuilds a fresh `ArrayData`, severing
 /// `@row` from the `@m` element it was sharing (row 37).
 fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::ArrayKind) -> bool {
-    if kind.is_immutable_list()
-        || data.native_storage_node().is_some()
-    {
+    if kind.is_immutable_list() || data.native_storage_node().is_some() {
         return false;
     }
     // A one-dimensional shaped array (`my @s[3]`, or a row of a
