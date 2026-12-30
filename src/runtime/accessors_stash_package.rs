@@ -673,7 +673,9 @@ impl Interpreter {
             );
         }
 
-        for class_name in self.types.registry().classes.keys() {
+        let types = self.types.registry();
+        let class_names = member_type_names(&package_name, types.classes.keys());
+        for class_name in class_names {
             let class_short = crate::qualified::last_segment(Symbol::intern(class_name)).as_str();
             if (package_name == "MY" || pkg_is_global)
                 && (self.module.world.need_hidden_classes.read().contains(class_name)
@@ -751,7 +753,8 @@ impl Interpreter {
                 )))
             });
         }
-        for role_name in self.types.registry().roles.keys() {
+        let role_names = member_type_names(&package_name, types.roles.keys());
+        for role_name in role_names {
             // Skip roles hidden from package stash lookups (transitive deps)
             if package_name != "MY"
                 && !pkg_is_global
@@ -798,7 +801,8 @@ impl Interpreter {
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
         // it; its kind record is the persistent one.
-        for package_decl in self.types.registry().package_kinds.keys() {
+        let package_names = member_type_names(&package_name, types.package_kinds.keys());
+        for package_decl in package_names {
             if !crate::qualified::is_qualified_str(package_decl)
                 && !(pkg_is_global && self.module.is_module_declared_package(package_decl))
             {
@@ -834,6 +838,8 @@ impl Interpreter {
                 )))
             });
         }
+
+        drop(types);
 
         // Rakudo installs a `use`d module's packages lexically in the
         // importing scope, never in `GLOBAL` (#13802).
@@ -962,6 +968,20 @@ fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) ->
         }
         _ => stash_key,
     }
+}
+
+/// The names of one type table that can be members of `package`; every one of
+/// them for `GLOBAL`. The package index cannot list them: a built-in type is
+/// registered without its name being interned.
+// Cost: O(t * n), t = the table's names, n = bytes of a name; no allocation or
+// interning for a name of another package.
+pub(super) fn member_type_names<'a>(
+    package: &str,
+    keys: impl Iterator<Item = &'a String>,
+) -> Vec<&'a str> {
+    keys.map(String::as_str)
+        .filter(|key| crate::runtime::accessors_stash::stash_member_tail(key, package).is_some())
+        .collect()
 }
 
 fn named_stash_candidates(package: &str) -> Vec<Symbol> {

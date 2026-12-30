@@ -468,7 +468,7 @@ impl Interpreter {
             // boundary (see the comment above), so the two ops observe the
             // same value here and share one implementation.
             // Cost: O(d), d = depth of the value's MRO/role closure (full type check,
-            // no type-check cache). MoarVM: O(1) amortized (type-check cache) -- see #9134.
+            // no type-check cache). MoarVM: O(1) amortized (type-check cache).
             "istype" | "istype_nd" => {
                 // Operands are already decontainerized at the `call_nqp_op`
                 // boundary, so a promoted element container answers about what
@@ -479,12 +479,8 @@ impl Interpreter {
             }
 
             // -- boxing --
-            // Cost: O(n), n = chars of $s (copied). MoarVM: O(1) -- see #9134.
-            "p6box_s" => Ok(Value::str(
-                args.first()
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_default(),
-            )),
+            // Cost: O(1) for a Str (shared); O(n) for anything else, n = chars of its string form.
+            "p6box_s" => Ok(super::nqp_ops_str::str_operand(args, 0)),
             // Cost: O(1).
             "p6box_i" => Ok(Value::int(iarg(args, 0))),
             // Cost: O(1).
@@ -495,7 +491,7 @@ impl Interpreter {
             // `unbox_s` round-trips through the same string either way.
             // `Net::Netmask::Fast`'s constructors unbox their `Str:D`
             // parameters before parsing them.
-            // Cost: O(n), n = chars of $s (copied). MoarVM: O(1) -- see #9134.
+            // Cost: O(1) for a Str (shared); O(n) for anything else, n = chars of its string form.
             // An object that boxes a str of its own (an `is box_target`
             // attribute, a `CStr` REPR's C string) unboxes that
             // (`runtime::box_native`); a NULL `CStr` is the null str, `Nil`.
@@ -509,12 +505,9 @@ impl Interpreter {
                 let inner = args.first().and_then(|v| self.unbox_native_through(v));
                 Ok(match inner {
                     Some(inner) if inner.is_nil() => inner,
+                    Some(inner) if inner.is_str_value() => inner,
                     Some(inner) => Value::str(inner.to_string_value()),
-                    None => Value::str(
-                        args.first()
-                            .map(|v| v.to_string_value())
-                            .unwrap_or_default(),
-                    ),
+                    None => super::nqp_ops_str::str_operand(args, 0),
                 })
             }
             // nqp::coerce_is($i): a native int coerced to its decimal string,

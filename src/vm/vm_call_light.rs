@@ -34,7 +34,14 @@ pub(super) fn arg_binding_value(arg: &Value) -> std::borrow::Cow<'_, Value> {
         return std::borrow::Cow::Borrowed(v);
     }
     match v.view() {
-        ValueView::ContainerRef(cell) => std::borrow::Cow::Owned(cell.load()),
+        ValueView::ContainerRef(cell) => {
+            let mut held = cell.load();
+            // `f(|g())` of `sub g { %h<a c> }`: the cell of a missing element.
+            if held.is_hash_entry_ref_value() {
+                held = held.hash_entry_read();
+            }
+            std::borrow::Cow::Owned(held)
+        }
         _ => std::borrow::Cow::Borrowed(v),
     }
 }

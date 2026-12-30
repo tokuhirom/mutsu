@@ -18,7 +18,7 @@ fn sarg(args: &[Value], i: usize) -> String {
 /// A string operand as a `Str` value: a `Str` argument is shared (its
 /// payload may be referenced as a strand, ADR-0120), anything else is
 /// stringified.
-fn str_operand(args: &[Value], i: usize) -> Value {
+pub(super) fn str_operand(args: &[Value], i: usize) -> Value {
     match args.get(i) {
         Some(v) if v.is_str_value() => v.clone(),
         _ => Value::str(sarg(args, i)),

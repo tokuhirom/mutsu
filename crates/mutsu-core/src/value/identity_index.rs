@@ -21,8 +21,9 @@
 //! Complex, Pair, Array, Hash, Seq, Slip, LazyList, Enum, Set/Bag/Mix,
 //! Version, Subs, regexes, type objects, Nil, Whatever, integer Ranges, mixins
 //! (allomorphs) over a bucketed base, RakuAST nodes, Date/DateTime, ObjAt,
-//! metaobjects and plain objects (by id, or by the `WHICH` a class overrides
-//! it with). A container is bucketed as the value it holds.
+//! metaobjects, Promise, Channel, a Capture whose parts all have a bucket, and
+//! plain objects (by id, or by the `WHICH` a class overrides it with). A
+//! container is bucketed as the value it holds.
 //!
 //! A kind with a cross-kind identity arm either shares the other kind's bucket
 //! or gets none. `Int` and `BigInt` compare numerically, so they share one
@@ -34,8 +35,7 @@
 //! - a mixed type object, which is also its composed class's type object;
 //! - a by-name `Routine` handle, which a runtime hook compares;
 //! - a `.cache` List view of a Seq, which is `eqv` to a List;
-//! - Capture, Proxy, HyperSeq/RaceSeq, Promise/Channel, Buf and parameterized
-//!   roles, which have no bucket yet.
+//! - Proxy, HyperSeq/RaceSeq and parameterized roles, which have no bucket yet.
 
 use crate::value::identity::values_identical;
 use crate::value::types::is_stash_class_name;
@@ -313,6 +313,38 @@ fn identity_bucket(value: &Value) -> Option<u64> {
             (37u8, node as *const crate::rakuast::RakuAstNode as usize).hash(&mut hasher)
         }
         ValueView::CustomType(data) => (38u8, data.id).hash(&mut hasher),
+        // A Promise or a Channel is `===` only to itself.
+        ValueView::Promise(promise) => {
+            (
+                39u8,
+                std::sync::Arc::as_ptr(&promise.erased()) as *const () as usize,
+            )
+                .hash(&mut hasher);
+        }
+        ValueView::Channel(channel) => {
+            (
+                40u8,
+                std::sync::Arc::as_ptr(&channel.erased()) as *const () as usize,
+            )
+                .hash(&mut hasher);
+        }
+        // Two Captures are `===` when their parts are, one by one. A part
+        // without a bucket may equal a part of any kind, so it takes the
+        // Capture's bucket away.
+        ValueView::Capture { positional, named } => {
+            (41u8, positional.len()).hash(&mut hasher);
+            for part in positional {
+                capture_part_bucket(part)?.hash(&mut hasher);
+            }
+            let mut sum = 0u64;
+            for (key, part) in named.iter() {
+                let entry = (str_bucket(key), capture_part_bucket(part)?);
+                let mut entry_hasher = DefaultHasher::new();
+                entry.hash(&mut entry_hasher);
+                sum = sum.wrapping_add(entry_hasher.finish());
+            }
+            sum.hash(&mut hasher);
+        }
         ValueView::Range(a, b) => (25u8, a, b).hash(&mut hasher),
         ValueView::RangeExcl(a, b) => (26u8, a, b).hash(&mut hasher),
         ValueView::RangeExclStart(a, b) => (27u8, a, b).hash(&mut hasher),
@@ -320,6 +352,24 @@ fn identity_bucket(value: &Value) -> Option<u64> {
         _ => return None,
     }
     Some(hasher.finish())
+}
+
+/// The bucket of one part of a Capture, which `container_identity_identical`
+/// compares: a container or a Junction is only itself, any other
+/// part goes by its value.
+// Cost: that of `identity_bucket`; O(1) for a container or a Junction.
+fn capture_part_bucket(part: &Value) -> Option<u64> {
+    if let ValueView::ContainerRef(cell) = part.view() {
+        let mut hasher = DefaultHasher::new();
+        (42u8, crate::gc::Gc::as_ptr(&cell) as *const () as usize).hash(&mut hasher);
+        return Some(hasher.finish());
+    }
+    if let ValueView::Junction { values, .. } = part.view() {
+        let mut hasher = DefaultHasher::new();
+        (43u8, std::sync::Arc::as_ptr(&values) as *const () as usize).hash(&mut hasher);
+        return Some(hasher.finish());
+    }
+    identity_bucket(part)
 }
 
 /// An order-independent hash of a QuantHash's element keys.
