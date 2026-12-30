@@ -53,12 +53,12 @@ pub(super) static ROWS: &[MethodRow] = &[
             .or(RowFlags::OWNER_ONLY),
         named: &[],
     },
-    row!("Set", "AT-KEY", at_key),
-    row!("SetHash", "AT-KEY", at_key),
-    row!("Bag", "AT-KEY", at_key),
-    row!("BagHash", "AT-KEY", at_key),
-    row!("Mix", "AT-KEY", at_key),
-    row!("MixHash", "AT-KEY", at_key),
+    row!("Set", "AT-KEY", at_element, checked),
+    row!("SetHash", "AT-KEY", at_element, checked),
+    row!("Bag", "AT-KEY", at_element, checked),
+    row!("BagHash", "AT-KEY", at_element, checked),
+    row!("Mix", "AT-KEY", at_element, checked),
+    row!("MixHash", "AT-KEY", at_element, checked),
     row!("Pair", "AT-KEY", at_key),
     row!("Capture", "AT-KEY", at_key),
     row!("Map", "EXISTS-KEY", exists_key_checked, checked),
@@ -91,6 +91,22 @@ fn at_key_checked(
         Err(error) => return Some(Err(error)),
     };
     at_key(target, &[key])
+}
+
+/// `.AT-KEY` of a quant hash: its key is checked by, or coerced to, the
+/// element type of a parameterized one.
+// Cost: O(T + k) expected, T = element type check/coercion, k = the key's
+// string length.
+fn at_element(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    match interp.quanthash_keys(target, args.to_vec()) {
+        Ok(keys) => at_key(target, &keys),
+        Err(error) => Some(Err(error)),
+    }
 }
 
 /// Bind the key before the hash's existence probe.

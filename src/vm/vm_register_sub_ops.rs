@@ -1686,15 +1686,9 @@ impl Interpreter {
         if let Some(pattern) =
             crate::runtime::regex::regex_token_closure::rule_body_pattern(&plan.raw_body)
         {
-            let slots: Vec<(Symbol, u32)> = code
-                .locals
-                .iter()
-                .enumerate()
-                .map(|(slot, local)| (Symbol::intern(local), slot as u32))
-                .collect();
             let key =
                 crate::qualified::qualified(self.current_package_sym(), Symbol::intern(&name));
-            self.capture_token_env(code, key, &[pattern], &slots);
+            self.capture_token_env(code, key, &[pattern], &plan.visible_slots);
         }
         // A declaration whose pattern interpolates a defining-frame lexical
         // (`<{$x}>`, `<$x>`) must snapshot it now, while that frame is still
