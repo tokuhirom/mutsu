@@ -16,3 +16,6 @@ Now the container's own type, `where` clause and default decide, for `$o.x = …
 for `$!x = …` in a method or a closure, for list assignments, the topic and `is
 rw` parameters. A qualified accessor (`$o.Parent::x = 6`) stores into the
 container too, where it used to replace it.
+
+The container also keeps the `:D` or `:U` of the declaration: `$r = Nil` through
+`my $r := $o.x`, with `has Int:D $.x is rw`, is refused.
