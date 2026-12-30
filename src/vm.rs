@@ -1018,6 +1018,7 @@ mod vm_spec_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;
+mod vm_spec_param_code;
 mod vm_spec_quiet_run;
 mod vm_spec_reduce;
 mod vm_spec_run;

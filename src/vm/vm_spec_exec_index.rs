@@ -241,16 +241,21 @@ impl Interpreter {
         let Some(OpCode::CallOnCodeVar {
             arg_sources_idx,
             bare_args,
+            local_slot,
             ..
         }) = run.body.ops.get(usize::from(at))
         else {
             return None;
         };
         let n = usize::from(arity);
+        // (`f()` passes the line it was written on.)
         if !self.async_state.task_park.active.is_empty()
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || stack.top(n)?.iter().any(|a| a.is_any_pair_value())
+            || stack
+                .top(n)?
+                .iter()
+                .any(|a| a.is_any_pair_value() && !Self::is_callsite_line_marker(a))
         {
             return None;
         }
@@ -279,6 +284,9 @@ impl Interpreter {
         }
         *effected = true;
         let args = stack.pop_n(n)?;
+        if local_slot.is_some() {
+            return self.spec_call_code_param(run, at, (callable, args), stack);
+        }
         let site = (at, *arg_sources_idx, *bare_args);
         self.spec_call_code(run, site, (callable, args), stack)
     }
