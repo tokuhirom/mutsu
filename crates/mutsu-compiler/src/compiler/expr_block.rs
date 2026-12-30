@@ -288,7 +288,10 @@ impl Compiler {
                     .unwrap_or(topic);
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
-                let element_ref_topic = pointy_rw && self.is_element_loop_source(topic);
+                let element_ref_topic = self.is_element_loop_source(topic)
+                    && (pointy_rw
+                        || topic_container::is_nested_element(topic)
+                            && !topic_container::attribute_topic_unobservable(body));
                 let element_source = match topic {
                     _ if element_ref_topic => None,
                     Expr::Index {
@@ -336,7 +339,19 @@ impl Compiler {
                     self.compile_block_topic(topic);
                 } else {
                     self.compile_expr(topic);
-                    if let Some(source_name) = topic.container_var_key() {
+                    if matches!(topic, Expr::MethodCall { args, .. }
+                        if args.is_empty() || Self::is_accessor_shaped_arg(topic))
+                    {
+                        // An `is rw` accessor answers the attribute's
+                        // container, as for the statement `given`.
+                        self.mark_trailing_method_call_as_accessor_ref();
+                    }
+                    if let Some(source_name) = topic
+                        .container_var_key()
+                        .or_else(|| self.sigilless_local_container_name(topic))
+                        // `do given my $x = 5 { $_++ }`: the variable declared.
+                        .or_else(|| topic_container::declared_scalar(topic).cloned())
+                    {
                         tagged_source = self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                 }
