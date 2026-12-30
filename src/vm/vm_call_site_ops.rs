@@ -58,6 +58,18 @@ impl Interpreter {
             self.dispatch.writes_element_container = true;
         }
         let r = match &code.ops[ip] {
+            // An atomic helper the compiler emitted: nothing the program
+            // declares can take its name.
+            OpCode::CallFunc {
+                name_idx,
+                arity,
+                arg_sources_idx: None,
+                ..
+            } if code.const_sym(*name_idx).flags() & crate::symbol::flags::NATIVE_ATOMIC_HELPER
+                != 0 =>
+            {
+                self.exec_atomic_helper_call_op(code, *name_idx, *arity)
+            }
             OpCode::CallFunc {
                 name_idx,
                 arity,
@@ -444,6 +456,10 @@ impl Interpreter {
                 .is_some_and(crate::vm::vm_value_binding::bind_source_is_itemized_aggregate)
         {
             return Ok(());
+        }
+        // `$x.VAR` on a plain scalar (`vm_var_reflection_lane`).
+        if let Some(result) = self.try_var_reflection_lane(code, ip) {
+            return result;
         }
         // A built-in method with a row in the method table, on a plain
         // receiver: answered by the row, past the full path's probes

@@ -1,4 +1,4 @@
-//! `<seq>.join` / `.sum` / `.flat` / `.Array` / `.any` (and the other junction makers)
+//! `<seq>.join` / `.sum` / `.flat` / `.Array` / `.List` / `.eager` / `.any` (and the other junction makers)
 //! with no arguments, and `<seq>.flat(:hammer)`, on a plain `Seq` (#22833).
 //!
 //! A small `.map` hands back a deferred `Seq`, and the consumer that follows
@@ -107,6 +107,14 @@ impl Interpreter {
             crate::builtins::method_table::invoke_owner(self, &["Any"], name.raw, args, || {
                 consumed.clone()
             })
+        } else if name.raw == "eager" {
+            crate::builtins::method_table::invoke_owner(
+                self,
+                &["Seq", "Any"],
+                name.raw,
+                args,
+                || consumed.clone(),
+            )
         } else {
             self.try_native_method(&consumed, name.sym, args)
         };
@@ -132,7 +140,7 @@ impl Interpreter {
 /// `Seq`'s elements through its native row alone.
 // Cost: O(1), a short name compare.
 fn consumes_plainly(method: &str) -> bool {
-    matches!(method, "join" | "sum" | "flat" | "Array") || makes_junction(method)
+    matches!(method, "join" | "sum" | "flat" | "Array" | "List" | "eager") || makes_junction(method)
 }
 
 /// The methods that make a junction of the receiver's elements.
