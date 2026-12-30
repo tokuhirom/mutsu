@@ -24,7 +24,6 @@
 
 use super::vm_method_site_ic::MethodSiteIcAction;
 use super::*;
-use crate::runtime::proto_method_lookup::ProtoMethodCall;
 use crate::value::MixinOverrides;
 
 /// Whether `method` may be one a mixin answers before its roles and class.
@@ -160,16 +159,7 @@ impl Interpreter {
             return None;
         }
         // The full path runs a `proto method` body before any candidate.
-        let runs_proto = self
-            .lookup_proto_method(class.as_str(), method.as_str())
-            .is_some_and(|(owner, proto)| {
-                self.dispatcher_wrap_chain(class.as_str(), method.as_str())
-                    .is_some()
-                    || !matches!(
-                        self.proto_method_call(class.as_str(), &owner, method.as_str(), &proto),
-                        ProtoMethodCall::Transparent
-                    )
-            });
+        let runs_proto = self.proto_takes_part(class.as_str(), method.as_str());
         let args = self.stack[target_idx + 1..].to_vec();
         if args
             .iter()
