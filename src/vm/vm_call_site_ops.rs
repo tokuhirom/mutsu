@@ -122,7 +122,7 @@ impl Interpreter {
         }
         let r = match r {
             Err(_) => self.worded_store_result(code, ip, r),
-            done => done,
+            Ok(()) => self.suspend_after_resumed_call(code, ip),
         };
         r.map_err(|mut e| {
             if Self::is_await_park(&e) {
@@ -300,6 +300,7 @@ impl Interpreter {
                 Ok(v) => {
                     self.stack.truncate(throw_base.unwrap_or(0));
                     self.stack.push(v);
+                    self.suspend_after_resumed_call(code, ip)?;
                 }
                 Err(e) => {
                     if self.resume_ip.is_none() {
@@ -547,7 +548,7 @@ impl Interpreter {
                             Ok(v) => {
                                 self.stack.truncate(throw_base.unwrap_or(0));
                                 self.stack.push(v);
-                                Ok(())
+                                self.suspend_after_resumed_call(code, ip)
                             }
                             Err(e) => {
                                 if self.resume_ip.is_none() {

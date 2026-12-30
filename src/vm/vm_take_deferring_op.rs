@@ -88,6 +88,47 @@ impl Interpreter {
         suspended
     }
 
+    /// Run `code[from..end]`, where a handler's `.resume` goes on. When a
+    /// `take` of the handler satisfied the lazy pull, suspend first: rakudo
+    /// stops at that `take`, before the resumed code.
+    // Cost: O(1) plus the range.
+    pub(super) fn run_resumed_range(
+        &mut self,
+        code: &CompiledCode,
+        from: usize,
+        end: usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        self.suspend_after_take_deferring_op(code, from.saturating_sub(1))?;
+        self.run_range(code, from, end, compiled_fns)
+    }
+
+    /// The call at `ip` completed. When a handler run inside it took what the
+    /// lazy pull asked for and resumed, suspend here, before the code after the
+    /// call runs.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn suspend_after_resumed_call(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Result<(), RuntimeError> {
+        if !self.async_state.gather_resumed_in_place {
+            return Ok(());
+        }
+        if !self.async_state.gather_suspend_pending {
+            self.async_state.gather_resumed_in_place = false;
+            return Ok(());
+        }
+        let suspended = self.suspend_after_take_deferring_op(code, ip);
+        if suspended.is_err() {
+            self.async_state.gather_resumed_in_place = false;
+            // No `take` call is waiting for its answer there.
+            self.async_state.gather_take_return = None;
+        }
+        suspended
+    }
+
     /// Called after a multi-take opcode at `ip` completed successfully: when a
     /// take inside it reached the lazy pull's limit, suspend now, stamping the
     /// op's location the way `OpCode::Take` does so an enclosing `for` loop

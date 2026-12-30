@@ -1335,7 +1335,6 @@ fn definition_of_captured_candidate(data: &crate::value::SubData) -> Arc<Functio
         body: Vec::new(),
         is_test_assertion: false,
         is_hidden_from_backtrace: false,
-        is_implementation_detail: false,
         is_rw: data.is_rw,
         is_raw: data.is_raw,
         declarator: crate::ast::RoutineDeclarator::Sub,

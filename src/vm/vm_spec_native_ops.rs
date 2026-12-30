@@ -283,16 +283,21 @@ impl Emit {
         Word::Free(b.block_params(done)[0])
     }
 
-    /// `LocalSet(k)` of an Int, a Num or a Bool over a local that owns
-    /// nothing: the executor's arm accepts those values as they are.
-    pub(super) fn local_set(&self, b: &mut FunctionBuilder, k: u8, x: Word, slow: Block) {
-        let word = Self::bits(b, x);
-        if matches!(x, Word::Any(_) | Word::Free(_)) {
+    /// Go on only when `x` is an Int, a Num or a Bool, else to `slow`.
+    pub(super) fn plain_word(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
+        if let Word::Any(word) | Word::Free(word) = x {
             let number = Self::is_number(b, word);
             let is_bool = Self::is_bool(b, word);
             let plain = b.ins().bor(number, is_bool);
             Self::guard(b, plain, slow);
         }
+    }
+
+    /// `LocalSet(k)` of an Int, a Num or a Bool over a local that owns
+    /// nothing: the executor's arm accepts those values as they are.
+    pub(super) fn local_set(&self, b: &mut FunctionBuilder, k: u8, x: Word, slow: Block) {
+        let word = Self::bits(b, x);
+        self.plain_word(b, x, slow);
         let (locals, old) = self.local(b, k);
         let old_free = Self::is_free(b, old);
         Self::guard(b, old_free, slow);

@@ -37,12 +37,34 @@ pub(crate) struct SpecCallMemo {
 pub(super) struct SpecCallMemoEntry {
     /// The site (the caller's `SpecBody::id`, body op).
     site: (u64, u16),
-    generation: u64,
-    class: Symbol,
+    pub(super) generation: u64,
+    pub(super) class: Symbol,
     method: Symbol,
     arity: u8,
     arg_keys: [Option<Symbol>; MAX_ARGS],
-    plan: Arc<MethodCallPlan>,
+    /// The kinds (`spec_profile::observed_kind`) of the arguments the entry
+    /// was made for, and whether they passed the frame's argument gate.
+    #[cfg(feature = "jit")]
+    arg_kinds: [u32; MAX_ARGS],
+    #[cfg(feature = "jit")]
+    args_ok: bool,
+    pub(super) plan: Arc<MethodCallPlan>,
+}
+
+#[cfg(feature = "jit")]
+impl SpecCallMemoEntry {
+    /// The arguments' type keys, one per argument.
+    // Cost: O(1).
+    pub(super) fn arg_keys(&self) -> &[Option<Symbol>] {
+        &self.arg_keys[..usize::from(self.arity)]
+    }
+
+    /// The arguments' kinds, when they passed the frame's argument gate.
+    // Cost: O(1).
+    pub(super) fn passed_kinds(&self) -> Option<&[u32]> {
+        self.args_ok
+            .then(|| &self.arg_kinds[..usize::from(self.arity)])
+    }
 }
 
 /// The first entry of the site's set.
@@ -97,7 +119,7 @@ impl Interpreter {
     /// than its operands' types (a `where`).
     // Cost: O(a), a = arguments.
     pub(super) fn spec_call_memo_entry(
-        &self,
+        &mut self,
         site: (u64, u16),
         method: Symbol,
         target: &Value,
@@ -116,6 +138,14 @@ impl Interpreter {
         for (key, arg) in arg_keys.iter_mut().zip(args) {
             *key = Some(super::vm_method_site_ic::site_ic_simple_arg_key(arg)?);
         }
+        #[cfg(feature = "jit")]
+        let arg_kinds = {
+            let mut kinds = [crate::opcode::spec_profile::KIND_OTHER; MAX_ARGS];
+            for (kind, arg) in kinds.iter_mut().zip(args) {
+                *kind = crate::opcode::spec_profile::observed_kind(arg);
+            }
+            kinds
+        };
         Some(SpecCallMemoEntry {
             site,
             generation: self.types.registry_write_generation(),
@@ -123,7 +153,35 @@ impl Interpreter {
             method,
             arity: args.len() as u8,
             arg_keys,
+            #[cfg(feature = "jit")]
+            arg_kinds,
+            #[cfg(feature = "jit")]
+            args_ok: self.lean_args_ok(&plan.def, plan.arg_types(), args),
             plan: Arc::clone(plan),
+        })
+    }
+
+    /// The entry the site `site` of a call of `method` with `n` arguments last
+    /// used, when it is of the present registry.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(super) fn spec_call_memo_settled(
+        &self,
+        site: (u64, u16),
+        method: Symbol,
+        n: usize,
+    ) -> Option<&SpecCallMemoEntry> {
+        let first = set_of(site);
+        let set = self
+            .caches
+            .spec_call_memo
+            .entries
+            .get(first..first + WAYS)?;
+        set.iter().flatten().find(|entry| {
+            entry.site == site
+                && entry.method == method
+                && usize::from(entry.arity) == n
+                && entry.generation == self.types.registry_write_generation()
         })
     }
 

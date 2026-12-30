@@ -101,7 +101,7 @@ impl Interpreter {
         // ADR-22989 N2: the lowered body runs until a step it does not
         // handle itself, which the match below handles as before.
         #[cfg(feature = "jit")]
-        let native = spec.native_entry(run.body);
+        let native = spec.native_entry(self, run.body);
         #[cfg(not(feature = "jit"))]
         let native: Option<usize> = None;
         // (The stress mode looks at every op, and a `given` clause's ops run

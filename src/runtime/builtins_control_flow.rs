@@ -266,19 +266,37 @@ impl Interpreter {
     /// runs, and for a target that is no code value.
     // Cost: O(c), c = caller frames.
     fn refuse_leave_of_idle_code(&self, target: &Value) -> Option<RuntimeError> {
-        let data = target.as_sub()?;
-        let runs_in = |env: &crate::env::Env| {
-            env.callable_id().is_some_and(|id| id as u64 == data.id)
-                || env.get("&?BLOCK").is_some_and(|block| match block.view() {
-                    ValueView::WeakSub(weak) => weak.upgrade().is_some_and(|sub| sub.id == data.id),
-                    ValueView::Sub(sub) => sub.id == data.id,
-                    _ => false,
-                })
-        };
-        if runs_in(&self.env) || self.caller_envs().any(runs_in) {
-            return None;
+        match target.view() {
+            // A regex and a method object are never left.
+            ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(..)
+            | ValueView::Routine { is_regex: true, .. } => {}
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod") => {}
+            _ => {
+                let data = target.as_sub()?;
+                let runs_in = |env: &crate::env::Env| {
+                    env.callable_id().is_some_and(|id| id as u64 == data.id)
+                        || env.get("&?BLOCK").is_some_and(|block| match block.view() {
+                            ValueView::WeakSub(weak) => {
+                                weak.upgrade().is_some_and(|sub| sub.id == data.id)
+                            }
+                            ValueView::Sub(sub) => sub.id == data.id,
+                            _ => false,
+                        })
+                };
+                if runs_in(&self.env) || self.caller_envs().any(runs_in) {
+                    return None;
+                }
+            }
         }
-        let kind = crate::value::type_name::value_type_name(target);
+        let class = match target.view() {
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        };
+        let kind = class
+            .as_ref()
+            .map_or_else(|| crate::value::type_name::value_type_name(target), |class| class.as_str());
         Some(if kind == "Block" || kind == "WhateverCode" {
             super::methods_signature_errors::make_method_not_found_error("leave", kind, false)
         } else {

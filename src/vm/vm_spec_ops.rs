@@ -92,6 +92,9 @@ pub(crate) struct SpecBody {
     pub(super) native_runs: AtomicU32,
     #[cfg(feature = "jit")]
     pub(super) native: std::sync::OnceLock<Option<usize>>,
+    /// The calls inlined into the native code, which holds their addresses.
+    #[cfg(feature = "jit")]
+    pub(super) inlined: std::sync::OnceLock<Box<[super::vm_spec_native_inline::InlineSite]>>,
     /// The routine-table and lexical-import generations, and the import
     /// chain, under which a `Make` op found `make` to be the built-in
     /// (`spec_make_is_builtin`).

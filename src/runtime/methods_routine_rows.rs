@@ -135,6 +135,25 @@ impl Interpreter {
                         [crate::ast::Stmt::Expr(e)] if e.is_onlystar_dispatch());
                 Some(Value::truth(dispatcher && only_star))
             }
+            ValueView::Instance { class_name, attributes, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod") =>
+            {
+                let attributes = attributes.as_map();
+                let holds = |key| attributes.get(key).is_some_and(Value::truthy);
+                if holds(super::methods_code_render::BUILT_IN_METHOD) {
+                    return Some(Value::TRUE);
+                }
+                let text = |key| attributes.get(key).map(Value::to_string_value);
+                let proto = text("__mutsu_lookup_class")
+                    .zip(text("__mutsu_lookup_method"))
+                    .and_then(|(owner, name)| self.types.registry().method_entry_proto(&owner, &name));
+                Some(Value::truth(
+                    holds("is_dispatcher")
+                        && proto.is_none_or(|proto| {
+                            super::dispatch_proto_rewrite::is_only_star_block(&proto.body)
+                        }),
+                ))
+            }
             _ => None,
         }
     }

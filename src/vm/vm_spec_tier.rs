@@ -131,6 +131,8 @@ static PROFILES_RECORDING: AtomicU64 = AtomicU64::new(0);
 static PROFILES_SETTLED: AtomicU64 = AtomicU64::new(0);
 /// Guards emitted into compiled specializations.
 static GUARDS: AtomicU64 = AtomicU64::new(0);
+/// Calls inlined into native bodies (`vm_spec_native_inline`).
+static INLINED: AtomicU64 = AtomicU64::new(0);
 /// Deoptimizations, by [`DeoptReason`].
 static DEOPTS: [AtomicU64; DEOPT_REASONS.len()] = [const { AtomicU64::new(0) }; 5];
 
@@ -158,6 +160,15 @@ pub(crate) fn record_specialization(guards: u64) {
     if crate::vm::vm_stats::enabled() {
         SPECIALIZATIONS.fetch_add(1, Relaxed);
         GUARDS.fetch_add(guards, Relaxed);
+    }
+}
+
+/// Record `calls` calls inlined into one native body.
+// Cost: O(1).
+#[cfg(feature = "jit")]
+pub(crate) fn record_inlined(calls: usize) {
+    if crate::vm::vm_stats::enabled() {
+        INLINED.fetch_add(calls as u64, Relaxed);
     }
 }
 
@@ -251,7 +262,7 @@ pub(crate) fn stats_line() -> String {
         .map(|r| format!("{}={}", r.label(), DEOPTS[r.index()].load(Relaxed)))
         .collect();
     format!(
-        "[mutsu vm-stats] spec-tier: enabled={} profiles_recording={} profiles_settled={} entries={} tuple_misses={} specializations={} declined={} guards={} deopts: {}",
+        "[mutsu vm-stats] spec-tier: enabled={} profiles_recording={} profiles_settled={} entries={} tuple_misses={} specializations={} declined={} guards={} inlined={} deopts: {}",
         spec_tier_enabled(),
         PROFILES_RECORDING.load(Relaxed),
         PROFILES_SETTLED.load(Relaxed),
@@ -260,6 +271,7 @@ pub(crate) fn stats_line() -> String {
         SPECIALIZATIONS.load(Relaxed),
         DECLINED.load(Relaxed),
         GUARDS.load(Relaxed),
+        INLINED.load(Relaxed),
         deopts.join(" ")
     )
 }

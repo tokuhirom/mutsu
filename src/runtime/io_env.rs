@@ -1157,11 +1157,16 @@ fn cached_home_string() -> Option<&'static str> {
 // Cost: O(n), n = length of the path.
 fn plain_path(path: PathBuf) -> PathBuf {
     use super::native_io::{io_spec_kind::SpecKind, io_spec_lexical::canonpath};
+    // Nearly every path is plain already: one look at the bytes says so.
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_plain = bytes.last() != Some(&b'/')
+        && !bytes.windows(2).any(|pair| pair[0] == b'/' && matches!(pair[1], b'/' | b'.'));
+    if is_plain {
+        return path;
+    }
     match path.to_str() {
-        Some(text) if text.contains("//") || text.contains("/.") || text.ends_with('/') => {
-            PathBuf::from(canonpath(SpecKind::Unix, text, false))
-        }
-        _ => path,
+        Some(text) => PathBuf::from(canonpath(SpecKind::Unix, text, false)),
+        None => path,
     }
 }
 

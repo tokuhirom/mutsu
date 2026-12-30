@@ -298,7 +298,9 @@ impl Interpreter {
                         &code.ops[at],
                     ) =>
             {
-                self.resume_op_raise(code, ip, err)
+                let raised_at = *ip;
+                self.resume_op_raise(code, ip, err)?;
+                self.suspend_after_region(code, raised_at, ip)
             }
             result => result,
         }
@@ -7296,8 +7298,9 @@ impl Interpreter {
                 }
                 match self.try_catch_inline(err) {
                     Ok(_) => {
+                        let died_at = *ip;
                         *ip += 1;
-                        return Ok(());
+                        return self.suspend_after_region(code, died_at, ip);
                     }
                     Err(e) => return Err(e),
                 }
