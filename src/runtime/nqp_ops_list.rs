@@ -338,7 +338,7 @@ impl Interpreter {
             // hands back a freshly populated object.
             // Cost: O(1); O(e) for a $!reified/$!storage bind of a non-raw
             // value, e = elements copied (a raw VMArray/VMHash is adopted, O(1)).
-            // MoarVM: O(1) -- see #9134.
+            // MoarVM: O(1).
             "p6bindattrinvres" => {
                 let obj = args.first().cloned().unwrap_or(Value::NIL);
                 let attr = args
