@@ -232,6 +232,9 @@ impl Interpreter {
                 // A `$` variable's Seq is one item of the List, unread.
                 && (is_real_array || !body.view().is_item())
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
+                // One gather among the elements of an Array is an element too,
+                // and may have no end (`[0, (1..Inf, 5).flat]`).
+                && !(is_real_array && n > 1 && body.is_gather_source())
                 // A `Seq.new($iterator)` over a lazy iterator may never end:
                 // the element stays unread, as in Rakudo.
                 && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(self, &body)?
