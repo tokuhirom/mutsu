@@ -1973,9 +1973,15 @@ impl Interpreter {
                     // raw parameter stores and declarations keep their value.
                     val = match self.env().get(&name).cloned() {
                         Some(bound) => match self.missing_element_nil(&bound)? {
-                            // An alias of another container: the default is
-                            // carried on the cell.
-                            None => crate::vm::vm_helpers::container_cell_default(&bound),
+                            // An alias of another container, or a variable
+                            // whose type another one of its name hides: the
+                            // default and the type are carried on the cell.
+                            None => super::vm_var_assign_set_local::held_value_cell(&bound)
+                                .filter(|cell| {
+                                    cell.default_value().is_some()
+                                        || crate::value::lookup_container_constraint(cell).is_some()
+                                })
+                                .map(|cell| self.cell_nil_reset_value(&cell)),
                             default => default,
                         },
                         None => None,

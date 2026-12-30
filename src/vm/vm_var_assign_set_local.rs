@@ -2699,11 +2699,9 @@ impl Interpreter {
             && !is_rebind
             && !is_vardecl
             && !name.starts_with(['@', '%', '&'])
-            && let Some(cell) = match self.locals[idx].view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
-            }
-            && crate::value::lookup_container_constraint(&cell).is_some()
+            && let Some(cell) = held_value_cell(&self.locals[idx])
+            && (cell.default_value().is_some()
+                || crate::value::lookup_container_constraint(&cell).is_some())
         {
             // Without an `is default`, the aliased container's `of` type
             // object is what the `Nil` resets to: `my $r := $obj.typed-attr;
@@ -5104,7 +5102,19 @@ fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
 /// may mean something else in the frame the alias is written from.
 // Cost: O(1).
 fn cell_answers_nil_reset(slot: &Value) -> bool {
-    matches!(slot.view(), ValueView::ContainerRef(cell)
-        if cell.default_value().is_some()
-            || crate::value::lookup_container_constraint(&cell).is_some())
+    held_value_cell(slot).is_some_and(|cell| {
+        cell.default_value().is_some() || crate::value::lookup_container_constraint(&cell).is_some()
+    })
+}
+
+/// The container in `slot`, behind the binding cell a closure shares, if any.
+// Cost: O(c), c = binding cells chained in front of it.
+pub(super) fn held_value_cell(slot: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) if Interpreter::binding_cell_of(slot).is_some() => {
+            Some(Interpreter::value_cell_of(&cell))
+        }
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
+    }
 }
