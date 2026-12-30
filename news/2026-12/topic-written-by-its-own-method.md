@@ -9,3 +9,7 @@
 - The pairs of a `BagHash`, `MixHash` or `SetHash` write its weights when they
   come from `.list`, `.List`, `@$b`, `|$b`, `.map`, `.grep` or `for %b -> $p`,
   as those of `.pairs` do.
+- What takes such a listing at once holds plain pairs: `my @p = $b.list` (and
+  `.pairs`, `@$b`), `[$b.list]`, `.Array`, `.append`, `.sort` and `.reverse`.
+  A later change of the `BagHash` does not show in them. The pairs of a
+  `SetHash` stay linked, as in Rakudo.

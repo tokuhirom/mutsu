@@ -133,6 +133,7 @@ mod metamodel_role_how;
 mod role_how_protocol;
 mod method_dispatch_frame;
 mod method_dispatch_lazy;
+pub(crate) mod method_deferral_chain;
 mod nextcallee_chain;
 mod method_object_bound;
 mod method_object_call;

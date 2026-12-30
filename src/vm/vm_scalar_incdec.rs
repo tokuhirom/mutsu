@@ -480,8 +480,7 @@ impl Interpreter {
         if held.is_hash_entry_ref_value() {
             let old = Self::normalize_incdec_source(held.hash_entry_read());
             let new = self.incdec_step(k, &old)?;
-            self.vivify_typed_levels(&held, None)?;
-            held.hash_entry_write(new.clone());
+            let new = self.write_missing_element(&held, new)?;
             self.stack.push(k.result(old, new));
             return Ok(());
         }

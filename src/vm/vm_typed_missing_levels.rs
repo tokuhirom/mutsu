@@ -91,6 +91,31 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Store `val` in the element that the deferred `token` stands for, which is
+    /// created here with the levels above it, under the element type of the
+    /// container that holds it. Answers what is stored.
+    // Cost: as `vivify_typed_levels`, plus one type check of `val`.
+    pub(crate) fn write_missing_element(
+        &mut self,
+        token: &Value,
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.vivify_typed_levels(token, None)?;
+        let constraint = (!val.is_nil())
+            .then(|| token.hash_entry_locate()?.element_constraint())
+            .flatten();
+        let val = match constraint {
+            Some((ty, owner)) => {
+                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+                crate::value::register_element_constraint(&cell, &ty, &owner);
+                self.coerce_container_cell_store(&cell, val)?
+            }
+            None => val,
+        };
+        token.hash_entry_write(val.clone());
+        Ok(val)
+    }
+
     /// The container to create at `slot`; `None` when a plain one will do.
     // Cost: as `fresh_level_of_type`.
     fn fresh_level_in(

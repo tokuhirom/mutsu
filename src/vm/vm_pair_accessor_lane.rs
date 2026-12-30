@@ -16,9 +16,8 @@
 //! * `.key` or `.value`, no arguments, no modifier, unquoted;
 //! * the receiver is a plain `Pair` value: not a mixin, a container, a
 //!   `Failure`, a junction, an instance or a lazy list, which are what the
-//!   probes look for;
-//! * not a QuantHash weight carrier (a Pair from a mutable Bag's `.pairs`,
-//!   whose `.value` reads the live weight, `quanthash_weight_pair_value`);
+//!   probes look for
+//!   (a pair of a mutable QuantHash is one: the row reads its live weight);
 //! * nothing replaces the built-in row: no augment of `Pair`
 //!   (`native_lever_a_user_override_sym`, which is all `user_shadows_builtin`
 //!   asks of a plain built-in receiver), no wrap chain, no user
@@ -266,11 +265,11 @@ impl Interpreter {
     }
 }
 
-/// A receiver only the built-in `Pair` row answers `.key` / `.value` on:
-/// a plain Pair that is not a QuantHash weight carrier.
+/// A receiver only the built-in `Pair` row answers `.key` / `.value` on. A
+/// pair that is linked to a QuantHash is one too: the row reads its live weight.
 // Cost: O(1).
 fn is_plain_pair_receiver(target: &Value) -> bool {
-    target.is_any_pair_value() && target.quanthash_weight_source().is_none()
+    target.is_any_pair_value()
 }
 
 /// The weight a pair of a mutable QuantHash's `.pairs` stands for, as a

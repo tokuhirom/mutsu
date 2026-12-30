@@ -90,6 +90,18 @@ mutsu will not adopt a hand-off lock to win a test-side race (maintainer decisio
 
 [[divergence]]
 dist = "Cro::ZeroMQ"
+file = "t/zeromq-service.t"
+shape = { verdict = "die", first_failure = ["re:Unhandled exception in code scheduled on thread \\d+"] }
+issue = 25537
+reason = """`$service.stop` closes the ZeroMQ socket while the service's own `start { loop { \
+poll_one($socket, 100) } }` may still be polling it, so `zmq_poll` answers -1 and `poll_one` dies on \
+that thread. The flag that ends the loop is set just before the socket is closed and nothing waits \
+for the loop. rakudo 2026.11 dies the same way in 5 of 5 local runs, mutsu in 10 of 10; the sweep's \
+rakudo run happened to win the race. The distribution's own bug, not emulated (standing maintainer \
+rule 2026-12-13)."""
+
+[[divergence]]
+dist = "Cro::ZeroMQ"
 file = "t/zeromq-xpub-xsub.t"
 shape = { verdict = "fail", ok = 0, nok = 1, plan = 1, first_failure = "XPUB/XSUB pair works" }
 issue = 22709
