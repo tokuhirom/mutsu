@@ -3137,7 +3137,7 @@ impl Compiler {
                         self.code.emit(OpCode::Not);
                     }
                 } else {
-                    self.compile_condition_expr(cond);
+                    self.compile_tested_condition(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
                 let body_start = self.code.ops.len();
@@ -3311,7 +3311,7 @@ impl Compiler {
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
                     self.exempt_condition(cond_expr);
-                    self.compile_condition_expr(cond_expr);
+                    self.compile_tested_condition(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
                 }
