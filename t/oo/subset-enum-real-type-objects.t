@@ -3,7 +3,7 @@ use Test;
 # Subsets of enums, code signatures and the types of typed arrays.
 # Each expected text is what Rakudo prints.
 
-plan 161;
+plan 166;
 
 is do { (&say.^name).gist }, 'Sub',
     'say &say.^name';
@@ -327,3 +327,13 @@ is do { (:(+a).gist).gist }, '(+a)',
     'say :(+a).gist';
 is do { (:(::T $a).gist).gist }, '(::T  $a)',
     'say :(::T $a).gist';
+is do { my class R1 does Real { method Bridge { 1e0 } }; (R1 .. 3).raku }, 'R1..3',
+    'my class R1 does Real { method Bridge { 1e0 } }; R1 .. 3';
+is do { my class R1 does Real { method Bridge { 1e0 } }; (1 .. R1).raku }, '1..R1',
+    'my class R1 does Real { method Bridge { 1e0 } }; 1 .. R1';
+is do { my class R1 does Real { method Bridge { 1e0 } }; (R1 .. R1).raku }, 'R1..R1',
+    'my class R1 does Real { method Bridge { 1e0 } }; R1 .. R1';
+is do { my class R1 does Real { method Bridge { 1e0 } }; my subset S of R1; (S ..^ 3).raku }, 'S..^3',
+    'my class R1 does Real { method Bridge { 1e0 } }; my subset S of R1; S ..^ 3';
+is do { my class R1 is Int { method Bridge { 1e0 } }; (R1 .. 3).raku }, 'R1..3',
+    'my class R1 is Int { method Bridge { 1e0 } }; R1 .. 3';
