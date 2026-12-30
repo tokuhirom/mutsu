@@ -78,8 +78,14 @@ impl Interpreter {
             if let ValueView::ContainerRef(arc) = cell.view() {
                 self.debug_assert_upvalue_cell_is_binding(&sym.resolve(), sym, &arc);
             }
+            // `$q := @a[0]`: the element's container, not the binding cell the
+            // closure shares with the frame that declares `$q`.
+            let bound = Self::bound_container(cell);
+            if matches!(bound.view(), ValueView::ContainerRef(c) if c.readonly_kind().is_some()) {
+                return false;
+            }
             if let Some(top) = self.stack.last_mut() {
-                *top = cell;
+                *top = bound;
             }
             return true;
         }
