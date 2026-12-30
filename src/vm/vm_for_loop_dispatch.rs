@@ -385,8 +385,10 @@ impl Interpreter {
         // that cannot read in place iterates its lazy view (ADR-19760).
         let mut tailed_array = None;
         if for_iterates_array_in_place(spec, &iterable) {
-            self.reify_array_to(&iterable, 1)?;
-        } else if let Some(view) = Self::lazy_array_view(&iterable) {
+            if crate::vm::has_lazy_tail(&iterable) {
+                self.reify_array_to(&iterable, 1)?;
+            }
+        } else if let Some(view) = crate::vm::vm_array_lazy_tail::lazy_array_cells(&iterable) {
             tailed_array = Some(std::mem::replace(&mut iterable, view));
         }
         // A bare instance with its own lazy `iterator` is pulled per iteration.

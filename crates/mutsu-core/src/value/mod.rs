@@ -4291,6 +4291,10 @@ pub enum PipeAdaptor {
         part: usize,
         base: usize,
     },
+    /// The element containers of the `Array` that is the source, whose lazy
+    /// tail is stored in the array as far as the elements are asked for: a
+    /// write to an element of `@lazy.values` reaches the array.
+    ArrayCells,
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,

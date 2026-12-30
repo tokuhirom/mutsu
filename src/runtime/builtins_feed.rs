@@ -158,6 +158,9 @@ impl Interpreter {
         if !is_list || crate::builtins::method_table::native_array_result::is_native_array(&list) {
             return Ok(list);
         }
+        if !as_list && let Some(cells) = crate::vm::vm_array_lazy_tail::lazy_array_cells(&list) {
+            return Ok(cells);
+        }
         let cells = if Self::promotable_array_len(&list).is_some()
             && !crate::value::shaped_array::shaped_array_has_rows(&list)
         {
