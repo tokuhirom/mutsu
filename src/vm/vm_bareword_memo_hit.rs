@@ -125,9 +125,17 @@ impl Interpreter {
     /// above, which refuse an env binding the name to anything else) and
     /// needs no package context, and no `my` type anywhere stores the name
     /// lexically. The memo itself was filled on the closure's own env, by
-    /// the full entry.
+    /// the full entry. An enum key the compiler placed needs no memo.
     // Cost: O(1).
-    pub(super) fn bare_word_memo_env_free(&self, code: &CompiledCode, name_idx: u32) -> bool {
+    pub(super) fn bare_word_memo_env_free(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        closure_env: &Env,
+    ) -> bool {
+        if self.written_enum_key_env_free(code, name_idx, closure_env) {
+            return true;
+        }
         !crate::symbol::may_have_lexical_storage(code.const_sym(name_idx))
             && code
                 .bareword_sites

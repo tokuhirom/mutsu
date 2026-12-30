@@ -64,24 +64,32 @@ pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> 
 /// The attribute writes a re-run makes, for `InstanceAttrs::write_keys`.
 pub(crate) type AttrWrites = Vec<(Symbol, Option<Value>)>;
 
+/// The attribute of a `Proc` that holds the stream options its constructor was
+/// given, as named arguments (`Interpreter::ctor_proc`).
+pub(crate) const PROC_OPTIONS: &str = "options";
+
 impl Interpreter {
-    /// `Proc.spawn` / `Proc.shell`: re-run a command and answer the
-    /// attributes of the receiver it updates, with whether the child
-    /// succeeded. They answer Bool (success), never the Proc itself, so using
-    /// them in sink context does not throw X::Proc::Unsuccessful. Per rakudo,
-    /// a failed *spawn* (could not start the program at all) leaves the
-    /// previous `.pid` untouched, whereas `shell` always starts a shell, so its
-    /// `.pid` updates even for a missing command.
+    /// `Proc.spawn` / `Proc.shell` of a Proc with `attributes`: run a command
+    /// with the stream options the Proc was made with and answer the attributes
+    /// that change, with whether the program started. They never answer the
+    /// Proc itself, so using them in sink context does not throw
+    /// X::Proc::Unsuccessful. A program that did not start leaves the previous
+    /// `.pid` untouched, whereas `shell` always starts a shell.
     // Cost: the child's run, plus O(a) for a = the attributes copied.
     pub(crate) fn proc_respawn(
         &mut self,
+        attributes: &AttrMap,
         args: &[Value],
         shell: bool,
     ) -> Result<(Value, AttrWrites), RuntimeError> {
+        let mut args = args.to_vec();
+        if let Some(options) = attributes.get(PROC_OPTIONS) {
+            args.extend(crate::runtime::utils::value_to_list(options));
+        }
         let new_proc = if shell {
-            self.builtin_shell(args)?
+            self.builtin_shell(&args)?
         } else {
-            self.builtin_run(args)?
+            self.builtin_run(&args)?
         };
         let ValueView::Instance {
             attributes: new_attrs,
@@ -91,27 +99,38 @@ impl Interpreter {
             return Ok((Value::FALSE, Vec::new()));
         };
         let new_attrs = new_attrs.as_map();
-        let int_of = |key: &str, default: i64| match new_attrs.get(key).map(Value::view) {
-            Some(ValueView::Int(n)) => n,
-            _ => default,
-        };
-        let (new_pid, exitcode, signal) = (int_of("pid", 0), int_of("exitcode", -1), int_of("signal", 0));
-        let mut updates = Vec::new();
-        // A pid of 0 means the program could not be spawned at all; keep the
-        // previous pid in that case (matches rakudo's `.spawn` semantics).
-        let keys: &[&str] = if new_pid != 0 {
-            &["pid", "command", "out", "err", "exitcode", "signal"]
+        // Without a pid the program could not be started at all.
+        let has_started = matches!(new_attrs.get("pid").map(Value::view), Some(ValueView::Int(1..)));
+        let keys: &[&str] = if has_started {
+            // `live` and the options of its pipes are those of a child whose
+            // input is written while it runs.
+            &["pid", "command", "in", "out", "err", "exitcode", "signal", "live", "bin", "nl", "enc", "chomp"]
         } else {
             &["command", "exitcode", "signal", "os-error"]
         };
-        for &key in keys {
-            if let Some(v) = new_attrs.get(key) {
-                updates.push((Symbol::intern(key), Some(v.clone())));
-            }
-        }
-        // `.spawn` answers whether the child succeeded; a signal-killed child
-        // reports `exitcode = 0`, so the signal decides there.
-        Ok((Value::truth(exitcode == 0 && signal == 0), updates))
+        let updates = keys
+            .iter()
+            .filter(|key| new_attrs.contains_key(**key) || (has_started && attributes.contains_key(**key)))
+            .map(|key| {
+                let value = new_attrs.get(*key).cloned();
+                // A pipe read before the program started stays the Proc's pipe.
+                let kept = value.as_ref().and_then(|new| {
+                    let waiting = attributes.get(*key)?;
+                    match (waiting.view(), new.view()) {
+                        (
+                            ValueView::Instance { attributes: old, class_name, .. },
+                            ValueView::Instance { attributes: new, .. },
+                        ) if class_name == crate::sym!("IO::Pipe") && !attributes.contains_key("live") => {
+                            old.write_keys(new.to_map().iter().map(|(k, v)| (*k, Some(v.clone()))).collect());
+                            Some(waiting.clone())
+                        }
+                        _ => None,
+                    }
+                });
+                (Symbol::intern(key), kept.or(value))
+            })
+            .collect();
+        Ok((Value::truth(has_started), updates))
     }
 
     // --- Proc::Async immutable ---

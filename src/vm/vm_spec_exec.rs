@@ -488,7 +488,7 @@ impl Interpreter {
             }
             SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
-            SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
+            SOp::Upvalue(i) => stack.push(self.spec_upvalue(run, i)?)?,
             SOp::Free(i) => stack.push(self.spec_free_read(run, i)?)?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {
@@ -871,8 +871,20 @@ impl Interpreter {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
                 let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
                     Some(holds) => Value::truth(holds),
+                    None if super::vm_spec_order::has_enum(a, b) => {
+                        // An operator of the enum's type takes its keys.
+                        if !self.dispatch.user_declared_infix_ops.is_empty() {
+                            return None;
+                        }
+                        Value::truth(super::vm_spec_order::enum_num_cmp(cmp, a, b)?)
+                    }
                     None => kv::num_cmp(cmp, &KV::of(a)?, &KV::of(b)?)?.into_value(),
                 };
+                stack.pop()?;
+                stack.set_top(r)?;
+            }
+            SOp::Order(op) => {
+                let r = super::vm_spec_order::order(op, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
                 stack.set_top(r)?;
             }
@@ -1220,16 +1232,22 @@ impl Interpreter {
     }
 }
 
-/// What `GetUpvalue` reads for upvalue `i` of the closure being run. `None`
-/// for a variable the frame reads by name and for a value whose read runs
-/// code.
-// Cost: O(1), one cell read.
-pub(super) fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
-    let held = run.upvalues.get(usize::from(i))?.as_ref()?;
-    let v = if held.is_container_ref() {
-        held.deref_clone()
-    } else {
-        held.clone()
-    };
-    (!v.is_lazy_thunk_value() && !v.is_proxy_value()).then(|| v.into_deref())
+impl Interpreter {
+    /// What `GetUpvalue` reads for upvalue `i` of the closure or method being
+    /// run. `None` for a variable the frame reads by name and for a value
+    /// whose read runs code.
+    // Cost: O(1), one cell read; as `spec_captured_read` for a method.
+    #[inline]
+    pub(super) fn spec_upvalue(&self, run: &SpecRun<'_>, i: u16) -> Option<Value> {
+        if run.target.is_method() {
+            return self.spec_captured_read(run, i);
+        }
+        let held = run.upvalues.get(usize::from(i))?.as_ref()?;
+        let v = if held.is_container_ref() {
+            held.deref_clone()
+        } else {
+            held.clone()
+        };
+        (!v.is_lazy_thunk_value() && !v.is_proxy_value()).then(|| v.into_deref())
+    }
 }

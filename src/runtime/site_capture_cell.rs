@@ -15,6 +15,7 @@
 //! no definition changes and no cache needs flushing.
 
 use crate::env::Env;
+use crate::value::Value;
 use std::sync::RwLock;
 
 impl super::MethodDef {
@@ -26,6 +27,26 @@ impl super::MethodDef {
             .as_ref()
             .and_then(|cell| cell.get())
             .or_else(|| self.captured_env.clone())
+    }
+
+    /// What the method's current capture binds `sym` to, when that binding is
+    /// the one its frame installs whatever the caller's scope holds: the
+    /// capture of a declared method (marker `1`), not that of a closure given
+    /// to `.^add_method` (marker `2`).
+    // Cost: O(1), two hash probes (a lock read for a method with a cell).
+    pub(crate) fn declared_capture_binding(&self, sym: crate::symbol::Symbol) -> Option<Value> {
+        let read = |env: &Env| {
+            env.get_sym(crate::symbol::well_known::declared_method_capture())
+                .filter(|marker| marker.as_int() != Some(2))?;
+            env.get_sym(sym).cloned()
+        };
+        match &self.capture_cell {
+            Some(cell) => match cell.with(|env| env.map(read)) {
+                Some(found) => found,
+                None => read(self.captured_env.as_ref()?),
+            },
+            None => read(self.captured_env.as_ref()?),
+        }
     }
 
     /// Whether the method closes over any environment.
@@ -51,6 +72,15 @@ impl SiteCaptureCell {
         match self.0.read() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// `f` of the current capture, read in place.
+    // Cost: O(1) plus `f`.
+    fn with<R>(&self, f: impl FnOnce(Option<&Env>) -> R) -> R {
+        match self.0.read() {
+            Ok(guard) => f(guard.as_ref()),
+            Err(poisoned) => f(poisoned.into_inner().as_ref()),
         }
     }
 

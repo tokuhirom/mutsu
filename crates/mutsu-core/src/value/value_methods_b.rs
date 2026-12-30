@@ -254,6 +254,87 @@ impl Value {
         }
     }
 
+    /// Give an `Array` or a `Hash` the values of its elements in place of the
+    /// containers they are in, as an assignment to it does. What other threads
+    /// add or replace meanwhile stays.
+    // Cost: O(n), n = elements.
+    pub fn renew_element_containers(&self) {
+        use crate::value::container_lock::ContainerStructGuard;
+        let boxed = |v: &Value| v.is_container_ref() && !v.is_proxy_value();
+        // The values are read with no stripe held; the old containers are
+        // dropped with none held, too.
+        match self.view() {
+            ValueView::Array(node, kind) if kind.is_real_array() => {
+                let structure = ContainerStructGuard::acquire_for(None, self);
+                if node.native_storage_node().is_some() {
+                    return;
+                }
+                let old: Vec<(usize, Value)> = node
+                    .items()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| boxed(v))
+                    .map(|(i, v)| (i, v.clone()))
+                    .collect();
+                drop(structure);
+                let new: Vec<Value> = old
+                    .iter()
+                    .map(|(_, cell)| cell.deref_container().itemize_for_element_store())
+                    .collect();
+                if old.is_empty() {
+                    return;
+                }
+                let _structure = ContainerStructGuard::acquire_for(None, self);
+                // SAFETY: aliased in-place mutation of a shared container; see
+                // `gc_contents_mut`. No borrow into the items is live across
+                // the writes, and the stripe keeps the other threads out.
+                let items = unsafe { crate::value::gc_contents_mut(&node) }.items_mut();
+                for ((i, cell), value) in old.iter().zip(new) {
+                    if let Some(slot) = items.get_mut(*i).filter(|slot| slot.same_cell(cell)) {
+                        *slot = value;
+                    }
+                }
+            }
+            ValueView::Hash(node) if !self.is_immutable_map() => {
+                let structure = ContainerStructGuard::acquire_for(None, self);
+                let old: Vec<(String, Value)> = node
+                    .map
+                    .iter()
+                    .filter(|(_, v)| boxed(v))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                drop(structure);
+                let new: Vec<Value> = old
+                    .iter()
+                    .map(|(_, cell)| cell.deref_container().itemize_for_hash_element())
+                    .collect();
+                if old.is_empty() {
+                    return;
+                }
+                let _structure = ContainerStructGuard::acquire_for(None, self);
+                // SAFETY: as above.
+                let map = &mut unsafe { crate::value::gc_contents_mut(&node) }.map;
+                for ((key, cell), value) in old.iter().zip(new) {
+                    if let Some(slot) = map.get_mut(key).filter(|slot| slot.same_cell(cell)) {
+                        *slot = value;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether both are the same element container.
+    // Cost: O(1).
+    fn same_cell(&self, other: &Value) -> bool {
+        match (self.view(), other.view()) {
+            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => {
+                crate::gc::Gc::ptr_eq(&a, &b)
+            }
+            _ => false,
+        }
+    }
+
     /// Replace the *contents* of an `Array`/`Hash` container in place with
     /// those of `src`, keeping this container's identity.
     ///

@@ -55,6 +55,22 @@ impl Interpreter {
         self.class_body_statics_plan_sym(Symbol::intern(class_name))
     }
 
+    /// The value the frame of a method of `class` is seeded with for the
+    /// class-body static `name`: from the kept plan, so `None` also when that
+    /// is missing or out of date.
+    // Cost: O(s), s = the statics of the class and its enclosing packages.
+    pub(crate) fn kept_class_body_static(&self, class: Symbol, name: Symbol) -> Option<Value> {
+        let (built, plan) = self.caches.class_body_statics_plans.get(&class)?;
+        let current = *built
+            == (
+                self.lexicals.package_lexicals.generation(),
+                self.lexicals.class_body_static_types.generation(),
+            );
+        // (The last write of a name wins: an inner class body's.)
+        let (_, value) = plan.writes.iter().rfind(|(k, _)| *k == name)?;
+        current.then(|| value.clone())
+    }
+
     /// [`Self::class_body_statics_plan`] keyed by the class name's symbol.
     // Cost: as `class_body_statics_plan`, without the intern.
     pub(crate) fn class_body_statics_plan_sym(&mut self, key: Symbol) -> StaticsPlan {

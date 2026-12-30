@@ -319,7 +319,7 @@ mod vm_closure_capture_install;
 mod vm_closure_dispatch;
 mod vm_fallback_lane;
 mod vm_type_question_lane;
-pub(crate) use vm_closure_dispatch::TopicArgSite;
+pub(crate) use vm_closure_dispatch::{TopicArgSite, refuse_named_for_topic_block};
 mod vm_call_spread_light;
 mod vm_closure_entry_bind;
 mod vm_closure_light_bind;
@@ -984,6 +984,7 @@ mod vm_spec_body_typed;
 mod vm_spec_call_direct;
 pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
+mod vm_spec_captures;
 mod vm_spec_carray;
 mod vm_spec_cell;
 mod vm_spec_closure;
@@ -1035,6 +1036,7 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+mod vm_spec_order;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;

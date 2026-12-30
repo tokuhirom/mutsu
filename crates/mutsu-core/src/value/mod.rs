@@ -632,6 +632,7 @@ pub mod identity_index;
 pub mod label;
 pub mod lazy_attrs;
 pub mod lazy_iterator_use;
+pub mod lazy_producer;
 mod lex_import_site;
 mod method_site;
 pub mod orphan_destroys;
@@ -4841,6 +4842,8 @@ pub struct LazyList {
     /// Who has the iterator of this `Seq`. The copies of one Seq (its item in
     /// a `$`, the bare value again) share it.
     pub iterator_use: lazy_iterator_use::IteratorUse,
+    /// Which thread is producing elements now.
+    pub producer: lazy_producer::ProducerClaim,
 }
 
 /// See [`LazyList::hyper_kind`].

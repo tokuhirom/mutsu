@@ -68,6 +68,11 @@ impl Interpreter {
         from: usize,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if let Some(items) = list.cached_window(from, needed) {
+            return Ok(items);
+        }
+        // Held until the window is copied: a running body has the cache.
+        let _producing = list.claim_producer().map_err(RuntimeError::new)?;
         match self.fill_lazy_list_vm_n(list, needed)? {
             Some(items) => Ok(items.get(from..).map(<[Value]>::to_vec).unwrap_or_default()),
             None => Ok(list.cache_window(from, needed)),
@@ -754,9 +759,9 @@ impl Interpreter {
             match self.pull_source_element(&source, source_idx)? {
                 None => {
                     // Source exhausted: mark done and return what we have.
-                    let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                    spec.done = true;
-                    return Ok(());
+                    if list.end_pipe_at(source_idx) {
+                        return Ok(());
+                    }
                 }
                 Some(elem) if index_transform.is_some() && !is_grep => {
                     // `.pairs`/`.antipairs`/`.kv` over a lazy source: emit the
@@ -798,12 +803,7 @@ impl Interpreter {
                             vec![crate::value::flat::tree_to_depth(&elem, depth)]
                         }
                     };
-                    {
-                        let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                        spec.source_idx = source_idx + 1;
-                    }
-                    let mut cache = list.cache.lock().unwrap();
-                    cache.get_or_insert_with(Vec::new).extend(produced);
+                    list.commit_pipe_step(source_idx, produced, None);
                 }
                 Some(elem) => {
                     // Apply the stage with Interpreter-native dispatch so the callback
@@ -867,19 +867,15 @@ impl Interpreter {
                         Ok(p) => p,
                         Err(e) if e.is_own_last() => {
                             // `last`: terminate the sequence, current element excluded.
-                            let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                            spec.done = true;
-                            return Ok(());
+                            if list.end_pipe_at(source_idx) {
+                                return Ok(());
+                            }
+                            continue;
                         }
                         // `next`: skip the current element and continue.
                         Err(e) if e.is_own_next() => Vec::new(),
                         Err(e) => return Err(e),
                     };
-                    {
-                        let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
-                        spec.source_idx = source_idx + 1;
-                        spec.pending_slip = pending_slip.map(|slipped| (slipped, 0));
-                    }
                     // `.grep(&f, :k)`: the position of an accepted element.
                     let produced = match (index_transform, produced.as_slice()) {
                         (Some(transform), [elem]) => {
@@ -895,8 +891,7 @@ impl Interpreter {
                         }
                         _ => produced,
                     };
-                    let mut cache = list.cache.lock().unwrap();
-                    cache.get_or_insert_with(Vec::new).extend(produced);
+                    list.commit_pipe_step(source_idx, produced, pending_slip);
                 }
             }
         }

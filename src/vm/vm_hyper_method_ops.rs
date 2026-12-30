@@ -1830,7 +1830,7 @@ impl Interpreter {
     /// threads may restructure it. With `writes`, its elements, and so those of
     /// the copy, are given containers of their own first.
     // Cost: O(n), n = elements; O(1) without `writes` and other threads.
-    fn hyper_read_copy(held: Value, writes: bool) -> Value {
+    pub(super) fn hyper_read_copy(held: Value, writes: bool) -> Value {
         let copy = shared_snapshot_after(&held, || {
             if writes {
                 Self::give_elements_containers(&held);
