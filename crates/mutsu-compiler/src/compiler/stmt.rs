@@ -3686,6 +3686,7 @@ impl Compiler {
                 // so a bare-variable topic is not tagged for writeback
                 // (`given $x -> $_ is copy { $_ = ... }` leaves `$x` untouched).
                 let is_copy_topic = body.first().is_some_and(|stmt| {
+                    let stmt = crate::ast::var_marks::pointy_parameter(stmt);
                     matches!(
                         stmt,
                         Stmt::VarDecl { marks, .. } if marks.pointy_copy
@@ -3910,21 +3911,22 @@ impl Compiler {
                         _ => None,
                     })
                 };
-                let pointy_param_name = match body.first() {
-                    // `my $x := $_ given 5` declares a variable of the scope
-                    // around it; a modifier has no parameter.
-                    Some(group @ crate::ast::sequence!(inner))
-                        if !*is_statement_modifier
-                            && (matches!(group, Stmt::BindGroup(_))
-                                || inner.iter().any(is_pointy_native_decl)) =>
-                    {
-                        param_name_of(inner)
-                    }
-                    Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
-                        Some(name.clone())
-                    }
-                    _ => None,
-                };
+                let pointy_param_name =
+                    match body.first().map(crate::ast::var_marks::pointy_parameter) {
+                        // `my $x := $_ given 5` declares a variable of the scope
+                        // around it; a modifier has no parameter.
+                        Some(group @ crate::ast::sequence!(inner))
+                            if !*is_statement_modifier
+                                && (matches!(group, Stmt::BindGroup(_))
+                                    || inner.iter().any(is_pointy_native_decl)) =>
+                        {
+                            param_name_of(inner)
+                        }
+                        Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
+                            Some(name.clone())
+                        }
+                        _ => None,
+                    };
                 // A scalar placeholder in the body is the given/with BLOCK's
                 // parameter, bound to the topic (`with 2 { $^a == 3 ?? … }`
                 // sees 2). The topic value is on the stack here; keep a copy
