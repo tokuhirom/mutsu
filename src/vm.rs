@@ -687,6 +687,7 @@ mod vm_loop_writeback_shaped;
 mod vm_lvalue_object_subscript;
 mod vm_lvalue_unit_redirect;
 mod vm_make_ops;
+mod vm_map_entry_store;
 mod vm_map_grep_chain;
 pub(crate) mod vm_map_grep_pull;
 pub(crate) mod vm_map_kernel;

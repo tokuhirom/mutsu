@@ -1415,7 +1415,7 @@ fn is_array_itself(expr: &Expr) -> bool {
 
 /// `expr` without the methods that answer an Array itself: `@a` of `@a.list`.
 // Cost: O(n), n = methods of the chain.
-fn array_behind(expr: &Expr) -> &Expr {
+pub(super) fn array_behind(expr: &Expr) -> &Expr {
     let mut expr = expr.peel_parens();
     while let Expr::MethodCall { target, name, .. } = expr
         && matches!(name.as_str(), "list" | "eager" | "cache")
