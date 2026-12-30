@@ -66,22 +66,6 @@ pub(crate) fn vacant_element(of: Option<&str>) -> Value {
     ))
 }
 
-/// The results of a hyper over an array of `kind` as the elements of its
-/// answer: an `Array` has no element `Nil`, a `List` has.
-// Cost: O(n), n = results.
-fn answered_elements(
-    mut results: Vec<Value>,
-    kind: ArrayKind,
-    of: Option<&str>,
-) -> crate::gc::Gc<crate::value::ArrayData> {
-    if kind.is_real_array() && !kind.is_shaped() {
-        for result in results.iter_mut().filter(|result| result.is_nil()) {
-            *result = vacant_element(of);
-        }
-    }
-    crate::gc::Gc::new(crate::value::ArrayData::new(results))
-}
-
 /// The routine a hyper calls on each element (`@a>>.&f(1)`).
 struct HyperCallee<'a> {
     callable: &'a Value,
@@ -1491,10 +1475,7 @@ impl Interpreter {
                     let data = crate::gc::Gc::new(crate::value::ArrayData::new(mutated));
                     Self::array_inplace_reassign_inheriting_meta(&elems, &data, kind)
                 };
-                Ok((
-                    Value::array_with_kind(answered_elements(results, kind, None), kind),
-                    mutated,
-                ))
+                Ok((self.hyper_nested_answer(item, results)?, mutated))
             }
             ValueView::Seq(elems) => {
                 let mut results = Vec::with_capacity(elems.len());
@@ -1684,13 +1665,13 @@ impl Interpreter {
             drop(updated);
             return Ok(old);
         }
-        let (elements, kind) = match item.view() {
-            ValueView::Array(elements, kind) => match Self::array_element_cells(item) {
-                Some(cells) => (cells, kind),
-                None => (elements.to_vec(), kind),
+        let elements = match item.view() {
+            ValueView::Array(elements, _) => match Self::array_element_cells(item) {
+                Some(cells) => cells,
+                None => elements.to_vec(),
             },
-            ValueView::Seq(elements) => (elements.to_vec(), ArrayKind::List),
-            ValueView::Slip(elements) => (elements.to_vec(), ArrayKind::List),
+            ValueView::Seq(elements) => elements.to_vec(),
+            ValueView::Slip(elements) => elements.to_vec(),
             ValueView::Hash(map) => {
                 // The elements of a `Map` have no containers.
                 let cells = if item.is_immutable_map() {
@@ -1724,10 +1705,7 @@ impl Interpreter {
             self.settle_stepped_cell(item, of.as_deref(), element, &old)?;
             push_hyper_result(&mut results, itemize_if_descended(element, old));
         }
-        Ok(Value::array_with_kind(
-            answered_elements(results, kind, None),
-            kind,
-        ))
+        self.hyper_nested_answer(item, results)
     }
 
     /// Apply a *callable* (`>>.&sub` / `>>.&{block}`) that is not nodal to
@@ -1831,10 +1809,10 @@ impl Interpreter {
         if let Some(list) = nested_range_list(&held) {
             return self.hyper_apply_leaves(&list, false, leaf);
         }
-        let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
-            ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
-            ValueView::Seq(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
-            ValueView::Slip(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
+        let elems: Vec<Value> = match held.view() {
+            ValueView::Array(elems, _) => elems.iter().cloned().collect(),
+            ValueView::Seq(elems) => elems.iter().cloned().collect(),
+            ValueView::Slip(elems) => elems.iter().cloned().collect(),
             ValueView::Hash(map) => {
                 let keys: Vec<String> = map.keys().cloned().collect();
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
@@ -1852,10 +1830,7 @@ impl Interpreter {
             let r = self.hyper_apply_leaves(sub, writes, leaf)?;
             push_hyper_result(&mut results, itemize_if_descended(sub, r));
         }
-        Ok(Value::array_with_kind(
-            answered_elements(results, kind, None),
-            kind,
-        ))
+        self.hyper_nested_answer(&held, results)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns
@@ -2197,6 +2172,23 @@ impl Interpreter {
             *item = Self::wrap_native_int_by_constraint(of, item.deref_container())?;
         }
         Ok(())
+    }
+
+    /// [`Self::hyper_array_answer`] for the list `source` below the operand. A
+    /// shaped array of several dimensions answers one list of its leaves.
+    // Cost: as `hyper_array_answer`.
+    pub(crate) fn hyper_nested_answer(
+        &mut self,
+        source: &Value,
+        mut results: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if crate::value::shaped_array::shaped_array_has_rows(source) {
+            results = results
+                .iter()
+                .flat_map(|row| row.as_list_items().unwrap_or_default().to_vec())
+                .collect();
+        }
+        self.hyper_array_answer(source, results, false)
     }
 
     /// The list of `results` a hyper over `target` answers: an Array for an
