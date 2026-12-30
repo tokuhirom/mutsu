@@ -5,7 +5,7 @@ use super::*;
 
 /// How `my $x := $y` binds: [`Interpreter::scalar_alias_bind_plan`].
 #[derive(Clone, Copy)]
-struct ScalarAliasBind {
+pub(super) struct ScalarAliasBind {
     /// The source slot already holds its own cell; else a fresh cell boxes
     /// its plain value.
     reuse_cell: bool,
@@ -267,7 +267,8 @@ impl Interpreter {
     /// The `SetLocal` store of `my $x := @a[EXPR]` / `my $x := %h{EXPR}`
     /// (#17874) whose subscript has already run: the stack holds the
     /// per-site `__mutsu_bind_index_ref_N` tag around the element's own
-    /// promoted cell. This is the tail of
+    /// promoted cell. The cell of an attribute (`my $x := $!a`) or of the
+    /// topic is bound the same way ([`Self::unnamed_source_cell`]). This is the tail of
     /// `Self::try_fused_element_bind_decl` for a subscript the fused step
     /// does not take (a computed key, `@ch[$i]`): the tag names no source
     /// (`scalar_index_bind_names_no_source`), so on an env-free untyped slot
@@ -290,21 +291,6 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(top) = self.stack.last() else {
-            return false;
-        };
-        let Some((tag, cell, _)) = top.as_varref() else {
-            return false;
-        };
-        // The tag is no variable of this frame (`WrapVarRef`'s `u32::MAX`).
-        if top.varref_slot().is_some_and(|slot| slot != u32::MAX)
-            || !tag.as_str().starts_with("__mutsu_bind_index_ref_")
-            || !cell.is_container_ref()
-            || cell.container_ref_is_itemized()
-            || Self::binding_cell_of(cell).is_some()
-        {
-            return false;
-        }
         let (Some(name), Some(desc)) = (code.locals.get(idx), code.simple_scalar_local_desc(idx))
         else {
             return false;
@@ -315,11 +301,14 @@ impl Interpreter {
             // type the element's current value has exactly; anything else
             // (a subtype, a failing check) takes the general binder.
             crate::binding_desc::DeclaredConstraint::NonNative => {
+                let Some(value) = self.stack.last().map(|source| match source.as_varref() {
+                    Some((_, held, _)) => held.deref_container(),
+                    None => source.deref_container(),
+                }) else {
+                    return false;
+                };
                 if !self.baked_slot_constraint(code, idx).is_some_and(|tc| {
-                    super::vm_var_assign_set_local::builtin_value_type_exact(
-                        &tc,
-                        &cell.deref_container(),
-                    )
+                    super::vm_var_assign_set_local::builtin_value_type_exact(&tc, &value)
                 }) {
                     return false;
                 }
@@ -335,20 +324,15 @@ impl Interpreter {
         {
             return false;
         }
-        // -- committed: from here the store cannot fall back --
-        let cell = match self
-            .stack
-            .pop()
-            .and_then(|v| v.as_varref().map(|(_, c, _)| c.clone()))
-        {
-            Some(cell) => cell,
-            None => return false,
+        // Asked last: it may turn the topic's element into a container, which
+        // the general store would do itself and then not find done.
+        let Some(cell) = self.unnamed_source_cell(code) else {
+            return false;
         };
+        // -- committed: from here the store cannot fall back --
+        self.stack.pop();
         self.mark_ctx.consume_for_store();
-        self.bind_decl_clear_steps(code, idx);
-        if self.locals[idx].nanbox_bits() != cell.nanbox_bits() {
-            self.locals[idx] = cell;
-        }
+        self.seat_bound_cell(code, idx, cell);
         true
     }
 
@@ -366,11 +350,31 @@ impl Interpreter {
         if src == idx || src >= self.locals.len() || idx >= self.locals.len() {
             return None;
         }
+        let name = code.locals.get(idx)?;
+        let desc = code.simple_scalar_local_desc(idx)?;
+        if code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+            || self.env_free_bind_decl_slot(code, name, idx).is_none()
+            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        {
+            return None;
+        }
+        self.alias_source_plan(code, src)
+    }
+
+    /// The half of [`Self::scalar_alias_bind_plan`] that asks the source: how
+    /// slot `src`'s container is shared, `None` when only the general store
+    /// can.
+    // Cost: O(1); as `source_readonly_kind` for a source marked readonly.
+    pub(super) fn alias_source_plan(
+        &self,
+        code: &CompiledCode,
+        src: usize,
+    ) -> Option<ScalarAliasBind> {
         let src_sym = *code.locals_sym.get(src)?;
         if crate::symbol::wk::is_topic_slot_sym(src_sym) {
             return None;
         }
-        let (name, src_name) = (code.locals.get(idx)?, code.locals.get(src)?);
+        let src_name = code.locals.get(src)?;
         // A plain lexical: no topic, twigil (attribute, dynamic, `our`) or
         // sigil'd aggregate name.
         if src_name == "_" || !src_name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
@@ -388,19 +392,14 @@ impl Interpreter {
         if readonly.is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias) {
             return None;
         }
-        let desc = code.simple_scalar_local_desc(idx)?;
         code.simple_scalar_local_desc(src)?;
         // A native source (`my int $i`) keeps its type on the shared cell
         // (`commit_scalar_alias_bind` seeds it), as the general store does.
         use crate::binding_desc::DeclaredConstraint as Dc;
-        if code.declared_constraint(idx) != Dc::Untyped
-            || !matches!(
-                code.declared_constraint(src),
-                Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
-            )
-            || self.env_free_bind_decl_slot(code, name, idx).is_none()
-            || self.env_free_bind_decl_slot(code, src_name, src).is_none()
-            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        if !matches!(
+            code.declared_constraint(src),
+            Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
+        ) || self.env_free_bind_decl_slot(code, src_name, src).is_none()
         {
             return None;
         }
@@ -431,7 +430,7 @@ impl Interpreter {
     /// constant marker, binding keys and stale env cell describe an earlier
     /// binding, not this one.
     // Cost: O(1) when no such metadata of the name exists.
-    fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
+    pub(super) fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
         let Some(name) = code.locals.get(idx) else {
             return;
         };
@@ -445,7 +444,7 @@ impl Interpreter {
     /// slots, after the declaration steps the general store runs for every
     /// `my`.
     // Cost: O(1).
-    fn commit_scalar_alias_bind(
+    pub(super) fn commit_scalar_alias_bind(
         &mut self,
         code: &CompiledCode,
         idx: usize,

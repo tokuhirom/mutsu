@@ -317,6 +317,19 @@ pub fn reversed_infix<'a>(
     };
     crate::parser::expr::precedence::refuse_missing_level(&op.op, &r[op.len..])?;
     let list = is_list_associative(&op.op);
+    // `R` turns the side a declared `is assoc<right>` groups to; `non` stays.
+    let declared = op
+        .is_reversed()
+        .then(|| crate::parser::stmt::simple::lookup_user_infix_assoc(&op.op))
+        .flatten();
+    if declared.as_deref() == Some("non")
+        && built_here
+        && let Some(before) = applied_operator(left)
+        && ReverseLevel::of(&before) == Some(level)
+    {
+        return Err(non_associative_pair_error(&before, &op.spelling()));
+    }
+    let declared_right = declared.as_deref() == Some("right");
     if list {
         reject_mixed_list_ops(left, built_here, &op.spelling())?;
     }
@@ -337,7 +350,12 @@ pub fn reversed_infix<'a>(
     let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
     *left = if level == ReverseLevel::Power {
         power_chain(op, written, right)
-    } else if built_here && !list && op.is_reversed() && level.reversed_groups_right() {
+    } else if built_here
+        && !list
+        && op.is_reversed()
+        && !declared_right
+        && level.reversed_groups_right()
+    {
         reversed(op, shifted.shift(written), right)
     } else {
         reversed(op, written, right)

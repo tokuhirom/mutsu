@@ -50,8 +50,9 @@ const PAYLOAD_LIST_METHODS: [&str; 5] = ["join", "Array", "List", "pick", "Str"]
 
 /// Where a receiver's elements come from.
 enum Source {
-    /// Its own `iterator`: the [`VIA_ITERATOR`] methods, and `flat` when it
-    /// is `Iterable` (the role declares `flat` on the iterator).
+    /// Its own `iterator`: the [`VIA_ITERATOR`] methods, and when it is
+    /// `Iterable`, `flat` (the role declares it on the iterator) and the
+    /// methods that iterate what they classify.
     Iterator { iterable: bool },
     /// Its own `list`: those and the [`VIA_LIST`] methods.
     List,
@@ -63,7 +64,8 @@ impl Source {
     fn reads(&self, method: &str) -> bool {
         match self {
             Source::Iterator { iterable } => {
-                VIA_ITERATOR.contains(&method) || (*iterable && method == "flat")
+                VIA_ITERATOR.contains(&method)
+                    || (*iterable && matches!(method, "flat" | "classify" | "categorize"))
             }
             // `Any.iterator` is `self.list.iterator`.
             Source::List => {
