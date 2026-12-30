@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
+use crate::map_grep_plan_data::LightPull;
 use crate::value::SubData;
 
 /// A loop's block, while its elements go through the light call.
@@ -44,6 +45,33 @@ impl LightItemBlock {
         if self.lists_topic {
             topic.set_topic_element(element, &self.cc);
         }
+    }
+
+    /// The block of a `.map` callback `data` that an earlier pull ran as
+    /// `body`.
+    // Cost: O(1).
+    pub(super) fn of_pull(data: crate::gc::Gc<SubData>, body: LightPull) -> Self {
+        LightItemBlock {
+            data,
+            cc: body.cc,
+            fns: body.fns,
+            live: true,
+            topic: body.topic,
+            topic_element: body.topic_element,
+            lists_topic: false,
+        }
+    }
+
+    /// What the next one-element pull needs of the block, unless a call was
+    /// declined or an element's call needs more than the element.
+    // Cost: O(1).
+    pub(super) fn into_pull(self) -> Option<LightPull> {
+        (self.live && !self.lists_topic).then_some(LightPull {
+            cc: self.cc,
+            fns: self.fns,
+            topic: self.topic,
+            topic_element: self.topic_element,
+        })
     }
 
     /// Whether the light call has taken every element so far.

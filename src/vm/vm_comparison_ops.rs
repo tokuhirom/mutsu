@@ -503,6 +503,18 @@ impl Interpreter {
             if let Some(order) = self.core_moment_order(l, r) {
                 return Ok(Value::truth(order == Some(std::cmp::Ordering::Equal)));
             }
+            // `($a cmp $b) == Less`; an operator that takes the enum's keys
+            // is not one `plain_infix_override` counts.
+            if crate::vm::vm_spec_order::has_enum(l, r)
+                && self.dispatch.user_declared_infix_ops.is_empty()
+                && let Some(same) = crate::vm::vm_spec_order::enum_num_cmp(
+                    crate::vm::vm_method_kernel_value::NumCmp::Eq,
+                    l,
+                    r,
+                )
+            {
+                return Ok(Value::truth(same));
+            }
         }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.

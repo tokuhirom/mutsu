@@ -143,6 +143,18 @@ pub(super) fn param_rebinds<'a>(defs: impl IntoIterator<Item = &'a ParamDef>) ->
     declared
 }
 
+/// [`param_rebinds`] of a `<->` block, whose parameters are all `is rw`.
+// Cost: as `param_rebinds`.
+pub(super) fn rw_param_rebinds<'a>(defs: impl IntoIterator<Item = &'a ParamDef>) -> Vec<Param> {
+    let mut declared = param_rebinds(defs);
+    for param in &mut declared {
+        if matches!(param.rebind, Rebind::Parameter) {
+            param.rebind = Rebind::Allowed;
+        }
+    }
+    declared
+}
+
 impl Ctx {
     /// Records that the innermost scope declares `name`.
     // Cost: O(|name|).

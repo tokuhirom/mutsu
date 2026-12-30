@@ -61,7 +61,9 @@ impl Interpreter {
                 stack.pop()?;
             }
             SOp::BareWord(idx) => {
-                let v = self.bare_word_memo_answer(body, idx)?;
+                let v = self
+                    .bare_word_memo_answer(body, idx)
+                    .or_else(|| self.enum_key_of_written_word(body, idx))?;
                 if !matches!(v.view(), ValueView::Package(_) | ValueView::Enum { .. }) {
                     return None;
                 }
@@ -285,7 +287,9 @@ impl Interpreter {
         }
         // A small pure closure runs frameless, before any store commits.
         #[cfg(feature = "jit")]
-        if let Some(v) = self.try_spec_leaf_closure(stack.peek(n)?, stack.top(n)?) {
+        if stores.len == 0
+            && let Some(v) = self.try_spec_leaf_closure(stack.peek(n)?, stack.top(n)?)
+        {
             stack.truncate(stack.len - n - 1);
             stack.push(v)?;
             return Some(Step::Next);

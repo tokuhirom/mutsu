@@ -46,7 +46,12 @@ pub struct BarewordSiteCaches(
     /// memo (`P` in `P.new`) read with one atomic load instead of the
     /// word's lock and a `Value` clone (#22816).
     OnceLock<Box<[AtomicU64]>>,
+    /// Per constant, the enum key the word names where it is written.
+    OnceLock<Box<[EnumKeyWord]>>,
 );
+
+/// The enum key a word names, and the generation it was built under.
+type EnumKeyWord = Mutex<Option<(u64, Value)>>;
 
 impl Clone for BarewordSiteCaches {
     /// A cloned chunk starts cold: the memo is an optimization, not state.
@@ -88,6 +93,30 @@ impl BarewordSiteCaches {
         match &*self.words(sites).get(idx)?.lock().ok()? {
             Some((g, value, context)) if *g == generation => Some((value.clone(), *context)),
             _ => None,
+        }
+    }
+
+    /// The enum key constant `idx` names where it is written, if one was
+    /// remembered under `generation`.
+    // Cost: O(1), one uncontended lock.
+    #[inline]
+    pub fn enum_key(&self, idx: usize, generation: u64) -> Option<Value> {
+        match &*self.5.get()?.get(idx)?.lock().ok()? {
+            Some((g, value)) if *g == generation => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    /// Remember [`Self::enum_key`]'s answer.
+    // Cost: O(1), one uncontended lock; the first call allocates O(sites).
+    pub fn remember_enum_key(&self, sites: usize, idx: usize, generation: u64, value: Value) {
+        let keys = self
+            .5
+            .get_or_init(|| (0..sites).map(|_| Mutex::new(None)).collect());
+        if let Some(word) = keys.get(idx)
+            && let Ok(mut w) = word.lock()
+        {
+            *w = Some((generation, value));
         }
     }
 

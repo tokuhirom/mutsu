@@ -54,6 +54,7 @@ use super::vm_spec_ops::{DivOp, MAX_SPEC_OPS};
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
 };
+use super::vm_spec_order::OrderOp;
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
@@ -1024,6 +1025,9 @@ impl SpecBody {
                 OpCode::NumLe => SOp::NumCmp(NumCmp::Le),
                 OpCode::NumGt => SOp::NumCmp(NumCmp::Gt),
                 OpCode::NumGe => SOp::NumCmp(NumCmp::Ge),
+                OpCode::Cmp => SOp::Order(OrderOp::Cmp),
+                OpCode::Spaceship => SOp::Order(OrderOp::Numeric),
+                OpCode::Leg => SOp::Order(OrderOp::Str),
                 OpCode::StrEq => SOp::StrCmp(StrCmp::Eq),
                 OpCode::StrNe => SOp::StrCmp(StrCmp::Ne),
                 OpCode::StrLt => SOp::StrCmp(StrCmp::Lt),
