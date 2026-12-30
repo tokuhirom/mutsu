@@ -9697,8 +9697,8 @@ pub struct CompiledCode {
     /// boxing.
     pub free_var_container_writes: Vec<Symbol>,
     /// Free plain-scalar names (`$`-sigil, a user lexical) that reach a call as a
-    /// positional argument anywhere in this code or a closure nested at any
-    /// depth. The call's parameter may be `is rw` / `is raw`, and then the
+    /// positional argument, or to a `:=` as its source, anywhere in this code or
+    /// a closure nested at any depth. The call's parameter may be `is rw` / `is raw`, and then the
     /// callee writes straight into the caller's variable: a write that no
     /// name-write op shows, so `free_var_writes` never lists it.
     ///
@@ -14699,6 +14699,22 @@ impl CompiledCode {
             .then(|| name.clone())
     }
 
+    /// The variable whose container `op`, the op at `pos`, hands to a `:=`
+    /// (`my $w := $x`, `@a[0] := $x`).
+    // Cost: O(1).
+    fn bind_source_name(&self, pos: usize, op: &OpCode) -> Option<&str> {
+        let name_idx = match op {
+            OpCode::WrapVarRef { name_idx, .. }
+                if pos > 0 && matches!(self.ops[pos - 1], OpCode::ContainerizePair) =>
+            {
+                *name_idx
+            }
+            OpCode::BindLocalScalar { name_idx, .. } => *name_idx,
+            _ => return None,
+        };
+        self.constants.get(name_idx as usize)?.as_str()
+    }
+
     fn op_name_write_const_idx(&self, op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
@@ -15152,7 +15168,8 @@ impl CompiledCode {
     }
 
     /// Names this code declares itself: `my` declarations (`SetVarDynamic`)
-    /// and `for`-loop parameters (`ForLoop`). A lazily-forced `gather` body
+    /// with the readonly marker of a term, and `for`-loop parameters
+    /// (`ForLoop`). A lazily-forced `gather` body
     /// uses this to keep its OWN declarations out of the pull-site env merge —
     /// a body loop var that shadows a consumer-scope lexical of the same name
     /// (`for f() -> $a { ... }` pulling a gather whose body also loops `-> $a`)
@@ -15176,7 +15193,11 @@ impl CompiledCode {
                     if let Some(ValueView::Str(name)) =
                         self.constants.get(*name_idx as usize).map(Value::view)
                     {
-                        declared.insert(Symbol::intern(&name));
+                        let name = Symbol::intern(&name);
+                        declared.insert(name);
+                        if name.as_str().starts_with(crate::term_names::TERM_PREFIX) {
+                            declared.insert(crate::meta_ns::MetaNs::SigillessReadonly.key(name));
+                        }
                     }
                 }
                 OpCode::ForLoop(spec) => {
@@ -15242,6 +15263,10 @@ impl CompiledCode {
             reads.extend(named(Self::op_name_const_idx(op)));
             writes.extend(named(self.op_name_write_const_idx(op)));
             writes.extend(named(self.op_container_mutate_const_idx(op)));
+            writes.extend(
+                self.smartmatch_writeback_name(pos as usize, op)
+                    .and_then(|name| outer(&name)),
+            );
             // A callee can write its caller's variable through an `is rw`
             // parameter or invocant.
             if let OpCode::CallMethodMut {
@@ -15446,6 +15471,15 @@ impl CompiledCode {
                         }
                     }
                 }
+            }
+            // `my $w := $x` hands the container of a captured scalar to another
+            // name, whose stores no name-write op of `$x` shows (#25641).
+            if let Some(name) = self.bind_source_name(pos, op)
+                && !own.contains(name)
+                && crate::env::is_plain_user_lexical(name)
+                && !name.starts_with(['@', '%', '&'])
+            {
+                free_call_arg_syms.insert(Symbol::intern(name));
             }
             // A method called on a captured plain scalar (`$x.m`) may write
             // straight into the variable's container (`method m(\\SELF:) {

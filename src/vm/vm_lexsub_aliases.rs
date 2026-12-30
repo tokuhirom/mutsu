@@ -295,7 +295,8 @@ impl Interpreter {
             // assignment was (ADR-19693 D1). Leaving it unboxed made the
             // sub's write reach the declaring frame only through the
             // call-exit replay of `free_var_writes` by name.
-            let boxed = cur.into_container_ref();
+            let boxed =
+                self.cell_of_captured_local(Some(code), slot, &name, cur.into_container_ref());
             self.register_container_cell_constraint_for_name(&boxed, &name);
             self.locals[slot] = boxed.clone();
             self.env_mut().insert(name, boxed.clone());
@@ -313,6 +314,11 @@ impl Interpreter {
                 return None;
             }
             let boxed = cur.into_container_ref();
+            if name.starts_with(crate::term_names::TERM_PREFIX)
+                && let ValueView::ContainerRef(cell) = boxed.view()
+            {
+                super::vm_check_read_only_binding::mark_term_value_cell(&cell);
+            }
             self.register_container_cell_constraint_for_name(&boxed, &name);
             self.env_mut().insert_sym(a.var, boxed.clone());
             return Some(boxed);

@@ -622,6 +622,13 @@ impl super::Compiler {
                 .then(|| pairs_source(value, "Array"))
                 .flatten()
             })
+            // `my @b := (@a[0, 1])`, `my @b := $c ?? @a[0, 1] !! 3`: a slice
+            // that is the source itself is bound with its containers.
+            .or_else(|| {
+                (bind && name.starts_with('@'))
+                    .then(|| answering_kept_slices(value))
+                    .flatten()
+            })
     }
 }
 
@@ -766,6 +773,10 @@ pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
             label: label.clone(),
             origin: *origin,
         }),
+        Expr::Try { body, catch } => Some(Expr::Try {
+            body: body_answering_kept_slices(body)?,
+            catch: catch.clone(),
+        }),
         Expr::DoStmt(stmt) => {
             let mut stmt = stmt.clone();
             match stmt.as_mut() {
@@ -787,6 +798,7 @@ pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
                     }
                 }
                 Stmt::Given { body, .. } => *body = body_answering_kept_slices(body)?,
+                Stmt::Expr(value) => *value = answer(value)?,
                 _ => return None,
             }
             Some(Expr::DoStmt(stmt))

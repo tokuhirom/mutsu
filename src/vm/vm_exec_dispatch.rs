@@ -1974,9 +1974,15 @@ impl Interpreter {
                     // raw parameter stores and declarations keep their value.
                     val = match self.env().get(&name).cloned() {
                         Some(bound) => match self.missing_element_nil(&bound)? {
-                            // An alias of another container: the default is
-                            // carried on the cell.
-                            None => crate::vm::vm_helpers::container_cell_default(&bound),
+                            // An alias of another container, or a variable
+                            // whose type another one of its name hides: the
+                            // default and the type are carried on the cell.
+                            None => super::vm_var_assign_set_local::held_value_cell(&bound)
+                                .filter(|cell| {
+                                    cell.default_value().is_some()
+                                        || crate::value::lookup_container_constraint(cell).is_some()
+                                })
+                                .map(|cell| self.cell_nil_reset_value(&cell)),
                             default => default,
                         },
                         None => None,
@@ -2036,6 +2042,11 @@ impl Interpreter {
                     && self.env().get_sym(alias_key).is_some_and(|v| !v.is_nil())
                 {
                     self.env_mut().insert_sym(alias_key, Value::NIL);
+                }
+                // The captured source of the bind came as its cell
+                // (`hidden_bind_source`).
+                if is_rebind && bind_source.is_none() && val.is_container_ref() {
+                    self.bind_our_var_of_method_class(name_sym, &val);
                 }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
@@ -2340,15 +2351,7 @@ impl Interpreter {
                         // for bare "x" in class K) so GetGlobal fallback can find
                         // the binding. Only match the exact class from the method
                         // class stack to avoid clobbering unrelated package vars.
-                        if let Some(method_class) = self.types.method_class_stack_top_sym() {
-                            let qualified =
-                                crate::qualified::qualified(method_class, name_sym).as_str();
-                            if self.has_our_var(qualified) {
-                                self.set_our_var(qualified.to_string(), container.clone());
-                                self.env_mut()
-                                    .insert(qualified.to_string(), container.clone());
-                            }
-                        }
+                        self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
                             self.lexicals.unmark_readonly_sym(name_sym);
                             self.topic_state.given_topic_rebound = true;
@@ -2460,9 +2463,7 @@ impl Interpreter {
                 if is_rebind && {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keeps that binding's kind.
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.unit_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2472,9 +2473,7 @@ impl Interpreter {
                 // by bare name from a routine replaces the store's container
                 // rather than writing through it (#12129).
                 if is_rebind && {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.package_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2514,9 +2513,7 @@ impl Interpreter {
                         _ => Self::binding_cell_of(v),
                     })
                 {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2534,9 +2531,7 @@ impl Interpreter {
                     && let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                     && let Some(cell) = Self::binding_cell_of(&cell_val)
                 {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2920,9 +2915,7 @@ impl Interpreter {
                 if let Some(cell) = binding_cell {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keps that binding's kind.
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.reseat_env_binding_cell(name_sym, cell, source_kind);
                 }
                 if is_rebind {
@@ -3536,6 +3529,16 @@ impl Interpreter {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
                 let sources = self.writable_bind_sources(sources);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
+                // The cell of a captured read-only parameter stands for its
+                // value, as the parameter's name does.
+                let (sources, value) = if value.is_readonly_cell() {
+                    (
+                        Value::array(vec![Value::str(String::new())]),
+                        value.into_deref(),
+                    )
+                } else {
+                    (sources, value)
+                };
                 // The call-site `VarRef` tag is provenance; the marker carries
                 // the variable's value or cell. A sigilless term (`Mu \v`)
                 // names the container it was bound to, so the bind takes that
@@ -3830,6 +3833,29 @@ impl Interpreter {
                         Some([OpCode::MarkVarDeclContext, OpCode::MarkScalarBindContext])
                     );
                 if binds_scalar && self.hand_on_term_aggregate(code, *name_idx, *slot) {
+                    *ip += 1;
+                    return Ok(());
+                }
+                // The source of a `:=`; a call takes its arguments by name.
+                let bind_source =
+                    matches!(
+                        code.ops.get(next),
+                        Some(
+                            OpCode::MarkBindContext
+                                | OpCode::MarkVarDeclContext
+                                | OpCode::MarkSigillessBindSource
+                                | OpCode::SetLocal(_)
+                                | OpCode::SetGlobal(..)
+                        )
+                    ) || matches!(code.ops.get(next + 1), Some(OpCode::IndexBindValue));
+                if *slot == u32::MAX
+                    && bind_source
+                    && *ip > 0
+                    && matches!(code.ops[*ip - 1], OpCode::ContainerizePair)
+                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
                     *ip += 1;
                     return Ok(());
                 }
@@ -9447,6 +9473,9 @@ impl Interpreter {
                         self.note_shadowed_term_mark(code, key, *slot);
                     }
                     self.env_mut().insert_sym_noting(key, Value::truth(*on));
+                    if *on {
+                        self.settle_term_of_type_object(*slot as usize);
+                    }
                 }
                 *ip += 1;
             }

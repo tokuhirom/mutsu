@@ -1091,7 +1091,9 @@ impl Interpreter {
         let call_has_named = site.arg_kinds.named;
         // ADR-0113: a frame-lexical routine is resolved at compile time and is
         // in no registry the name-keyed dispatch below could consult.
-        if let Some(r) = code.lexical_routine_at(name_idx) {
+        if let Some(r) = code.lexical_routine_at(name_idx)
+            && self.lexicals.lexical_family_by_name.take() != Some(r)
+        {
             match self.exec_frame_lexical_call(
                 code,
                 r,
@@ -1108,7 +1110,24 @@ impl Interpreter {
                     self.stack.push(result);
                     return Some(Ok(()));
                 }
-                Ok(None) => {}
+                Ok(None) => {
+                    if let Some(family) = self.lexical_family(r) {
+                        return Some(self.with_lexical_family_registered(
+                            r.name,
+                            &family,
+                            |this| {
+                                this.lexicals.lexical_family_by_name = Some(r);
+                                this.exec_call_func_op_inner(
+                                    code,
+                                    name_idx,
+                                    arity,
+                                    compiled_fns,
+                                    site,
+                                )
+                            },
+                        ));
+                    }
+                }
                 Err(e) => return Some(Err(e)),
             }
         }

@@ -558,6 +558,11 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 Some(crate::ast::temporize::variable_expr(name))
             }
+            chain @ (Expr::Index { .. } | Expr::MultiDimIndex { .. })
+                if let Some(held) = self.hold_choice_root(chain) =>
+            {
+                Some(held)
+            }
             expr => self.symbolic_variable_source(expr),
         }
     }

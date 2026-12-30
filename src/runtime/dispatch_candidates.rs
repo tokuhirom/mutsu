@@ -388,7 +388,7 @@ impl Interpreter {
     /// wherever it is called from (an imported family's dispatcher called
     /// after its importing block exited, ADR-8751).
     // Cost: O(c log c) ranking plus the bind attempts, c = candidates.
-    pub(super) fn choose_best_in_scope_candidate(
+    pub(crate) fn choose_best_in_scope_candidate(
         &mut self,
         name: &str,
         args: &[Value],

@@ -280,8 +280,10 @@ impl Compiler {
                 || Self::is_minted_anon_state_name(name)
                 // What `$o.a = 4` stored into (`assigned_scalar_source`).
                 || crate::ast::call_result::is_call_result_name(name)
-                // A Block's bare `{ $_ }` tail hands back the topic's container.
-                || (name == "_" && (self.rw_tail_block || self.raw_default_tail)))
+                // A Block's bare `{ $_ }` tail hands back the topic's container,
+                // and so does `do { 1; $_ }` where a container is wanted.
+                || (name == "_"
+                    && (self.rw_tail_block || self.raw_default_tail || self.rw_return_operand)))
         {
             return Some(name.to_string());
         }

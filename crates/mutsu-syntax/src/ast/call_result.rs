@@ -88,7 +88,24 @@ pub fn is_container_call(expr: &Expr) -> bool {
 /// compile of one module.
 // Cost: O(1) (`call` is moved).
 pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
-    let name = format!("{PREFIX}{}", crate::compile_session::mint());
+    bind_to_name(format!("{PREFIX}{}", crate::compile_session::mint()), call)
+}
+
+/// `my $tmp := choice`, and the variable that names the temporary, for the
+/// root of a subscript chain that is a conditional, a block or a statement.
+/// The name is one that is read only through its own slot, which keeps the
+/// token of an element that does not exist yet.
+// Cost: O(1) (`choice` is moved).
+pub fn bind_chosen_root(choice: Expr) -> (Stmt, Expr) {
+    bind_to_name(
+        format!("__mutsu_idx_chosen_{}", crate::compile_session::mint()),
+        choice,
+    )
+}
+
+/// `my $name := call`, and the variable.
+// Cost: O(1) (`call` is moved).
+fn bind_to_name(name: String, call: Expr) -> (Stmt, Expr) {
     let decl = Stmt::VarDecl {
         marks: Default::default(),
         anonymous: false,

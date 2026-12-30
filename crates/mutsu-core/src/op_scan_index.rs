@@ -50,10 +50,6 @@ pub struct OpScanIndex {
     /// The ip of each `BlockScope` / `BlockLocalScope` op -> the facts of the
     /// range it scopes.
     block_facts: FxHashMap<usize, BlockRangeFacts>,
-    /// The ops that write the marker of a sigilless term declared here, in ip
-    /// order: `SetTermMark { on: false }`, which opens the declaration of a
-    /// readonly one, and `MarkSigillessBind`, which ends that of any other.
-    term_marks: Box<[(usize, Symbol, u32)]>,
     /// `slot` -> the ip of its FIRST declaring op (`SetLocalDecl`).
     first_decl_ip: FxHashMap<usize, usize>,
     /// Every `BlockOnceExpr` op as `(its ip, its slot)`, ascending.
@@ -190,21 +186,10 @@ impl OpScanIndex {
         let mut first_decl_ip: FxHashMap<usize, usize> = FxHashMap::default();
         let mut for_loop_bodies: Vec<(usize, usize)> = Vec::new();
         let mut block_onces: Vec<(usize, u32)> = Vec::new();
-        let mut term_marks: Vec<(usize, Symbol, u32)> = Vec::new();
         for (ip, op) in code.ops.iter().enumerate() {
             match op {
                 OpCode::ForLoop(spec) => for_loop_bodies.push((ip, spec.body_end as usize)),
                 OpCode::BlockOnceExpr { slot, .. } => block_onces.push((ip, *slot)),
-                OpCode::SetTermMark {
-                    key_idx,
-                    on: false,
-                    slot,
-                } => term_marks.push((ip, code.const_sym(*key_idx), *slot)),
-                OpCode::MarkSigillessBind { name_idx, slot, .. } => term_marks.push((
-                    ip,
-                    crate::meta_ns::MetaNs::SigillessReadonly.key(code.const_sym(*name_idx)),
-                    *slot,
-                )),
                 OpCode::SetLocalDecl { slot, .. } => {
                     first_decl_ip.entry(*slot as usize).or_insert(ip);
                 }
@@ -275,7 +260,6 @@ impl OpScanIndex {
                 .map(Vec::into_boxed_slice)
                 .collect(),
             block_facts,
-            term_marks: term_marks.into_boxed_slice(),
             first_decl_ip,
             for_loop_bodies: for_loop_bodies.into_boxed_slice(),
         }
@@ -369,22 +353,6 @@ impl CompiledCode {
             Some(facts) => std::borrow::Cow::Borrowed(facts),
             None => std::borrow::Cow::Owned(BlockRangeFacts::scan(self, op_ip + 1, end)),
         }
-    }
-
-    /// The marker key and slot of each sigilless term that the ops in
-    /// `[start, end)` declare. None for a chunk whose index is stale.
-    // Cost: O(log m + k), m = such declarations of the chunk, k = those found.
-    pub fn term_marks_in(
-        &self,
-        start: usize,
-        end: usize,
-    ) -> impl Iterator<Item = (Symbol, u32)> + '_ {
-        let marks = self.op_scan_index().map_or(&[][..], |idx| &idx.term_marks);
-        let from = marks.partition_point(|&(ip, ..)| ip < start);
-        marks[from..]
-            .iter()
-            .take_while(move |&&(ip, ..)| ip < end)
-            .map(|&(_, key, slot)| (key, slot))
     }
 
     /// The slot of the enclosing variable that the declaration in `slot`

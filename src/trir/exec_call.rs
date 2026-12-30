@@ -212,7 +212,14 @@ impl Interpreter {
         let lexical = chunk
             .lexical_routine(call.name)
             .and_then(|r| self.lexicals.frame_lexical_routines.get(&r).cloned());
+        let family = match lexical {
+            Some(_) => None,
+            None => chunk
+                .lexical_routine(call.name)
+                .and_then(|r| Some((r, self.lexical_family(r)?))),
+        };
         let linked = match &lexical {
+            None if family.is_some() => super::gen_link::GenOutcome::NotLinked,
             Some(target) => self.try_trir_frame_lexical_link(call, frame, target, compiled_fns)?,
             None => match self.try_trir_forward_link(call, frame, compiled_fns)? {
                 super::gen_link::GenOutcome::NotLinked => {
@@ -234,15 +241,15 @@ impl Interpreter {
         let obase = frame.obase as usize;
         // ADR-21203: name resolution first sees the callee here (the `is rw`
         // probe below reads the function table directly).
-        if lexical.is_none() {
+        if lexical.is_none() && family.is_none() {
             self.materialize_pending_base(crate::runtime::dispatch_resolve::function_key_base_sym(
                 call.name,
             ));
         }
         // A linked routine without a chunk takes values only.
         let untyped = match &lexical {
-            None => self.trir_untyped_link(chunk, site),
-            Some(_) => None,
+            None if family.is_none() => self.trir_untyped_link(chunk, site),
+            _ => None,
         };
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
@@ -252,6 +259,11 @@ impl Interpreter {
                 0
             } else if let Some(target) = &lexical {
                 target.def.as_deref().map_or(0, rw_positional_mask)
+            } else if let Some((_, family)) = &family {
+                family
+                    .candidates()
+                    .iter()
+                    .fold(0, |mask, def| mask | rw_positional_mask(def))
             } else {
                 self.trir_callee_rw_mask(call.name.as_str())
             };
@@ -343,6 +355,9 @@ impl Interpreter {
         // the arguments need keeping for the read-back below.
         let kept = (rw_mask != 0).then(|| args.clone());
         let result = match &lexical {
+            None if let Some((r, family)) = &family => {
+                self.call_lexical_family_values((*r, family), args, compiled_fns, &call_site)
+            }
             Some(target) => {
                 // The sibling runs in this frame's declaring activation when
                 // this frame is a frame-lexical one (`TrFrame::activation`).

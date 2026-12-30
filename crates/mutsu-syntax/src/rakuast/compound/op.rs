@@ -427,7 +427,9 @@ pub fn short_circuit_compound_assign_expr(
         TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_var = Expr::Var(tmp_name.clone());
-    let aggregate = name.starts_with(['@', '%']).then(|| lhs.clone());
+    // A term is what it is bound to, container or value.
+    let itself =
+        (name.starts_with(['@', '%']) || matches!(lhs, Expr::BareWord(_))).then(|| lhs.clone());
     // Evaluate the LHS exactly once into a temp, then test the temp.
     let (test, true_means_keep) = short_circuit_test(keep, tmp_var.clone());
     let cond = Expr::desugar_block(vec![
@@ -468,7 +470,7 @@ pub fn short_circuit_compound_assign_expr(
     // into the RO error. Both roast S03-metaops/misc.t subtests
     // ("cover metaop call simplification optimization" and "failure modes")
     // pin exactly this split.
-    let keep_value = match &aggregate {
+    let keep_value = match &itself {
         Some(variable) => variable.clone(),
         None => Expr::Ternary {
             cond: Box::new(Expr::Call {
