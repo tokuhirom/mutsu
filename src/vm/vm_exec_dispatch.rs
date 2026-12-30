@@ -9446,6 +9446,9 @@ impl Interpreter {
                         self.note_shadowed_term_mark(code, key, *slot);
                     }
                     self.env_mut().insert_sym_noting(key, Value::truth(*on));
+                    if *on {
+                        self.settle_term_of_type_object(*slot as usize);
+                    }
                 }
                 *ip += 1;
             }

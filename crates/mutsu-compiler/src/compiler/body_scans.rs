@@ -431,14 +431,21 @@ pub(super) fn collect_nested_our_names(
 }
 
 /// Collects the names of the variables declared in the scanned body's own
-/// scope, at statement level or inside an expression.
+/// scope, at statement level or inside an expression; then, by themselves,
+/// those of its sigilless terms.
 #[derive(Default)]
-struct OwnDeclNames<'ast>(std::collections::HashSet<&'ast str>);
+struct OwnDeclNames<'ast>(
+    std::collections::HashSet<&'ast str>,
+    std::collections::HashSet<&'ast str>,
+);
 
 impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::VarDecl { name, .. } = stmt {
+        if let Stmt::VarDecl { name, marks, .. } = stmt {
             self.0.insert(name);
+            if marks.sigilless_decl {
+                self.1.insert(name);
+            }
         }
         walk_stmt_own_scope(self, stmt);
     }
@@ -455,14 +462,23 @@ impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
 
 impl super::Compiler {
     /// Whether `body` declares, in its own scope, a variable called like one
-    /// that is visible around it.
+    /// that is visible around it. An EVAL does not list the names of the code
+    /// that ran it, so there any variable may hide one.
     // Cost: O(n), n = size of the body's own scope.
     pub(super) fn body_hides_enclosing_variable(&self, body: &[Stmt]) -> bool {
         let mut names = OwnDeclNames::default();
         walk_stmts(&mut names, body);
-        names.0.iter().any(|name| {
-            self.local_map.contains_key(*name) || self.enclosing_local_names.contains(name)
-        })
+        if self.in_eval_lineage && !names.0.is_empty() {
+            return true;
+        }
+        let visible = |name: &str| {
+            self.local_map.contains_key(name) || self.enclosing_local_names.contains(name)
+        };
+        names.0.iter().any(|name| visible(name))
+            || names
+                .1
+                .iter()
+                .any(|term| visible(&crate::term_names::term_key(term)))
     }
 }
 

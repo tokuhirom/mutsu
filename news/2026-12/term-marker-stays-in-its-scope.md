@@ -4,3 +4,8 @@
   makes an enclosing writable `\e` refuse assignments, and a block with a
   writable `\e` no longer makes an enclosing read-only one writable.
 - `/ a { my ($x, $y) = 1, 2 } /` no longer overwrites the enclosing `$x`.
+- A `try { my \e = ... }` block is a scope of its own: the enclosing `\e` (and
+  the caller's variable) keeps its value when the code around it dies later.
+  `EVAL q[try { my $e = 9 }; $e]` reads the enclosing `$e`.
+- `e++` and `e = ...` on a read-only `\e` are refused again in a sub that also
+  declares its own `\e` in a nested block.
