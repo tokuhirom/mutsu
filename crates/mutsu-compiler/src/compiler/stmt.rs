@@ -3499,7 +3499,9 @@ impl Compiler {
                 let copied = self.return_is_routine().then_some(expr);
                 let value_only = self.note_value_only(copied);
                 // A returned closure escapes the routine frame (escape analysis).
-                self.with_escape(true, |c| c.compile_expr(expr));
+                let cells = self.returned_slip_cells(expr);
+                let returned = cells.as_ref().unwrap_or(expr);
+                self.with_escape(true, |c| c.compile_expr(returned));
                 self.value_only_expr = value_only;
                 self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches
