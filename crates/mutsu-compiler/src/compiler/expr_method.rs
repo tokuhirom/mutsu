@@ -290,6 +290,7 @@ impl Compiler {
                 self.code.var_reflected_slots.push(slot);
             }
         }
+        self.hoist_late_receiver(target, args);
         self.compile_expr(target);
         // `$x.list` of a value that is no list holds `$x` itself.
         if lists_variable
@@ -1080,6 +1081,7 @@ impl Compiler {
         // as writable containers.  Cookie::Jar and similar code use
         // `%hash{*;*}.map({ $_ = ... })` to normalize values in place; a plain
         // read here would decontainerize the slice before `map` sees it.
+        self.hoist_late_receiver(target, args);
         match target {
             Expr::MultiDimIndex {
                 target: index_target,

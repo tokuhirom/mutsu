@@ -758,14 +758,20 @@ impl Interpreter {
     }
 
     /// The first element of an unread Seq, which decides its truth. A hyper or
-    /// race sequence is true whatever it holds, and stays unread.
-    // Cost: as `reify_map_grep_prefix` for one element.
+    /// race sequence is true whatever it holds, and stays unread. Rakudo's
+    /// `Seq.Bool` caches the Seq, so a later read or a sink does not use it up.
+    // Cost: as `reify_map_grep_prefix` for one element, plus two locks.
     #[inline]
     pub(crate) fn pull_for_truth(&mut self, value: &Value) -> Result<(), RuntimeError> {
         if !value.holds_seq_body()
             || matches!(value.view(), ValueView::HyperSeq(_) | ValueView::RaceSeq(_))
         {
             return Ok(());
+        }
+        if let ValueView::Seq(body) = value.view()
+            && !body.is_consumed()
+        {
+            body.mark_cache_requested();
         }
         self.reify_map_grep_prefix_seq(value, 1)
     }
