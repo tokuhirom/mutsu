@@ -72,6 +72,9 @@ pub struct BlockRangeFacts {
     pub bound_slots: rustc_hash::FxHashSet<usize>,
     /// The slots of the range's `state` declarations (`StateVarInit`).
     pub state_slots: rustc_hash::FxHashSet<usize>,
+    /// The slots of the constants the range declares: the store by name
+    /// (`SetGlobalRaw`) follows the read of the slot.
+    pub constant_slots: rustc_hash::FxHashSet<usize>,
     /// Whether the range binds a topic of its own anywhere: an opcode that can
     /// leave `$_` pointing at something the block chose, or a `$_ := ...`
     /// rebinding (`MarkRebindContext` plus a store to `_`). A plain `$_ = ...`
@@ -101,6 +104,15 @@ impl BlockRangeFacts {
         let mut facts = Self::default();
         let mut rebind_context = false;
         let mut stores_topic = false;
+        for pair in ops.windows(2) {
+            if let [
+                OpCode::GetLocal(slot),
+                OpCode::SetGlobalRaw { constant: true, .. },
+            ] = pair
+            {
+                facts.constant_slots.insert(*slot as usize);
+            }
+        }
         for op in ops {
             match op {
                 OpCode::SetVarDynamic {

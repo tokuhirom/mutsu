@@ -10,6 +10,7 @@ use num_traits::Zero;
 
 mod add_sub;
 mod int_ops;
+pub(crate) mod moment;
 mod mul_div_mod;
 mod pow_negate;
 mod product;

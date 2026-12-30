@@ -478,7 +478,7 @@ impl Interpreter {
                 .or(Some(Value::NIL));
         }
         let source = format!("({expr_src});");
-        let (stmts, id) = self.parse_regex_code_cached_with_id(&source)?;
+        let (stmts, id) = self.parse_regex_code_cached_among(&source, Some(caps))?;
         // A constant argument (`<element($indent, 0)>`'s `0`, an
         // `<.indent-panic: …, "map">` message) is its own value: nothing in it
         // can read the env, the captures or the package, so it needs neither an

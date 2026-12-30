@@ -10,7 +10,7 @@
 use crate::ast::scope_scan::{
     is_code_object, is_scope_declaration, opens_own_scope, walk_control_header, walk_stmt_own_scope,
 };
-use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
+use crate::ast::{AssignOp, ControlFlowKind, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::opcode::OpCode;
 use crate::regex_tree::RegexNode;
@@ -396,6 +396,44 @@ pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     let mut scan = BlockLocalDeclScan::default();
     walk_stmts(&mut scan, stmts);
     scan.found
+}
+
+/// Collects the names of the `state` variables and the constants of the scanned
+/// body's own scope.
+#[derive(Default)]
+struct OwnLastingNames<'ast>(Vec<&'ast str>);
+
+impl<'ast> Visit<'ast> for OwnLastingNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::VarDecl {
+            name,
+            is_state,
+            constant,
+            ..
+        } = stmt
+            && (*is_state || constant.is_some())
+        {
+            self.0.push(name);
+        }
+        walk_stmt_own_scope(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !opens_own_scope(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// The names of the `state` variables and the constants of `stmts`' own scope.
+// Cost: O(n), n = size of the part of `stmts` in the body's own scope.
+pub(super) fn own_lasting_names(stmts: &[Stmt]) -> Vec<&str> {
+    let mut names = OwnLastingNames::default();
+    walk_stmts(&mut names, stmts);
+    names.0
 }
 
 /// Collects the names of the `our` variables declared in the scanned package
@@ -1206,4 +1244,59 @@ impl super::Compiler {
             .map(|name| self.declare_local(name))
             .collect()
     }
+}
+
+/// Finds the loop exits without a label that leave the scanned body.
+#[derive(Default)]
+struct LoopExitScan {
+    next: bool,
+    last: bool,
+    redo: bool,
+}
+
+impl<'ast> Visit<'ast> for LoopExitScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::Next(None) => self.next = true,
+            Stmt::Last(None) => self.last = true,
+            Stmt::Redo(None) => self.redo = true,
+            // The body of a loop takes its own exits.
+            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => {
+                walk_control_header(self, stmt)
+            }
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::ControlFlow {
+                kind, label: None, ..
+            } => match kind {
+                ControlFlowKind::Next => self.next = true,
+                ControlFlowKind::Last => self.last = true,
+                ControlFlowKind::Redo => self.redo = true,
+            },
+            e if is_code_object(e) => {}
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether `stmts` holds a loop exit of the kind `exit` that leaves it, and
+/// none of another kind.
+// Cost: O(n), n = size of `stmts` outside nested loops and code objects.
+pub(super) fn only_exits_by(stmts: &[Stmt], exit: &ControlFlowKind) -> bool {
+    let mut scan = LoopExitScan::default();
+    walk_stmts(&mut scan, stmts);
+    !scan.redo
+        && match exit {
+            ControlFlowKind::Next => scan.next && !scan.last,
+            ControlFlowKind::Last => scan.last && !scan.next,
+            _ => false,
+        }
 }

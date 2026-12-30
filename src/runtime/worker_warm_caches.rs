@@ -46,6 +46,8 @@ struct WarmCaches {
     /// Its registry write generation at the end.
     registry_write_gen: u64,
     registry_decl_gen: u64,
+    /// `frame_name_reader_generation` they were filled under.
+    frame_name_readers: u64,
     caches: ResolutionCaches,
     attr_type_constraint_cache: RefCell<crate::vm::AttrTypeConstraintCache>,
     class_does_role_memo: RefCell<crate::runtime::type_state::ClassDoesRoleMemo>,
@@ -89,10 +91,15 @@ impl Interpreter {
                 .store(warm.registry_decl_gen, Ordering::Relaxed);
             // The registry version is the one the warm caches were filled
             // under (the warm handoff holds a reference to it, so a write
-            // since would have copied it): reconcile with its generation.
-            self.types
-                .registry_world_seen
-                .store(self.types.registry.generation(), Ordering::Relaxed);
+            // since would have copied it): reconcile with its generation, and
+            // with the readers known then (`registry_write_generation`).
+            self.types.registry_world_seen.store(
+                self.types
+                    .registry
+                    .generation()
+                    .wrapping_add(warm.frame_name_readers),
+                Ordering::Relaxed,
+            );
         }
         TaskRegistry(registry, routines)
     }
@@ -104,7 +111,10 @@ impl Interpreter {
         let TaskRegistry(registry, routines) = forked_with;
         let untouched = Arc::ptr_eq(&self.types.registry_arc(), &registry)
             && Arc::ptr_eq(&self.types.routines_arc(), &routines);
+        // Read before the generations, which count the readers seen by then.
+        let frame_name_readers = crate::opcode::frame_name_reader_generation();
         let warm = untouched.then(|| WarmCaches {
+            frame_name_readers,
             registry,
             routines,
             registry_write_gen: self.types.registry_write_generation(),

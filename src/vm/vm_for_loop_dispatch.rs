@@ -9,6 +9,18 @@ use crate::opcode::FailedSource;
 const NEAR_INT_MAX: i64 = 1 << 40;
 
 impl Interpreter {
+    /// Let the statements that bind the parameters of a multi-parameter loop,
+    /// at the start of its body, write names that are read-only outside of the
+    /// loop or, after a `redo`, from the pass that was given up.
+    // Cost: O(p), p = parameters.
+    pub(super) fn open_multi_params(&mut self, spec: &ForLoopSpec) {
+        for name in &spec.multi_param_names {
+            self.lexicals.unmark_readonly(name);
+            let key = crate::runtime::sigilless_readonly_key(name);
+            self.env_mut().insert_sym_noting(key, Value::FALSE);
+        }
+    }
+
     // Cost: O(1) per iteration on a Range, lazy source or plain Array; O(e) at
     // entry otherwise, e = elements copied from the iterable.
     pub(super) fn exec_for_loop_op(

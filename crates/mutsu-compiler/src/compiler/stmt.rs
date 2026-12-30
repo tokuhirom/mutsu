@@ -663,7 +663,10 @@ impl Compiler {
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
         let unsunk = std::mem::take(&mut self.unsunk_tail);
         let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
+        let in_when_block = self.in_when_block;
+        self.in_when_block &= !Self::catches_succeed(stmt);
         self.compile_stmt_body(stmt);
+        self.in_when_block = in_when_block;
         self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
@@ -694,6 +697,9 @@ impl Compiler {
         }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
+            return;
+        }
+        if self.compile_declaration_bound_to_bind(stmt) {
             return;
         }
         if Self::is_feed_modifier(stmt)
@@ -997,11 +1003,13 @@ impl Compiler {
             Stmt::Block(stmts) => {
                 // One lowering, shared with the value position -- see
                 // `control_block.rs`.
-                self.compile_block_construct(
-                    stmts,
-                    &None,
-                    crate::compiler::control_block::BlockPosition::Statement,
-                );
+                self.in_constant_scope(stmts, |c| {
+                    c.compile_block_construct(
+                        stmts,
+                        &None,
+                        crate::compiler::control_block::BlockPosition::Statement,
+                    );
+                });
             }
             Stmt::LoopExitGuard {
                 label,
@@ -3585,7 +3593,12 @@ impl Compiler {
                 self.code.emit(OpCode::Proceed);
             }
             Stmt::Succeed => {
-                self.code.emit(OpCode::Succeed);
+                if self.in_when_block {
+                    self.compile_expr(&Self::succeed_of_when_block(Vec::new()));
+                    self.code.emit(OpCode::Pop);
+                } else {
+                    self.code.emit(OpCode::Succeed);
+                }
             }
             Stmt::ReactDone => {
                 self.code.emit(OpCode::ReactDone);
@@ -3616,6 +3629,21 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                // `succeed when Int` in a block with a `when`: the signal is
+                // for that block, not for the `$_` the modifier brings along.
+                if self.in_when_block
+                    && *is_statement_modifier
+                    && matches!(topic, Expr::Var(name) if name == "_")
+                    && let [
+                        when @ Stmt::When {
+                            is_statement_modifier: true,
+                            ..
+                        },
+                    ] = &body[..]
+                {
+                    self.compile_stmt(when);
+                    return;
+                }
                 if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
                     c.compile_stmt(given)
                 }) {
@@ -3948,7 +3976,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !Self::branch_declares_block_local(body))
+                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
@@ -3980,14 +4008,14 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let block_local_idx = (!*is_statement_modifier
-                    && Self::branch_declares_block_local(body))
-                .then(|| {
-                    self.code.emit(OpCode::BlockLocalScope {
-                        body_end: 0,
-                        succeed_boundary: false,
-                    })
-                });
+                let outer_when = self.enter_when_block(body, true);
+                let block_local_idx =
+                    (!*is_statement_modifier && self.branch_takes_names_back(body)).then(|| {
+                        self.code.emit(OpCode::BlockLocalScope {
+                            body_end: 0,
+                            succeed_boundary: false,
+                        })
+                    });
                 // `given`/`with` bodies are blocks too. Keep their own
                 // `let`/`temp` saves inside the topicalizer, so a `with`
                 // branch resolves a save before execution continues after the
@@ -4096,6 +4124,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
@@ -4120,7 +4149,7 @@ impl Compiler {
                     statement_modifier: *is_statement_modifier,
                     matcher_kind: Self::when_matcher_kind(cond),
                 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4177,7 +4206,7 @@ impl Compiler {
             Stmt::Default(body) => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
                 let default_idx = self.code.emit(OpCode::Default { body_end: 0 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4322,7 +4351,7 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body)
+                } else if self.branch_takes_names_back(body)
                     || super::body_scans::declares_dynamic_local(body)
                 {
                     self.compile_block_local_branch(body);

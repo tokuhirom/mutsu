@@ -125,6 +125,8 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
         (_, true) => "regex",
         _ => "token",
     };
+    // The code of the body reads the sigilless parameters as terms.
+    let _terms = TermScope::enter(&param_defs);
     let (rest, mut pattern) = parse_raw_braced_regex_body(rest, word, name_start)?;
     // Rakudo's `regex_def` ends its body with `<?ENDSTMT>`: a declaration's
     // `}` at end of line ends the statement (`parser::stmt_ending_brace`).
@@ -241,6 +243,29 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
                 custom_traits,
             },
         ))
+    }
+}
+
+/// The scope of a rule's body, which its signature's terms are declared in.
+struct TermScope(bool);
+
+impl TermScope {
+    // Cost: O(p), p = the parameters.
+    fn enter(params: &[crate::ast::ParamDef]) -> Self {
+        let any = crate::parser::stmt::sub::any_sigilless(params);
+        if any {
+            crate::parser::stmt::simple::push_scope_without_params();
+            crate::parser::stmt::sub::register_sigilless_terms(params);
+        }
+        Self(any)
+    }
+}
+
+impl Drop for TermScope {
+    fn drop(&mut self) {
+        if self.0 {
+            crate::parser::stmt::simple::pop_scope();
+        }
     }
 }
 

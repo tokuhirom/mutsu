@@ -1923,6 +1923,7 @@ impl Interpreter {
         let run_fns = fns.as_ref();
 
         let gather_scope = self.enter_gather_defining_unit(list);
+        let let_mark = self.control.let_saves_len();
         let mut ip = 0;
         let mut run_result = Ok(());
         // A gather handles an unlabeled `last` that leaves its body (#22015).
@@ -1954,6 +1955,8 @@ impl Interpreter {
         }
 
         drop(gather_last_guard);
+        let value = self.stack.last().cloned();
+        self.settle_gather_let_saves(&cc, let_mark, run_result.is_ok(), value.as_ref());
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
         let (items, puller) = self.async_state.close_gather(saved_gather_len);

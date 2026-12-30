@@ -1668,6 +1668,11 @@ impl Interpreter {
                 && !attr.is_empty()
                 && let Some(tc) = self.self_attr_type_constraint(name)
             {
+                // A coercion type (`has Str() $.x`) resets to its target.
+                let tc = match crate::runtime::types::parse_coercion_type(&tc) {
+                    Some((target, _)) => target.to_string(),
+                    None => tc,
+                };
                 let (base, _) = crate::runtime::types::strip_type_smiley(&tc);
                 return Value::package(crate::symbol::Symbol::intern(base));
             }
