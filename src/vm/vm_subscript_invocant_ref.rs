@@ -983,7 +983,14 @@ impl Interpreter {
                 // A `Whatever` element is a selection this producer does not
                 // make.
                 ValueView::Array(..) | ValueView::Whatever => return None,
-                _ => self.subscript_element_cell(target, &key, is_positional, true)?,
+                _ => match self.subscript_element_cell(target, &key, is_positional, true)? {
+                    // The container of a missing element, which the first store
+                    // through it creates.
+                    slot if matches!(slot.view(), ValueView::HashEntryRef { .. }) => {
+                        slot.into_container_ref()
+                    }
+                    cell => cell,
+                },
             });
         }
         Some(cells)

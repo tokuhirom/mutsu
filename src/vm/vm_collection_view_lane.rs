@@ -1,5 +1,6 @@
-//! `.values` / `.kv` / `.pairs` on a plain `Hash` or `Array` an expression
-//! produced (`for $node.children.kv -> $k, $v { ... }`, #22596).
+//! `.values` / `.kv` / `.pairs` on a plain `Hash` or `Array`, and `.Seq` on a
+//! plain `Array`, a variable's or one an expression produced
+//! (`for $node.children.kv -> $k, $v { ... }`, #22596).
 //!
 //! The view hands out the receiver's element containers, as `%h.values` and
 //! `@a.kv` do on a variable (ADR-0045): the receiver is the very container,
@@ -36,10 +37,21 @@ impl Interpreter {
         name: super::vm_call_method_ops::MethodName<'_>,
     ) -> Option<Result<Value, RuntimeError>> {
         let values_only = self.values_read().take();
-        if !super::vm_element_producers::views_elements(name.raw) {
+        let array_only = crate::sym_in!(name.sym, "Seq");
+        if !array_only && !super::vm_element_producers::views_elements(name.raw) {
             return None;
         }
         let target = self.stack.last()?;
+        // A hash's `.Seq` is the Seq of its pairs, and an array with a lazy
+        // tail answers through its lazy view.
+        if array_only
+            && (target.dispatch_shape() != Some(crate::value::DispatchShape::Array)
+                || target
+                    .with_array_inplace(|data, _| data.is_lazy())
+                    .unwrap_or(true))
+        {
+            return None;
+        }
         if !matches!(
             target.dispatch_shape(),
             Some(crate::value::DispatchShape::Hash | crate::value::DispatchShape::Array)

@@ -34,6 +34,7 @@ fn replaced_hash(source: &Value, mut map: ValueMap) -> Option<Value> {
     data.default = source_data.default.clone();
     data.descriptor_name = source_data.descriptor_name.clone();
     data.bare_values = source_data.bare_values;
+    settle_answered_entries(&mut data);
     Some(Value::hash_with_data(crate::gc::Gc::new(data)))
 }
 
@@ -56,6 +57,20 @@ impl Interpreter {
             self.check_mapped_values(of, data.map.values())?;
         }
         Ok(answer)
+    }
+}
+
+/// Give the entries a hyper operation computed what assigning them would: the
+/// entries of a `Hash` are containers, those of a `Map` are the values.
+// Cost: O(n), n = entries.
+pub(crate) fn settle_answered_entries(data: &mut crate::value::HashData) {
+    if data.bare_values || data.declared_type.as_deref() == Some("Map") {
+        return;
+    }
+    for value in data.map.values_mut() {
+        if !value.is_container_ref() {
+            *value = std::mem::replace(value, Value::NIL).itemize_for_hash_element();
+        }
     }
 }
 
