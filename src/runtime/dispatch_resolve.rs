@@ -164,6 +164,17 @@ impl Interpreter {
         }
     }
 
+    /// Whether a call by bare name written here would consider the `multi`
+    /// candidate `def`, registered under `key`.
+    // Cost: O(p), p = enclosing packages, plus the visibility check.
+    pub(crate) fn call_here_searches_candidate(&self, key: Symbol, def: &FunctionDef) -> bool {
+        def.name.with_str(|name| {
+            self.candidate_search_packages(name)
+                .iter()
+                .any(|pkg| dispatch_key::key_is_candidate_of(key.as_str(), pkg.as_str(), name))
+        }) && self.operator_candidate_visible(def.name, def)
+    }
+
     /// The plain routine `name` of the innermost package on `pkgs` that
     /// declares the name at all, where the packages around it have `multi`
     /// candidates: `multi f(Int) {…}; class C { sub f($x) {…}; method m { f(1) } }`

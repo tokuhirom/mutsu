@@ -1772,6 +1772,11 @@ impl Compiler {
                         main_leaves_value = true;
                         continue;
                     }
+                    // `try { say $x }` is the `True` of the `say`.
+                    if self.compile_tail_builtin_value(stmt) {
+                        main_leaves_value = true;
+                        continue;
+                    }
                     // A statement modifier is represented as `Stmt::If`, even
                     // when it is the final expression in a try block (`try {
                     // value if condition }`). Compile that tail in value

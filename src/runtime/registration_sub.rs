@@ -1712,6 +1712,7 @@ impl Interpreter {
             functions.family_keys(single_key_sym.as_str()).iter().any(|k| {
                 functions.get(k).is_some_and(|def| {
                     def.declarator != crate::ast::RoutineDeclarator::Method
+                        && self.family_visible_to_unit(def.name, def, this_unit)
                         && !(foreign_main
                             && self.io.unit_of_source_sym(
                                 def.source_file.as_deref().map(Symbol::intern),
@@ -1970,11 +1971,25 @@ impl Interpreter {
             .then(|| def.body_fingerprint());
         if !multi && (allow_lexical_shadow || imported_routine_alias) && !is_our_scoped {
             let lexical_single = self.current_package_qualified(name).to_string();
-            let lexical_multi_prefix = format!("{}::{}/", self.current_package(), name);
-            self.types.routines_mut().functions_mut().retain(|key, _| {
-                let resolved = key.resolve();
-                resolved != lexical_single && !resolved.starts_with(&lexical_multi_prefix)
-            });
+            // Candidates private to another compunit are not the ones shadowed.
+            let this_unit =
+                self.io.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern));
+            let shadowed: Vec<Symbol> = {
+                let functions = &self.types.routines().functions;
+                functions
+                    .family_keys(&lexical_single)
+                    .into_iter()
+                    .filter(|key| {
+                        functions.get(key).is_some_and(|candidate| {
+                            self.family_visible_to_unit(candidate.name, candidate, this_unit)
+                        })
+                    })
+                    .chain([Symbol::intern(&lexical_single)])
+                    .collect()
+            };
+            for key in shadowed {
+                self.types.routines_mut().functions_mut().remove(&key);
+            }
             // Invalidate name-keyed resolution caches. Every key the `retain`
             // above can drop is `Pkg::name` or `Pkg::name/…`, so they all share
             // one base name (#8314).
@@ -2118,6 +2133,9 @@ impl Interpreter {
                     true => self.dispatch.fresh_clone_cell(cell),
                     false => cell.clone(),
                 });
+            }
+            if !is_our_scoped && crate::qualified::is_global_name(&pkg) {
+                self.scope_main_routine_if_contested(name, def.source_file.as_deref());
             }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
@@ -2900,12 +2918,29 @@ impl Interpreter {
                 "",
             ]))
             .is_some();
+        // Nor does it reach the candidates another compunit keeps to itself.
+        let this_unit = self.declaring_unit_sym();
+        let foreign: Vec<Symbol> = {
+            let functions = &self.types.routines().functions;
+            functions
+                .family_keys(&key)
+                .into_iter()
+                .filter(|candidate| {
+                    functions.get(candidate).is_some_and(|def| {
+                        !self.family_visible_to_unit(def.name, def, this_unit)
+                    })
+                })
+                .collect()
+        };
         let mut removed: Vec<Symbol> = Vec::new();
         self.types.routines_mut()
             .functions_mut()
             .retain(|existing, _def| {
                 let resolved = existing.resolve();
-                let keep = resolved != key && (!resolved.starts_with(&prefix) || has_inline_markers);
+                let keep = resolved != key
+                    && (!resolved.starts_with(&prefix)
+                        || has_inline_markers
+                        || foreign.contains(existing));
                 if !keep {
                     removed.push(*existing);
                 }

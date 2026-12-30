@@ -549,6 +549,10 @@ impl Interpreter {
             let Some(def) = registry.functions.get(key) else {
                 return false;
             };
+            // Another module's private candidates are not visible here at all.
+            if !self.family_visible_to_unit(def.name, def, importer) {
+                return false;
+            }
             match visible_before {
                 Some(before) => def.decl_order < before,
                 None => {

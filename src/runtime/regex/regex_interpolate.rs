@@ -593,6 +593,13 @@ impl Interpreter {
                     continue;
                 }
             }
+            // `<?{ … }>`, `<!{ … }>` and `<{ … }>` hold code, not a call.
+            if inner.trim_start_matches(['?', '!']).starts_with('{') {
+                out.push('<');
+                out.push_str(&inner);
+                out.push('>');
+                continue;
+            }
             let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&inner);
             if spec.arg_exprs.is_empty() {
                 out.push('<');

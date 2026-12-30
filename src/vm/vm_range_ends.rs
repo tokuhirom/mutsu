@@ -126,12 +126,17 @@ impl Interpreter {
     }
 
     /// [`undefined_real`], and a type of the program that is a `Real` one: an
-    /// enum, a class that inherits from `Int`, or a subset of either.
+    /// enum, a class that inherits from `Int`, or a subset of either. A type with
+    /// a `Bridge` of its own answers a number and is an end like any other.
     // Cost: O(1); O(d) for a type of the program, d = its MRO depth.
     fn undefined_real_type(&mut self, value: &Value) -> Option<Symbol> {
         undefined_real(value).or_else(|| match value.view() {
             ValueView::Package(name) if is_program_type(name) => {
-                self.type_matches_value("Real", value).then_some(name)
+                let refused = self.type_matches_value("Real", value) && {
+                    let class = self.types.resolve_subset_base_type(name.as_str());
+                    !self.has_user_method(&class, "Bridge")
+                };
+                refused.then_some(name)
             }
             _ => None,
         })
