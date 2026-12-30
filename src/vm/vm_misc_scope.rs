@@ -1462,6 +1462,10 @@ impl Interpreter {
                             .or_else(|| {
                                 s.strip_prefix(crate::meta_ns::MetaNs::VarComplaint.prefix())
                             })
+                            // A term's readonly marker (#25627).
+                            .or_else(|| {
+                                s.strip_prefix(crate::meta_ns::MetaNs::SigillessReadonly.prefix())
+                            })
                             .is_some_and(|base| {
                                 block_declared.contains(&crate::symbol::Symbol::intern(base))
                             })

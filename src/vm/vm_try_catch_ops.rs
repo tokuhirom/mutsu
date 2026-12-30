@@ -21,6 +21,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let keeps_failure = Self::try_keeps_failure(code, *ip);
         let region = self.open_try_region(traps && !keeps_failure, is_bare_block);
+        let term_marks = self.save_term_marks(code, *ip + 1, body_end as usize);
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -35,6 +36,7 @@ impl Interpreter {
             ip,
             compiled_fns,
         );
+        self.restore_term_marks(term_marks);
         self.close_try_region(region, result.is_ok());
         result
     }
@@ -189,9 +191,13 @@ impl Interpreter {
                 || (control_token.is_some() && e.raised_by_control() == control_token)
         };
         let stops_own_errors = traps && !explicit_catch;
-        if let Err(e) = &body_result
-            && catch_token.is_some()
-            && e.raised_by_catch() == catch_token
+        // A handler left by a control signal, or one that resumed, may have
+        // the exception of this scope's `$!`.
+        if catch_token.is_some()
+            && match &body_result {
+                Ok(()) => true,
+                Err(e) => e.raised_by_catch() == catch_token,
+            }
             && let Some(caught) = self.control.take_caught_by(catch_token)
         {
             self.env_mut().assign_error_var(caught);

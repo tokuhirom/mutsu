@@ -148,23 +148,8 @@ impl Interpreter {
             });
             match decision {
                 Some(FreeVarBinding::Readonly(kind, bound)) => {
-                    // A sigilless name of a bare element is the value itself.
                     let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-                    let kind =
-                        if kind == crate::ast::ReadonlyKind::Immutable && name.starts_with('\\') {
-                            crate::ast::ReadonlyKind::ImmutableValue
-                        } else {
-                            kind
-                        };
-                    // A sigilless name bound to a mutable Array/Hash assigns
-                    // into it (see `vm_sigilless_aggregate_store`).
-                    if kind == crate::ast::ReadonlyKind::ImmutableValue
-                        && self.sigilless_store_goes_into_bound(&bound)
-                    {
-                        self.sigilless_store_context().set(true);
-                        return Ok(());
-                    }
-                    return Err(readonly_binding_error(kind, &bound));
+                    return self.store_into_readonly_binding(name, kind, &bound);
                 }
                 // The marks below are those of whichever same-named term the
                 // calling frame binds.
@@ -173,16 +158,7 @@ impl Interpreter {
                         && crate::vm::vm_value_helpers::const_str(code, name_idx)
                             .starts_with('\\') =>
                 {
-                    // An object with its own `STORE` takes the assignment.
-                    let sym = code.const_sym(name_idx);
-                    let bound = self
-                        .free_scalar_binding(sym.as_str(), sym)
-                        .filter(crate::vm::vm_check_read_only_binding::boxes_bare_object);
-                    if let Some(bound) = bound
-                        && self.sigilless_store_goes_into_bound(&bound)
-                    {
-                        self.sigilless_store_context().set(true);
-                    }
+                    self.mark_store_into_free_object(code.const_sym(name_idx));
                     return Ok(());
                 }
                 Some(FreeVarBinding::Writable) => binding_decided_writable = true,
@@ -535,8 +511,22 @@ impl Interpreter {
         code: &CompiledCode,
         name: &str,
         name_sym: crate::symbol::Symbol,
+        slot: Option<u32>,
         op: &str,
     ) -> Result<(), RuntimeError> {
+        if slot.is_none()
+            && let Some(decision) = self.free_term_decision(name, name_sym)
+        {
+            return match decision {
+                FreeVarBinding::Readonly(_, bound) => Err(
+                    crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                        op,
+                        Some(&bound.deref_container()),
+                    ),
+                ),
+                FreeVarBinding::Writable => Ok(()),
+            };
+        }
         if lean_readonly_term_named(code, name_sym) {
             return Err(self.incdec_readonly_error(code, op, name));
         }
@@ -587,6 +577,12 @@ impl Interpreter {
         name: &str,
         name_sym: crate::symbol::Symbol,
     ) -> Result<(), RuntimeError> {
+        if let Some(decision) = self.free_term_decision(name, name_sym) {
+            return match decision {
+                FreeVarBinding::Readonly(kind, bound) => Err(readonly_binding_error(kind, &bound)),
+                FreeVarBinding::Writable => Ok(()),
+            };
+        }
         if lean_readonly_term_named(code, name_sym) {
             return Err(self.readonly_term_error(code, name_sym, name));
         }
@@ -596,16 +592,8 @@ impl Interpreter {
             Some(false) => return Ok(()),
             None => {}
         }
-        if name.starts_with('\\')
-            && let Some(decision) = self.free_var_binding_decision(code, name, name_sym)
-        {
-            return match decision {
-                FreeVarBinding::Readonly(kind, bound) => Err(readonly_binding_error(kind, &bound)),
-                FreeVarBinding::Writable => Ok(()),
-            };
-        }
         if self
-            .check_named_incdec_readonly(code, name, name_sym, "postfix:<++>")
+            .check_named_incdec_readonly(code, name, name_sym, None, "postfix:<++>")
             .is_ok()
         {
             return Ok(());

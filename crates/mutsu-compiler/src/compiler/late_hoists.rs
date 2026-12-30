@@ -64,36 +64,63 @@ impl Compiler {
         true
     }
 
-    /// Before the receiver of a method call is compiled: note the accessor call
-    /// `$c.v` whose attribute an argument can write. The method gets what the
-    /// container of an `is rw` attribute holds after the arguments.
+    /// Before the receiver of a call of `method` is compiled: note the accessor
+    /// call `$c.v`, or an element of one, that an argument can write. The
+    /// method gets what the container of an `is rw` attribute holds after the
+    /// arguments.
     // Cost: O(1) for a receiver of another shape, else O(a * n), a = `args`,
     // n = their size.
-    pub(super) fn hoist_late_receiver(&mut self, target: &Expr, args: &[Expr]) {
+    pub(super) fn hoist_late_receiver(&mut self, target: &Expr, method: &str, args: &[Expr]) {
         let receiver = target.peel_parens();
-        if accessor_key(receiver).is_none() && twigil_accessor(receiver).is_none() {
-            return;
-        }
-        let later: Vec<&Expr> = args.iter().collect();
-        if later.iter().all(|arg| Self::cannot_write_variables(arg))
-            || !self.names_late_written_container(receiver, &later)
+        let element = matches!(receiver, Expr::Index { .. });
+        let twigil = twigil_accessor(receiver);
+        // These compile an element as a location of their own.
+        let takes_location = Self::method_iterates_receiver_elements(method)
+            || crate::compile_shared::vivifies_undefined_receiver(method)
+            || crate::compile_shared::writes_receiver_value(method);
+        if element && takes_location
+            || !element && twigil.is_none() && accessor_key(receiver).is_none()
         {
             return;
         }
-        let name = twigil_accessor(receiver).map_or_else(
-            || accessor_key(receiver).map(|key| key[1..].trim_end_matches("()").to_string()),
-            |name| Some(name.to_string()),
-        );
-        let rw = name.and_then(|name| self.unit_writes.is_rw_accessor(&name));
-        let (setup, read) = match rw {
-            Some(false) => return,
-            // The accessor runs no code of the program: call it again.
-            Some(true) => (Vec::new(), receiver.clone()),
-            None => {
-                let call = twigil_accessor(receiver).map_or_else(|| receiver.clone(), twigil_call);
-                let (setup, held) = call_result::bind_call_result(call);
-                (vec![setup], held)
+        let later: Vec<&Expr> = args.iter().collect();
+        if later.iter().all(|arg| Self::cannot_write_variables(arg)) {
+            return;
+        }
+        if element {
+            // The element's container is found before the arguments run, and
+            // read after them.
+            if self.hoisted_below_call(receiver, &later).is_some() {
+                let (setup, held) =
+                    call_result::bind_call_result(called_root(receiver).into_owned());
+                self.late_hoists.push(HoistedOperand {
+                    at: std::ptr::from_ref(receiver),
+                    setup: vec![setup],
+                    first: held.clone(),
+                    read: held,
+                    needs_container: None,
+                });
             }
+            return;
+        }
+        if !self.names_late_written_container(receiver, &later) {
+            return;
+        }
+        let key = accessor_key(receiver);
+        let name = twigil.or_else(|| key.as_ref().map(|key| key[1..].trim_end_matches("()")));
+        if name.is_some_and(|name| self.unit_writes.is_readonly_accessor(name)) {
+            return;
+        }
+        let own = twigil.is_some_and(|name| {
+            self.unit_writes
+                .is_own_rw_attribute(self.runtime_current_package(), name)
+        });
+        let (setup, read) = if own {
+            (Vec::new(), receiver.clone())
+        } else {
+            let call = twigil.map_or_else(|| receiver.clone(), twigil_call);
+            let (setup, held) = call_result::bind_call_result(call);
+            (vec![setup], held)
         };
         self.late_hoists.push(HoistedOperand {
             at: std::ptr::from_ref(receiver),

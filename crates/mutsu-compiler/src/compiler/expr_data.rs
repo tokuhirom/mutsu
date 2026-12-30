@@ -280,8 +280,11 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.qualify_variable_name(name)));
         // A term bound to a plain value is readonly through its binding's
-        // marker, which only `CheckReadOnly` consults (#17677).
-        self.code.emit(OpCode::CheckReadOnly(name_idx));
+        // marker, which only `CheckReadOnly` consults (#17677). The store
+        // into a term of an enclosing scope checks for itself.
+        if !self.names_free_term(name) {
+            self.code.emit(OpCode::CheckReadOnly(name_idx));
+        }
         self.code.emit(OpCode::SigillessAggregateStore {
             name_idx,
             slot: source_slot.unwrap_or(u32::MAX),
@@ -1684,18 +1687,8 @@ impl Compiler {
                     expr: Box::new(Expr::HashVar(name.clone())),
                     word: false,
                 }),
-                // A `{ … }` closure part is its own Raku call frame
-                // (`"{callframe(0).code.^name}"` is `Block`, the enclosing
-                // routine one level up), so count it like a `for` body for the
-                // `callframe` call sites inside (see `callframe_block_depth`).
-                Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Block(_)) => {
-                    self.callframe_block_depth += 1;
-                    self.compile_expr(part);
-                    self.callframe_block_depth -= 1;
-                    // Each part is stringified as it is evaluated: a block part
-                    // whose tail is a variable yields that variable's
-                    // container, and a later part must not see its write.
-                    self.code.emit(OpCode::DerefContainer);
+                Expr::DoStmt(stmt) if let Stmt::Block(body) = stmt.as_ref() => {
+                    self.compile_interpolated_block(part, body);
                 }
                 Expr::CallOn { .. } | Expr::Call { .. } | Expr::LvalueCall { .. } => {
                     self.compile_expr(part);

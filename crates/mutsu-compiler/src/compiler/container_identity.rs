@@ -109,6 +109,14 @@ impl Compiler {
             && let Some(slot) = self.container_eq_var_slot(operand)
         {
             self.code.emit(OpCode::GetLocalRaw(slot));
+            // The slot of `$!x` may hold the plain value the method started
+            // with; the container is the object's (#25626).
+            if let Expr::Var(name) = operand.peel_parens()
+                && let Some(attr) = name.strip_prefix('!').filter(|attr| !attr.is_empty())
+            {
+                let name_idx = self.code.add_constant(Value::str(attr.to_string()));
+                self.code.emit(OpCode::AttrContainerRef(name_idx));
+            }
             return;
         }
         self.compile_expr(operand);
