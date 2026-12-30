@@ -1534,7 +1534,7 @@ impl Interpreter {
                 Some(DeferralEntry::Candidate { .. }) => {}
             }
             if let Some(result) =
-                self.autothread_wrapped_candidate(frame_idx, func_name, &override_args)?
+                self.autothread_next_candidate(frame_idx, func_name, &override_args)?
             {
                 if tail_call {
                     return Err(RuntimeError::return_signal(result));

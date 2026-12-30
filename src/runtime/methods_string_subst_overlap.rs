@@ -105,6 +105,16 @@ impl Interpreter {
             Vec::new()
         };
         let answer = self.vm_call_on_value(callable.clone(), args, None)?;
+        self.subst_answer_text(answer)
+    }
+
+    /// The text of what a replacement block answered; `Nil` warns and is empty.
+    // Cost: O(n), n = length of the text, plus the object's own `Str`.
+    pub(super) fn subst_answer_text(&mut self, answer: Value) -> Result<String, RuntimeError> {
+        if answer.is_nil() {
+            self.raise_resumable_warning("Use of Nil in string context", Value::NIL)?;
+            return Ok(String::new());
+        }
         self.stringify_value(answer)
     }
 }

@@ -112,15 +112,29 @@ pub(crate) enum LeanShapes {
     PhaseStep,
 }
 
-/// The body features a lean method frame does not provide.
+/// The body features no lean method frame provides.
 const LEAN_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::CALLER_FRAME)
-    .with(FrameNeeds::DISPATCHER)
     .with(FrameNeeds::CALL_CAPTURE)
     .with(FrameNeeds::NAMED_SLURPY_READ)
     .with(FrameNeeds::STATE)
     .with(FrameNeeds::CLASS_DECL)
     .with(FrameNeeds::INNER_ROUTINE);
+
+impl LeanShapes {
+    /// The body features the frame does not provide for these shapes. A body
+    /// that redispatches (`callsame`) runs only as [`Self::DefaultedMethod`],
+    /// whose plans no kernel, slot frame or compiled body takes: their calls
+    /// always come with the deferral frame such a body reads.
+    // Cost: O(1).
+    fn refuses(self) -> FrameNeeds {
+        if self == LeanShapes::DefaultedMethod {
+            LEAN_REFUSES
+        } else {
+            LEAN_REFUSES.with(FrameNeeds::DISPATCHER)
+        }
+    }
+}
 
 /// [`lean_frame_eligible`] for the given shapes.
 // Cost: O(p + l), p = parameters, l = local slots.
@@ -136,7 +150,11 @@ pub(crate) fn lean_frame_eligible_with(
     let owner_name = owner.as_str();
     can_skip_merge
         && def.deprecated_message.is_none()
-        && !cc.frame_needs().any_of(LEAN_REFUSES)
+        && !cc.frame_needs().any_of(shapes.refuses())
+        // A body that redispatches names the winner's `is rw` / `is raw`
+        // parameters as the next candidate's sources, which the general
+        // binder arranges.
+        && (!cc.uses_dispatcher || def.rw_scalar_positionals().is_empty())
         // A capture of the declaring scope (a class declared in a script's
         // mainline or a routine) is installed into the frame env as the fast
         // binder does (`install_method_capture_fast`). A class-how added
@@ -241,7 +259,12 @@ pub(super) fn lean_default_deferred(
             .code
             .chunks()
             .and_then(|chunks| chunks.default_chunk.as_ref())
-            .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_REFUSES))
+            .is_none_or(|chunk| {
+                !chunk
+                    .code
+                    .frame_needs()
+                    .any_of(LEAN_REFUSES.with(FrameNeeds::DISPATCHER))
+            })
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of

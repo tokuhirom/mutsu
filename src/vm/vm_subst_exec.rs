@@ -615,12 +615,7 @@ impl Interpreter {
 /// (`s:c(-1)/b/X/` leaves the subject alone, as in rakudo).
 // Cost: O(1).
 fn subst_start_position(value: &Value) -> Result<usize, RuntimeError> {
-    let n = value.to_f64();
-    Ok(if n.is_nan() || n < 0.0 {
-        usize::MAX
-    } else {
-        n as usize
-    })
+    Ok(crate::builtins::grapheme_index::search_start(value))
 }
 
 /// What `$_` holds in a scope that never set it.

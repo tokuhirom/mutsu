@@ -115,10 +115,11 @@ pub(crate) struct MethodCallPlan {
     /// at nothing of its caller, so a compiled body may make the call
     /// (`spec_call`).
     pub(crate) lean_but_slurpy: bool,
-    /// Only parameters whose omitted value is computed keep the plan off the
-    /// lean frame, which runs those defaults in its prologue
-    /// (`LeanShapes::DefaultedMethod`). No kernel, slot frame or compiled body
-    /// takes such a call: they have no prologue.
+    /// Only parameters whose omitted value is computed, or a body that
+    /// redispatches (`callsame`), keep the plan off the lean frame, which
+    /// runs those defaults in its prologue (`LeanShapes::DefaultedMethod`).
+    /// No kernel, slot frame or compiled body takes such a call: they have no
+    /// prologue, and may run without the call's deferral frame.
     pub(crate) lean_but_defaults: bool,
     /// Every user-typed positional parameter names the class it spells
     /// (`vm_method_user_named::spelled_user_type`).
