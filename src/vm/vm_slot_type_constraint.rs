@@ -181,8 +181,12 @@ impl Interpreter {
                 {
                     let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
                     let record = self.own_var_type_constraint_record(sym);
+                    // The record of a slot that hides an enclosing variable can
+                    // be that variable's: a regex code block runs in the env
+                    // of the scope around it.
                     debug_assert!(
                         record.is_none()
+                            || code.hiding_block_slots.contains(&(idx as u32))
                             || record
                                 .as_ref()
                                 .and_then(|r| r.as_str().map(str::to_owned))

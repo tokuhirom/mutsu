@@ -642,7 +642,7 @@ impl Compiler {
                         constant: None,
                         ..
                     } if Self::is_plain_lexical_name(name.trim_start_matches(['@', '%', '&']))
-                        && (self.enclosing_local_names.contains(name)
+                        && (self.enclosing_scope_may_declare(name)
                             || self.local_map.contains_key(name)) =>
                     {
                         self.compile_stmt(stmt);

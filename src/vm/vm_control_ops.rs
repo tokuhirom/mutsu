@@ -143,13 +143,17 @@ impl Interpreter {
     /// readonly as it was before the scope declared it, and a slot of the scope
     /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
     /// later write of an enclosing frame's `$x` is not checked against it.
+    /// A slot that `is_enclosing` is of a variable the scope hid, which keeps
+    /// its binding (`my \e = Any; { my \e = $x }; e<a> = 9`).
     /// A scope that only suspends (`leaves` false) goes on with its slots.
-    // Cost: O(m), m = the names (each has one slot, almost always).
+    // Cost: O(m) calls of `is_enclosing`, m = the names (each has one slot,
+    // almost always).
     pub(super) fn restore_prior_marks(
         &mut self,
         code: &CompiledCode,
         prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
         leaves: bool,
+        is_enclosing: impl Fn(Symbol, u32) -> bool,
     ) {
         for &(sym, kind) in prior_marks {
             match kind {
@@ -162,7 +166,8 @@ impl Interpreter {
                         &[]
                     };
                     for &slot in slots {
-                        if let Some(binding) = self.locals.get_mut(slot as usize)
+                        if !is_enclosing(sym, slot)
+                            && let Some(binding) = self.locals.get_mut(slot as usize)
                             && matches!(
                                 binding.view(),
                                 ValueView::ContainerRef(cell)
@@ -188,7 +193,13 @@ impl Interpreter {
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
             shadowed_slots = std::mem::take(&mut declared.shadowed_slots);
-            self.restore_prior_marks(code, &prior_marks, restore);
+            // The hidden variable's slot and those of variables further out
+            // come before the scope's own.
+            self.restore_prior_marks(code, &prior_marks, restore, |sym, slot| {
+                shadowed_slots
+                    .iter()
+                    .any(|&(name, hidden)| name == sym && slot <= hidden)
+            });
         }
         self.topic_state.loop_local_vars.pop();
         self.topic_state.active_loop_param_names.pop();

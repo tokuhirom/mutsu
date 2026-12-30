@@ -340,8 +340,7 @@ impl Compiler {
     fn if_param_hides_outer(&self, param: &str) -> bool {
         // A sigilless name is kept under its `\\name` spelling.
         let name = param.trim_start_matches('$');
-        name != "_"
-            && (self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
+        name != "_" && (self.local_map.contains_key(name) || self.enclosing_scope_may_declare(name))
     }
 
     /// End what [`Self::open_if_param_scope`] opened.
