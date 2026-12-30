@@ -1,7 +1,11 @@
 //! The order of two plain real operands that the comparison operators can
 //! answer without the numeric bridge: a `Num` against an `Int`, and a `Rat`
-//! against an `Int` or another `Rat`.
+//! against an `Int` or another `Rat`. The core moments (`Date`, `DateTime`,
+//! `Instant`, `Duration`) are answered here too, for the operators' `+` and
+//! `-` as well.
 
+use crate::builtins::arith::moment;
+use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
 use std::cmp::Ordering;
 
@@ -28,5 +32,35 @@ pub(super) fn small_real_order(left: &Value, right: &Value) -> Option<Option<Ord
             Some(Some(cross(an, ad, bn, bd)))
         }
         _ => None,
+    }
+}
+
+impl Interpreter {
+    /// [`moment::order`], unless the program has a class of its own under the
+    /// name of a moment: its objects are not told apart by the class name.
+    // Cost: O(d + l), as `moment::order`.
+    pub(super) fn core_moment_order(
+        &self,
+        left: &Value,
+        right: &Value,
+    ) -> Option<Option<Ordering>> {
+        let order = moment::order(left, right)?;
+        (!self.declares_a_moment_class()).then_some(order)
+    }
+
+    /// Whether `left + right` / `left - right` is that of
+    /// `arith_add`/`arith_sub` as the operands stand.
+    // Cost: O(1).
+    pub(super) fn core_moment_pair(&self, left: &Value, right: &Value) -> bool {
+        moment::is_settled_pair(left, right) && !self.declares_a_moment_class()
+    }
+
+    // Cost: O(1).
+    fn declares_a_moment_class(&self) -> bool {
+        let declared = &self.types.user_declared_classes;
+        !declared.is_empty()
+            && ["Date", "DateTime", "Instant", "Duration"]
+                .iter()
+                .any(|class| declared.contains(*class))
     }
 }

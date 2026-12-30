@@ -90,11 +90,50 @@ impl Interpreter {
         e
     }
 
+    /// [`Self::park_try_catch_gather_suspend`] for a region that takes the
+    /// `temp` and `let` saves from `mark` on back when it ends: they wait with
+    /// the continuation, or with the region around when this one has none.
+    // Cost: O(s), s = the saves.
+    pub(super) fn park_saving_region(
+        &mut self,
+        code: &CompiledCode,
+        region: std::ops::Range<usize>,
+        e: RuntimeError,
+        body_stack: Vec<Value>,
+        mark: usize,
+    ) -> RuntimeError {
+        let saves = self.suspend_let_saves(mark);
+        let e = self.park_try_catch_gather_suspend(code, region.start, region.end, e, body_stack);
+        if let Some(ForLoopResumeState::TryCatch {
+            code_id,
+            loop_ip,
+            kept,
+            ..
+        }) = &mut self.async_state.gather_for_loop_resume
+            && *code_id == code.ops.as_ptr() as usize
+            && *loop_ip == region.start
+        {
+            kept.let_saves = saves;
+        } else {
+            self.resume_let_saves(&saves);
+        }
+        e
+    }
+
+    /// Give a region that is entered again the saves
+    /// [`Self::park_saving_region`] took.
+    // Cost: O(s), s = the saves.
+    pub(super) fn resume_region_saves(&mut self) {
+        let saves = std::mem::take(&mut self.async_state.gather_resume_kept.let_saves);
+        self.resume_let_saves(&saves);
+    }
+
     /// Re-enter a suspended `do` block, whose scope is open again: give it back the bindings its exit reverted and
     /// the operands its body had left.
     // Cost: O(b + s), b = the bindings, s = the operands.
     pub(super) fn reenter_do_block(&mut self) {
-        let KeptBindings { slots, env } = std::mem::take(&mut self.async_state.gather_resume_kept);
+        let KeptBindings { slots, env, .. } =
+            std::mem::take(&mut self.async_state.gather_resume_kept);
         for (slot, value) in slots {
             self.locals[slot] = value;
         }

@@ -617,6 +617,9 @@ impl Interpreter {
             // deferred map body. Let the ordinary map dispatcher preserve
             // its lazy source instead of turning it into an empty Seq.
             && !matches!(target.view(), ValueView::LazyList(ll) if ll.needs_vm_lazy_dispatch())
+            // An array whose tail is still unread (`my @a = 1..Inf`) holds
+            // only the elements read so far: its lazy view is mapped.
+            && !matches!(target.view(), ValueView::Array(_, kind) if kind.is_lazy())
         {
             return self.map_rw_writeback_seq(&target, &args);
         }

@@ -73,6 +73,7 @@ impl Interpreter {
                 // A parked `await` resuming here gets this body's operand
                 // stack back (ADR-19820 §2); a `gather` resume has none.
                 self.resume_body_stack();
+                self.resume_region_saves();
                 at
             }
             None => body_start,
@@ -231,7 +232,7 @@ impl Interpreter {
                     || Self::is_await_park(&e) =>
             {
                 let body_stack = self.suspended_body_stack(&e, code, saved_depth);
-                Err(self.park_try_catch_gather_suspend(code, try_ip, catch_begin, e, body_stack))
+                Err(self.park_saving_region(code, try_ip..catch_begin, e, body_stack, let_mark))
             }
             // `fail` lexically inside a routine returns a Failure from that
             // routine: it is a return, not an exception, so a block's CATCH
