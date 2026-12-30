@@ -517,6 +517,9 @@ impl Interpreter {
     ) -> Result<(), crate::value::RuntimeError> {
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
+        let seat = (binds_position && bound.is_none())
+            .then(|| self.bound_position())
+            .flatten();
         // A private aggregate attribute's slot is refreshed from the cell and
         // written back only when the store rebound it (ADR-18356 D2); any
         // other target takes the by-name snapshot and mirror.
@@ -569,6 +572,9 @@ impl Interpreter {
         }
         if is_positional {
             self.answer_native_slice(code, name_idx, target_slot);
+        }
+        if let Some(at) = seat {
+            self.answer_bound_element(code, (name_idx, target_slot), at);
         }
         self.attr_elem_op_epilogue(code, name_idx, pre);
         self.answer_bind_expression_value(bound);

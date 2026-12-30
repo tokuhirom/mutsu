@@ -536,6 +536,7 @@ impl Interpreter {
         let raw = slot
             .and_then(|s| self.locals.get(s as usize).cloned())
             .filter(|v| !v.is_nil())
+            .or_else(|| self.captured_scalar_container(bare))
             .or_else(|| self.get_env_with_main_alias(bare))?;
         if raw.is_container_ref() {
             return Some(Self::bound_container(raw));

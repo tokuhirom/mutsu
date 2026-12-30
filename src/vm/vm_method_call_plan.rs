@@ -118,9 +118,13 @@ pub(crate) struct MethodCallPlan {
     /// Only parameters whose omitted value is computed, or a body that
     /// redispatches (`callsame`), keep the plan off the lean frame, which
     /// runs those defaults in its prologue (`LeanShapes::DefaultedMethod`).
+    /// Or the body names a role binding (`installs_role_bindings`).
     /// No kernel, slot frame or compiled body takes such a call: they have no
     /// prologue, and may run without the call's deferral frame.
     pub(crate) lean_but_defaults: bool,
+    /// The body names one of the method's role composition bindings (`T`), so
+    /// the lean frame installs them. Only a [`Self::lean_but_defaults`] plan.
+    pub(crate) installs_role_bindings: bool,
     /// Every user-typed positional parameter names the class it spells
     /// (`vm_method_user_named::spelled_user_type`).
     pub(crate) spelled_types: bool,
@@ -649,6 +653,11 @@ impl Interpreter {
             private,
             lean_but_slurpy,
             lean_but_defaults,
+            installs_role_bindings: lean_but_defaults
+                && self
+                    .types
+                    .method_has_role_bindings(def, owner.as_str(), receiver.as_str())
+                && !self.method_sees_no_role_binding(def, cc, owner.as_str(), receiver.as_str()),
             named_slurpy,
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs

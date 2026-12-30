@@ -7537,6 +7537,14 @@ hash.insert(
         } else {
             target
         };
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && let Some(cell) = self.lazy_list_element_cell(&target, &idx)?
+            && let Some(stored) = self.assign_lvalue_container(&cell, raw_val.clone())
+        {
+            self.stack.push(stored?);
+            return Ok(());
+        }
         // `f($r)<a> = 2` for a `sub f($x) { $x }`: the read-only container of the
         // parameter, which no store puts a Hash into.
         if let ValueView::ContainerRef(cell) = target.view()

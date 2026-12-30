@@ -490,10 +490,8 @@ impl Interpreter {
             };
             // ADR-0040 slice 2: a `%(...)` literal's values are `Scalar`
             // containers, so an aggregate value itemizes on the way in.
-            let val = pair[1]
-                .clone()
-                .without_readonly_cell()
-                .itemize_for_element_store();
+            // They are new containers: `{ v => (@a[0] := $x) }` copies `$x`.
+            let val = pair[1].deref_container().itemize_for_element_store();
             map.insert(key, val);
         }
         let result = self.decay_nil_container_elements(Value::hash(map));
@@ -696,13 +694,28 @@ impl Interpreter {
         }
     }
 
+    /// The container the captured variable `name` has already, `None` when it
+    /// is held as a value. [`Self::get_env_with_main_alias`] answers the value
+    /// in it, and boxing that puts a second cell inside the container, which
+    /// cuts off what is bound to it.
+    // Cost: O(d), d = env tiers walked, plus the cells chained in front.
+    pub(super) fn captured_scalar_container(&self, name: &str) -> Option<Value> {
+        self.unit_lexical_slot(name, None)
+            .or_else(|| self.env().get(name).cloned())
+            .filter(|held| held.is_container_ref() && !held.container_ref_is_itemized())
+            .map(Self::bound_container)
+    }
+
     /// The shared cell of the scalar `name`, for a variable that is not a local
     /// of the running frame (a captured outer lexical `substr-rw` is called
     /// on inside a routine): the env entry is promoted to a `ContainerRef` in
     /// place, so the caller's other holders of the name read the same cell.
     /// `None` when the name is not bound in the env.
-    // Cost: O(1) env lookup plus one write.
+    // Cost: O(1) env lookups plus one write.
     pub(crate) fn capture_outer_scalar_cell(&mut self, name: &str) -> Option<Value> {
+        if let Some(container) = self.captured_scalar_container(name) {
+            return Some(container);
+        }
         let current = self.get_env_with_main_alias(name)?;
         if current.is_container_ref() {
             return Some(Self::bound_container(current));

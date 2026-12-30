@@ -123,6 +123,7 @@ impl SharedPromise {
                     thread_id: 0,
                     scheduler: None,
                     dynamic_scope: None,
+                    bare_result: false,
                 }),
                 Condvar::new(),
             )),
@@ -153,6 +154,7 @@ impl SharedPromise {
                     thread_id: 0,
                     scheduler: None,
                     dynamic_scope: None,
+                    bare_result: false,
                 }),
                 Condvar::new(),
             )),
@@ -223,6 +225,16 @@ impl SharedPromise {
     pub fn set_scheduler(&self, scheduler: Option<Value>) {
         let (lock, _) = &*self.inner;
         lock.lock().unwrap().scheduler = scheduler;
+    }
+
+    /// The value this planned promise is kept with loses its container
+    /// (`PromiseState::bare_result`).
+    // Cost: O(1).
+    pub fn answer_without_container(&self) {
+        let (lock, _) = &*self.inner;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .bare_result = true;
     }
 
     /// The user scheduler this promise is bound to, if any.

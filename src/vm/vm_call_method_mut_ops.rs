@@ -316,6 +316,7 @@ impl Interpreter {
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
+            self.pun_memoized_role_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
         } else if let Some(idx) = modifier_idx
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)

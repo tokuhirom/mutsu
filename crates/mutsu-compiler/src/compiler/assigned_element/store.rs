@@ -45,6 +45,18 @@ impl Compiler {
         true
     }
 
+    /// Whether `(target) = v` runs `target` once and stores through the
+    /// container it answers: a block or conditional run in place, or the bind
+    /// of an element.
+    // Cost: O(n), n = the expressions `target` chooses from.
+    pub(in crate::compiler) fn answers_assignable(target: &Expr) -> bool {
+        call_result::binds_element(target)
+            || Self::is_bind_container_block(target)
+                && !matches!(target, Expr::Grouped(_) | Expr::PhaserExpr { .. })
+                && !matches!(target, Expr::DoStmt(stmt)
+                    if crate::ast::decl_compound_assign::declared(stmt).is_some())
+    }
+
     /// Run `call = value`: `call` runs once, its result is bound to a
     /// temporary, and the value is stored through that. Answers the temporary.
     // Cost: O(n), n = nodes of `call` and `value`.
@@ -164,6 +176,9 @@ impl Compiler {
             Expr::Call { name, args, .. } if name.with_str(|n| is_assign_callable(n, args)) => args,
             _ => return None,
         };
+        if Self::answers_assignable(&args[0]) {
+            return Some(self.assign_to_call_result(args[0].clone(), args[2].clone()));
+        }
         let source = self
             .run_assign_to_assigned(&args[0])
             .or_else(|| self.run_element_assign(&args[0]))

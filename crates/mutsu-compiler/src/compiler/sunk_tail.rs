@@ -48,6 +48,23 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
     Some(sunk)
 }
 
+/// `body` with a loop it ends in answering `Nil`, as it does for the `let` of a
+/// `gather`'s body, whose value nobody else takes; `None` when it ends in
+/// something else.
+// Cost: O(n) when it changes, n = size of `body`, else O(s), s = its statements.
+pub fn body_after_loop(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let last = last_value_stmt(body, TailSkip::Markers)?;
+    if !matches!(
+        last,
+        Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. }
+    ) {
+        return None;
+    }
+    let mut body = body.to_vec();
+    body.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
+    Some(body)
+}
+
 /// Whether a `KEEP`, `UNDO` or `POST` of `body` asks for its value: the block
 /// keeps it, and rakudo then drops it unsunk.
 // Cost: O(n), n = top-level statements of `body`.

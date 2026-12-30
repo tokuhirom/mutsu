@@ -165,6 +165,10 @@ pub(crate) struct AsyncState {
     /// `vm/vm_take_deferring_op.rs` (#9785). Saved/cleared around each lazy
     /// pull so a nested pull's own takes still suspend at the take.
     pub(crate) take_defer_to_op_end: bool,
+    /// The innermost deferral of `take_defer_to_op_end` is a phaser's or a
+    /// handler's, whose own code may loop forever: past an overshoot of the
+    /// limit its `take` signals after all.
+    pub(crate) take_defer_bounded: bool,
     /// Call-frame depth (`call_frames.len()`) at entry to the innermost active
     /// lazy-gather pull (`force_lazy_list_vm_n_inner`), `None` outside one.
     /// The pull driver can only snapshot/resume ITS OWN frame (ip, stack,

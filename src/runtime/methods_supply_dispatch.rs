@@ -213,13 +213,7 @@ impl Interpreter {
         }
         // `+@values` takes a `Seq` as it is; anything else becomes the
         // elements of an array.
-        let from_seq = matches!(
-            args,
-            [seq] if matches!(
-                seq.view(),
-                ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
-            )
-        );
+        let from_seq = matches!(args, [seq] if matches!(seq.view(), ValueView::Seq(_)));
         // Implement +@ single-arg rule:
         // - Single array/list arg: iterate its elements
         // - Multiple args: each arg is one value
