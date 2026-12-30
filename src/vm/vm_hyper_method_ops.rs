@@ -873,6 +873,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&inner)?
                 };
+                let new_val = self.coerce_container_cell_store(&cell, new_val)?;
                 Self::store_weight_of_cell(&cell, &new_val)?;
                 cell.lock().unwrap().clone_from(&new_val);
                 results.push(inner);
@@ -1243,6 +1244,9 @@ impl Interpreter {
             // `uint8` elements wrap where they are stored.
             Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
             let untouched = !rows && same_elements(&items, existing.iter());
+            if !untouched {
+                self.check_rewritten_elements(&target, existing.iter(), &mut items)?;
+            }
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
                 .then(|| crate::value::shaped_array::replace_shaped_leaves(&target, &items));
@@ -1302,6 +1306,8 @@ impl Interpreter {
                     .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
             })
         {
+            let held = keys.iter().filter_map(|key| existing.get(key));
+            self.check_rewritten_elements(&target, held, &mut items)?;
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
                 map.insert(key.clone(), item.clone());
@@ -2067,6 +2073,37 @@ impl Interpreter {
         // Preserve the container type of the target: Array->Array, List->List
         let result = self.hyper_array_answer(&target, results, callable_is_nodal)?;
         self.stack.push(result);
+        Ok(())
+    }
+
+    /// Checks the elements that a hyper method changed against the element type
+    /// of the container `target` they go back into, and converts those of a
+    /// coercion type. `held` lists what the container holds now.
+    // Cost: O(1) for an untyped container; else O(n) and one type check per
+    // changed element, n = elements.
+    fn check_rewritten_elements<'v>(
+        &mut self,
+        target: &Value,
+        held: impl Iterator<Item = &'v Value>,
+        items: &mut [Value],
+    ) -> Result<(), RuntimeError> {
+        let Some(ty) = self
+            .bound_container_element_constraint(Some(target))
+            .filter(|ty| !crate::runtime::native_types::is_native_array_element_type(ty))
+        else {
+            return Ok(());
+        };
+        let held: Vec<u64> = held.map(Value::nanbox_bits).collect();
+        for (at, item) in items.iter_mut().enumerate() {
+            if held.get(at) == Some(&item.nanbox_bits()) || item.is_container_ref() || item.is_nil()
+            {
+                continue;
+            }
+            if !self.declared_type_accepts(&ty, item)? {
+                return Err(self.element_refusal(Some(target), None, &ty, item, false, None));
+            }
+            *item = self.coerced_element(&ty, item.clone())?;
+        }
         Ok(())
     }
 
