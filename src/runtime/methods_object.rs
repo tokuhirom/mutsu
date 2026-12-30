@@ -867,7 +867,7 @@ impl Interpreter {
             args
         };
         let result =
-            self.build_native_default_instance(class_name, class_name.as_str(), args, &plan);
+            self.constructing(|this| this.build_native_default_instance(class_name, class_name.as_str(), args, &plan));
         // The REPR step of construction: an `is repr('CStruct')` object gets
         // its native body (ADR-11209), as `dispatch_new` and `bless` give it.
         if let Some(Ok(instance)) = &result {

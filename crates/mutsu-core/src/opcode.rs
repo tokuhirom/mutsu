@@ -18,7 +18,9 @@ pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use by_name_reason::ByNameReason;
-pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
+pub use compile_latches::{
+    CompileLatchSet, frame_name_reader_generation, record_compile_latches, replay_compile_latches,
+};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
 mod compile_latches;

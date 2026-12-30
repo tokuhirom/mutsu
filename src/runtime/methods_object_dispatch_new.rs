@@ -297,7 +297,8 @@ impl Interpreter {
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
         let match_args = self.match_class_args(&target, &args);
-        let instance = self.dispatch_new_unallocated(target.clone(), args, skip_user_new)?;
+        let instance =
+            self.constructing(|this| this.dispatch_new_unallocated(target.clone(), args, skip_user_new))?;
         // `.new` allocates through the REPR (#11209): see
         // `install_carray_storage`.
         self.install_carray_storage(&target, &instance)?;

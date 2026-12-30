@@ -153,6 +153,8 @@ pub(crate) struct TypeState {
     /// never answers for a later sequence at the same address (#20061). An
     /// entry whose Seq is gone is dropped when the next one is recorded.
     pub(crate) predictive_seq_iters: HashMap<usize, PredictiveSeqIter>,
+    /// What the innermost object being built has had checked.
+    pub(crate) ctor_checks: Option<super::ctor_checks::CtorChecks>,
     /// Compiled bytecode for subset `where` predicates, keyed by subset name.
     /// A subset's predicate is a fixed `Expr`, so it is compiled once and reused
     /// across all type checks instead of recompiling + cloning the entire
@@ -451,6 +453,7 @@ impl TypeState {
             nominal_bind_memo: Default::default(),
             package_stash_hidden: Default::default(),
             predictive_seq_iters: HashMap::new(),
+            ctor_checks: None,
             subset_predicate_cache: HashMap::new(),
             inline_subset_constraints: HashMap::new(),
             package_type_aliases: std::sync::Arc::new(PackageKeyed::default()),
@@ -559,6 +562,7 @@ impl TypeState {
             nominal_bind_memo: Default::default(),
             package_stash_hidden: self.package_stash_hidden.clone(),
             predictive_seq_iters: self.predictive_seq_iters.clone(),
+            ctor_checks: None,
             subset_predicate_cache: HashMap::new(),
             inline_subset_constraints: HashMap::new(),
             package_type_aliases: self.package_type_aliases.clone(),
