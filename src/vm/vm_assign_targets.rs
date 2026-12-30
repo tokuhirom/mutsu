@@ -24,6 +24,15 @@ enum ThroughStore {
 }
 
 impl Interpreter {
+    // Cost: O(1) for a scalar cell, plus any user-defined store.
+    pub(super) fn store_hyper_leaf(
+        &mut self,
+        cell: &Value,
+        result: &Value,
+    ) -> Result<(), RuntimeError> {
+        self.store_through_targets(cell, result, ThroughStore::Hyper)
+    }
+
     /// Replace the left side on the stack by its assignment targets: for a
     /// hyper operator the structure it descends into (an `Array` and a `Hash`
     /// stay themselves), for `X`/`Z` the List of the element containers.

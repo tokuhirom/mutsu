@@ -5592,7 +5592,7 @@ impl Compiler {
             self.note_slip_argument(expr);
             self.compile_expr(expr);
             if rendering_runs_code {
-                self.keep_printed_cell(expr);
+                self.keep_operand_cell(expr);
             }
             rendering_runs_code |= Self::rendering_can_run_code(expr);
             if !Self::is_slip_interpolation_arg(expr) {
