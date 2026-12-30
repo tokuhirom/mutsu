@@ -1,6 +1,6 @@
 use Test;
 
-plan 21;
+plan 28;
 
 # A `token a` is a method: the nearest one decides which other declarations of
 # the name take part.
@@ -57,3 +57,15 @@ role U { multi token a(Int) { r } }
 grammar V { token TOP { <a(1)> }; multi token a(Str) { y } }
 grammar W is V does U { }
 is W.parse('r')<a>, 'r', 'a multi token of a role joins them';
+
+grammar X is G { multi token a { q } }
+is X.parse('zz')<a>, 'zz', 'a multi token leaves the proto of the parent in place';
+nok X.parse('q'), '... and is no candidate of it';
+grammar Y { token TOP { <a> }; proto token a {*}; token a:sym<y> { y }; multi token a { q } }
+is Y.parse('y')<a>, 'y', 'a multi token beside the proto of its own class';
+nok Y.parse('q'), '... is no candidate either';
+
+grammar Z is G { my token a { w }; token b { <a> } }
+is Z.parse('zz')<a>, 'zz', 'a lexical token hides nothing from the rules of the parent';
+is Z.parse('w', :rule<b>)<a>, 'w', '... and is called by those of its own body';
+nok Z.parse('zz', :rule<b>), '... which do not see the proto';
