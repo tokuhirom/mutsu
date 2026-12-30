@@ -483,6 +483,12 @@ pub fn container_identity_identical(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => crate::gc::Gc::ptr_eq(&x, &y),
         (ValueView::ContainerRef(_), _) | (_, ValueView::ContainerRef(_)) => false,
+        // A Junction is an object of its own here: it does not thread over
+        // the value on the other side.
+        (ValueView::Junction { values: x, .. }, ValueView::Junction { values: y, .. }) => {
+            std::sync::Arc::ptr_eq(&x, &y)
+        }
+        (ValueView::Junction { .. }, _) | (_, ValueView::Junction { .. }) => false,
         _ => values_identical(a, b),
     }
 }

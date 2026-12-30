@@ -38,7 +38,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Str", str_row),
     row!("Bool", bool_row),
     row!("orig", orig_row),
-    row!("target", orig_row),
+    row!("target", target_row),
     row!("made", made_row),
     row!("ast", made_row),
     row!("clone", clone_row),
@@ -478,6 +478,19 @@ fn bool_row(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 fn orig_row(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(orig(target))
+}
+
+/// `Match.target`: the text matched, also where `.orig` is another value.
+// Cost: O(1) for a `Str`; otherwise the value's text.
+fn target_row(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    let orig = orig(target);
+    if orig.is_str_value() {
+        return Ok(orig);
+    }
+    Ok(Value::str(match target.match_subject_text() {
+        Some(text) => text.to_string(),
+        None => orig.to_string_value(),
+    }))
 }
 
 fn made_row(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {

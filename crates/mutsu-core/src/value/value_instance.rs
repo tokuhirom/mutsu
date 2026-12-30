@@ -756,13 +756,15 @@ impl InstanceAttrs {
     /// step: every `(slot, value)` is checked first under the write lock, and
     /// only when all pass are they all stored. On any refusal nothing is
     /// written and the values are handed back (a phase-step kernel's commit,
-    /// ADR-22710 D3). The storage keys, in order, on success.
+    /// ADR-22710 D3). The storage keys, in order, on success. Bit `i` of
+    /// `admitted` says the caller checked item `i` against its declared type.
     // Cost: O(k), k = slots.
     pub fn store_slots_checked(
         &self,
         layout_id: u32,
         items: Vec<(usize, Value)>,
         allow_typed: bool,
+        admitted: u64,
     ) -> Result<Vec<Symbol>, Vec<(usize, Value)>> {
         let mut guard = write_attrs(self.cell());
         let Some(layout) = guard.layout().filter(|l| l.id() == layout_id).cloned() else {
@@ -771,10 +773,10 @@ impl InstanceAttrs {
         if guard.has_undeclared() {
             return Err(items);
         }
-        let ok = items.iter().all(|(slot, value)| {
+        let ok = items.iter().enumerate().all(|(i, (slot, value))| {
             let kind = layout.store_kind(*slot);
-            !(kind.is_typed() && !allow_typed)
-                && kind.accepts(value)
+            ((i < 64 && admitted >> i & 1 == 1)
+                || (!kind.is_typed() || allow_typed) && kind.accepts(value))
                 && guard
                     .slot_mut(*slot)
                     .is_some_and(|held| held.is_plain_scalar_store_slot())

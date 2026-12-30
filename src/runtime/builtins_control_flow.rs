@@ -792,6 +792,13 @@ impl Interpreter {
             let holds_list = |inner: &Value| {
                 matches!(inner.view(), ValueView::Array(..) | ValueView::Hash(_))
             };
+            // An element that is not there is read, unless it is stepped.
+            if value.names_missing_element()
+                && !matches!(routine, "prefix:<++>" | "prefix:<-->")
+            {
+                let read = value.deref_container().hash_entry_read();
+                return apply_hyper_prefix(interp, routine, read);
+            }
             if value.with_deref(holds_list) && !holds_list(&value) {
                 return apply_hyper_prefix(interp, routine, value.deref_container());
             }

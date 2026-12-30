@@ -12,7 +12,7 @@ impl Interpreter {
     /// `nqp::istype(v, ty)` on decontainerized operands.
     // Cost: O(1) expected on a type-check memo hit; O(d) otherwise, d = depth
     // of the value's MRO/role closure. MoarVM: O(1) amortized (type-check
-    // cache) -- see #9134.
+    // cache).
     pub(crate) fn nqp_istype_answer(&mut self, v: &Value, ty: &Value) -> bool {
         let Some(type_name) = nqp_istype_type_name(ty) else {
             return false;

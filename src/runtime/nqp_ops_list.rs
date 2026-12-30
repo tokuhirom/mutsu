@@ -338,7 +338,7 @@ impl Interpreter {
             // hands back a freshly populated object.
             // Cost: O(1); O(e) for a $!reified/$!storage bind of a non-raw
             // value, e = elements copied (a raw VMArray/VMHash is adopted, O(1)).
-            // MoarVM: O(1) -- see #9134.
+            // MoarVM: O(1).
             "p6bindattrinvres" => {
                 let obj = args.first().cloned().unwrap_or(Value::NIL);
                 let attr = args
@@ -656,9 +656,14 @@ pub(crate) fn nqp_splice_elems(
 
 /// Coerce a popped/shifted element to the flavour the op name asks for. A
 /// missing element (empty list) reads as the zero of that flavour.
+// Cost: O(1) for an element of that flavour already; O(n) for `_s` of any
+// other, n = chars of its string form.
 fn coerce_like(op: &str, elem: Option<Value>) -> Value {
     match op.rsplit_once('_').map(|(_, t)| t) {
-        Some("s") => Value::str(elem.map(|v| v.to_string_value()).unwrap_or_default()),
+        Some("s") => match elem {
+            Some(v) if v.is_str_value() => v,
+            elem => Value::str(elem.map(|v| v.to_string_value()).unwrap_or_default()),
+        },
         Some("i") => Value::int(elem.as_ref().map(crate::runtime::to_int).unwrap_or(0)),
         Some("n") => Value::num(elem.as_ref().map(|v| v.to_f64()).unwrap_or(0.0)),
         _ => elem.unwrap_or(Value::NIL),

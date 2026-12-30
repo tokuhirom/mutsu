@@ -172,7 +172,7 @@ impl Interpreter {
     /// `constraint` is a built-in type name nothing shadows, maybe with a
     /// smiley (`Bool:D`): what the frame's check resolves to itself.
     // Cost: O(|constraint|) plus the shadowing probes.
-    fn spec_plain_builtin_constraint(&self, constraint: &str) -> bool {
+    pub(super) fn spec_plain_builtin_constraint(&self, constraint: &str) -> bool {
         let root = match constraint.split_once(':') {
             Some((root, "D" | "U" | "_")) => root,
             Some(_) => return false,
@@ -192,7 +192,7 @@ impl Interpreter {
     /// Whether the built-in `UInt` takes `v`, a small `Int`; `false` too when
     /// the frame has to tell, or `UInt` may be another type here.
     // Cost: O(1) hash probes.
-    fn spec_uint_check(&self, v: &Value) -> bool {
+    pub(super) fn spec_uint_check(&self, v: &Value) -> bool {
         v.as_int().is_some_and(|n| n >= 0)
             && !self.has_type_capture_binding("UInt")
             && !self.types.package_type_aliases.contains_name("UInt")
@@ -204,7 +204,7 @@ impl Interpreter {
     /// or subset of that name stands in for: its answer for an object is
     /// the class's, fixed until the registry is written.
     // Cost: O(1) hash probes and the env probe of the name.
-    fn spec_plain_class_constraint(&self, constraint: &str) -> bool {
+    pub(super) fn spec_plain_class_constraint(&self, constraint: &str) -> bool {
         // A smiley is the text after the last single `:`; a package
         // qualifier (`A::B`) is the only other place a `:` may appear.
         let root = match constraint.rsplit_once(':') {
