@@ -977,7 +977,11 @@ impl crate::runtime::type_state::TypeState {
     #[inline]
     pub(crate) fn registry_write_generation(&self) -> u64 {
         use std::sync::atomic::Ordering;
-        let world = self.registry.generation();
+        // Both only grow, so the sum moves with either.
+        let world = self
+            .registry
+            .generation()
+            .wrapping_add(crate::opcode::frame_name_reader_generation());
         if world != self.registry_world_seen.load(Ordering::Relaxed) {
             self.registry_world_seen.store(world, Ordering::Relaxed);
             let generation = crate::runtime::registry_gen::next_generation();

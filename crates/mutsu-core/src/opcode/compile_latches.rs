@@ -11,7 +11,20 @@ use super::{
     NON_EVAL_REFLECTIVE_SEEN, REFLECTIVE_NAME_ACCESS_SEEN,
 };
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// How many of the two latches for code that reads another frame's lexicals
+/// by name (`NON_EVAL_REFLECTIVE_SEEN`, `CALLER_FRAME_READ_SEEN`) are set.
+static FRAME_NAME_READERS: AtomicU64 = AtomicU64::new(0);
+
+/// A count that moves when code that reads another frame's lexicals by name
+/// is compiled for the first time: an answer kept on the ground that no such
+/// code exists is keyed on it.
+// Cost: O(1), one atomic load.
+#[inline]
+pub fn frame_name_reader_generation() -> u64 {
+    FRAME_NAME_READERS.load(Ordering::Relaxed)
+}
 
 /// The latches a compile sets, as a module's cache entry records them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,7 +57,12 @@ impl CompileLatch {
     /// Set the process-wide latch, and note it for the recording, if any.
     // Cost: O(1).
     pub(super) fn set(self) {
-        self.flag().store(true, Ordering::Relaxed);
+        if !self.flag().swap(true, Ordering::Relaxed)
+            && matches!(self, Self::NonEvalReflective | Self::CallerFrameRead)
+        {
+            FRAME_NAME_READERS.fetch_add(1, Ordering::Relaxed);
+            crate::spec_gate::note_change();
+        }
         RECORDING.with(|r| {
             if let Some(mut set) = r.get() {
                 *self.field(&mut set) = true;
