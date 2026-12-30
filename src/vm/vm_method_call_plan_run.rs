@@ -227,6 +227,11 @@ impl Interpreter {
         if plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()) {
             return false;
         }
+        // A subset (`UInt :$n`) reads the value given, which the plan's key
+        // does not fix, and the fast binder trusts the gate for it.
+        if plan.per_call_args && !named_subsets_admit(&plan.def, args) {
+            return false;
+        }
         // The per-call half of the gate for a container parameter: an
         // argument this replay cannot bind on the fast binder (a source the
         // promotion cannot serve) takes the dispatch tail, as the first call
@@ -440,6 +445,28 @@ impl Interpreter {
             )
         }
     }
+}
+
+/// Whether the named parameters of `def` typed `UInt` take the values `args`
+/// gives them.
+// Cost: O(p + n * a), p = parameters, n = such parameters, a = arguments.
+fn named_subsets_admit(def: &crate::runtime::MethodDef, args: &[Value]) -> bool {
+    use crate::opcode::{FastParamCheck, FastParamType};
+    def.param_defs.iter().enumerate().all(|(idx, pd)| {
+        let Some(plan) = def.named_fast(idx).filter(|plan| {
+            matches!(
+                plan.check,
+                FastParamCheck::Fast {
+                    kind: FastParamType::UInt,
+                    ..
+                }
+            )
+        }) else {
+            return true;
+        };
+        super::vm_named_param_keys::named_arg_value(pd, args)
+            .is_none_or(|value| plan.accepts(&plan.supplied_value(pd, value)))
+    })
 }
 
 /// What [`Interpreter::replay_method_call_plan`] did with a call.
