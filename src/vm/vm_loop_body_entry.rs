@@ -48,7 +48,7 @@ impl LoopBodyEntry {
                 EntryState::Interpreted
             } else {
                 let settles = crate::vm::vm_jit_heat::statement_threshold()
-                    .max(crate::vm::vm_jit_range_tier::loop_upgrade_threshold());
+                    .max(crate::vm::vm_jit::jit_upgrade_threshold());
                 EntryState::Unknown(settles.saturating_add(8))
             },
         }

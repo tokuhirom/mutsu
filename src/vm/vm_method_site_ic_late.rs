@@ -77,4 +77,56 @@ impl Interpreter {
             },
         );
     }
+
+    /// [`Self::method_site_ic_hit`], also for a `CallMethod` whose own
+    /// `MarkAccessorRefContext` asks for the callee's container
+    /// (`self.w * self.w` beside a setter of `w`, in a slot frame).
+    ///
+    /// Such a site is marked on every run, so its entry was recorded by a call
+    /// that asked too, after every probe that reads the request had declined.
+    /// A user method's call never sees the request (#18267), so a `Plan` entry
+    /// replays without it; any other entry, and a miss, leave it to the full
+    /// path.
+    // Cost: O(1) on top of `method_site_ic_hit`: a marked call probes the
+    // entry twice.
+    pub(super) fn method_site_ic_marked_hit(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        key: (usize, u32),
+        shape: (Symbol, usize, bool),
+    ) -> Option<Result<(), RuntimeError>> {
+        if !self.accessor_ref().get() {
+            return self.method_site_ic_hit(code, ip, key, shape);
+        }
+        let (_, arity, mutating) = shape;
+        let marked = !mutating
+            && ip
+                .checked_sub(1)
+                .is_some_and(|at| matches!(code.ops[at], OpCode::MarkAccessorRefContext));
+        if !marked {
+            return None;
+        }
+        let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        let class = self.stack[target_idx].as_instance()?.class_name;
+        let planned = self
+            .caches
+            .method_site_ic
+            .get(&(key.0, key.1, class))
+            .is_some_and(|entry| {
+                matches!(
+                    entry.action,
+                    super::vm_method_site_ic::MethodSiteIcAction::Plan { .. }
+                )
+            });
+        if !planned {
+            return None;
+        }
+        self.accessor_ref().set(false);
+        let hit = self.method_site_ic_hit(code, ip, key, shape);
+        if hit.is_none() {
+            self.accessor_ref().set(true);
+        }
+        hit
+    }
 }
