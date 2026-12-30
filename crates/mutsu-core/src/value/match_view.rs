@@ -107,6 +107,7 @@ pub fn is_capture_list_method(method: &str) -> bool {
             | "classify"
             | "categorize"
             | "pairup"
+            | "invert"
             | "all"
             | "any"
             | "one"

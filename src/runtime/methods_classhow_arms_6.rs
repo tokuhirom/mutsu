@@ -168,23 +168,35 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_method_names(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let type_name = self.mop_receiver_owner(&args[0]);
-            let mut names: Vec<String> = self
-                .class_method_table(&type_name)
-                .keys()
-                .map(|k| k.to_string())
-                .collect();
-            // Submethods are in the submethod table, not the method table.
+            let table = self.class_method_table(&type_name);
             let registry = self.types.registry();
+            // The written methods in their order, submethods (which have a
+            // table of their own) included, then the accessors in theirs.
+            let mut names: Vec<String> = Vec::with_capacity(table.len() + 1);
             for name in registry.owner_method_names(&type_name) {
                 let name = name.resolve();
-                if !names.contains(&name.to_string())
-                    && registry
+                if table.contains_key(name.as_str())
+                    || registry
                         .user_method_overloads(&type_name, &name)
                         .is_some_and(|defs| defs.iter().any(|d| d.is_my))
                 {
                     names.push(name.to_string());
                 }
             }
+            if let Some(class_def) = registry.classes.get(&type_name) {
+                for attr in &class_def.attributes {
+                    if attr.is_public && !names.contains(&attr.name) {
+                        names.push(attr.name.clone());
+                    }
+                }
+            }
+            let mut rest: Vec<String> = table
+                .keys()
+                .map(|k| k.to_string())
+                .filter(|name| !names.contains(name))
+                .collect();
+            rest.sort();
+            names.extend(rest);
             if registry.has_composed_populate(&type_name) {
                 names.push("POPULATE".to_string());
             }

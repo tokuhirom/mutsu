@@ -155,14 +155,18 @@ impl Interpreter {
     }
 
     /// The element a container of element type `ty` stores for `val`, which
-    /// `ty` accepts: a coercion type (`Array[Int()]`) converts it.
+    /// `ty` accepts: a coercion type (`Array[Int()]`) converts it, a native one
+    /// takes the number or string in it.
     // Cost: O(1), plus the coercion.
     pub(crate) fn coerced_element(&mut self, ty: &str, val: Value) -> Result<Value, RuntimeError> {
         if val.is_nil() {
             return Ok(val);
         }
         let Some(coercion) = self.types.coercion_of(ty) else {
-            return Ok(val);
+            return Ok(self
+                .types
+                .native_value_in_object(ty, val.descalarize())
+                .unwrap_or(val));
         };
         // An element is stored itemized; the coercion is of the value itself.
         self.try_coerce_value_for_constraint(

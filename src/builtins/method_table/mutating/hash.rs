@@ -17,7 +17,7 @@
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::Interpreter;
-use crate::runtime::methods_mut_hash::is_push_stack;
+use crate::runtime::methods_mut_hash::{is_push_stack, stacked_items};
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 macro_rules! row {
@@ -299,12 +299,9 @@ fn check_stacked_onto(
         }
         Err(interp.type_check_element_failure("", &element_type, item))
     };
-    match value.view() {
-        ValueView::Array(items, ..) if !is_push => {
-            items.iter().try_for_each(|item| refused(interp, item))
-        }
-        _ => refused(interp, value),
-    }
+    stacked_items(value, is_push)
+        .iter()
+        .try_for_each(|item| refused(interp, item))
 }
 
 /// The Array that a new key of a hash of `array_type` elements gets for the
@@ -316,10 +313,7 @@ fn pushed_array(
     value: &Value,
     is_push: bool,
 ) -> Result<Value, RuntimeError> {
-    let items = match value.view() {
-        ValueView::Array(items, ..) if !is_push => items.to_vec(),
-        _ => vec![value.clone()],
-    };
+    let items = stacked_items(value, is_push);
     let element_type = array_type
         .strip_prefix("Array[")
         .and_then(|rest| rest.strip_suffix(']'));

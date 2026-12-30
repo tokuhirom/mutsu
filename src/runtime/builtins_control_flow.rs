@@ -763,6 +763,11 @@ impl Interpreter {
                 let answer = apply_hyper_prefix(interp, routine, elements)?;
                 return Ok(interp.hyper_answer_of_class(&object, answer, false));
             }
+            if let Some(list) =
+                value.with_deref(crate::vm::vm_hyper_modified_call::nested_range_list)
+            {
+                return apply_hyper_prefix(interp, routine, list);
+            }
             match value.view() {
                 ValueView::Array(items, kind) => {
                     let mut mapped = Vec::with_capacity(items.len());

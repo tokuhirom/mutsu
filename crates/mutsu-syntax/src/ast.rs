@@ -1152,6 +1152,10 @@ pub struct FunctionDef {
     /// `.wrap` chain (`wrap_tables::family_anchor`, #20983).
     #[serde(default)]
     pub scope_depth: u32,
+    /// Whether this is a rule declared `multi token` (or `regex`, `rule`).
+    /// Stamped when the rule is registered.
+    #[serde(skip)]
+    pub is_multi_rule: bool,
     /// The stamp the parse reserved for this candidate, on the scale of the
     /// program's parse (`compile_time_loader::reserve_decl_order`): its
     /// `decl_order` for a candidate of the program's top level, the
