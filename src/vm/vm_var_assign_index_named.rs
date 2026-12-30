@@ -7515,6 +7515,44 @@ hash.insert(
         Ok(())
     }
 
+    /// `target[keys] = vals` as one element store per key, each with the
+    /// element's type check and default. Pushes the list of what was stored:
+    /// `foo()[0, 1] = 10, 20, 30` answers `(10, 20)`, not the values assigned.
+    // Cost: k stores of one element, k = `keys`.
+    fn store_each_key(
+        &mut self,
+        code: &CompiledCode,
+        target: &Value,
+        keys: Vec<Value>,
+        vals: Vec<Value>,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let mut vals = vals.into_iter();
+        let mut assigned = Vec::with_capacity(keys.len());
+        for key in keys {
+            // A list among the keys of a hash is one key: `f(){'a', <b c>}`.
+            let key = match is_positional {
+                true => key,
+                false => Self::itemize_value(key),
+            };
+            let val = match vals.next() {
+                Some(val) if !val.is_nil() => val,
+                // A slice resets a native element, which refuses a lone `Nil`.
+                _ if matches!(target.view(), ValueView::Array(..)) => {
+                    self.element_store_default(target)
+                }
+                _ => Value::NIL,
+            };
+            self.stack.push(target.clone());
+            self.stack.push(key);
+            self.stack.push(val);
+            self.exec_index_assign_generic_op(code, is_positional)?;
+            assigned.push(self.stack.pop().unwrap_or(Value::NIL));
+        }
+        self.stack.push(Value::array(assigned));
+        Ok(())
+    }
+
     /// Generic index assignment on a stack-computed target.
     /// Stack order: target (bottom), index, value (top).
     /// If the target hash has `__callframe_depth`, routes through set_caller_var.
@@ -7596,6 +7634,18 @@ hash.insert(
         // `f()<a> = Nil` gives the element its default.
         let raw_val = if raw_val.is_nil() {
             let aggregate = target.deref_container();
+            // A native element has none.
+            if is_positional
+                && let ValueView::Array(items, _) = aggregate.descalarize().view()
+                && let Some(of) = items.value_type.as_deref()
+                && let Some(refusal) = self.native_element_refusal(
+                    of,
+                    &raw_val,
+                    crate::vm::vm_var_multidim_helpers::index_to_usize(&idx),
+                )
+            {
+                return Err(refusal);
+            }
             match aggregate.descalarize().view() {
                 ValueView::Hash(_) | ValueView::Array(..) => {
                     self.element_store_default(aggregate.descalarize())
@@ -7861,6 +7911,18 @@ hash.insert(
             self.stack.push(result?);
             return Ok(());
         }
+        // A slice of it is one call per key.
+        let object = target.deref_container().descalarize().clone();
+        if !was_bind
+            && let ValueView::Array(keys, kind) = idx.view()
+            && !kind.is_itemized()
+            && self.is_subscripted_object(&object, is_positional)
+        {
+            let mut flat = Vec::with_capacity(keys.len());
+            flatten_slice_keys(keys.items(), is_positional, &mut flat);
+            let vals = self.slice_source_values(&val, flat.len().max(1))?;
+            return self.store_each_key(code, &object, flat, vals, is_positional);
+        }
         if !was_bind
             && let Some(result) =
                 self.assign_through_object_location(&target, &idx, &val, is_positional)
@@ -7990,7 +8052,6 @@ hash.insert(
             };
             if matches!(resolved.view(), ValueView::Hash(_) | ValueView::Array(..))
                 || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&resolved)
-                || self.is_subscripted_object(&resolved, is_positional)
             {
                 let (keys, vals): (Vec<Value>, Vec<Value>) = match idx.view() {
                     ValueView::Junction { values, .. } => {
@@ -8010,21 +8071,7 @@ hash.insert(
                     }
                     _ => unreachable!(),
                 };
-                // One element store per key, each with the element's type check
-                // and default. A slice assignment's rvalue is the list of what
-                // was stored (`foo()[0,1] = 10, 20, 30` yields `(10, 20)`), not
-                // the whole RHS.
-                let mut vals = vals.into_iter();
-                let mut assigned = Vec::with_capacity(keys.len());
-                for key in keys {
-                    self.stack.push(resolved.clone());
-                    self.stack.push(key);
-                    self.stack.push(vals.next().unwrap_or(Value::NIL));
-                    self.exec_index_assign_generic_op(code, is_positional)?;
-                    assigned.push(self.stack.pop().unwrap_or(Value::NIL));
-                }
-                self.stack.push(Value::array(assigned));
-                return Ok(());
+                return self.store_each_key(code, &resolved, keys, vals, is_positional);
             }
         }
 
