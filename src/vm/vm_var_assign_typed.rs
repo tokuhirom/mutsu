@@ -1188,7 +1188,7 @@ impl Interpreter {
         // section.
         let env_constraint = if cell_constraint.is_none() {
             loan_env!(self, var_type_constraint_for(name, Some(name_sym)))
-                .or_else(|| self.scalar_attr_type_constraint(name))
+                .or_else(|| self.scalar_attr_store_constraint(name, Some(name_sym)))
         } else {
             None
         };

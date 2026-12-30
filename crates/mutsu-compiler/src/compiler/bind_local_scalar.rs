@@ -72,14 +72,17 @@ impl super::Compiler {
     /// The container of such a parameter may be of another type, or of none.
     // Cost: O(1) plus the name's length.
     pub(super) fn emit_param_rebind_check(&mut self, target: &str) {
-        let Some((ty, slot)) = self.rebindable_typed_params.get(target).cloned() else {
-            return;
+        let own_slot = self.local_map.get(target).copied();
+        let ty = match self.rebindable_typed_params.get(target) {
+            // A `my $x` in the body is another variable, in a slot of its own.
+            Some((ty, slot)) if *slot == own_slot => ty.clone(),
+            None if own_slot.is_none() => match self.enclosing_rebindable_types.get(target) {
+                Some(ty) => ty.clone(),
+                None => return,
+            },
+            _ => return,
         };
-        // A `my $x` in the body is another variable, in a slot of its own.
-        if ty.is_empty()
-            || target.starts_with(['@', '%', '&'])
-            || slot != self.local_map.get(target).copied()
-        {
+        if ty.is_empty() || target.starts_with(['@', '%', '&']) {
             return;
         }
         let type_idx = self.checked_type_constant(&ty);

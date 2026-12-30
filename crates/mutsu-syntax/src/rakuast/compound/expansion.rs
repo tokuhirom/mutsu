@@ -84,7 +84,7 @@ where
 /// Whether evaluating the subscript `index` runs no code that a second
 /// evaluation could show: a value, a variable, or an operator over those.
 // Cost: O(n), n = nodes of `index`.
-fn subscript_runs_no_code(index: &Expr) -> bool {
+pub fn subscript_runs_no_code(index: &Expr) -> bool {
     let mut pending = vec![index];
     while let Some(part) = pending.pop() {
         match part.peel_parens() {
@@ -106,6 +106,15 @@ fn subscript_runs_no_code(index: &Expr) -> bool {
         }
     }
     true
+}
+
+/// A new name for the temporary that holds a subscript.
+// Cost: O(1).
+pub fn subscript_temp_name() -> String {
+    format!(
+        "__mutsu_idx_{}",
+        TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// Bind the subscripts of `target`, the element a compound assignment or a
@@ -131,10 +140,7 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
         let varies = matches!(level.peel_parens(), Expr::Var(name)
             if !name.starts_with("__mutsu_"));
         if !stays || (!settled && varies) {
-            let name = format!(
-                "__mutsu_idx_{}",
-                TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
-            );
+            let name = subscript_temp_name();
             let subscript = std::mem::replace(level, Expr::Var(name.clone()));
             declarations.push(subscript_declaration(name, subscript));
         }

@@ -10,7 +10,7 @@
 //! indexed load, and the predicate keeps asking only the process latches and
 //! the interpreter state that can change between executions (#18274).
 
-use super::{CompiledCode, OpCode};
+use super::{CompiledCode, OpCode, arg_descriptor};
 use crate::value::Value;
 
 /// The slot's static checks hold (see [`CompiledCode::env_free_decl_static`]).
@@ -44,6 +44,8 @@ pub const ENV_FREE_DECL_CELLED: u16 = 128;
 /// The staging array of `my ($a, $b) = EXPR` when the targets' `Index` reads
 /// are all that uses it: its store may keep a List as it is.
 pub const ENV_FREE_DECL_STAGING: u16 = 256;
+/// See [`CompiledCode::term_lives_in_slot`].
+pub const ENV_FREE_DECL_TERM_SLOT: u16 = 512;
 
 impl CompiledCode {
     /// The memoized static facts of slot `idx` for a non-`:=`-scalar
@@ -56,7 +58,14 @@ impl CompiledCode {
     pub fn env_free_decl_static(&self, idx: usize) -> u16 {
         let slots = self.env_free_decl_slots.get_or_init(|| {
             (0..self.locals.len())
-                .map(|i| self.env_free_decl_compute(i))
+                .map(|i| {
+                    let term = if self.term_slot_compute(i) {
+                        ENV_FREE_DECL_TERM_SLOT
+                    } else {
+                        0
+                    };
+                    self.env_free_decl_compute(i) | term
+                })
                 .collect()
         });
         slots.get(idx).copied().unwrap_or(0)
@@ -83,6 +92,50 @@ impl CompiledCode {
                     && !self.self_capture_decl_locals.contains(sym)
                     && !self.needs_cell_captured_containers.contains(sym)
             })
+    }
+
+    /// [`Self::scalar_lives_in_slot`] for a sigilless term (`\z`): no closure,
+    /// by-name read or stashed body reaches it, and no other declaration of
+    /// this chunk shares its name. Nor is it passed as a named argument: a
+    /// callee's `is rw` parameter finds that source by its name.
+    // Cost: as [`Self::env_free_decl_static`].
+    pub fn term_lives_in_slot(&self, idx: usize) -> bool {
+        self.env_free_decl_static(idx) & ENV_FREE_DECL_TERM_SLOT != 0
+    }
+
+    // Cost: O(1) for a slot that holds no term; O(c) for a term, c = the
+    // chunk's constants and the arguments they describe.
+    fn term_slot_compute(&self, idx: usize) -> bool {
+        self.locals
+            .get(idx)
+            .is_some_and(|name| name.starts_with(crate::term_names::TERM_PREFIX))
+            && self.lean_sigilless_param_slot(idx)
+            && !self.stmt_pool_runs_by_name()
+            && self.our_locals.is_empty()
+            && self.state_locals.is_empty()
+            && !self.needs_cell_ref_capture_slots.contains(&(idx as u32))
+            && self.locals_sym.get(idx).is_some_and(|sym| {
+                !self.needs_cell_named_sub.contains(sym)
+                    && !self.needs_cell_escaping_our_sub.contains(sym)
+                    && !self.self_capture_decl_locals.contains(sym)
+                    && !self.needs_cell_captured_containers.contains(sym)
+            })
+            && !self.names_a_named_argument_source(idx)
+    }
+
+    /// Whether a call of this chunk passes the variable of slot `idx` as a
+    /// named argument (`f(:p(z))`).
+    // Cost: O(c), c = the chunk's constants and the arguments they describe.
+    fn names_a_named_argument_source(&self, idx: usize) -> bool {
+        self.constants.iter().any(|constant| {
+            constant.as_array_data().is_some_and(|items| {
+                items.iter().any(|item| {
+                    arg_descriptor::arg_source_entry_is_named(item)
+                        && arg_descriptor::arg_source_variable(item).as_deref()
+                            == self.locals.get(idx).map(String::as_str)
+                })
+            })
+        })
     }
 
     /// Whether slot `idx` is a destructuring's staging array. The scope exits

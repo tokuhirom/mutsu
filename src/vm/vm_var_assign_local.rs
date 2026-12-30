@@ -334,6 +334,13 @@ impl Interpreter {
             Self::itemize_scalar_store(name, raw_val)
         };
         if val.is_nil()
+            && let Some(reset) = {
+                let name = name.clone();
+                self.self_attr_container_reset(&name)
+            }
+        {
+            val = reset;
+        } else if val.is_nil()
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
         {
             // A sigilless alias of another variable: the Nil decays against
@@ -375,7 +382,7 @@ impl Interpreter {
         // scalar attribute's declared type comes from the class registry, not
         // from the name-keyed constraint map (see `scalar_attr_type_constraint`).
         let attr_constraint = self
-            .scalar_attr_type_constraint(name)
+            .scalar_attr_store_constraint(name, None)
             .or_else(|| self.self_attr_bound_cell_constraint(name))
             .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
         if let Some(constraint) = self

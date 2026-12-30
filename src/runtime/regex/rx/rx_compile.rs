@@ -110,7 +110,10 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
     } else {
         Box::default()
     };
+    let redispatches = (c.has_code || c.has_call)
+        && super::super::regex_rule_dispatch::redispatches(&c.atoms);
     Ok(RxProgram {
+        redispatches,
         call_site_base,
         ops: c.ops,
         atoms: c.atoms,

@@ -235,7 +235,12 @@ impl Interpreter {
                 // `%seen{Hash}` for a module's `my %seen{Any}`, #12907). An
                 // aggregate is a shared container the live binding already
                 // reaches, so a routine keeps that rather than the snapshot.
-                if cc.is_routine && k.with_str(|n| n.starts_with(['@', '%'])) {
+                // An anonymous `sub` is made where it stands, so its capture
+                // is the variable it names.
+                if cc.is_routine
+                    && !data.name.as_str().is_empty()
+                    && k.with_str(|n| n.starts_with(['@', '%']))
+                {
                     continue;
                 }
                 self.env_mut().insert_sym(k, v);

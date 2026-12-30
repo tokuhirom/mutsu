@@ -218,7 +218,7 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
 
     // Cost: O(1) plus `class_mode`'s miss cost; a class with a user `raku`
     // adds two calls of it.
-    fn instance_eqv(&mut self, a: &Value, b: &Value) -> InstanceEqv {
+    fn instance_eqv(&mut self, a: &Value, b: &Value, in_object: bool) -> InstanceEqv {
         let (
             ValueView::Instance {
                 class_name, id: ia, ..
@@ -228,6 +228,14 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         else {
             return InstanceEqv::Structural;
         };
+        // Rakudo compares the `.raku` of attributes, not the values.
+        if !in_object
+            && self.error.is_none()
+            && let Err(err) = self.interp.refuse_unlikenable(a, b)
+        {
+            self.error = Some(err);
+            return InstanceEqv::Decided(false);
+        }
         if ia == ib {
             return InstanceEqv::Decided(true);
         }

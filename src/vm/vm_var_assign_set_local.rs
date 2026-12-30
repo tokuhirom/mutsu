@@ -1482,7 +1482,11 @@ impl Interpreter {
                         && let Some(sym) = code.locals_sym.get(idx).copied()
                         && matches!(
                             self.env().get_sym(sym).map(Value::view),
-                            Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                            Some(
+                                ValueView::ContainerRef(_)
+                                    | ValueView::Proxy { .. }
+                                    | ValueView::HashEntryRef { .. }
+                            )
                         )
                     {
                         if self
@@ -1501,7 +1505,10 @@ impl Interpreter {
                         .any(|&(source, _)| source == idx);
                     if !self_captured_decl
                         && !bound_by_sibling_lexical
-                        && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
+                        && matches!(
+                            self.locals[idx].view(),
+                            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+                        )
                     {
                         self.locals[idx] = Value::NIL;
                     }
@@ -2656,6 +2663,16 @@ impl Interpreter {
             val = default;
         } else if !is_bind
             && !is_rebind
+            && !scalar_bind
+            && name_is_attr_twigil(name)
+            && let Some(reset) = {
+                let name = name.clone();
+                self.self_attr_container_reset(&name)
+            }
+        {
+            val = reset;
+        } else if !is_bind
+            && !is_rebind
             && !is_vardecl
             && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
@@ -2771,21 +2788,21 @@ impl Interpreter {
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,
-            None => self
-                .scalar_attr_type_constraint_sym(
-                    name,
-                    name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name)),
-                )
-                .or_else(|| {
-                    // The container a bound attribute holds is the store's
-                    // target; a rebind replaces it and is not checked.
-                    (!is_bind && !is_rebind && !scalar_bind)
-                        .then(|| self.self_attr_bound_cell_constraint(name))
-                        .flatten()
-                })
-                .filter(|tc| {
-                    is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
-                }),
+            None => (if is_bind || is_rebind || scalar_bind {
+                self.scalar_attr_type_constraint(name)
+            } else {
+                self.scalar_attr_store_constraint(name, name_sym)
+            })
+            .or_else(|| {
+                // The container a bound attribute holds is the store's
+                // target; a rebind replaces it and is not checked.
+                (!is_bind && !is_rebind && !scalar_bind)
+                    .then(|| self.self_attr_bound_cell_constraint(name))
+                    .flatten()
+            })
+            .filter(|tc| {
+                is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
+            }),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
@@ -3977,8 +3994,11 @@ impl Interpreter {
         // First write through a missing-key `:=` bind: materialize the path into
         // a shared `ContainerRef` cell (phantom-entry; see
         // `materialize_bound_slot_to_cell`).
+        // A declaration is a variable of its own: its slot was seeded with the
+        // binding of a same-named parameter it shadows.
         if !is_bind
             && !is_rebind
+            && !is_vardecl
             && matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. })
         {
             self.materialize_bound_slot_to_cell(code, idx, val)?;
@@ -4511,7 +4531,11 @@ impl Interpreter {
             && crate::symbol::maybe_env_key(sym)
             && matches!(
                 self.env().get_sym(sym).map(Value::view),
-                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                Some(
+                    ValueView::ContainerRef(_)
+                        | ValueView::Proxy { .. }
+                        | ValueView::HashEntryRef { .. }
+                )
             )
         {
             if self

@@ -620,9 +620,7 @@ impl Interpreter {
                     match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
                         AccessorRead::Value(v) => v.into_value(),
                         AccessorRead::NotHeld => {
-                            let v = self.spec_class_scoped_read(target, name)?;
-                            stack.set_top(v)?;
-                            return Some(Step::Next);
+                            return self.spec_ref_call(run, (at, name), stack, stores, effected);
                         }
                         AccessorRead::Bail => {
                             self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?

@@ -123,7 +123,7 @@ impl Interpreter {
         };
         let declared = self.slot_type_constraint(code, idx, name, sym).or_else(|| {
             let sym = sym.unwrap_or_else(|| Symbol::intern(name));
-            self.scalar_attr_type_constraint_sym(name, sym)
+            self.scalar_attr_store_constraint(name, Some(sym))
                 .or_else(|| self.self_attr_bound_cell_constraint(name))
         });
         let value = val.deref_container();

@@ -223,8 +223,10 @@ fn slot_frame_ops_ok_reporting(
         | FrameOpClass::RoutineState
         | FrameOpClass::Dispatch
         | FrameOpClass::Reflective
-        | FrameOpClass::Phaser
-        | FrameOpClass::Unsupported => false,
+        | FrameOpClass::Phaser => false,
+        // The request for the container of the call right behind it
+        // (`self.w + self.h` beside a setter): a flag only that call takes.
+        FrameOpClass::Unsupported => matches!(op, OpCode::MarkAccessorRefContext),
     };
     let ops_ok = match report {
         None => cc.ops.iter().all(op_ok),
@@ -483,8 +485,8 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
                     live = false;
                 }
             }
-            // A declaration's preparation: no stack effect.
-            OpCode::SetVarDynamic { .. } => {}
+            // A declaration's preparation, a flag: no stack effect.
+            OpCode::SetVarDynamic { .. } | OpCode::MarkAccessorRefContext => {}
             OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
                 let arity = *arity as usize;
                 if stack.len() < arity + 1 {

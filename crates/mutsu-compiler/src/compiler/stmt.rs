@@ -1888,6 +1888,9 @@ impl Compiler {
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
                         // `my $k := $x = 4` binds `$x`'s container.
                         || crate::ast::bind_decl::assigns_a_container(expr)
+                        // `my $x := 0 ^^ $y`
+                        || super::container_choice::xor_as_conditional(expr)
+                            .is_some_and(|choice| self.is_container_choice(&choice))
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -2203,6 +2206,13 @@ impl Compiler {
                     }
                 }
                 if *is_state {
+                    if scalar_bind_decont
+                        && marks.term == TermMark::No
+                        && let Some(tc) = type_constraint
+                    {
+                        self.rebindable_typed_params
+                            .insert(name.clone(), (tc.clone(), Some(slot)));
+                    }
                     if let Some((guard_idx, key_sym)) = state_guard_idx {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);

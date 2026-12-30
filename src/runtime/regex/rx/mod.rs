@@ -402,6 +402,9 @@ pub(crate) struct RxProgram {
     /// position-only matcher treats code atoms as inert and has no lexicals to
     /// read, so it must not run a program that has any.
     pub(super) has_code: bool,
+    /// Whether that code may redispatch (`callsame`), so that a frame of the
+    /// program keeps the arguments of its call (`regex_rule_dispatch`).
+    pub(super) redispatches: bool,
     /// The `:my $*x = …` declarations of the pattern, as
     /// `Interpreter::enter_grammar_dynvar_decls` takes them: one inside a group
     /// is bound at the rule's entry and initialized where the group runs it.
