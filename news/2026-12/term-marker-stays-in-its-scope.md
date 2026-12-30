@@ -9,3 +9,4 @@
   `EVAL q[try { my $e = 9 }; $e]` reads the enclosing `$e`.
 - `e++` and `e = ...` on a read-only `\e` are refused again in a sub that also
   declares its own `\e` in a nested block.
+- `my \b = (@a[1] := $v); b = 4` writes `$v` instead of refusing the store.

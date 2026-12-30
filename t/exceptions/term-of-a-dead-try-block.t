@@ -3,7 +3,7 @@ use Test;
 # A `try` block that declares `\e` is a scope of its own, and a store to the
 # enclosing `\e` asks that one whether it takes a value (#25651).
 
-plan 14;
+plan 18;
 
 my $refused = / 'Cannot modify an immutable' | 'Cannot resolve caller' | 'Cannot assign to' /;
 
@@ -47,4 +47,18 @@ my $refused = / 'Cannot modify an immutable' | 'Cannot resolve caller' | 'Cannot
     my $e = 6;
     is EVAL(q[try { my $e = 9 }; $e]), 6, 'the same with a variable';
     is $e, 6, '... and the variable outside';
+}
+{
+    my @a;
+    my \s = (@a[1] := my $v);
+    @a[1] = 8;
+    is $v, 8, 'an element bound to a variable a term shares';
+    s = 4;
+    is $v, 4, '... which the term writes, too';
+    my %h;
+    my \t = (%h<a> := $v);
+    t = 5;
+    is-deeply %h, {a => 5}, 'the same with a hash element';
+    throws-like { my \u = (@a[2] := 3); u = 4 }, Exception, message => $refused,
+        'a term of an element bound to a value refuses a store';
 }

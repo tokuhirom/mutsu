@@ -50,15 +50,13 @@ pub fn fresh_alias_source_name() -> String {
     )
 }
 
-/// Whether `expr` is a `:=` bind into a package stash spelled `X.WHO<k>`.
+/// Whether `expr` is an element bind, `@a[0] := $v`, which answers the
+/// container it bound. `@a[0;1] := $v` answers the value.
 // Cost: O(1).
-fn binds_into_package_stash(expr: &Expr) -> bool {
+fn binds_an_element(expr: &Expr) -> bool {
     matches!(
         expr,
-        Expr::IndexAssign { target, value, .. }
-            if matches!(value.as_ref(), Expr::IndexBindValue(_))
-                && matches!(target.as_ref(), Expr::MethodCall { name, args, .. }
-                    if args.is_empty() && name.resolve() == "WHO")
+        Expr::IndexAssign { value, .. } if matches!(value.as_ref(), Expr::IndexBindValue(_))
     )
 }
 
@@ -174,7 +172,7 @@ pub(super) fn build_sigilless_bind_stmt(
                     | Expr::Index { .. }
                     | Expr::MultiDimIndex { .. }
                     | Expr::MethodCall { .. }
-            ) || binds_into_package_stash(inner)
+            ) || binds_an_element(inner)
                 || assigns_a_container(inner)
         }
         Expr::Ternary {
@@ -209,12 +207,10 @@ pub(super) fn build_sigilless_bind_stmt(
         Expr::Binary { op, .. } if op.is_short_circuit_choice() => {
             crate::ast::bind_decl::binds_a_container(&expr)
         }
-        // `my \s = (Pkg.WHO<k> := Proxy.new(...))`: a bind into a package
-        // stash answers the bound value itself, so the Proxy is not FETCHed
-        // here (rakudo; Red keeps a lazy `$model.WHO<ResultSeq>` this way).
-        // A bind into a Hash does FETCH (its postcircumfix decontainerizes
-        // its result), so only a literal `.WHO` target takes this path.
-        e if binds_into_package_stash(e) => true,
+        // `my \s = (@a[0] := $v)`: a bind answers the bound container, so a
+        // Proxy is not FETCHed here (rakudo; Red keeps a lazy
+        // `$model.WHO<ResultSeq>` this way).
+        e if binds_an_element(e) => true,
         _ => false,
     };
     // A scopeless expansion, as in expression position (`foo(my \x = 1)`):
