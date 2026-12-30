@@ -136,6 +136,25 @@ pub struct LetSaveEntry {
     pub aggregate: Option<Value>,
 }
 
+impl LetSaveEntry {
+    /// The values held, for a garbage-collector walk.
+    // Cost: O(1) to create, O(a) to run through, a = the accessor's arguments.
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        let elem = self
+            .elem
+            .iter()
+            .flat_map(|(container, key)| [container, key]);
+        let method = self.method_attr.iter().flat_map(|target| {
+            let (invocant, _, args) = &**target;
+            std::iter::once(invocant).chain(args)
+        });
+        std::iter::once(&self.value)
+            .chain(elem)
+            .chain(method)
+            .chain(&self.aggregate)
+    }
+}
+
 /// The routine tables a region that declares a `sub` had when it suspended.
 #[derive(Clone, Debug)]
 pub struct SuspendedRegistry {

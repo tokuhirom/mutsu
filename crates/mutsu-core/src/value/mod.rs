@@ -4443,6 +4443,8 @@ pub struct KeptBindings {
     pub slots: Vec<(usize, Value)>,
     /// Bindings by name, with the values they had inside the block.
     pub env: Vec<(Symbol, Value)>,
+    /// What the `temp` and `let` of a suspended block have saved.
+    pub let_saves: Vec<LetSaveEntry>,
 }
 
 impl KeptBindings {
@@ -4450,7 +4452,9 @@ impl KeptBindings {
     // Cost: O(1) to create, O(n) to run through, n = bindings.
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         let slots = self.slots.iter().map(|(_, value)| value);
-        slots.chain(self.env.iter().map(|(_, value)| value))
+        slots
+            .chain(self.env.iter().map(|(_, value)| value))
+            .chain(self.let_saves.iter().flat_map(LetSaveEntry::values))
     }
 }
 

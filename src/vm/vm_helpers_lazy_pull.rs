@@ -369,6 +369,7 @@ impl Interpreter {
         let run_fns = fns.as_ref();
         let mut run_result = Ok(());
         let mut body_finished = false;
+        let mut suspended = false;
 
         // A gather handles an unlabeled `last` that leaves its body: the
         // gather ends with what it took so far (#22015).
@@ -395,6 +396,7 @@ impl Interpreter {
                 // Suspended in a routine the body called: `ip` is the call
                 // op (or the loop or `try` around it), run again on resume.
                 Err(e) if Self::is_await_park(&e) => {
+                    suspended = true;
                     self.async_state.gather_take_return = None;
                     self.stack = self
                         .async_state
@@ -408,6 +410,7 @@ impl Interpreter {
                     if e.message == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
                 {
                     // Take limit reached — the gather body yielded.
+                    suspended = true;
                     if self.async_state.gather_for_loop_resume.is_some() {
                         // From inside a compound ForLoop op — keep ip here.
                     } else {
@@ -438,8 +441,11 @@ impl Interpreter {
         drop(gather_last_guard);
         let parked_calls =
             std::mem::replace(&mut self.async_state.task_park, saved_chain).parked_frames;
-        // If we exited the loop normally (ip >= cc.ops.len()), body is finished
-        if run_result.is_ok() && ip >= cc.ops.len() {
+        // If we exited the loop normally (ip >= cc.ops.len()), body is finished.
+        // One that yielded in its last statement ends with the next pull, which
+        // takes back what `temp` saved.
+        let ends_later = suspended && self.control.let_saves_len() > let_mark;
+        if run_result.is_ok() && ip >= cc.ops.len() && !ends_later {
             body_finished = true;
         }
         if body_finished || run_result.is_err() {
