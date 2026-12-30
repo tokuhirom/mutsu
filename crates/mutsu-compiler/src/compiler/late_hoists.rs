@@ -88,7 +88,19 @@ impl Compiler {
             return;
         }
         if element {
-            self.hoist_late_operand(receiver, &later);
+            // The element's container is found before the arguments run, and
+            // read after them.
+            if self.hoisted_below_call(receiver, &later).is_some() {
+                let (setup, held) =
+                    call_result::bind_call_result(called_root(receiver).into_owned());
+                self.late_hoists.push(HoistedOperand {
+                    at: std::ptr::from_ref(receiver),
+                    setup: vec![setup],
+                    first: held.clone(),
+                    read: held,
+                    needs_container: None,
+                });
+            }
             return;
         }
         if !self.names_late_written_container(receiver, &later) {

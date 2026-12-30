@@ -11,3 +11,6 @@ say P.new.a;     # 5 (was 6)
 An `is rw` attribute answers its container, and a method called on it now gets
 what the container holds once the arguments ran, for `$.s.substr(self.change)`
 and for `$o.s.substr($o.change)` alike.
+
+In `$.a[0].substr(self.change)` the element is found before the arguments run,
+so an argument that replaces the array does not change which element is read.
