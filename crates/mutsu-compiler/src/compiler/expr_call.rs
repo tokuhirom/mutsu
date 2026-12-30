@@ -482,17 +482,18 @@ impl Compiler {
     /// frame, which the bare word `name` is pinned to.
     // Cost: O(s), s = scope frames.
     fn calls_written_type(&self, name: &str) -> bool {
-        // `K::f()` calls a routine of the type `K`.
-        if crate::qualified::is_qualified_str(name) {
+        // `K::f()` calls a routine of the type `K`, and no type has the name of
+        // an operator (`postfix:<!>`).
+        if name.ends_with('>') || crate::qualified::is_qualified_str(name) {
             return false;
         }
-        let routine = format!("&{name}");
-        self.written_enum_key(name).is_none()
-            && self.written_type_word(name).is_some()
-            && !self
+        self.written_enum_key(name).is_none() && self.written_type_word(name).is_some() && {
+            let routine = format!("&{name}");
+            !self
                 .full_scope_chain()
                 .iter()
                 .any(|frame| frame.contains_key(&routine))
+        }
     }
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {

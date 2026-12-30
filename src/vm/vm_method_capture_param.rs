@@ -17,7 +17,7 @@ use crate::ast::ParamDef;
 /// after ordinary positional parameters. A named or slurpy parameter beside it
 /// takes arguments the Capture must leave out.
 // Cost: O(p), p = parameters.
-fn capture_signature_light(params: &[ParamDef]) -> bool {
+pub(super) fn capture_signature_light(params: &[ParamDef]) -> bool {
     let mut declared = params
         .iter()
         .filter(|pd| !pd.is_invocant && !(pd.slurpy && pd.name == "%_"));

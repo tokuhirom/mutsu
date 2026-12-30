@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::ast::ParamDef;
 use crate::symbol::wk;
-use crate::value::{Value, ValueView};
+use crate::value::{FunctionDefHostExt, Value, ValueView};
 
 use super::{Declared, Interpreter, Rules};
 
@@ -84,6 +84,9 @@ impl Interpreter {
         {
             return None;
         }
+        if let Some(operator) = self.outer_only_operator(name) {
+            return Some(operator);
+        }
         let resolved = self.outer_callee_of(name, &self.resolve_code_var(name).into_deref());
         let family = matches!(&resolved, Some(Outer::Judged(callee)) if callee.rules != Rules::Only);
         if family && self.has_declared_function(name) {
@@ -98,6 +101,55 @@ impl Interpreter {
             (None, None) => None,
             _ => Some(Outer::Unjudged),
         }
+    }
+
+    /// The definition that the operator `name` (`postfix:<!>`) runs when it is
+    /// a single `sub`: neither a `proto` nor a family of candidates.
+    // Cost: the lookups of the name.
+    pub(in crate::runtime) fn only_operator_def(
+        &self,
+        name: &str,
+    ) -> Option<Arc<crate::ast::FunctionDef>> {
+        (!self.has_proto(name) && !self.has_multi_candidates_unindexed(name))
+            .then(|| self.resolve_function(name))
+            .flatten()
+    }
+
+    /// [`Self::outer_callee`] for an operator declared as a single `sub` that
+    /// no code variable of the scope stands for: read off its definition,
+    /// where `resolve_code_var` would make a code object of it. `None` leaves
+    /// the name to that.
+    // Cost: the lookups of the name.
+    fn outer_only_operator(&self, name: &str) -> Option<Outer> {
+        if !["infix:<", "prefix:<", "postfix:<"]
+            .iter()
+            .any(|category| name.starts_with(category))
+            || crate::qualified::is_qualified_str(name)
+            || crate::runtime::accessors::normalize_categorical_operator_name(name) != name
+        {
+            return None;
+        }
+        let amp = crate::runtime::dispatch_key::amp_sym(crate::symbol::Symbol::intern(name));
+        if self.env.get_sym(amp).is_some() || !self.resolve_all_multi_candidates(name).is_empty() {
+            return None;
+        }
+        let def = self.only_operator_def(name)?;
+        let compiled = def
+            .compiled
+            .get::<crate::compiled_lazy::RoutineBody>()
+            .is_some();
+        // A routine without a written signature may read placeholders or `@_`.
+        if def.dispatchee().is_some()
+            || !compiled
+            || def.param_defs.is_empty()
+            || !def.name.with_str(|own| own == name)
+        {
+            return None;
+        }
+        Some(Outer::Judged(OuterCallee {
+            rules: Rules::Only,
+            signatures: vec![(def.param_defs.clone(), def.return_type.clone())],
+        }))
     }
 
     /// [`Self::outer_callee`] for the code object `value`.
