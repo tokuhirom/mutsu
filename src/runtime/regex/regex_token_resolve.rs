@@ -511,11 +511,21 @@ impl Interpreter {
                 .iter()
                 .map(|d| crate::runtime::resolution::token_def_identity(d.name.as_str(), token_name))
                 .collect();
+            let token_sym = Symbol::intern(token_name);
+            let mut before = 0;
             for ancestor in self.types.mro_readonly(qual_pkg) {
-                if ancestor == qual_pkg {
-                    continue;
+                if ancestor != qual_pkg {
+                    before = out.len();
+                    self.types.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
                 }
-                self.types.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
+                // A method overrides the rules of the scopes behind it (#25591).
+                if out.len() == before
+                    && self
+                        .types
+                        .scope_has_public_method(Symbol::intern(&ancestor), token_sym)
+                {
+                    break;
+                }
             }
         }
         out
@@ -903,6 +913,42 @@ pub(super) fn format_named_regex_arg_value(value: &Value) -> String {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The first scope of `class`'s MRO behind its method `name` that declares
+    /// a rule of that name: what the method overrides. `method_owner` is where
+    /// the method is declared, when known.
+    // Cost: O(1) in a program without rules; else O(d), d = MRO depth.
+    pub(crate) fn rule_behind_method(
+        &self,
+        class: Symbol,
+        name: Symbol,
+        method_owner: Option<Symbol>,
+    ) -> Option<Symbol> {
+        if self.routines().token_defs.is_empty() {
+            return None;
+        }
+        let mro: Vec<Symbol> = self
+            .mro_readonly(class.as_str())
+            .iter()
+            .map(|scope| Symbol::intern(scope))
+            .collect();
+        let at = mro.iter().position(|&scope| match method_owner {
+            Some(owner) => scope == owner,
+            None => self.scope_has_public_method(scope, name),
+        })?;
+        mro[at + 1..].iter().copied().find(|&scope| {
+            let key = crate::qualified::qualified(scope, name);
+            self.routines().token_defs.contains_key(&key)
+                || !self.proto_variant_keys_sorted(key.as_str()).is_empty()
+        })
+    }
+
+    /// Whether the class or role `scope` itself declares a public method
+    /// `name`. A `token` is not one.
+    // Cost: O(1) expected.
+    pub(crate) fn scope_has_public_method(&self, scope: Symbol, name: Symbol) -> bool {
+        self.registry().user_method_public_presence(scope, name) == Some(true)
+    }
+
     fn resolve_unqualified_token_defs_in_pkg(
         &self,
         name: &str,
@@ -918,13 +964,21 @@ impl crate::runtime::type_state::TypeState {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             // Only the package's own lexical is in scope here; see
             // `resolve_unqualified_token_patterns_in_pkg`.
+            let name_sym = Symbol::intern(name);
             for scope in self.mro_readonly(pkg.as_str()) {
+                let before = out.len();
                 if scope.as_str() == pkg.as_str()
                     && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
                 {
                     self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
                 }
                 self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
+                // A method overrides the rules of the scopes behind it (#25591).
+                if out.len() == before
+                    && self.scope_has_public_method(Symbol::intern(&scope), name_sym)
+                {
+                    return out;
+                }
             }
             if !out.is_empty() {
                 return out;

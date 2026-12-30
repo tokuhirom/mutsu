@@ -173,6 +173,13 @@ impl Interpreter {
         }
         let (mro, base) = self.mro_with_base(pkg)?;
         let name_sym = Symbol::intern(name);
+        // A method of the name ends the walk where it stands (#25591).
+        if mro
+            .iter()
+            .any(|&scope| self.types.scope_has_public_method(scope, name_sym))
+        {
+            return None;
+        }
         let OwnPart {
             entries: mut out,
             identities: seen,
@@ -199,7 +206,9 @@ impl Interpreter {
         let mut out = Vec::new();
         let mut seen: std::collections::HashSet<Option<String>> = std::collections::HashSet::new();
         let mut own = None;
+        let name_sym = Symbol::intern(name);
         for scope in self.types.mro_readonly(pkg.as_str()) {
+            let before = out.len();
             if scope.as_str() != pkg.as_str() && own.is_none() {
                 own = Some(out.len());
             }
@@ -214,6 +223,14 @@ impl Interpreter {
                 self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
             }
             self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
+            // A method overrides the rules of the scopes behind it (#25591).
+            if out.len() == before
+                && self
+                    .types
+                    .scope_has_public_method(Symbol::intern(&scope), name_sym)
+            {
+                break;
+            }
         }
         // Ancestors dispatch virtually; their declaration package stays put.
         let own = own.unwrap_or(out.len());

@@ -285,13 +285,22 @@ impl Interpreter {
                     .iter()
                     .map(|d| token_def_identity(d.name.as_str(), token_name))
                     .collect();
+                let token_sym = Symbol::intern(token_name);
+                let mut before = 0;
                 for ancestor in self.types.mro_readonly(pkg) {
-                    if ancestor == pkg {
-                        continue; // already checked
+                    if ancestor != pkg {
+                        before = defs.len();
+                        self.types.collect_token_defs_for_scope_dedup(
+                            &ancestor, token_name, &mut defs, &mut seen,
+                        );
                     }
-                    self.types.collect_token_defs_for_scope_dedup(
-                        &ancestor, token_name, &mut defs, &mut seen,
-                    );
+                    if defs.len() == before
+                        && self
+                            .types
+                            .scope_has_public_method(Symbol::intern(&ancestor), token_sym)
+                    {
+                        break; // it overrides the rules behind it (#25591)
+                    }
                 }
             }
             return if defs.is_empty() { None } else { Some(defs) };
@@ -304,8 +313,17 @@ impl Interpreter {
         // Check current package and its MRO, merging proto candidates.
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let scopes_to_check = self.types.mro_readonly(&self.current_package());
+        let name_sym = Symbol::intern(name);
         for scope in &scopes_to_check {
+            let before = defs.len();
             self.types.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
+            if defs.len() == before
+                && self
+                    .types
+                    .scope_has_public_method(Symbol::intern(scope), name_sym)
+            {
+                break; // a method overrides the rules behind it (#25591)
+            }
         }
         // A `my token` declared in a package body is registered under that
         // package, but a method call does not switch `current_package`, so a

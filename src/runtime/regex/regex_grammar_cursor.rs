@@ -43,6 +43,18 @@ impl Interpreter {
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,
     ) -> bool {
+        // `<.H::a>`: the method of a grammar this one inherits.
+        if !spec.token_lookup
+            && !pkg.is_empty()
+            && let Some((qualifier, name)) = crate::qualified::split_qualified(spec.lookup_sym)
+        {
+            return self
+                .types
+                .mro_readonly(pkg.as_str())
+                .iter()
+                .any(|scope| scope.as_str() == qualifier.as_str())
+                && self.grammar_has_user_method_memo(qualifier, name);
+        }
         !spec.token_lookup
             && !pkg.is_empty()
             && self.grammar_has_user_method_memo(pkg, spec.lookup_sym)

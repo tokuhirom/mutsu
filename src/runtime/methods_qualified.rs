@@ -455,6 +455,23 @@ impl Interpreter {
                 &inst_cn_str,
             )));
         }
+        // A rule of a grammar the receiver inherits: its own subrules are
+        // still the receiver's.
+        if self.class_is_grammar(&inst_cn_str)
+            && self
+                .resolve_token_defs(&format!("{qualifier}::{actual_method}"))
+                .is_some()
+        {
+            return self
+                .call_grammar_rule_of(
+                    target,
+                    inst_class,
+                    crate::symbol::Symbol::intern(qualifier),
+                    crate::symbol::Symbol::intern(actual_method),
+                    &args,
+                )
+                .transpose();
+        }
         // `self.Mu::new(...)` on an object builds one of its class.
         if qualifier == "Mu" && actual_method == "new" {
             return self.mu_new_base(Value::package(inst_class), args);
