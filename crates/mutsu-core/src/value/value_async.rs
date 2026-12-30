@@ -227,14 +227,24 @@ impl SharedPromise {
         lock.lock().unwrap().scheduler = scheduler;
     }
 
-    /// The value this planned promise is kept with loses its container
-    /// (`PromiseState::bare_result`).
+    /// An `await` that finds this promise kept hands its result out without a
+    /// container (`PromiseState::bare_result`).
     // Cost: O(1).
-    pub fn answer_without_container(&self) {
+    pub fn await_without_container(&self) {
         let (lock, _) = &*self.inner;
         lock.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .bare_result = true;
+    }
+
+    /// Whether an `await` starting now takes the result out of its container.
+    // Cost: O(1).
+    pub fn awaits_bare_result(&self) -> bool {
+        let (lock, _) = &*self.inner;
+        let state = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.bare_result && state.status == "Kept"
     }
 
     /// The user scheduler this promise is bound to, if any.

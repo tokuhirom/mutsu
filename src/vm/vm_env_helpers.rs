@@ -2078,6 +2078,14 @@ impl Interpreter {
         self.set_env_with_main_alias_inner(name, None, value, true, false);
     }
 
+    /// [`Self::set_env_with_main_alias_fresh_binding`] for a constant that the
+    /// code of a pattern declares: neither the compunit's variable of the name
+    /// nor a cell the scope around the match has is it.
+    // Cost: as `set_env_with_main_alias`.
+    pub(super) fn set_env_pattern_constant(&mut self, name: &str, value: Value) {
+        self.set_env_with_main_alias_inner(name, None, value, true, true);
+    }
+
     /// The by-name env write for a *plain lexical* (see
     /// [`CompiledCode::is_plain_local`]): everything
     /// [`Self::set_env_with_main_alias_sym`] does minus the alias maintenance, every

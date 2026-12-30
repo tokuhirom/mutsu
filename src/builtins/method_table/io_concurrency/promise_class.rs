@@ -141,6 +141,11 @@ fn at(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answe
 // Cost: O(1).
 fn kept(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     let answer = i.dispatch_promise_kept(t, &all_args(args, named));
+    if let Some(Ok(kept)) = &answer
+        && let ValueView::Promise(shared) = kept.view()
+    {
+        shared.await_without_container();
+    }
     subclass_instance(i, t, answer)
 }
 

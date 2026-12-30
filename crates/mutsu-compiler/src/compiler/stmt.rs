@@ -1772,7 +1772,10 @@ impl Compiler {
                 let early_slot = (init_sees_self
                     || (marks.init_sees_self && name.starts_with('&'))
                     || preapply_container_default)
-                    .then(|| self.declare_marked_local(name, marks));
+                    .then(|| match *is_state {
+                        true => self.declare_state_local(name, marks),
+                        false => self.declare_marked_local(name, marks),
+                    });
                 let declaring_scope =
                     (self.enclosing_scopes.len() + self.local_scopes.len()).saturating_sub(1);
                 self.decl_in_flight = (early_slot.is_none() && !*is_our && !*is_state)
@@ -2167,6 +2170,7 @@ impl Compiler {
                 self.decl_in_flight = None;
                 let slot = match early_slot {
                     Some(slot) => slot,
+                    None if *is_state => self.declare_state_local(name, marks),
                     None => self.declare_marked_local(name, marks),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
@@ -2385,7 +2389,9 @@ impl Compiler {
                         // Scalar constants and sigilless declarations (`my \x = ...`)
                         // also carry the mark: both bind the value itself (no Scalar
                         // container), so SetLocal must not itemize it.
-                        if is_constant || binds_term {
+                        // (Not the term of a pattern's `:my \x = ...`, declared
+                        // ahead of the match without a value.)
+                        if is_constant || binds_term && *has_initializer {
                             self.code.emit(OpCode::MarkConstantContext);
                         }
                         // A default-trait decl suppresses the explicit-initializer
@@ -3137,7 +3143,7 @@ impl Compiler {
                         self.code.emit(OpCode::Not);
                     }
                 } else {
-                    self.compile_condition_expr(cond);
+                    self.compile_tested_condition(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
                 let body_start = self.code.ops.len();
@@ -3311,7 +3317,7 @@ impl Compiler {
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
                     self.exempt_condition(cond_expr);
-                    self.compile_condition_expr(cond_expr);
+                    self.compile_tested_condition(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
                 }
@@ -3977,7 +3983,9 @@ impl Compiler {
                     // `$_` argument in a slot of its own would miss.
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
+                let takes_succeed = !ladder && Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
+                    && !takes_succeed
                     && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
@@ -4010,7 +4018,14 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let outer_when = self.enter_when_block(body, true);
+                let (outer_when, succeed_taker) = if takes_succeed {
+                    (
+                        self.enter_barrier_block(body),
+                        self.emit_succeed_taker(body),
+                    )
+                } else {
+                    (self.enter_when_block(body, true), None)
+                };
                 let block_local_idx =
                     (!*is_statement_modifier && self.branch_takes_names_back(body)).then(|| {
                         self.code.emit(OpCode::BlockLocalScope {
@@ -4126,6 +4141,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.close_succeed_taker(succeed_taker);
                 self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);

@@ -58,6 +58,9 @@ pub enum TraitArgument {
     Operator(String),
 }
 
+/// The `custom_traits` entry of `is implementation-detail`, read back with
+/// `Code.is-implementation-detail`.
+pub const IMPLEMENTATION_DETAIL: &str = "implementation-detail";
 /// The `custom_traits` entries of `is pure` and `is nodal`. Neither changes how
 /// the routine runs; the object answers `.is-pure` / `.nodal` (#23411). Like
 /// every `__` entry they are no trait of the user's.
@@ -125,6 +128,17 @@ pub fn core_mark(name: &str) -> Option<&'static str> {
 // Cost: O(1).
 pub fn is_core_mark(entry: &str) -> bool {
     matches!(entry, PURE_MARK | NODAL_MARK)
+}
+
+/// Whether the registration that runs ahead of a declaration keeps the
+/// `custom_traits` entry `entry`: marks and built-in traits. A trait with a
+/// user's handler waits for the declaration itself, as the handler or a type
+/// it names may not exist before.
+// Cost: O(1).
+pub fn is_kept_ahead(entry: &str) -> bool {
+    entry.starts_with("__")
+        || entry.starts_with("DEPRECATED")
+        || matches!(entry, "default" | IMPLEMENTATION_DETAIL)
 }
 
 /// Whether a `custom_traits` entry is an internal mark that no source spelling

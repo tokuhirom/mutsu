@@ -645,18 +645,21 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
-        let streams = |arg: &Value| match arg.view() {
+        let gathers = |arg: &Value| match arg.view() {
             ValueView::LazyList(list) => {
                 list.seq_stream_source().is_some() || is_ending_pipe(&list)
             }
             _ => Self::is_gather_seq(arg),
         };
+        let streams = |arg: &Value| gathers(arg) || flattens_late(arg);
         if !args.iter().any(streams) {
             return Ok(None);
         }
         let mut parts = Vec::new();
         for run in args.chunk_by(|a, b| !streams(a) && !streams(b)) {
-            parts.push(if streams(&run[0]) {
+            parts.push(if !gathers(&run[0]) && flattens_late(&run[0]) {
+                self.late_flat_part(&run[0])?
+            } else if gathers(&run[0]) {
                 let stream = self.gather_stream(run[0].clone());
                 let source = match stream.view() {
                     ValueView::LazyList(list) => list.seq_stream_source(),
@@ -672,6 +675,25 @@ impl Interpreter {
         Ok(Some(Value::seq_deferred(crate::value::SeqSource::Gather(
             Self::lazy_concat_pipe(parts),
         ))))
+    }
+
+    /// The elements of `arg`, for which [`flattens_late`] holds, as a part of
+    /// a concatenation: flattened as they are pulled.
+    // Cost: O(1); O(n) for a List of n elements.
+    fn late_flat_part(&mut self, arg: &Value) -> Result<Value, RuntimeError> {
+        if let ValueView::Array(items, _) = arg.view()
+            && let Some(flat) = self.flat_around_streams(&items)?
+        {
+            return Ok(self.gather_stream(flat));
+        }
+        // The elements of a Range are no lists.
+        if arg.is_range() {
+            return Ok(arg.clone());
+        }
+        let list = crate::value::lazy_iterator_use::own_lazy_seq(arg.clone())?;
+        Ok(Value::lazy_list(crate::gc::Gc::new(
+            crate::value::LazyList::new_index_pipe(list, crate::value::IndexTransform::Flat),
+        )))
     }
 
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -817,4 +839,16 @@ impl Interpreter {
 // Cost: O(n), n = the stages of `list`.
 fn is_ending_pipe(list: &crate::value::LazyList) -> bool {
     list.lazy_pipe.is_some() && !list.is_genuinely_lazy()
+}
+
+/// Whether `.flat` has to read the element `arg` as its answer is read: a list
+/// that may not end (`1..Inf`, `(1..Inf).list`, `lazy gather { ... }`), or a
+/// `List` that holds one.
+// Cost: O(n), n = elements of the Lists nested in `arg`.
+fn flattens_late(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::LazyList(list) => !list.is_cache_only(),
+        ValueView::Array(items, crate::value::ArrayKind::List) => items.iter().any(flattens_late),
+        _ => crate::value::flat::is_infinite_range(arg),
+    }
 }

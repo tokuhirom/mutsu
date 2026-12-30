@@ -726,7 +726,8 @@ impl Compiler {
                 let idx = self.code.add_constant(native);
                 self.code.emit(OpCode::LoadConst(idx));
             } else {
-                self.with_call_arg_decl_slot(arg, |c| c.compile_expr(arg));
+                let value_only = Self::nqp_op_reads_values(op);
+                self.with_call_arg_decl_slot(arg, |c| c.compile_operand(arg, value_only));
                 // NQP converts a typed list op's native operand of another
                 // kind at the call site (#21017, #21124).
                 self.emit_nqp_native_operand_coercion(op, i, arg);

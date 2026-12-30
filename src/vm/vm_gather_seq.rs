@@ -235,7 +235,11 @@ impl Interpreter {
             return None;
         }
         if !Self::is_gather_seq(target) {
-            if let ValueView::Array(items, crate::value::ArrayKind::List) = target.view()
+            // An itemized receiver (`$list.flat`) is the list all the same.
+            if let ValueView::Array(
+                items,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) = target.view()
                 && !crate::builtins::method_table::flat_defers_long_list(target)
             {
                 return self.flat_of_list(&items).transpose();

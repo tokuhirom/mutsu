@@ -370,7 +370,7 @@ impl Interpreter {
                 // `await $supply` (`await_normalize`, which passes an argument)
                 // answers the emitted value as it is.
                 if args.is_empty() {
-                    promise.answer_without_container();
+                    promise.await_without_container();
                 }
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     supplier_register_promise(supplier_id, promise.clone());
@@ -1402,7 +1402,6 @@ impl Interpreter {
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     use crate::value::SharedPromise;
                     let promise = SharedPromise::new_with_class(crate::sym!("Promise"));
-                    promise.answer_without_container();
                     supplier_register_promise(supplier_id, promise.clone());
                     let (result, output, stderr) = promise.wait();
                     self.io.emit_output(&output);
@@ -1431,18 +1430,17 @@ impl Interpreter {
                     return if quit {
                         Err(self.await_died_error(result))
                     } else {
-                        Ok(result)
+                        Ok(result.deitemize_element())
                     };
                 }
                 if Self::is_proc_stream(attributes) {
                     let promise = crate::value::SharedPromise::new_with_class(crate::sym!("Promise"));
-                    promise.answer_without_container();
                     self.derived_supply_promise(attributes, &promise)?;
                     let (result, ..) = promise.wait();
                     return if promise.status() == "Broken" {
                         Err(self.await_died_error(result))
                     } else {
-                        Ok(result)
+                        Ok(result.deitemize_element())
                     };
                 }
                 let source_values =

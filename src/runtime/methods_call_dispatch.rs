@@ -1580,8 +1580,8 @@ impl Interpreter {
                     class.as_str(),
                     "Code" | "Block" | "Routine" | "Sub" | "Method" | "Submethod" | "WhateverCode"
                 ),
-                ValueView::Routine { .. } => true,
-                ValueView::Instance { class_name, .. } => class_name == crate::sym!("Label"),
+                ValueView::Routine { .. } | ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) => true,
+                ValueView::Instance { class_name, .. } => crate::sym_in!(class_name, "Label" | "Method" | "Submethod"),
                 _ => target.as_sub().is_some(),
             }
         {

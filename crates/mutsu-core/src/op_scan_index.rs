@@ -52,6 +52,8 @@ pub struct OpScanIndex {
     block_facts: FxHashMap<usize, BlockRangeFacts>,
     /// `slot` -> the ip of its FIRST declaring op (`SetLocalDecl`).
     first_decl_ip: FxHashMap<usize, usize>,
+    /// The slots of the chunk's constants.
+    constant_slots: rustc_hash::FxHashSet<usize>,
     /// Every `BlockOnceExpr` op as `(its ip, its slot)`, ascending.
     block_onces: Box<[(usize, u32)]>,
     /// Every `ForLoop` op as `(its ip, body_end)`: the body is `ip + 1 ..
@@ -72,9 +74,6 @@ pub struct BlockRangeFacts {
     pub bound_slots: rustc_hash::FxHashSet<usize>,
     /// The slots of the range's `state` declarations (`StateVarInit`).
     pub state_slots: rustc_hash::FxHashSet<usize>,
-    /// The slots of the constants the range declares: the store by name
-    /// (`SetGlobalRaw`) follows the read of the slot.
-    pub constant_slots: rustc_hash::FxHashSet<usize>,
     /// Whether the range binds a topic of its own anywhere: an opcode that can
     /// leave `$_` pointing at something the block chose, or a `$_ := ...`
     /// rebinding (`MarkRebindContext` plus a store to `_`). A plain `$_ = ...`
@@ -87,6 +86,20 @@ pub struct BlockRangeFacts {
     /// The variables the range declares, each with whether a declaration of it
     /// may mark it readonly (`my $x := 3`).
     pub declared_names: Vec<(Symbol, bool)>,
+}
+
+/// The slots of the constants that `ops` declare: the store by name
+/// (`SetGlobalRaw`) follows the read of the slot.
+// Cost: O(p), p = ops.
+fn constant_slots_in(ops: &[OpCode]) -> rustc_hash::FxHashSet<usize> {
+    let constant = |pair: &[OpCode]| match pair {
+        [
+            OpCode::GetLocal(slot),
+            OpCode::SetGlobalRaw { constant: true, .. },
+        ] => Some(*slot as usize),
+        _ => None,
+    };
+    ops.windows(2).filter_map(constant).collect()
 }
 
 impl BlockRangeFacts {
@@ -104,15 +117,6 @@ impl BlockRangeFacts {
         let mut facts = Self::default();
         let mut rebind_context = false;
         let mut stores_topic = false;
-        for pair in ops.windows(2) {
-            if let [
-                OpCode::GetLocal(slot),
-                OpCode::SetGlobalRaw { constant: true, .. },
-            ] = pair
-            {
-                facts.constant_slots.insert(*slot as usize);
-            }
-        }
         for op in ops {
             match op {
                 OpCode::SetVarDynamic {
@@ -273,6 +277,7 @@ impl OpScanIndex {
                 .collect(),
             block_facts,
             first_decl_ip,
+            constant_slots: constant_slots_in(&code.ops),
             for_loop_bodies: for_loop_bodies.into_boxed_slice(),
         }
     }
@@ -323,6 +328,16 @@ impl CompiledCode {
                 } => *s as usize == slot,
                 _ => false,
             }),
+        }
+    }
+
+    /// Whether `slot` is the slot of a constant that the chunk declares.
+    // Cost: O(1) amortized (one O(p) index build per chunk); a stale index
+    // scans the ops, O(p).
+    pub fn is_constant_slot(&self, slot: usize) -> bool {
+        match self.op_scan_index() {
+            Some(idx) => idx.constant_slots.contains(&slot),
+            None => constant_slots_in(&self.ops).contains(&slot),
         }
     }
 

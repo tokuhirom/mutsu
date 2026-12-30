@@ -838,6 +838,7 @@ impl Interpreter {
                 // Only clear rebind_context if this is actually a binding operation
                 if is_rebind {
                     self.rebind_context().set(false);
+                    crate::runtime::note_rebound_scalar(code.const_sym(*name_idx));
                 }
                 let name_str = match code.constants[*name_idx as usize].as_str() {
                     Some(s) => s,
@@ -1877,6 +1878,11 @@ impl Interpreter {
                         !raw_mode && !is_bind_ctx && !is_rebind && !fresh_binding_decl,
                     )
                 };
+                let scalar_constraint = scalar_constraint.or_else(|| {
+                    ((is_bind_ctx || is_rebind) && !self.vardecl_context().get())
+                        .then(|| self.rebound_declared_type(&name))
+                        .flatten()
+                });
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the
@@ -2572,7 +2578,11 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                if self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)? {
+                // (A constant that a routine or its pattern code declares is not
+                // the mainline variable of the name, #25706.)
+                if !constant_decl
+                    && self.unit_scope_lexical_checked_write(&name, name_sym, &val, is_rebind)?
+                {
                     *ip += 1;
                     return Ok(());
                 }
@@ -2828,7 +2838,8 @@ impl Interpreter {
                 // env as well would re-create the collision the store removes, so
                 // this write is exclusive — the env/`our`/shared-var stores below
                 // are skipped for it.
-                let unit_lexical_write = self.unit_scope_lexical_write(&name, Some(name_sym), &val);
+                let unit_lexical_write =
+                    !constant_decl && self.unit_scope_lexical_write(&name, Some(name_sym), &val);
                 // An `our $x` of the package the running routine belongs to is
                 // reached by its BARE name from inside that package's own
                 // routines (the sub-body state-scope package disables
@@ -2881,6 +2892,10 @@ impl Interpreter {
                     // For `constant @x`, bypass set_shared_var's List→Array
                     // normalization so the container type (List) is preserved.
                     self.env_mut().insert(name.clone(), val.clone());
+                } else if constant_decl && self.regex_state.in_regex_code_block {
+                    // The code of a pattern runs in the scope of its match, and
+                    // the variable it finds there is not its constant (#25706).
+                    self.set_env_pattern_constant(&name, val.clone());
                 } else if fresh_binding_decl {
                     // See the `fresh_binding_decl` comment above: this store
                     // must not write through a same-named outer captured
@@ -8345,9 +8360,17 @@ impl Interpreter {
             OpCode::SucceedBarrier {
                 body_end,
                 has_value,
+                reach,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(
+                    code,
+                    *body_end,
+                    *has_value,
+                    *reach,
+                    ip,
+                    compiled_fns,
+                )?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {

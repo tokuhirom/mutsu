@@ -66,6 +66,15 @@ pub(super) static ROWS: &[MethodRow] = &[
         RowFlags::NONE.or(RowFlags::DEFINITE),
         &[]
     ),
+    row!(
+        "chdir",
+        1,
+        chdir_row,
+        RowFlags::ANY_ARGS
+            .or(RowFlags::OBJECT_ARGS)
+            .or(RowFlags::DEFINITE),
+        &["d", "r", "w", "x"]
+    ),
     row!("chmod", 1, chmod_row, RowFlags::ANY_ARGS, &[]),
     row!("chown", 0, chown_row, RowFlags::NONE, &["uid", "gid"]),
     row!("copy", 0, copy_row, RowFlags::NONE, &["createonly"]),
@@ -203,6 +212,18 @@ fn copy_row(
         destination_args(interp, &joined_args(args, named.pairs()))
             .and_then(|args| interp.io_path_copy_or_move(&ctx.attributes, "copy", &args)),
     )
+}
+
+/// `IO::Path.chdir($path, :d, :r, :w, :x)`.
+// Cost: O(p + d) plus the tests, p, d = path lengths.
+fn chdir_row(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let ctx = PathCtx::of(target)?;
+    Some(interp.io_path_chdir(&ctx.attributes, &joined_args(args, named.pairs())))
 }
 
 /// `IO::Path.rename($dest, :createonly)`.

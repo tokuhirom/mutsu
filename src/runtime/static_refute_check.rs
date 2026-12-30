@@ -78,7 +78,7 @@ pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
 };
-use callees::{callees, never_binds_array};
+use callees::{callees, never_a_label, never_binds_array};
 use rules::Rules;
 use report::{call_offset, refutation_error, written_with_word_quote};
 
@@ -524,6 +524,10 @@ impl Interpreter {
                         core = (Rules::CoreArray, Vec::new(), Vec::new());
                         (&core.0, &core.1, &core.2)
                     }
+                    None if self.core_loop_control(&survey, site) => {
+                        core = (Rules::LoopControl, Vec::new(), Vec::new());
+                        (&core.0, &core.1, &core.2)
+                    }
                     None => continue,
                 },
             };
@@ -542,6 +546,9 @@ impl Interpreter {
                 Rules::CoreArray => lists
                     .iter()
                     .all(|args| args.first().is_some_and(never_binds_array)),
+                Rules::LoopControl => lists
+                    .iter()
+                    .all(|args| args.first().is_some_and(never_a_label)),
                 Rules::Only => spelled
                     .iter()
                     .all(|declared| {

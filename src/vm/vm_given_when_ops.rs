@@ -608,6 +608,41 @@ impl Interpreter {
             topic
         };
         let topic = element_cell.unwrap_or(topic);
+        // The read-only mark of an outer topic (`for ^2 { ... }`) says nothing
+        // about a topic that is a container, as in `exec_given_op`; one that
+        // is a bare value gets a mark of its own. An aggregate or a scalar
+        // that could not be captured is judged by its name.
+        let source = saved_container_ref.as_ref().map(|(name, _)| name.as_str());
+        // A sigilless name is writable when it is bound to a container.
+        let sigilless =
+            source.is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some());
+        let topic_kind = if restore_outer_topic {
+            None
+        } else if let ValueView::ContainerRef(cell) = topic.view() {
+            let writable = cell.readonly_kind().is_none()
+                && (sigilless
+                    || !source.is_some_and(|name| {
+                        self.name_is_readonly_binding_for(name, Symbol::lookup(name))
+                    }));
+            writable.then_some(None)
+        } else {
+            (element_source.is_none()
+                && (source.is_none() || sigilless)
+                && !matches!(topic.view(), ValueView::HashEntryRef { .. })
+                && !topic.is_proxy_value())
+            .then_some(Some(crate::ast::ReadonlyKind::Immutable))
+        };
+        let saved_topic_readonly = topic_kind.map(|kind| {
+            let topic = crate::symbol::wk::topic();
+            let saved = self.lexicals.readonly_kind_sym(topic);
+            match kind {
+                Some(kind) => self.lexicals.mark_readonly_sym_with(topic, kind),
+                None => {
+                    self.lexicals.unmark_readonly_sym(topic);
+                }
+            }
+            saved
+        });
         // A pointy block (`do given X -> $p { ... }`) reads the topic once for
         // its synthetic parameter declaration via `GetGivenPointyTopic`, same
         // as the statement-position `Given` (which pushes it when the body
@@ -637,6 +672,9 @@ impl Interpreter {
             .given_pointy_topic_values
             .truncate(given_pointy_topic_value_depth);
         self.leave_open_pointy_topics(saved_pointy_depth, topic_local_slot);
+        if let Some(saved) = saved_topic_readonly {
+            self.lexicals.restore_topic_readonly(saved);
+        }
         match body_result {
             Ok(()) => {
                 if self.stack.len() > stack_base {

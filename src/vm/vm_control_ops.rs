@@ -237,6 +237,11 @@ impl Interpreter {
                 // The key existed when it was saved, so `note_env_key` has
                 // already latched it.
                 self.env_mut().insert_sym(name_sym, val.clone());
+                // An env entry without a value: the variable has its value in
+                // its slot only, which the scope did not touch (#25706).
+                if val.is_nil() {
+                    continue;
+                }
                 // Restore the local slot too: loop bodies mark every local
                 // `needs_env_sync`, so the shadowing `my` wrote the outer var's
                 // shared slot. `GetLocal`'s fast path returns a non-Nil slot value
@@ -554,15 +559,44 @@ impl Interpreter {
         code: &CompiledCode,
         body_end: u32,
         has_value: bool,
+        reach: crate::opcode::SucceedReach,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let body_start = *ip + 1;
+        use crate::opcode::SucceedReach;
+        let barrier_ip = *ip;
         let body_end = body_end as usize;
         let stack_base = self.stack.len();
         let saved_when_matched = self.topic_state.when_matched();
-        match self.run_range(code, body_start, body_end, compiled_fns) {
-            Err(mut e) if e.is_succeed() => {
+        // A lazy-gather pull that suspended inside the body re-enters here and
+        // continues where it stopped.
+        let body_start = self
+            .clause_gather_resume(code, barrier_ip)
+            .unwrap_or(barrier_ip + 1);
+        let result = {
+            let _taker = (reach != SucceedReach::Clause)
+                .then(crate::runtime::when_clause_depth::SucceedTakerGuard::new);
+            self.run_range(code, body_start, body_end, compiled_fns)
+        };
+        match result {
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
+                return Err(
+                    match self.park_clause_gather_suspend(code, barrier_ip, body_end, e, stack_base)
+                    {
+                        Ok(e) | Err(e) => e,
+                    },
+                );
+            }
+            Err(e) if reach == SucceedReach::CallsOfBody => {
+                return Err(if e.is_succeed_call() {
+                    e.into_clause_succeed()
+                } else {
+                    e
+                });
+            }
+            Err(mut e)
+                if e.is_succeed() || (reach == SucceedReach::Calls && e.is_succeed_call()) =>
+            {
                 // Drop whatever the aborted body had pushed; the clause's value
                 // takes its place where the block's value is wanted.
                 self.stack.truncate(stack_base);

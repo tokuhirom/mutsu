@@ -107,8 +107,11 @@ impl Interpreter {
         if !VAR_DEFAULT_SEEN.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        self.env
-            .get_sym(MetaNs::VarDefault.key(Symbol::intern(name)))
+        let sym = Symbol::intern(name);
+        if self.bound_to_other_container(sym) {
+            return None;
+        }
+        self.env.get_sym(MetaNs::VarDefault.key(sym))
     }
 
     /// Drop the `is default(...)` a redeclared `name` would otherwise inherit

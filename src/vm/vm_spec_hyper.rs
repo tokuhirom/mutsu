@@ -7,6 +7,7 @@ use super::vm_spec_exec::SpecRun;
 use super::vm_spec_leaf_call::{Leaf, leaf_callee};
 use super::vm_spec_map_shape::{after_containerize, plain_call};
 use super::vm_spec_ops::SOp;
+use super::vm_spec_run::SpecStores;
 use super::*;
 
 /// The method a hyper call's name constant names, and whether the compiler
@@ -151,6 +152,7 @@ impl Interpreter {
         run: &SpecRun<'_>,
         name_idx: u32,
         list: &Value,
+        stores: &SpecStores,
     ) -> Option<Value> {
         let (method, wants_cells) = hyper_method_name(run.body, name_idx);
         let method = if wants_cells {
@@ -176,6 +178,10 @@ impl Interpreter {
                 // (An `Iterable` object is descended into, and an accessor
                 // may hand out its attribute's container.)
                 if wants_cells || item.is_iterable_instance() {
+                    return None;
+                }
+                // The callee would miss the stores the body holds back.
+                if run.held_back || stores.len > 0 {
                     return None;
                 }
                 // The plan the frame's own run of this call decided

@@ -16,7 +16,7 @@ sub row(Str $code, Str $said, Str $died) {
     is-deeply (@lines.join.chomp, $error), ($said, $died), $code;
 }
 
-plan 132;
+plan 140;
 
 row 'my $x = 1; my $m = Map.new((a => $x)); $m<a> = 3; say $x, $m', '3Map.new((a => 3))', '';
 row 'my $x = 1; my $m = Map.new((a => $x)); $m<a> += 3; say $x', '4', '';
@@ -160,3 +160,32 @@ row 'my $x=1;my $m=Map.new((a=>$x)); .value=3 for $m.head; say $x', '3', '';
 row 'my $x=1;my $m=Map.new((a=>$x)); my @l=$m.list; @l[0].value=3; say $x', '3', '';
 row 'my $x=1;my $m=Map.new((a=>$x)); .value=3 for $m.reverse; say $x', '3', '';
 row 'my $x=1;my $m=Map.new((a=>$x)); .value=3 for $m.rotor(1)>>[0]; say $x', '3', '';
+
+# A slice stores in order: what comes before the entry that refuses is kept.
+{
+    my $x = 0;
+    my $m := (a => $x, b => 3).Map;
+    dies-ok { $m<a b> = 1, 2 }, 'the second key of a slice refuses';
+    is $x, 1, 'the first was stored';
+    $x = 0;
+    dies-ok { $m<b a> = 1, 2 }, 'the first key refuses';
+    is $x, 0, 'nothing was stored';
+    my $y = 2;
+    my $n := (a => $x, b => $y).Map;
+    $n<a b> = $n<b a>;
+    is-deeply ($x, $y), (2, 0), 'a swap reads all values first';
+}
+
+# `is Map` of an object hash, of a Map and of a hash with a `Nil`.
+{
+    my %h{Int} = 1 => 1, 2 => 2;
+    my %m is Map = %h;
+    %h{1} = 9;
+    is %m<1>, 9, 'a Map of an object hash holds its elements';
+    my %k is Map = %m;
+    %h{1}++;
+    is %k<1>, 10, 'so does a Map of that Map';
+    my %b is Map = a => Nil;
+    my %c is Map = %b;
+    ok %c<a> =:= Nil, 'a Nil stays Nil';
+}
