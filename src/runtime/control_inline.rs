@@ -269,6 +269,10 @@ impl Interpreter {
         self.control.control_handlers.extend(inner);
         self.control.put_catch_handler(own_catch);
         match outcome {
+            ControlInlineOutcome::Resumed => {
+                self.async_state.gather_resumed_in_place = self.async_state.gather_suspend_pending;
+                ControlInlineOutcome::Resumed
+            }
             ControlInlineOutcome::Raised(mut e) => {
                 e.set_raised_by_control(Some(token));
                 ControlInlineOutcome::Raised(e)
