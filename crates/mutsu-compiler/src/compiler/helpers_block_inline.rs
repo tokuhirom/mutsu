@@ -116,7 +116,7 @@ impl Compiler {
                     // resetting normally (the `else` branch below).
                     self.compile_sequence_value(stmt);
                 } else {
-                    self.compile_block_inline(inner);
+                    self.in_block_local_scope(inner, |c| c.compile_block_inline(inner));
                 }
                 self.patch_nested_block_state_reset(state_reset);
                 true
@@ -241,9 +241,28 @@ impl Compiler {
     pub(super) fn compile_bare_block_inline(&mut self, stmts: &[Stmt]) {
         self.code.emit(OpCode::PushBlockFrame);
         let top = self.enter_inner_block_if(true);
-        self.compile_tail_block_inline(stmts);
+        self.in_block_local_scope(stmts, |c| c.compile_tail_block_inline(stmts));
         self.routine_top_stmt = top;
         self.code.emit(OpCode::PopBlockFrame);
+    }
+
+    /// Run `compile`, which compiles the block `stmts` inline, in a scope that
+    /// takes back the variables the block declares. The code after the block runs
+    /// in the same frame: without it, a `my $s` in `given 5 { { my $s = 1 } }`
+    /// stayed the `$s` that is found by name, which a later block's own `my $s`
+    /// restored into the outer variable.
+    // Cost: O(n), n = size of the part of `stmts` in the block's own scope.
+    fn in_block_local_scope(&mut self, stmts: &[Stmt], compile: impl FnOnce(&mut Self)) {
+        let scope = Self::branch_declares_block_local(stmts).then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
+        compile(self);
+        if let Some(idx) = scope {
+            self.code.patch_block_local_body_end(idx);
+        }
     }
 
     /// Compile the body of a tail-position bare block inline, leaving its value

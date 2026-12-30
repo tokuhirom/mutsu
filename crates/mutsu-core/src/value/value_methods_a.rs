@@ -1762,8 +1762,13 @@ impl Value {
     /// *through* the cell so every alias of that element observes the new
     /// value; otherwise replace the slot in place. This is the single element
     /// write chokepoint that keeps a bound element's alias live across writes.
+    /// An element that only shares an array or a hash by `=`
+    /// ([`Self::is_element_share_word`]) is replaced: the cell is the source's.
+    // Cost: O(1).
     pub fn assign_element_slot(slot: &mut Value, val: Value) {
-        if let ValueView::ContainerRef(cell) = slot.view() {
+        if slot.is_element_share_word() {
+            *slot = val;
+        } else if let ValueView::ContainerRef(cell) = slot.view() {
             // A bind to a missing hash key keeps a deferred HashEntryRef in
             // the element cell. Writing through the alias must materialize
             // that token's terminal entry, rather than replacing the token
@@ -1827,7 +1832,7 @@ impl Value {
     /// replacement of the entry as a Hash element container.
     // Cost: O(1).
     fn hash_store_into_entry(slot: &mut Value, val: Value) -> Option<Value> {
-        if slot.is_container_ref() {
+        if slot.is_container_ref() && !slot.is_element_share_word() {
             Value::assign_element_slot(slot, val);
             None
         } else {
