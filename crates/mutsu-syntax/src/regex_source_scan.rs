@@ -605,10 +605,13 @@ mod code_variable_tests {
     #[test]
     fn an_operator_makes_none() {
         for source in [
-            "a & b", "a && b", "&b", "&&b", "a |&b", "[ &b]", "(&b)", "a && &b", "a &&&b", "a &&.b",
+            "a & b", "a && b", "&b", "&&b", "a |&b", "[ &b]", "(&b)", "a && &b", "a &&&b",
         ] {
             assert_eq!(names(source), [""; 0], "{source}");
         }
         assert_eq!(names(r"\[ &b"), ["&b"]);
+        // `&&` is the operator in front of a twigil.
+        let twigil: Vec<char> = "a &&.b".chars().collect();
+        assert_eq!(code_variable_end(&twigil, 2), None);
     }
 }
