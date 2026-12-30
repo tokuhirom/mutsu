@@ -2827,7 +2827,15 @@ impl Interpreter {
                             let _ = self.materialize_bound_slot_to_cell(code, slot, val);
                         }
                     } else if !shared_rw_cell && let Some(val) = self.env().get(&source).cloned() {
-                        self.locals[slot] = val;
+                        // The value of a variable that a closure binds goes to
+                        // the container it is bound to.
+                        if !val.is_container_ref()
+                            && let Some(binding) = Self::binding_cell_of(&self.locals[slot])
+                        {
+                            Self::value_cell_of(&binding).store(val);
+                        } else {
+                            self.locals[slot] = val;
+                        }
                     }
                     applied.push(source);
                 } else {
