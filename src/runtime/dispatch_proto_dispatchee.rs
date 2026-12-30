@@ -564,7 +564,6 @@ pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<Functi
         body: Vec::new(),
         is_test_assertion: false,
         is_hidden_from_backtrace: false,
-        is_implementation_detail: false,
         is_cached: false,
         is_rw: data.is_rw,
         is_raw: data.is_raw,

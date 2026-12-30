@@ -272,11 +272,17 @@ impl Interpreter {
     /// (`query` selects one) of a `Sub`.
     // Cost: as `routine_handle_prec`.
     pub(crate) fn sub_prec(&mut self, data: &crate::value::SubData, query: PrecQuery) -> Value {
+        // `.assuming` makes a new routine, without the trait.
+        if query == PrecQuery::ImplementationDetail
+            && !(data.assumed_positional.is_empty() && data.assumed_named.is_empty())
+        {
+            return Value::FALSE;
+        }
         self.code_prec(data.package, data.name, Some(&data.routine_cell), query)
     }
 
     // Cost: as `routine_handle_prec`.
-    fn code_prec(
+    pub(super) fn code_prec(
         &mut self,
         package: Symbol,
         name: Symbol,
@@ -299,20 +305,20 @@ impl Interpreter {
             PrecQuery::Category => Value::str_from(crate::op_prec::routine_category(name.as_str())),
             PrecQuery::Properties => self.routine_properties(package, name, cell),
             PrecQuery::Reducer => self.routine_reducer(package, name, cell),
-            // `is implementation-detail` -- read back from the registered
-            // `FunctionDef` (see `registration_sub.rs`'s
-            // `is_implementation_detail: custom_traits.iter().any(...)`). A
-            // builtin like `&say` has no registry entry under its own name and
-            // answers `False`, matching real Raku rather than raising "No such
-            // method".
+            // A core routine has no declaration and answers `False`.
             PrecQuery::ImplementationDetail => {
+                let marked = |cell: &crate::value::RoutineCell| {
+                    cell.declared_traits().is_some_and(|traits| traits.implementation_detail)
+                };
                 let key = crate::qualified::qualified(package, name);
-                let is_impl_detail = self
-                    .types.routines()
-                    .functions
-                    .get(&key)
-                    .is_some_and(|def| def.is_implementation_detail);
-                Value::truth(is_impl_detail)
+                Value::truth(match cell {
+                    Some(cell) => marked(cell),
+                    None => self
+                        .types.routines()
+                        .functions
+                        .get(&key)
+                        .is_some_and(|def| marked(crate::value::FunctionDefHostExt::routine_cell(def.as_ref()))),
+                })
             }
         }
     }

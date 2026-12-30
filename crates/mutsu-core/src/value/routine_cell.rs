@@ -158,6 +158,8 @@ pub struct DeclaredTraits {
     pub pure: bool,
     pub nodal: bool,
     pub hidden_from_backtrace: bool,
+    /// `is implementation-detail`: no role, `Code.is-implementation-detail`.
+    pub implementation_detail: bool,
     /// The message of `is DEPRECATED`, empty for the bare trait.
     pub deprecated: Option<String>,
 }
@@ -456,7 +458,7 @@ impl RoutineCell {
         hidden_from_backtrace: bool,
         deprecated: Option<&String>,
     ) {
-        use crate::ast::routine_trait::{NODAL_MARK, PURE_MARK};
+        use crate::ast::routine_trait::{IMPLEMENTATION_DETAIL, NODAL_MARK, PURE_MARK};
         let mut traits = DeclaredTraits {
             hidden_from_backtrace,
             deprecated: deprecated.cloned(),
@@ -465,6 +467,7 @@ impl RoutineCell {
         for name in custom_traits {
             traits.pure |= name == PURE_MARK;
             traits.nodal |= name == NODAL_MARK;
+            traits.implementation_detail |= name == IMPLEMENTATION_DETAIL;
         }
         if traits != DeclaredTraits::default() {
             self.adopt_declared_traits(&traits);
