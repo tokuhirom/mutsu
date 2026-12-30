@@ -676,6 +676,14 @@ pub(crate) struct ResolutionCaches {
     pub(crate) deferral_expansion_shared:
         rustc_hash::FxHashMap<(Symbol, Symbol), SharedDeferralExpansion>,
     pub(crate) deferral_expansion_stamp: u64,
+    /// Deferral chains no argument has a say in (`method_deferral_chain`),
+    /// valid while `deferral_chains_stamp` equals the registry's `type_stamp`
+    /// and cleared with the other method caches.
+    pub(crate) deferral_chains: rustc_hash::FxHashMap<
+        super::method_deferral_chain::DeferralChainKey,
+        super::method_deferral_chain::DeferralChain,
+    >,
+    pub(crate) deferral_chains_stamp: u64,
     /// Memoized structural fingerprint of a method body, keyed by the *pointer*
     /// of its `Arc<Vec<Stmt>>` body. `function_body_fingerprint` traverses
     /// the whole body AST, which dominated the method-redispatch hot path
