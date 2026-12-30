@@ -1041,6 +1041,8 @@ impl Interpreter {
             // that were added by sub hoisting during module loading but are NOT
             // exported. This prevents non-exported operators from leaking into
             // the caller's namespace while preserving regular function hoisting.
+            // A package-less `multi` of the module stays: its own code calls it,
+            // and `scope_unit_multi_families` hides it from everyone else.
             let mut exported_op_names: HashSet<String> = HashSet::new();
             for source in ["GLOBAL", module] {
                 if let Some(subs) = self.module.world.exported_subs.read().get(source) {
@@ -1067,8 +1069,8 @@ impl Interpreter {
             let non_exported_op_globals: Vec<Symbol> = self
                 .types.routines()
                 .functions
-                .keys_materialized()
-                .filter(|k| {
+                .iter_materialized()
+                .filter(|(k, def)| {
                     if func_keys_before.contains(k) {
                         return false;
                     }
@@ -1087,11 +1089,12 @@ impl Interpreter {
                         base.contains(":<")
                             && !exported_op_names.contains(base)
                             && !self.types.routines().our_scoped_functions.contains_key(k)
+                            && !(base.len() < name.len() && self.is_scoped_to_its_unit(def))
                     } else {
                         false
                     }
                 })
-                .copied()
+                .map(|(k, _)| *k)
                 .collect();
             for &k in &non_exported_op_globals {
                 self.types.routines_mut().functions_mut().remove(&k);
