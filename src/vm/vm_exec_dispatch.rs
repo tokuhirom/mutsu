@@ -9471,11 +9471,13 @@ impl Interpreter {
                         Value::TRUE,
                     );
                     // A writer in another frame asks the binding (#11165).
-                    self.record_readonly_on_own_binding(
-                        code,
-                        &name,
-                        crate::ast::ReadonlyKind::ImmutableValue,
-                    );
+                    // The name can have another slot, of a term this one hides.
+                    let kind = crate::ast::ReadonlyKind::ImmutableValue;
+                    if *slot == u32::MAX {
+                        self.record_readonly_on_own_binding(code, &name, kind);
+                    } else {
+                        self.record_readonly_on_slot(*slot as usize, kind);
+                    }
                 }
                 *ip += 1;
             }
