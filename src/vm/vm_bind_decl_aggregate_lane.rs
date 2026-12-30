@@ -83,16 +83,15 @@ impl Interpreter {
         }
         let source = &self.locals[src];
         let is_cell = source.is_container_ref();
-        if is_cell && (source.container_ref_is_itemized() || Self::binding_cell_of(source).is_some())
+        if is_cell
+            && (source.container_ref_is_itemized() || Self::binding_cell_of(source).is_some())
         {
             return false;
         }
         let held = source.deref_container();
         let plain = match held.view() {
             ValueView::Array(_, kind) => is_array && kind.is_real_array() && !kind.is_itemized(),
-            ValueView::Hash(_) => {
-                !is_array && !held.hash_is_itemized() && !held.is_immutable_map()
-            }
+            ValueView::Hash(_) => !is_array && !held.hash_is_itemized() && !held.is_immutable_map(),
             _ => false,
         };
         if !plain || self.types.has_container_type_metadata(&held) {
