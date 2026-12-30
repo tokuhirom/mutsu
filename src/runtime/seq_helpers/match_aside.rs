@@ -42,8 +42,8 @@ impl Interpreter {
         answer
     }
 
-    /// Smartmatch an element that `.grep`, `.first` and their like read
-    /// against their `matcher`, without touching the caller's `$/`.
+    /// Smartmatch an element that an adverbed `.grep`, `.snip` and their like
+    /// read against their `matcher`, without touching the caller's `$/`.
     // Cost: as `try_smart_match`, plus `save_match_state` for a regex.
     pub(crate) fn try_match_element(
         &mut self,
@@ -51,6 +51,119 @@ impl Interpreter {
         matcher: &Value,
     ) -> Result<bool, RuntimeError> {
         self.match_elements(matcher, |interp| interp.try_smart_match(item, matcher))
+    }
+
+    /// [`Self::try_match_element`] for `.first` and a plain `.grep`, where a
+    /// regex searches the text of the element.
+    // Cost: as `list_element_matches`, plus `save_match_state` for a regex.
+    pub(crate) fn match_element_text(
+        &mut self,
+        item: &Value,
+        matcher: &Value,
+    ) -> Result<bool, RuntimeError> {
+        self.match_elements(matcher, |interp| interp.list_element_matches(item, matcher))
+    }
+
+    /// Whether the element `item` of a list matches `matcher`. A regex searches
+    /// its text (rakudo's `Regex.ACCEPTS(@a)` starts a cursor on each element):
+    /// a list or hash that is an element is not searched one level deeper.
+    // Cost: as `try_smart_match`, plus the `Str` of a list, hash, pair or
+    // object that holds elements.
+    pub(crate) fn list_element_matches(
+        &mut self,
+        item: &Value,
+        matcher: &Value,
+    ) -> Result<bool, RuntimeError> {
+        match self.text_of_element(item, matcher)? {
+            Some(text) => self.try_smart_match(&text, matcher),
+            None => self.try_smart_match(item, matcher),
+        }
+    }
+
+    /// The text a regex `matcher` searches for the element `item`; `None` when
+    /// `item` is matched as it is.
+    // Cost: O(1), else the `Str` of `item`.
+    fn text_of_element(
+        &mut self,
+        item: &Value,
+        matcher: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !matches!(
+            matcher.view(),
+            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+        ) {
+            return Ok(None);
+        }
+        let item = item.with_deref(Value::clone);
+        let searched_deeper = match item.view() {
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+            | ValueView::Hash(_)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..) => true,
+            _ => crate::runtime::cool_type_object_gate::holds_elements(&item),
+        };
+        if !searched_deeper {
+            return Ok(None);
+        }
+        self.call_method_with_values(item, "Str", Vec::new()).map(Some)
+    }
+
+    /// Whether a regex finds one of `items`, elements of the left side of a
+    /// `~~`; `$/` is cleared when it finds none.
+    // Cost: O(n) times `list_element_matches`, n = items up to the first match.
+    pub(super) fn regex_finds_element(
+        &mut self,
+        items: impl IntoIterator<Item = Value>,
+        regex: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        for item in items {
+            match self.list_element_matches(&item, regex) {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(e) => {
+                    err.get_or_insert(e);
+                    return false;
+                }
+            }
+        }
+        self.clear_match_state();
+        false
+    }
+
+    /// What a regex searches for the object `left` of a class that derives from
+    /// `Array` or `Hash`: what its own `iterator` or `keys` gives, else the
+    /// elements it holds.
+    // Cost: O(1) plus a user method's call.
+    pub(super) fn searched_elements(&mut self, left: &Value) -> Result<Value, RuntimeError> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = left.view()
+        else {
+            return Ok(left.clone());
+        };
+        let (held, method) = {
+            let map = attributes.as_map();
+            match map.get(crate::symbol::wk::array_storage()) {
+                Some(array) => (Some(array.clone()), "iterator"),
+                None => (map.get(crate::symbol::wk::hash_storage()).cloned(), "keys"),
+            }
+        };
+        if self.has_user_method(class_name.as_str(), method) {
+            let own = self.call_method_with_values(left.clone(), method, Vec::new())?;
+            let own = if method == "iterator" {
+                self.try_native_seq_construct(&[own])
+            } else {
+                own
+            };
+            return self.call_method_with_values(own, "Array", Vec::new());
+        }
+        Ok(held.unwrap_or(Value::NIL))
     }
 
     /// Run `scan`, which matches elements against `matcher`, without touching

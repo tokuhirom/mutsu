@@ -44,8 +44,10 @@ impl Interpreter {
             return self.try_native_method(target, method_sym, &bound);
         }
         // A role mixed into a number may declare the `Str` that its text
-        // methods read (#24805).
-        if target.is_mixin_value()
+        // methods read (#24805), and an `is Hash` object is read as the text of
+        // its elements.
+        if (target.is_mixin_value()
+            || crate::runtime::cool_type_object_gate::holds_elements(target))
             && let Some(answer) = self.cool_instance_text_via_str(target, method_sym.as_str(), args)
         {
             return Some(answer);

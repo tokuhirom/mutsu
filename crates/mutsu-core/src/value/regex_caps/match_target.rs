@@ -91,6 +91,9 @@ struct RunState {
     /// value. Threading a class down through the regex engine instead would
     /// touch every matcher entry point for a value the engine never uses.
     cursor_class: AtomicU32,
+    /// What `.orig` answers where it is not the text: the value a grammar was
+    /// asked to parse (`G.parse(12)`).
+    orig: std::sync::OnceLock<crate::value::Value>,
     /// The mark-stripped view, materialized once per subject on the first
     /// scoped `:ignoremark` use, then shared by every later one.
     stripped: StrippedSlot,
@@ -118,6 +121,7 @@ impl RunState {
     fn new(stripped: StrippedSlot) -> Arc<Self> {
         Arc::new(RunState {
             cursor_class: AtomicU32::new(0),
+            orig: std::sync::OnceLock::new(),
             stripped,
         })
     }
@@ -195,11 +199,14 @@ impl Drop for SubjectPin {
 
 thread_local! {
     /// The grammar parses in progress on this thread, innermost last: each
-    /// parse's subject (its buffer's address and length) and its grammar
-    /// class (a `Symbol` id). See [`CursorClassScope`].
-    static PARSE_CLASSES: std::cell::RefCell<Vec<(usize, usize, u32)>> =
+    /// parse's subject (its buffer's address and length), its grammar class (a
+    /// `Symbol` id) and the value parsed, unless that is a `Str`. See
+    /// [`CursorClassScope`].
+    static PARSE_CLASSES: std::cell::RefCell<Vec<ParseInProgress>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
+
+type ParseInProgress = (usize, usize, u32, Option<crate::value::Value>);
 
 /// While alive, a [`MatchTarget`] built for the parse's own subject buffer is
 /// stamped with the grammar's class from the start, so every cursor of the
@@ -215,11 +222,13 @@ thread_local! {
 pub struct CursorClassScope(());
 
 impl CursorClassScope {
+    /// `orig` is the value parsed, where it is no `Str`: what the `.orig` of
+    /// every cursor answers.
     // Cost: O(1).
-    pub fn enter(subject: &str, class: Symbol) -> Self {
+    pub fn enter(subject: &str, class: Symbol, orig: Option<crate::value::Value>) -> Self {
         PARSE_CLASSES.with(|s| {
             s.borrow_mut()
-                .push((subject.as_ptr() as usize, subject.len(), class.raw()))
+                .push((subject.as_ptr() as usize, subject.len(), class.raw(), orig))
         });
         CursorClassScope(())
     }
@@ -227,9 +236,8 @@ impl CursorClassScope {
 
 impl Drop for CursorClassScope {
     fn drop(&mut self) {
-        PARSE_CLASSES.with(|s| {
-            s.borrow_mut().pop();
-        });
+        let ended = PARSE_CLASSES.with(|s| s.borrow_mut().pop());
+        drop(ended);
     }
 }
 
@@ -238,15 +246,18 @@ impl MatchTarget {
     // Cost: O(p), p = the grammar parses in progress on this thread.
     fn stamp_parse_class(self, text: &str) -> Self {
         let key = (text.as_ptr() as usize, text.len());
-        let class = PARSE_CLASSES.with(|s| {
+        let parse = PARSE_CLASSES.with(|s| {
             s.borrow()
                 .iter()
                 .rev()
-                .find(|(ptr, len, _)| (*ptr, *len) == key)
-                .map(|(_, _, class)| *class)
+                .find(|(ptr, len, ..)| (*ptr, *len) == key)
+                .map(|(_, _, class, orig)| (*class, orig.clone()))
         });
-        if let Some(class) = class {
+        if let Some((class, orig)) = parse {
             self.set_cursor_class(Symbol::from_raw(class));
+            if let Some(orig) = orig {
+                let _ = self.run.orig.set(orig);
+            }
         }
         self
     }
@@ -523,7 +534,16 @@ impl MatchTarget {
         Arc::ptr_eq(&self.chars, &other.chars) && Arc::ptr_eq(&self.run, &other.run)
     }
 
-    /// The whole subject as a string (`.orig`).
+    /// What `.orig` answers: the value parsed, else the subject's text.
+    // Cost: O(1).
+    pub fn orig(&self) -> crate::value::Value {
+        match self.run.orig.get() {
+            Some(orig) => orig.clone(),
+            None => crate::value::Value::str_arc(Arc::clone(&self.text)),
+        }
+    }
+
+    /// The whole subject as a string.
     pub fn text(&self) -> &Arc<crate::value::StrBody> {
         &self.text
     }

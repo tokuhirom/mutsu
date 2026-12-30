@@ -1521,15 +1521,35 @@ impl Interpreter {
     ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
         let callback = match &func {
             Some(callback) if self.callback_group(func.as_ref(), true) > 1 => callback.clone(),
+            // `.grep(/x/, :k)` asks `ACCEPTS`, which searches the elements of a
+            // list; a plain `.grep(/x/)` searches its text.
+            Some(regex) if Self::is_regex_like_value(regex) => {
+                let regex = regex.clone();
+                return self.grep_one_by_one(list_items, |vm, item| {
+                    vm.try_match_element(item, &regex)
+                });
+            }
             _ => return self.eval_grep_over_items_indexed(func, list_items),
         };
+        self.grep_one_by_one(list_items, |vm, item| {
+            let verdict = vm.call_until_no_redo(|vm| {
+                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
+            })?;
+            vm.eval_predicate_truthy(&verdict)
+        })
+    }
+
+    /// The elements `test` accepts, with their indices.
+    // Cost: one `test` per element.
+    fn grep_one_by_one(
+        &mut self,
+        list_items: Vec<Value>,
+        mut test: impl FnMut(&mut Self, &Value) -> Result<bool, RuntimeError>,
+    ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
         let mut found = Vec::new();
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
-            let verdict = self.call_until_no_redo(|vm| {
-                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
-            })?;
-            if self.eval_predicate_truthy(&verdict)? {
+            if test(self, &item)? {
                 found.push(item);
                 indices.push(i);
             }
@@ -1880,7 +1900,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             }
             self.0.first_predicate_verdict(&pred, item)
         } else {
-            self.0.try_match_element(item, pattern)
+            self.0.match_element_text(item, pattern)
         }
     }
 }
