@@ -275,6 +275,15 @@ fn append_per_item_ws(token: &mut RegexToken, ignore_case: bool, ignore_mark: bo
     }
 }
 
+/// The code variable (`&b`) whose `&` was read from in front of `rest`.
+// Cost: O(n), n = length of the rest.
+fn code_variable_name(rest: &std::iter::Peekable<std::str::Chars<'_>>) -> Option<String> {
+    // Something in front of it, so that it does not open a branch.
+    let text: Vec<char> = ['.', '&'].into_iter().chain(rest.clone()).collect();
+    mutsu_syntax::regex_source_scan::code_variable_end(&text, 1)
+        .map(|end| text[1..end].iter().collect())
+}
+
 /// Whether the `$` just read starts a variable (`$name`, `$(...)`, `$*dyn`,
 /// `$.attr`) rather than being the end-of-string anchor (`$*`, `$ .`).
 // Cost: O(1).
@@ -2364,6 +2373,21 @@ impl RegexParser<'_> {
             } else {
                 match c {
                     '.' => RegexAtom::Any,
+                    // `&b`: the value of a code variable, as of `$(&b)`. The
+                    // `&` of a conjunction was split off before.
+                    '&' if let Some(name) = code_variable_name(&chars) => {
+                        for _ in 1..name.chars().count() {
+                            chars.next();
+                        }
+                        runtime_value_atom = true;
+                        crate::regex_syntax::parse_state::note_regex_code_lowered();
+                        RegexAtom::CodeInterp {
+                            code: format!("&{}", name.trim_start_matches('&')).into(),
+                            list: false,
+                            as_regex: false,
+                            markless: false,
+                        }
+                    }
                     '$' | '@'
                         if mode == RegexParseMode::Match
                             && chars.peek() == Some(&'(')

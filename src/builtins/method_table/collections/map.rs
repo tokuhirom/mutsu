@@ -291,6 +291,7 @@ pub(crate) fn default(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             .default
             .as_deref()
             .cloned()
+            .map(Value::deitemize_element)
             // A typed container's default is its element type (`my Int @a`).
             .or_else(|| {
                 h.value_type

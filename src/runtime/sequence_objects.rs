@@ -59,6 +59,20 @@ impl Interpreter {
             || self.try_smart_match(value, endpoint)?)
     }
 
+    /// Whether `endpoint` is a set, bag or mix that accepts `value`, its only
+    /// element.
+    // Cost: O(1) unless `endpoint` is one of these, then one smartmatch.
+    pub(crate) fn set_endpoint_accepts(
+        &mut self,
+        value: &Value,
+        endpoint: &Value,
+    ) -> Result<bool, RuntimeError> {
+        Ok(matches!(
+            endpoint.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        ) && self.try_smart_match(value, endpoint)?)
+    }
+
     /// Whether the type object `endpoint` accepts `value`.
     // Cost: O(1), plus the user `ACCEPTS` and `where` calls.
     pub(crate) fn type_endpoint_accepts(

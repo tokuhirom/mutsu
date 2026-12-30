@@ -14825,6 +14825,19 @@ impl CompiledCode {
                         pattern[i..j].to_string()
                     };
                     names.push(name);
+                    // `&b-c`, `&P::b`: a code variable goes by its full name.
+                    if c == b'&' {
+                        let rest: Vec<char> = pattern[i..].chars().collect();
+                        let text = [&['.'][..], &rest].concat();
+                        if let Some(end) =
+                            mutsu_syntax::regex_source_scan::code_variable_end(&text, 1)
+                        {
+                            let full: String = text[1..end].iter().collect();
+                            if full.len() > j - i {
+                                names.push(full);
+                            }
+                        }
+                    }
                     i = j;
                     continue;
                 }

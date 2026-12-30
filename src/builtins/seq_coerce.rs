@@ -29,6 +29,11 @@ pub(crate) fn to_seq_structural(target: &Value) -> Option<Value> {
             Some(Value::seq_body(body.as_bare_seq_view()))
         }
         ValueView::Seq(_) => Some(target.clone()),
+        // The Seq of a BagHash's listing is a listing too: what takes it whole
+        // gets plain pairs (`quanthash_weights`).
+        ValueView::Array(items, kind) if items.quanthash_listing && kind.is_immutable_list() => {
+            Some(Value::seq_bare_values(items.to_vec()))
+        }
         // A multi-dimensional shaped array's Seq is its leaves (#14248).
         ValueView::Array(items, ..) => Some(Value::seq(
             crate::value::shaped_array::shaped_array_iteration_leaves(target)
@@ -48,6 +53,9 @@ pub(crate) fn to_seq_structural(target: &Value) -> Option<Value> {
         // Pairs: `%h.Seq` is `(:a(1),).Seq`, NOT a one-element Seq holding the
         // hash (#10758). The receiver is decontainerized, so an itemized hash
         // decomposes too.
+        ValueView::Bag(_, true) | ValueView::Mix(_, true) => Some(Value::seq_bare_values(
+            crate::runtime::utils::value_to_list_for_receiver(target),
+        )),
         ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Some(
             Value::seq(crate::runtime::utils::value_to_list_for_receiver(target)),
         ),

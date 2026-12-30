@@ -22,6 +22,18 @@ impl Interpreter {
                 // `Array.new(:shape(...))`) is acceptable like a Nil cell: the
                 // typed coercion re-seeds it with the element type object.
                 let shaped = kind.is_shaped();
+                // The rows of `my Hash @a[2, 1]` are no elements.
+                if is_container_constraint
+                    && shaped
+                    && crate::value::shaped_array::shaped_array_has_rows(value)
+                {
+                    return crate::value::shaped_array::shaped_array_leaves(value)
+                        .iter()
+                        .all(|item| {
+                            item.is_any_type_object()
+                                || self.declared_type_matches(constraint, item)
+                        });
+                }
                 if is_container_constraint {
                     // Each element is checked as a whole against the constraint
                     items.iter().all(|item| {
