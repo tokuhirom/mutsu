@@ -25,6 +25,8 @@ pub(super) enum Rules {
     Proto,
     /// A core routine's `proto`, by the number of positionals alone.
     Core,
+    /// A core routine without a `proto`, by the number of positionals alone.
+    CoreOnly,
     /// A core routine whose one candidate starts with an `@` parameter, by
     /// the type of its first argument.
     CoreArray,

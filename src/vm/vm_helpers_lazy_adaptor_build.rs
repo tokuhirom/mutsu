@@ -156,7 +156,7 @@ impl Interpreter {
         if is_real_array {
             Value::lazy_tailed_array(list)
         } else {
-            list
+            Self::lazy_list_context(list)
         }
     }
 

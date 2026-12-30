@@ -562,6 +562,9 @@ pub(crate) struct ResolutionCaches {
     /// `nqp::create` / `CREATE` answers per type, valid for one registry
     /// write generation (see `nqp_create.rs`).
     pub(crate) create_memo: nqp_create::CreateMemo,
+    /// What `.^attributes` lists, valid for one registry write generation
+    /// (see `attribute_list_memo.rs`).
+    pub(crate) attribute_lists: attribute_list_memo::AttributeListMemo,
     /// A CStruct class's body layout, valid for one registry write generation
     /// (see `cstruct_body.rs`).
     pub(crate) cstruct_memo: cstruct_body::CstructMemo,
