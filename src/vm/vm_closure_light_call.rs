@@ -993,12 +993,7 @@ impl Interpreter {
             self.install_closure_capture(data, cc);
             // The closures the body makes record it as the code around them,
             // and a `return` in one leaves the routine around it.
-            crate::runtime::return_target::record_block_return_target(
-                self.env_mut(),
-                &data.env,
-                data.id,
-            );
-            self.env_mut().set_callable_id(data.id as i64);
+            crate::runtime::return_target::bind_block_ids(self.env_mut(), &data.env, data.id);
             self.env_mut().insert_sym(
                 crate::symbol::wk::block_var(),
                 Value::weak_sub(crate::gc::Gc::downgrade(data)),

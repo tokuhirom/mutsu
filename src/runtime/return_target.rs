@@ -15,10 +15,13 @@
 //! (`sub f { { -> { return 5 }() }() }`) and for every `whenever` written in a
 //! `supply { }` block, whose body is itself a block (#9630).
 //!
-//! So a block invocation also records the routine its own `return` targets,
-//! tagged with the block's id. The tag makes the record self-invalidating: a
-//! routine invoked from inside the block rebinds the callable id to its
-//! own id, so the inherited record no longer matches and the routine's id wins.
+//! So a block invocation also records the routine its own `return` targets.
+//! Binding a callable id drops the record: a routine invoked from inside the
+//! block does so, and is then the target itself.
+//!
+//! The callable id does not say which activation of a routine that calls
+//! itself is meant. A routine whose body creates blocks therefore records its
+//! own activation (`bind_top_invocation`), and the target carries it (#25569).
 //!
 //! The ids live in the env's [`crate::env::FrameIds`], not in its name map
 //! (ADR-12529 phase 1).
@@ -32,13 +35,11 @@ use crate::routine_frame::ExitTarget;
 /// otherwise the running callable's own id.
 // Cost: O(1).
 pub(crate) fn return_target_in_env(env: &Env) -> Option<ExitTarget> {
-    let current = env.running_target()?;
-    if let Some((owner, target)) = env.block_return()
-        && owner == current.routine
-    {
-        return Some(target);
-    }
-    Some(current)
+    let running = env.callable_id()? as u64;
+    Some(
+        env.exit_target()
+            .unwrap_or_else(|| ExitTarget::innermost(running)),
+    )
 }
 
 /// Stamp a `return` or a `fail` that leaves a block written in `env` with the
@@ -57,14 +58,13 @@ pub(crate) fn stamp_exit_target(err: &mut crate::value::RuntimeError, env: &Env)
     }
 }
 
-/// Record, in the env of a block invocation `block_id` about to run, the
-/// routine its `return` targets — the one its captured env `captured` resolves
-/// to. Called before the block's own id is bound as its callable id.
+/// Name, in the env of a block invocation about to run, the block `block_id`
+/// and the routine its `return` targets — the one its captured env `captured`
+/// resolves to.
 // Cost: O(1).
-pub(crate) fn record_block_return_target(env: &mut Env, captured: &Env, block_id: u64) {
-    if let Some(target) = return_target_in_env(captured) {
-        env.set_block_return(block_id, target);
-    }
+pub(crate) fn bind_block_ids(env: &mut Env, captured: &Env, block_id: u64) {
+    env.set_callable_id(block_id as i64);
+    env.set_exit_target(return_target_in_env(captured));
 }
 
 impl crate::runtime::Interpreter {
@@ -74,7 +74,12 @@ impl crate::runtime::Interpreter {
     // Cost: O(1).
     pub(crate) fn bind_top_invocation(&mut self) {
         let invocation = self.routine_stack.last().map_or(0, |f| f.invocation_id);
-        self.env_mut().set_invocation(invocation);
+        let env = self.env_mut();
+        let own = env.callable_id().map(|id| ExitTarget {
+            routine: id as u64,
+            invocation,
+        });
+        env.set_exit_target(own);
     }
 
     /// The activation of the routine frame at `index` of the routine stack.

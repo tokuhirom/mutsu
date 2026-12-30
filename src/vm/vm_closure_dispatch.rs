@@ -759,16 +759,11 @@ impl Interpreter {
             );
         }
         self.attach_closure_fixtures(data);
-        if !cc.is_routine {
-            crate::runtime::return_target::record_block_return_target(
-                self.env_mut(),
-                &data.env,
-                data.id,
-            );
-        }
-        self.env_mut().set_callable_id(data.id as i64);
         if cc.is_routine {
+            self.env_mut().set_callable_id(data.id as i64);
             self.bind_top_invocation();
+        } else {
+            crate::runtime::return_target::bind_block_ids(self.env_mut(), &data.env, data.id);
         }
 
         if data.empty_sig && !args.is_empty() {

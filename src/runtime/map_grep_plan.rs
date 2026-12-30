@@ -38,7 +38,7 @@ use std::sync::Arc;
 /// [`Interpreter::leave_inline_loop_env`].
 pub(crate) struct SavedLoopBindings {
     /// The return-target record of the consuming frame.
-    block_return: Option<(u64, crate::routine_frame::ExitTarget)>,
+    exit_target: Option<crate::routine_frame::ExitTarget>,
     bindings: Vec<(Symbol, PriorInlineBinding)>,
     fixtures_mark: Option<usize>,
     /// The readonly scope of the loop (`LexicalState::exit_readonly_frame`),
@@ -597,14 +597,14 @@ impl Interpreter {
             mark
         });
         // The body leaves the routine it was written in, not the one it runs in.
-        let block_return = self.env.block_return();
-        if let Some(running) = self.env.callable_id()
+        let exit_target = self.env.exit_target();
+        if self.env.callable_id().is_some()
             && let Some(target) = crate::runtime::return_target::return_target_in_env(&data.env)
         {
-            self.env.set_block_return(running as u64, target);
+            self.env.set_exit_target(Some(target));
         }
         SavedLoopBindings {
-            block_return,
+            exit_target,
             block_frame: plan.has_block_frame.then(|| self.enter_loop_block_frame()),
             bindings: saved,
             readonly_mark,
@@ -628,7 +628,7 @@ impl Interpreter {
         saved: SavedLoopBindings,
         written: Option<(&CompiledCode, &[String])>,
     ) {
-        self.env.restore_block_return(saved.block_return);
+        self.env.set_exit_target(saved.exit_target);
         self.leave_loop_block_frame(saved.block_frame);
         if let Some(mark) = saved.readonly_mark {
             self.lexicals.exit_readonly_frame(mark);
