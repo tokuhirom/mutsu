@@ -132,6 +132,10 @@ impl Interpreter {
                 if targets.is_container_ref() {
                     targets.deref_container().item()
                 } else {
+                    // The answer is assigned to the array: its elements are
+                    // new containers, and one bound before (`my \e := @a[0]`)
+                    // is of the old contents.
+                    targets.renew_element_containers();
                     targets
                 }
             }
