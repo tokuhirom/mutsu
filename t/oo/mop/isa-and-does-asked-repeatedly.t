@@ -2,7 +2,7 @@ use Test;
 
 # `.isa(T)` and `.does(T)` asked again and again: the answer is remembered per
 # receiver's class and type, and must change when a type does.
-plan 52;
+plan 54;
 
 role Walks { }
 role Flies { }
@@ -114,4 +114,17 @@ is does-it(Rock.new, Positional), 'False', 'nor a built-in role';
     my $m = 'isa';
     is $e."$m"(Bird), True, 'by name';
     is $e.isa(Bird) && $e.isa(Animal), True, 'two in a row';
+}
+
+{
+    my $made := Metamodel::ClassHOW.new_type(:name<Made>);
+    role Swims { }
+    class Fish does Swims { }
+    # (Rakudo has no `isa` for it before it gets a parent.)
+    try isa($made, Fish);
+    try does-it($made, Swims);
+    $made.^add_parent(Fish);
+    is isa($made, Fish) ~ does-it($made, Swims), 'TrueTrue', 'a class asked before it gets a parent';
+    $made.^compose;
+    is isa($made.new, Fish) ~ does-it($made, Fish), 'TrueTrue', 'and is composed';
 }
