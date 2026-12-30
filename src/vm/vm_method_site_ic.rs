@@ -291,13 +291,14 @@ impl Interpreter {
             arity,
             call_method: !mutating,
         });
-        if self.caches.method_site_ic.is_empty() {
+        let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // (A type object with a role mixed in decides its own entry.)
+        if self.caches.method_site_ic.is_empty() && !self.stack[target_idx].is_mixin_value() {
             return None;
         }
         // Only an instance receiver (or a Proxy subclass's `.VAR` object,
         // `vm_method_site_ic_proxy`) can hit: refuse every other call before
         // hashing the site.
-        let target_idx = self.stack.len().checked_sub(arity + 1)?;
         // A `CallMethod` receiver that is an element container holding an
         // instance (`@a.tail.m`, `@a[0].m`) is decontainerized by the full
         // path before dispatch (`decont_itemized_instance_receiver`, the
