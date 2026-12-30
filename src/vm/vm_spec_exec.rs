@@ -871,8 +871,20 @@ impl Interpreter {
                 let (a, b) = (stack.peek(1)?, stack.peek(0)?);
                 let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
                     Some(holds) => Value::truth(holds),
+                    None if super::vm_spec_order::has_enum(a, b) => {
+                        // An operator of the enum's type takes its keys.
+                        if !self.dispatch.user_declared_infix_ops.is_empty() {
+                            return None;
+                        }
+                        Value::truth(super::vm_spec_order::enum_num_cmp(cmp, a, b)?)
+                    }
                     None => kv::num_cmp(cmp, &KV::of(a)?, &KV::of(b)?)?.into_value(),
                 };
+                stack.pop()?;
+                stack.set_top(r)?;
+            }
+            SOp::Order(op) => {
+                let r = super::vm_spec_order::order(op, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
                 stack.set_top(r)?;
             }

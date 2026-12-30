@@ -1035,6 +1035,7 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+mod vm_spec_order;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;
