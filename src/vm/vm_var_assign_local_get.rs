@@ -289,10 +289,19 @@ impl Interpreter {
         let Some(held) = self.stack.last().cloned() else {
             return;
         };
-        // A variable bound to an element that does not exist yet.
-        if held.is_missing_element() {
+        // A variable bound to an element that does not exist yet. The read of
+        // a captured one answered the element's default.
+        let element = if held.is_missing_element() {
+            Some(held.clone())
+        } else {
+            upvalue
+                .and_then(|index| self.upvalues.get(index as usize)?.as_ref())
+                .filter(|cell| cell.names_missing_element())
+                .map(|cell| cell.with_deref(Value::clone))
+        };
+        if let Some(element) = element {
             let at = self.stack.len() - 1;
-            self.stack[at] = held.into_container_ref();
+            self.stack[at] = element.into_container_ref();
             return;
         }
         let undefined = self.roots_deferred_element(&held);
