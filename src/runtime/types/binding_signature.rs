@@ -3733,11 +3733,19 @@ impl Interpreter {
                     // type-object selector (for example `my \\type = Person`
                     // passed through JSON::Unmarshal's `$obj is raw`). Nor
                     // through a read-only topic.
+                    // An argument that arrives as a container says itself
+                    // whether it is read-only: the mark under its name can be
+                    // that of a calling routine's variable (#25620).
+                    let arg_is_writable_cell = matches!(
+                        args[positional_idx].unwrap_varref().view(),
+                        ValueView::ContainerRef(cell) if !cell.is_readonly()
+                    );
                     let raw_readonly_source = is_raw
                         && (arg_is_readonly_topic
-                            || arg_source_name
-                                .as_deref()
-                                .is_some_and(|name| self.name_is_readonly_binding(name)));
+                            || !arg_is_writable_cell
+                                && arg_source_name
+                                    .as_deref()
+                                    .is_some_and(|name| self.name_is_readonly_binding(name)));
                     // A coercion-typed `is rw` / `is raw` parameter whose
                     // variable argument the coercion converts (`Int() $b is rw`
                     // given a Str variable) binds the coerced value, immutable,
