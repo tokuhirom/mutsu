@@ -9226,7 +9226,10 @@ impl Interpreter {
                     .cloned()
                 {
                     self.stack.pop();
-                    self.stack.push(raw);
+                    // Not the cell a closure binds the source variable
+                    // through (`{ $q := $x }`): a later bind of the source
+                    // is no business of this name.
+                    self.stack.push(Self::bound_container(raw));
                 }
                 // `my \r = @a[0, 1]`: the list of a slice, or a list in a List,
                 // is bound without a container. The tag of the subscript names

@@ -87,6 +87,15 @@ impl Interpreter {
         } else {
             key
         };
+        // The container of an element is what is saved, so that a store of
+        // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
+        if !vivified && let Some(cell) = existing_element_cell(&container, &key) {
+            let old = cell.deref_container();
+            self.control
+                .let_saves_push_elem(cell, Value::NIL, old, is_temp);
+            self.stack.push(Value::FALSE);
+            return Ok(());
+        }
         let old = if vivified {
             missing_element_value(&container)
         } else {
@@ -155,6 +164,33 @@ fn names_slice(key: &Value) -> bool {
         ValueView::Array(_, kind) => !kind.is_itemized(),
         ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => true,
         _ => key.is_range(),
+    }
+}
+
+/// The Scalar of the element `container[key]`; `None` for an element that does
+/// not exist and for the elements of a native or a shaped array, which have
+/// none.
+// Cost: O(1) expected.
+fn existing_element_cell(container: &Value, key: &Value) -> Option<Value> {
+    match container.view() {
+        ValueView::Array(items, kind) => {
+            let at = crate::vm::vm_var_multidim_helpers::index_to_usize(key)?;
+            let native = items
+                .value_type
+                .as_deref()
+                .is_some_and(|ty| crate::native_values::native_element_default(ty).is_some());
+            (!native && !kind.is_shaped() && !items.is_lazy() && at < items.len())
+                .then(|| container.array_slot_ref(at, true))
+                .flatten()
+        }
+        ValueView::Hash(map) => {
+            let (key, _) = Interpreter::hash_store_key(&map, key);
+            map.map
+                .contains_key(&key)
+                .then(|| container.hash_slot_ref(&key, true))
+                .flatten()
+        }
+        _ => None,
     }
 }
 

@@ -1523,7 +1523,14 @@ impl Interpreter {
             let mut inner = cell.lock().unwrap();
             let mut contents = std::mem::replace(&mut *inner, Value::NIL);
             drop(inner);
+            let root_was_undef = itemize_undef_root
+                && matches!(contents.view(), ValueView::Nil | ValueView::Package(..))
+                && !var_name.starts_with(['@', '%']);
             let r = f(self, &mut contents);
+            // What a `$` variable holds is one item, a container made for it too.
+            if root_was_undef {
+                contents = contents.itemize_for_element_store();
+            }
             cell.store(contents);
             return r;
         }
