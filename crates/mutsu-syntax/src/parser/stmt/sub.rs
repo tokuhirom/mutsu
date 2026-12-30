@@ -100,6 +100,7 @@ pub(in crate::parser) use return_type::{parse_routine_params, signature_mistake}
 
 pub(super) use super::sub_param::{
     expr_position_method_decl, method_decl, method_decl_body, method_decl_body_my, submethod_decl,
+    takes_postfix,
 };
 pub(super) use super::sub_param::{
     is_anonymous_sigil_param, mark_params_as_invocant, parse_implicit_invocant_marker,

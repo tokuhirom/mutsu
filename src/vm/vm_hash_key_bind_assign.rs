@@ -69,7 +69,7 @@ impl Interpreter {
                 return cell;
             }
             if !self.name_is_readonly_binding(var_name) {
-                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
+                let cell = self.promote_bind_source_cell(var_name, value.clone());
                 *install = Some((var_name.to_string(), Value::container_ref(cell.clone())));
                 return cell;
             }

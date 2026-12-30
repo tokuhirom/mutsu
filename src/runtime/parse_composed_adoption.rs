@@ -52,6 +52,32 @@ fn role_multi(op: &crate::opcode::DeferredBodyOp) -> Option<RoleMulti> {
     })
 }
 
+/// The sites of the method terms (`my $m = method m { 5 }`) in a role body,
+/// in the order they are written.
+// Cost: O(n), n = size of the statements.
+fn method_term_sites(ops: &[crate::opcode::DeferredBodyOp]) -> Vec<Symbol> {
+    use crate::ast_visit::Visit;
+    struct Sites(Vec<Symbol>);
+    impl<'ast> Visit<'ast> for Sites {
+        fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
+            if let crate::ast::Expr::DoStmt(stmt) = expr
+                && let Stmt::MethodDecl {
+                    value_prototype: Some(site),
+                    ..
+                } = stmt.as_ref()
+            {
+                self.0.push(*site);
+            }
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+    let mut sites = Sites(Vec::new());
+    for op in ops {
+        sites.visit_stmt(&op.raw);
+    }
+    sites.0
+}
+
 impl Interpreter {
     /// Replace the parse-composed role's method bodies with the unit's own
     /// compiled bodies, while retaining the role and method identities that a
@@ -60,8 +86,10 @@ impl Interpreter {
     /// Give the role `role` (the one with `role_id`), which the program's
     /// parse registered, the deferred body the unit compiled in place
     /// (#20911): a composition at run time runs it over the unit's frame.
+    /// The methods the parse registered for the body's method terms are found
+    /// from the unit's terms too.
     // Cost: O(e + c * b), e = the scope's names, c = the role's candidates,
-    // b = the body's statements.
+    // b = the size of the body's statements.
     pub(crate) fn adopt_unit_compiled_role_body(
         &mut self,
         role: &str,
@@ -75,7 +103,31 @@ impl Interpreter {
             def.deferred_body = deferred_body_ops.into();
             def.captured_env = Some(captured_env.clone());
         };
+        let sites = method_term_sites(deferred_body_ops);
         let mut registry = self.types.registry_mut();
+        if !sites.is_empty() {
+            let single = registry.roles.get(role).map(|def| &**def);
+            let candidates = registry.role_candidates.get(role);
+            let of_parse =
+                single
+                    .into_iter()
+                    .chain(candidates.into_iter().flat_map(|candidates| {
+                        candidates.iter().map(|candidate| &candidate.role_def)
+                    }))
+                    .find(|def| def.role_id == role_id)
+                    .map(|def| method_term_sites(&def.deferred_body))
+                    .unwrap_or_default();
+            if let Some(prototypes) = registry
+                .method_value_prototypes
+                .get_mut(&Symbol::intern(role))
+            {
+                for (earlier, site) in of_parse.iter().zip(&sites) {
+                    if let Some(prototype) = prototypes.get(earlier).cloned() {
+                        prototypes.insert(*site, prototype);
+                    }
+                }
+            }
+        }
         if let Some(def) = registry.roles.get_mut(role)
             && def.role_id == role_id
         {

@@ -39,7 +39,7 @@ pub use helpers::forget_anonymous_param_state;
 pub(super) use helpers::{is_anonymous_sigil_param, starts_with_sigil_param};
 pub(super) use method_decl::{
     expr_position_method_decl, mark_params_as_invocant, method_decl, method_decl_body,
-    method_decl_body_my, submethod_decl,
+    method_decl_body_my, submethod_decl, takes_postfix,
 };
 pub(super) use param_inner::parse_single_param;
 pub(in crate::parser) use param_inner::refuse_native_hash_param;

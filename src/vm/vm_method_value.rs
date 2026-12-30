@@ -3,18 +3,29 @@
 use super::*;
 
 impl Interpreter {
+    /// The declaration the method literal at `site` is the value of. A role's
+    /// body runs in the package of the class it is composed into, while the
+    /// role owns the declaration.
     // Cost: O(1) expected; prototype metadata is looked up by exact site and owner.
     fn method_value_prototype(
         &self,
         site: Option<Symbol>,
     ) -> Result<Option<std::sync::Arc<crate::value::RoutinePrototype>>, RuntimeError> {
         let Some(site) = site else { return Ok(None) };
-        self.types
-            .registry()
-            .method_value_prototypes
-            .get(&self.current_package_sym())
-            .and_then(|prototypes| prototypes.get(&site))
-            .cloned()
+        let package = self.current_package_sym();
+        let registry = self.types.registry();
+        let declared_in = |owner: Symbol| {
+            registry
+                .method_value_prototypes
+                .get(&owner)
+                .and_then(|prototypes| prototypes.get(&site))
+                .cloned()
+        };
+        declared_in(package)
+            .or_else(|| {
+                self.composing_role_body(package.as_str())
+                    .and_then(declared_in)
+            })
             .map(Some)
             .ok_or_else(|| {
                 RuntimeError::new("Method initializer has no registered declaration prototype")

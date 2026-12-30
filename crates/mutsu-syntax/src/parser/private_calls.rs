@@ -237,7 +237,7 @@ impl<'ast> Visit<'ast> for Classes {
 
 impl ClassInfo {
     /// Takes the statement `stmt` of the class body into account.
-    // Cost: O(1).
+    // Cost: O(1) for a declaration, else O(n), n = size of `stmt`.
     fn take_into_account(&mut self, stmt: &Stmt) {
         if has_user_trait(stmt) {
             self.closed = false;
@@ -272,8 +272,36 @@ impl ClassInfo {
                 ..
             } => self.closed = false,
             Stmt::TrustsDecl { .. } => self.trusts = true,
-            _ => {}
+            _ => MethodTerms(self).visit_stmt(stmt),
         }
+    }
+}
+
+/// Takes the methods into account that an expression of the class body declares
+/// (`my $m = method !p { }`).
+struct MethodTerms<'a>(&'a mut ClassInfo);
+
+impl<'ast> Visit<'ast> for MethodTerms<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        // A nested type has methods of its own.
+        if !matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::Package { .. }
+                | Stmt::AugmentClass { .. }
+        ) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::DoStmt(stmt) = expr
+            && matches!(**stmt, Stmt::MethodDecl { .. })
+        {
+            self.0.take_into_account(stmt);
+        }
+        walk_expr(self, expr);
     }
 }
 
