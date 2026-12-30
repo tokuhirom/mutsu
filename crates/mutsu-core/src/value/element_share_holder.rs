@@ -21,13 +21,23 @@ impl Value {
     /// plain `ContainerRef` — the shape an `=`-element share leaves behind.
     /// Anything else (a missing element, a value, an already itemized word)
     /// is left untouched.
+    /// `own`: the container the element had before the share, which names may
+    /// be bound to (`my $q := @b[0]`); it takes the itemized word and stays the
+    /// element.
     // Cost: O(|key|) — one index parse or one hash probe.
-    pub fn itemize_shared_element(&self, key: &str) {
+    pub fn itemize_shared_element(&self, key: &str, own: Option<&Gc<ContainerCell>>) {
         let retag = |slot: &mut Value| {
             if let ValueView::ContainerRef(cell) = slot.view()
                 && !slot.container_ref_is_itemized()
             {
-                *slot = Value::container_ref_itemized((*cell).clone());
+                let word = Value::container_ref_itemized((*cell).clone());
+                *slot = match own {
+                    Some(own) if !Gc::ptr_eq(own, &cell) => {
+                        own.store(word);
+                        Value::container_ref(own.clone())
+                    }
+                    _ => word,
+                };
             }
         };
         match self.view() {

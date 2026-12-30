@@ -57,6 +57,11 @@ impl Compiler {
             self.compile_expr(rhs);
             return;
         };
+        // `R()`, whose only argument is the parser's own.
+        if Self::is_callsite_line_marker(arg) {
+            self.compile_expr(rhs);
+            return;
+        }
         // `R(Int)`, with a type written as one, names the coercion type.
         let enum_value = matches!(arg, Expr::BareWord(name)
             if super::compile_inputs::is_user_declared_enum_value(name));

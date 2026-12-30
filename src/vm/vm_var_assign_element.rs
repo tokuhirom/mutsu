@@ -1464,6 +1464,29 @@ impl Interpreter {
         } else {
             None
         };
+        // The container the element already has (`my $q := @b[0]`): it holds the
+        // share, where the bind machinery puts the source's cell in its place.
+        let own_cell = elem_share_mark.as_ref().and_then(|key| {
+            let target = match target_slot {
+                Some(slot) => self.locals.get(slot as usize)?.clone(),
+                None => self.env().get_sym(code.const_sym(name_idx))?.clone(),
+            };
+            let element = match target.deref_container().view() {
+                ValueView::Array(items, _) => items.get(key.parse::<usize>().ok()?)?.clone(),
+                ValueView::Hash(entries) => entries.get(key)?.clone(),
+                _ => return None,
+            };
+            match element.view() {
+                ValueView::ContainerRef(cell)
+                    if !element.is_element_share_word()
+                        && cell.readonly_kind().is_none()
+                        && is_scalar_content(&cell.load()) =>
+                {
+                    Some(cell.clone())
+                }
+                _ => None,
+            }
+        });
         // --- Track C: shared hash/array element assignment across threads ---
         // `%h{$k} = $v` / `@a[$i] = $v` inside a `start` block must write through
         // the shared cell so concurrent threads all land (snapshot semantics
@@ -1628,7 +1651,9 @@ impl Interpreter {
             // its copy of the shared cell's word reads itemized; the source
             // variable's own word stays plain.
             if let Some(container) = self.env().get_sym(save_var_sym) {
-                container.deref_container().itemize_shared_element(&encoded);
+                container
+                    .deref_container()
+                    .itemize_shared_element(&encoded, own_cell.as_ref());
             }
             // That itemized word is also the share mark
             // (`Value::is_element_share_word`): nothing name-keyed to record.
@@ -1677,4 +1702,17 @@ fn is_map_subclass_instance(value: &Value) -> bool {
         .is_some_and(|storage| {
             matches!(storage.view(), ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map"))
         })
+}
+
+/// Whether a cell holding `held` is a Scalar: an Array's or a Hash's own cell
+/// holds it bare (`@b[0] := @a`).
+// Cost: O(1).
+fn is_scalar_content(held: &Value) -> bool {
+    match held.view() {
+        ValueView::Array(_, kind) => !kind.is_real_array() || kind.is_itemized(),
+        ValueView::Hash(_) => held.hash_is_itemized(),
+        ValueView::Proxy { .. } | ValueView::HashEntryRef { .. } => false,
+        ValueView::ContainerRef(_) => held.container_ref_is_itemized(),
+        _ => true,
+    }
 }

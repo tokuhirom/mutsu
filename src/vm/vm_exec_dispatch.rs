@@ -4463,7 +4463,14 @@ impl Interpreter {
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
             OpCode::JumpIfNotRole(name_idx, target, enums) => {
                 let name = code.const_sym(*name_idx);
-                let role = if *enums {
+                // `Int but E(v)` finds no candidate for the value of a role,
+                // where `$n but E(v)` mixes the member in.
+                let role = if *enums
+                    || self
+                        .stack
+                        .last()
+                        .is_some_and(super::vm_but_refusals::is_type_object_operand)
+                {
                     self.mixin_role_or_enum(name)?
                 } else if self.resolve_enum_type_key(name.as_str()).is_some() {
                     // An enum composed before is registered as a role too.
@@ -6129,7 +6136,9 @@ impl Interpreter {
                 }
                 self.topic_state.element_topic_cell = None;
                 self.stack.push(index.clone());
-                if let Some(reference) = self.take_element_reference(positional) {
+                if *observed && self.take_bare_element_topic(positional) {
+                    self.topic_state.element_source = None;
+                } else if let Some(reference) = self.take_element_reference(positional) {
                     // The topic writes the element itself.
                     self.stack.push(reference);
                     self.topic_state.element_source = None;
@@ -6174,11 +6183,17 @@ impl Interpreter {
                 let mut current = self.stack.pop().unwrap_or(Value::NIL);
                 let last = indices.len().saturating_sub(1);
                 let mut is_reference = false;
+                self.topic_state.element_topic_cell = None;
                 for (at, (index, positional)) in
                     indices.iter().zip(positionals.iter().copied()).enumerate()
                 {
                     self.stack.push(current);
                     self.stack.push(index.clone());
+                    if at == last && *observed && self.take_bare_element_topic(positional) {
+                        current = self.stack.pop().unwrap_or(Value::NIL);
+                        is_reference = true;
+                        break;
+                    }
                     if at == last
                         && let Some(reference) = self.take_element_reference(positional)
                     {
@@ -6190,7 +6205,6 @@ impl Interpreter {
                     current = self.stack.pop().unwrap_or(Value::NIL);
                 }
                 self.stack.push(current);
-                self.topic_state.element_topic_cell = None;
                 // A topic that is the element's own container writes it itself.
                 self.topic_state.element_source = (!is_reference).then(|| {
                     (

@@ -39,9 +39,10 @@ impl PromotionTag {
 /// cell, or return the existing cell when it already is one.
 // Cost: O(1).
 fn promote_leaf(elem: &mut Value, tag: &PromotionTag) -> Value {
-    // An already-promoted element hands out its own word, so a holder's
-    // itemized flavour (ADR-0079) survives into the binding.
-    if elem.is_container_ref() {
+    // An already-promoted element hands out its own word. An element that
+    // shares an Array or a Hash (`%h<a> = @a`) has no cell of its own yet: see
+    // `array_slot_ref`.
+    if elem.is_container_ref() && !elem.is_element_share_word() {
         return elem.clone();
     }
     // Build the cell from a copy and publish it with ONE store below: a
@@ -113,6 +114,9 @@ impl Value {
             // shares the inner Arc, so the eventual leaf promotion by the next
             // index op lands in the physical map the entry points to (Stage 2:
             // no `HashEntryRef` back-reference needed).
+            return Some(elem.clone());
+        }
+        if !terminal && elem.is_container_ref() {
             return Some(elem.clone());
         }
         Some(promote_leaf(elem, &tag))

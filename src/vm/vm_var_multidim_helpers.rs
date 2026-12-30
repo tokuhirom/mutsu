@@ -81,25 +81,16 @@ pub(super) fn reject_pair_positional_index(index: &Value) -> Result<(), RuntimeE
     }
 }
 
-// Cost: O(d), d = dimensions of a shaped array (via `shaped_array_shape`) or the
-// nesting depth of a plain nested array.
+/// The number of subscripts that lead to an element of `value`: its dimensions
+/// when it has a shape, 1 for any other array, 0 for what is no array.
+// Cost: O(d), d = dimensions of a shaped array (via `shaped_array_shape`).
 pub(super) fn array_depth(value: &Value) -> usize {
     if let Some(shape) = crate::runtime::utils::shaped_array_shape(value)
         && !shape.is_empty()
     {
         return shape.len();
     }
-    match value.view() {
-        ValueView::Array(items, ..) => {
-            let child = items
-                .first()
-                .map(array_depth)
-                .filter(|d| *d > 0)
-                .unwrap_or(0);
-            1 + child
-        }
-        _ => 0,
-    }
+    usize::from(value.is_array_view_value())
 }
 
 pub(crate) fn index_to_usize(idx: &Value) -> Option<usize> {

@@ -444,9 +444,11 @@ impl Value {
             // `gc_contents_mut`. No borrow into the items is live across the
             // promotion below.
             let data = unsafe { crate::value::gc_contents_mut(&arc) };
-            // An already-promoted element hands out its own word, so a
-            // holder's itemized flavour (ADR-0079) survives into the binding.
-            if data[idx].is_container_ref() {
+            // An already-promoted element hands out its own word. An element
+            // that shares an Array or a Hash (`@b[0] = @a`) has no cell of its
+            // own yet: the word's cell is the source's, and a store through the
+            // binding must replace the share, not write `@a`.
+            if data[idx].is_container_ref() && !(terminal && data[idx].is_element_share_word()) {
                 return Some(data[idx].clone());
             }
             // A typed array's element constraint rides on the promoted cell
