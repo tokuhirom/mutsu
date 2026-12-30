@@ -97,6 +97,7 @@ mod regex_subrule_lazy;
 mod regex_token_candidates;
 pub(crate) mod regex_token_method;
 mod regex_token_resolve;
+pub(super) mod regex_terms;
 mod regex_trail;
 pub(crate) mod regex_wrapped_match;
 mod regex_wrapped_search;

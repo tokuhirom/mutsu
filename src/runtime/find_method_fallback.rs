@@ -20,11 +20,12 @@ const FALLBACK_DISPATCHER_SRC: &str = r#"sub ($name) {
 }"#;
 
 impl Interpreter {
-    /// The `FALLBACK` dispatcher `.^find_method` answers for `method_name` on
-    /// `invocant`; `None` when `adverbs` holds a true `:no_fallback` or the
-    /// type has no `FALLBACK`.
-    // Cost: O(m) for the `FALLBACK` lookup, m = the MRO; plus the closure's
-    // one-time parse.
+    /// What a method lookup answers for `method_name`, which `invocant` does
+    /// not have: the method that a `.^add_fallback` handler calculates, or the
+    /// `FALLBACK` dispatcher. `None` when `args` holds a true `:no_fallback`
+    /// or the type has neither.
+    // Cost: that of `method_of_fallback`, plus O(m) for the `FALLBACK` lookup,
+    // m = the MRO; plus the closure's one-time parse.
     pub(super) fn find_method_fallback(
         &mut self,
         invocant: &Value,
@@ -36,6 +37,9 @@ impl Interpreter {
         });
         if no_fallback || method_name == "FALLBACK" {
             return Ok(None);
+        }
+        if let Some(method) = self.method_of_fallback(invocant, method_name) {
+            return method.map(Some);
         }
         if self.classhow_find_method(invocant, "FALLBACK").is_none() {
             return Ok(None);

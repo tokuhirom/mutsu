@@ -1655,6 +1655,11 @@ impl Interpreter {
             if !restored_env.contains_key_sym(local_sym) || fresh_keys.contains(&local_sym) {
                 continue;
             }
+            // A constant of the block goes with it, and leaves the variable of
+            // the enclosing scope that it hid.
+            if facts.constant_slots.contains(slot) {
+                continue;
+            }
             // The name means an enclosing `my` after the block (#23622).
             if protected_slots.contains(&(local_sym, *slot as u32)) {
                 continue;

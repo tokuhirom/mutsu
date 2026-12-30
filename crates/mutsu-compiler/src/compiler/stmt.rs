@@ -1003,11 +1003,13 @@ impl Compiler {
             Stmt::Block(stmts) => {
                 // One lowering, shared with the value position -- see
                 // `control_block.rs`.
-                self.compile_block_construct(
-                    stmts,
-                    &None,
-                    crate::compiler::control_block::BlockPosition::Statement,
-                );
+                self.in_constant_scope(stmts, |c| {
+                    c.compile_block_construct(
+                        stmts,
+                        &None,
+                        crate::compiler::control_block::BlockPosition::Statement,
+                    );
+                });
             }
             Stmt::LoopExitGuard {
                 label,
@@ -3974,7 +3976,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
-                    && (*is_statement_modifier || !Self::branch_declares_block_local(body))
+                    && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
@@ -4007,14 +4009,13 @@ impl Compiler {
                 );
                 let outer_native = self.enter_native_topic(topic_native);
                 let outer_when = self.enter_when_block(body, true);
-                let block_local_idx = (!*is_statement_modifier
-                    && Self::branch_declares_block_local(body))
-                .then(|| {
-                    self.code.emit(OpCode::BlockLocalScope {
-                        body_end: 0,
-                        succeed_boundary: false,
-                    })
-                });
+                let block_local_idx =
+                    (!*is_statement_modifier && self.branch_takes_names_back(body)).then(|| {
+                        self.code.emit(OpCode::BlockLocalScope {
+                            body_end: 0,
+                            succeed_boundary: false,
+                        })
+                    });
                 // `given`/`with` bodies are blocks too. Keep their own
                 // `let`/`temp` saves inside the topicalizer, so a `with`
                 // branch resolves a save before execution continues after the
@@ -4148,7 +4149,7 @@ impl Compiler {
                     statement_modifier: *is_statement_modifier,
                     matcher_kind: Self::when_matcher_kind(cond),
                 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4205,7 +4206,7 @@ impl Compiler {
             Stmt::Default(body) => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
                 let default_idx = self.code.emit(OpCode::Default { body_end: 0 });
-                let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+                let block_local_idx = self.branch_takes_names_back(body).then(|| {
                     self.code.emit(OpCode::BlockLocalScope {
                         body_end: 0,
                         succeed_boundary: false,
@@ -4350,7 +4351,7 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body)
+                } else if self.branch_takes_names_back(body)
                     || super::body_scans::declares_dynamic_local(body)
                 {
                     self.compile_block_local_branch(body);
