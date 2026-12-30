@@ -154,7 +154,7 @@ impl Interpreter {
         });
         let path_buf = match own_cwd {
             Some(cwd) if !cwd.is_empty() && !path_str.starts_with('/') => {
-                std::path::Path::new(&cwd).join(&path_str)
+                self.resolve_path_from(std::path::Path::new(&cwd), &path_str)
             }
             _ => self.resolve_path(&path_str),
         };

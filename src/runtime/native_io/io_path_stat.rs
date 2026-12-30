@@ -148,7 +148,7 @@ impl Interpreter {
             let joined = PathBuf::from(cwd).join(Path::new(p));
             self.resolve_path(&crate::runtime::io_env::stringify_path(&joined))
         } else if let Some(cwd) = &instance_cwd {
-            self.io.apply_chroot(PathBuf::from(cwd).join(Path::new(p)))
+            self.resolve_path_from(Path::new(cwd), p)
         } else {
             self.resolve_path(p)
         }

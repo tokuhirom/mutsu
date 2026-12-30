@@ -24,8 +24,8 @@ impl Interpreter {
     /// not have: the method that a `.^add_fallback` handler calculates, or the
     /// `FALLBACK` dispatcher. `None` when `args` holds a true `:no_fallback`
     /// or the type has neither.
-    // Cost: that of `method_of_fallback`, plus O(m) for the `FALLBACK` lookup,
-    // m = the MRO; plus the closure's one-time parse.
+    // Cost: that of `method_of_fallback`, plus the memoized `FALLBACK` lookup
+    // (O(1) once a type was asked); plus the closure's one-time parse.
     pub(super) fn find_method_fallback(
         &mut self,
         invocant: &Value,
@@ -39,9 +39,10 @@ impl Interpreter {
             return Ok(None);
         }
         if let Some(method) = self.method_of_fallback(invocant, method_name) {
-            return method.map(Some);
+            // A handler that calculates no method says there is none.
+            return method.map(|found| (!found.is_nil()).then_some(found));
         }
-        if self.classhow_find_method(invocant, "FALLBACK").is_none() {
+        if self.collect_can_methods_memo(invocant, "FALLBACK").is_empty() {
             return Ok(None);
         }
         use std::sync::OnceLock;

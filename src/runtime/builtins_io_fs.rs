@@ -65,7 +65,7 @@ impl Interpreter {
         let path_buf = if Path::new(&requested).is_absolute() {
             self.resolve_path(&requested)
         } else if let Some(cwd) = &requested_cwd_opt {
-            self.io.apply_chroot(PathBuf::from(cwd).join(Path::new(&requested)))
+            self.resolve_path_from(Path::new(cwd), &requested)
         } else {
             self.resolve_path(&requested)
         };
@@ -121,7 +121,7 @@ impl Interpreter {
             // return just basenames. Otherwise prefix with the requested path.
             let out_path = if dir_from_cwd || requested == "." {
                 PathBuf::from(basename)
-            } else if requested_is_absolute {
+            } else if requested_is_absolute && self.io.chroot_root.is_some() {
                 path_buf.join(basename)
             } else {
                 requested_path.join(basename)

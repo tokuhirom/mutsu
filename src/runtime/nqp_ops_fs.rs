@@ -156,14 +156,14 @@ impl Interpreter {
             // is a Raku-level variable the op does not touch (as in Rakudo).
             // Cost: O(p) + one syscall, p = length of $path.
             "chdir" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 path_result(args, fs_syscalls::change_dir(&path))
             }
             // nqp::mkdir($path, $mode): create the directory and any missing
             // parents; an existing directory is not an error.
             // Cost: O(d) + syscalls, d = missing path components.
             "mkdir" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 let mode = args
                     .get(1)
                     .map_or(0o777, |m| crate::runtime::to_int(m) as u32);
@@ -171,33 +171,33 @@ impl Interpreter {
             }
             // Cost: O(p) + one syscall, p = length of $path.
             "rmdir" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 path_result(args, fs_syscalls::remove_dir(&path))
             }
             // nqp::unlink($path): a missing file is not an error.
             // Cost: O(p) + one syscall, p = length of $path.
             "unlink" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 path_result(args, fs_syscalls::unlink_file(&path))
             }
             // Cost: O(p) + one syscall, p = length of the paths.
             "rename" => {
-                let from = self.resolve_path(&sarg(args, 0));
-                let to = self.resolve_path(&sarg(args, 1));
+                let from = self.resolve_path_as_written(&sarg(args, 0));
+                let to = self.resolve_path_as_written(&sarg(args, 1));
                 path_result(args, fs_syscalls::rename_path(&from, &to))
             }
             // nqp::copy($from, $to): the copy `IO::Path.copy` makes.
             // Cost: O(b), b = the source file's size in bytes.
             "copy" => {
-                let from = self.resolve_path(&sarg(args, 0));
-                let to = self.resolve_path(&sarg(args, 1));
+                let from = self.resolve_path_as_written(&sarg(args, 0));
+                let to = self.resolve_path_as_written(&sarg(args, 1));
                 path_result(args, crate::runtime::native_io::fs_ops::copy_file_reason(&from, &to, false))
             }
             // nqp::link($target, $link) / nqp::symlink($target, $link): null.
             // Cost: O(p) + one syscall, p = length of the paths.
             "link" => {
-                let target = self.resolve_path(&sarg(args, 0));
-                let link = self.resolve_path(&sarg(args, 1));
+                let target = self.resolve_path_as_written(&sarg(args, 0));
+                let link = self.resolve_path_as_written(&sarg(args, 1));
                 fs_syscalls::hard_link(&target, &link)
                     .map(|()| Value::NIL)
                     .map_err(RuntimeError::new)
@@ -207,7 +207,7 @@ impl Interpreter {
             #[cfg(unix)]
             "symlink" => {
                 let target = std::path::PathBuf::from(sarg(args, 0));
-                let link = self.resolve_path(&sarg(args, 1));
+                let link = self.resolve_path_as_written(&sarg(args, 1));
                 fs_syscalls::symlink(&target, &link)
                     .map(|()| Value::NIL)
                     .map_err(RuntimeError::new)
@@ -215,14 +215,14 @@ impl Interpreter {
             // Cost: O(p) + one syscall, p = length of $path.
             #[cfg(unix)]
             "chmod" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 path_result(args, fs_syscalls::set_mode(&path, iarg(args, 1) as u32))
             }
             // nqp::chown($path, $uid, $gid): -1 leaves an id unchanged.
             // Cost: O(p) + one syscall, p = length of $path.
             #[cfg(unix)]
             "chown" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 path_result(
                     args,
                     fs_syscalls::set_owner(&path, iarg(args, 1), iarg(args, 2)),
@@ -233,7 +233,7 @@ impl Interpreter {
             // path.
             // Cost: O(p) + one syscall, p = length of $path.
             "fileexecutable" | "filewritable" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 let ok = if op == "fileexecutable" {
                     crate::runtime::native_io::path_is_executable(&path)
                 } else {
@@ -245,7 +245,7 @@ impl Interpreter {
             // field in fractional seconds (`IO::Path.modified` and kin).
             // Cost: O(p) + one syscall, p = length of $path.
             "stat_time" | "lstat_time" => {
-                let path = self.resolve_path(&sarg(args, 0));
+                let path = self.resolve_path_as_written(&sarg(args, 0));
                 crate::runtime::nqp_stat::stat_time(&path, iarg(args, 1), op == "lstat_time")
                     .map(Value::num)
                     .map_err(|e| {

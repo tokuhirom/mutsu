@@ -79,6 +79,26 @@ impl Value {
         }
     }
 
+    /// The truth of an eigenstate that its junction is asked for: asking a
+    /// `Failure` handles it, as `Failure.Bool` does.
+    // Cost: that of `truthy`.
+    fn eigenstate_truthy(&self) -> bool {
+        self.handle_if_failure();
+        self.truthy()
+    }
+
+    /// Mark this value handled when it is a `Failure`: its truth or its
+    /// definedness is asked.
+    // Cost: O(1).
+    pub fn handle_if_failure(&self) {
+        if self
+            .plain_instance_class()
+            .is_some_and(crate::value::failure_class::is_failure_class)
+        {
+            self.mark_failure_handled();
+        }
+    }
+
     /// The `Instance` arm of [`Value::truthy`].
     fn instance_truthy_arm(&self, class_name: Symbol, attributes: &InstanceAttrs) -> bool {
         if class_name == crate::sym!("Proc") {
@@ -233,10 +253,10 @@ impl Value {
                 ..
             } => self.instance_truthy_arm(class_name, &attributes),
             ValueView::Junction { kind, values } => match kind {
-                JunctionKind::Any => values.iter().any(|v| v.truthy()),
-                JunctionKind::All => values.iter().all(|v| v.truthy()),
-                JunctionKind::One => values.iter().filter(|v| v.truthy()).count() == 1,
-                JunctionKind::None => values.iter().all(|v| !v.truthy()),
+                JunctionKind::Any => values.iter().any(|v| v.eigenstate_truthy()),
+                JunctionKind::All => values.iter().all(|v| v.eigenstate_truthy()),
+                JunctionKind::One => values.iter().filter(|v| v.eigenstate_truthy()).count() == 1,
+                JunctionKind::None => values.iter().all(|v| !v.eigenstate_truthy()),
             },
             ValueView::Slip(items) => !items.is_empty(),
             // They have `Mu`'s `Bool`: true however many elements they hold.
