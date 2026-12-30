@@ -64,7 +64,7 @@ impl Interpreter {
             if itemized || iterable.is_container_ref() || iterable.as_varref().is_some() {
                 (Value::array(vec![iterable]), 0)
             } else if matches!(iterable.view(), crate::value::ValueView::LazyList(_))
-                || (Self::for_source_reads_in_place(&iterable) && !has_lazy_tail(&iterable))
+                || Self::for_source_reads_in_place(&iterable)
             {
                 (iterable, 0)
             } else {
@@ -133,8 +133,20 @@ impl Interpreter {
                 _ => return Ok(Some(false)),
             }
         } else {
-            let source = &self.trir.ol[obase + iter as usize];
             let idx = at as usize;
+            let source = &self.trir.ol[obase + iter as usize];
+            if crate::vm::for_live_array_item(source, idx).is_none()
+                && crate::vm::has_lazy_tail(source)
+            {
+                // Producing the element runs user code.
+                let array = source.clone();
+                self.trir_observe();
+                self.reify_array_to(&array, idx + 1)?;
+                if !self.trir_reseed_outers(chunk, frame) {
+                    return Ok(None);
+                }
+            }
+            let source = &self.trir.ol[obase + iter as usize];
             let Some(v) = crate::vm::for_live_array_item(source, idx) else {
                 return Ok(Some(false));
             };
@@ -159,11 +171,4 @@ fn gather_list_of(v: &Value) -> Option<Value> {
             .filter(|l| matches!(l.view(), crate::value::ValueView::LazyList(_))),
         _ => None,
     }
-}
-
-/// Whether `v` is an `Array` with a lazy tail still to pull (ADR-19760).
-// Cost: O(1).
-fn has_lazy_tail(v: &Value) -> bool {
-    v.with_array_inplace(|data, _| data.lazy_tail.as_deref().is_some_and(|t| !t.done))
-        .unwrap_or(false)
 }
