@@ -21,7 +21,9 @@
 //! - the receiver's type does not declare or inherit a user method of that
 //!   name (`user_shadows_builtin`, the probe the full path asks), nor has
 //!   user code `augment`ed it;
-//! - `answer_shapeless`'s row for the call is a pure one.
+//! - `answer_shapeless`'s row for the call is a pure one, or the row of `so`
+//!   or `not` for a type without a user `Bool` or `defined`: its pure half
+//!   declines a receiver that carries its truth, which takes the full path.
 //!
 //! # The memo
 //!
@@ -38,7 +40,14 @@ use super::*;
 use crate::builtins::method_table;
 
 /// The `Mu` methods the lane answers for a receiver with no shape.
-pub(super) const SHAPELESS_LANE_METHODS: [&str; 3] = ["WHICH", "defined", "DEFINITE"];
+pub(super) const SHAPELESS_LANE_METHODS: [&str; 7] =
+    ["WHICH", "defined", "DEFINITE", "item", "self", "so", "not"];
+
+/// The methods whose answer is the receiver's truth, which `Mu` finds by
+/// calling its `Bool`, and that by calling `defined`.
+fn asks_truth(method: crate::symbol::Symbol) -> bool {
+    method == crate::sym!("so") || method == crate::sym!("not")
+}
 
 impl Interpreter {
     /// The row that answers the zero-argument `CallMethodMut` (on the
@@ -103,11 +112,12 @@ impl Interpreter {
             .user_shadows_builtin(&target, method, &[])
             .unwrap_or(true)
             || self.native_lever_a_user_override_sym(&target, method)
+            || (asks_truth(method) && self.truth_is_user_code(&target))
         {
             None
         } else {
             method_table::shapeless_row(Some(self), &target, method, 0)
-                .filter(|&row| method_table::row(row).is_pure())
+                .filter(|&row| asks_truth(method) || method_table::row(row).is_pure())
         };
         if self.dispatch.native_base_bypass.is_none() {
             self.caches
@@ -115,6 +125,19 @@ impl Interpreter {
                 .insert(key, (generation, row));
         }
         row
+    }
+
+    /// Whether the truth of `target` can run a `Bool` or `defined` that user
+    /// code declared for its type.
+    // Cost: two memoized probes.
+    fn truth_is_user_code(&mut self, target: &Value) -> bool {
+        [crate::sym!("Bool"), crate::sym!("defined")]
+            .into_iter()
+            .any(|method| {
+                self.user_shadows_builtin(target, method, &[])
+                    .unwrap_or(true)
+                    || self.native_lever_a_user_override_sym(target, method)
+            })
     }
 }
 
