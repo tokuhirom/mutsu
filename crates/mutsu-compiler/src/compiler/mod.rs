@@ -1177,6 +1177,7 @@ mod helpers_do_expr;
 mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
+mod interp_block;
 mod junction_arg;
 mod list_assign_slices;
 mod list_assign_values;

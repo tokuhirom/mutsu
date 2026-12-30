@@ -440,7 +440,7 @@ struct AliasScan<'p> {
 
 /// A method or routine name a call on the loop's parameter, or with it in
 /// the arguments, may not use: each can see or reach the binding itself.
-fn binding_observing_name(name: &str) -> bool {
+pub(super) fn binding_observing_name(name: &str) -> bool {
     matches!(
         name,
         "VAR" | "EVAL" | "EVALFILE" | "callframe" | "callsame" | "nextsame" | "samewith"
@@ -477,7 +477,7 @@ fn is_hash_element(expr: &Expr) -> bool {
     )
 }
 
-fn safe_binary(op: &TokenKind) -> bool {
+pub(super) fn safe_binary(op: &TokenKind) -> bool {
     // The comparisons and integer operations that are words. (`min`, `max` and
     // `x` are not here: they can answer with an operand itself.)
     if let TokenKind::Ident(word) = op {
@@ -512,7 +512,7 @@ fn safe_binary(op: &TokenKind) -> bool {
     )
 }
 
-fn safe_unary(op: &TokenKind) -> bool {
+pub(super) fn safe_unary(op: &TokenKind) -> bool {
     matches!(
         op,
         TokenKind::Minus

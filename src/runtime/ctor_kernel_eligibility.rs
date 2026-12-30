@@ -58,9 +58,19 @@ impl Interpreter {
         // class whose MRO is its own declarations plus the roots has none.
         // A role the program declared and the class composes carries no
         // builtin payload either.
-        let mro = self.types.class_mro(cn);
-        let user_declared = &self.types.user_declared_classes;
-        let registry = self.types.registry();
+        self.types.mro_is_user_declared(cn)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether every class and role in `class_name`'s MRO but `Any` and `Mu`
+    /// is one the program declares, so that its objects carry no value of a
+    /// built-in type.
+    // Cost: O(m), m = MRO length.
+    pub(crate) fn mro_is_user_declared(&self, class_name: &str) -> bool {
+        let mro = self.class_mro(class_name);
+        let user_declared = &self.user_declared_classes;
+        let registry = self.registry();
         mro.iter().all(|c| {
             *c == crate::sym!("Any")
                 || *c == crate::sym!("Mu")
