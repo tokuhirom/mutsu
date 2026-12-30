@@ -134,8 +134,7 @@ pub(in crate::builtins::method_table) fn is_lazy(
             )))
         }
         ValueView::LazyList(list) => {
-            let is_gather = list.env.get("__mutsu_lazylist_from_gather").is_some();
-            if is_gather && crate::value::lazylist_is_consumed(&list) {
+            if list.iterator_is_taken() {
                 return Some(Err(crate::value::seq_consumed_error()));
             }
             Some(Ok(Value::truth(list.is_lazy_now())))

@@ -141,11 +141,41 @@ impl Interpreter {
         owner: &str,
         receiver: &str,
     ) -> bool {
+        self.role_binding_names_of(def, owner, receiver)
+            .is_some_and(|names| {
+                crate::vm::vm_role_binding_observers::role_bindings_unobservable(def, cc, &names)
+            })
+    }
+
+    /// Whether no parameter or return type of `def` names a composition
+    /// binding, and no parameter carries an expression that could.
+    // Cost: O(b), b = the class's and the method's bindings.
+    pub(super) fn signature_sees_no_role_binding(
+        &self,
+        def: &crate::runtime::MethodDef,
+        owner: &str,
+        receiver: &str,
+    ) -> bool {
+        self.role_binding_names_of(def, owner, receiver)
+            .is_some_and(|names| {
+                crate::vm::vm_role_binding_observers::signature_names_none(def, &names)
+            })
+    }
+
+    /// The names a call of `def` has bound by role composition: its class's
+    /// and its own. `None` when its own were not interned.
+    // Cost: O(b), b = the class's and the method's bindings.
+    fn role_binding_names_of(
+        &self,
+        def: &crate::runtime::MethodDef,
+        owner: &str,
+        receiver: &str,
+    ) -> Option<Vec<Symbol>> {
         let own = def.role_binding_syms();
         if own.is_none() && def.role_param_bindings.is_some() {
-            return false;
+            return None;
         }
-        let class_level: Vec<Symbol> = self
+        let mut names: Vec<Symbol> = self
             .types
             .class_role_param_bindings(owner)
             .or_else(|| self.types.class_role_param_bindings(receiver))
@@ -153,11 +183,8 @@ impl Interpreter {
             .keys()
             .map(|name| Symbol::intern(name))
             .collect();
-        crate::vm::vm_role_binding_observers::role_bindings_unobservable(
-            def,
-            cc,
-            class_level.iter().chain(own.unwrap_or(&[]).iter()),
-        )
+        names.extend_from_slice(own.unwrap_or(&[]));
+        Some(names)
     }
 
     /// The class-level bindings an ordinary (not `BUILD`/`TWEAK`) role method

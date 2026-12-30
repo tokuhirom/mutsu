@@ -99,6 +99,12 @@ impl Interpreter {
                 None
             };
             let mut arg_keys = key.2;
+            if type_object
+                && !want_ref
+                && let Some(plan) = &plan
+            {
+                self.note_type_object_lane_plan((class_name, method_sym), &arg_keys, 0, plan);
+            }
             arg_keys.clear();
             self.caches.plain_method_lane_scratch = arg_keys;
             if !hit {
@@ -192,6 +198,21 @@ impl Interpreter {
                 plan = self.pick_or_rearm_method_call_plan(plan, &key, &args);
             }
             arg_keys = key.2;
+            // The site's inline cache reads the arguments as they lie on the
+            // stack, a slip unspread.
+            if type_object
+                && !want_ref
+                && unspread.is_none()
+                && plan.is_some()
+                && let Some(head) = &plan_head
+            {
+                self.note_type_object_lane_plan(
+                    (class_name, method_sym),
+                    &arg_keys,
+                    args.len(),
+                    head,
+                );
+            }
             hit
         };
         arg_keys.clear();

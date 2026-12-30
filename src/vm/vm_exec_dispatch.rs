@@ -3640,6 +3640,8 @@ impl Interpreter {
                         | ValueView::RangeExclStart(..)
                         | ValueView::RangeExclBoth(..)
                         | ValueView::GenericRange { .. } => Value::scalar(val),
+                        // So does one holding a lazy Seq.
+                        ValueView::LazyList(_) => Value::scalar(val),
                         // A scalar holding an instance an `@`-assignment would
                         // otherwise DECOMPOSE — a `does Iterable` class with its
                         // own `iterator`, or an `is Array`/`is List` subclass —
@@ -5134,6 +5136,9 @@ impl Interpreter {
                     // last statement is `our @A = 0, 1, {...} ... *;` must load
                     // without forcing the infinite sequence (#17035).
                     && !(list.is_cached_no_sink() || list.is_itemized())
+                    // Nor is one that a variable holds: `$s and 5` drops only
+                    // the operand it tested.
+                    && crate::gc::Gc::strong_count_of(&list) == 1
                 {
                     // Sink context must realize lazy gathers for side effects.
                     self.force_lazy_list_vm(&list)?;

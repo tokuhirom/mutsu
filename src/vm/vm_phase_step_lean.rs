@@ -224,6 +224,8 @@ impl Interpreter {
                 false, owner, def,
             ),
             can_skip_merge: plan.can_skip_merge,
+            // (`lean_frame_eligible_with` refuses a phase step that sees one.)
+            installs_role_bindings: false,
             slot_body: None,
             slot_overlay: false,
             slot_marks_params: false,
