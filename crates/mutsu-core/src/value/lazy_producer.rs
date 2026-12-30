@@ -303,6 +303,7 @@ mod tests {
 
     #[test]
     fn a_second_thread_waits_for_the_first() {
+        crate::gc::test_support::install_inline_scheduler();
         let claim = Arc::new(ProducerClaim::default());
         let done = Arc::new(AtomicU64::new(0));
         let held = claim.claim(false);
@@ -321,26 +322,20 @@ mod tests {
 
     #[test]
     fn a_cycle_of_waits_is_refused() {
-        let first = Arc::new(ProducerClaim::default());
-        let second = Arc::new(ProducerClaim::default());
-        let held = first.claim(false);
-        let other = std::thread::spawn({
-            let (first, second) = (Arc::clone(&first), Arc::clone(&second));
-            move || {
-                let _held = second.claim(false);
-                matches!(first.claim(false), Claimed::Stuck)
-            }
+        crate::gc::test_support::install_inline_scheduler();
+        let claims = Arc::new([ProducerClaim::default(), ProducerClaim::default()]);
+        let both_held = Arc::new(std::sync::Barrier::new(2));
+        let threads = [0, 1].map(|own| {
+            let (claims, both_held) = (Arc::clone(&claims), Arc::clone(&both_held));
+            std::thread::spawn(move || {
+                let _held = claims[own].claim(false);
+                both_held.wait();
+                matches!(claims[1 - own].claim(false), Claimed::Stuck)
+            })
         });
-        let me_stuck = loop {
-            // Until the other thread holds `second`, the claim is free.
-            match second.claim(false) {
-                Claimed::Producing(free) => drop(free),
-                answer => break matches!(answer, Claimed::Stuck),
-            }
-            std::thread::yield_now();
-        };
-        drop(held);
-        // One of the two waits closed the cycle.
-        assert!(other.join().is_ok_and(|stuck| stuck != me_stuck));
+        // The wait that would close the cycle is refused, and the other one
+        // ends when the refused thread lets go.
+        let stuck = threads.map(|thread| thread.join().ok());
+        assert!(stuck == [Some(true), Some(false)] || stuck == [Some(false), Some(true)]);
     }
 }
