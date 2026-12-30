@@ -3,7 +3,7 @@
 
 use Test;
 
-plan 34;
+plan 37;
 
 my constant N = 400;
 
@@ -119,6 +119,25 @@ is $s.get-u, 5, 'and the first one is made';
     is ($t.get-u, $t.calls).join(','), "{N - 1},{N + 1}", 'a store after a call';
     $t.after-p($q) for ^N;
     is ($t.get-p === $q, $t.calls).join(','), "True,{2 * N + 1}", 'an object after a call';
+}
+
+# Enum values written in the method.
+{
+    class E {
+        has Co $.co;
+        has $.free;
+        method go()   { $!co = green; $!free = red; self }
+        method flip() { $!co = $!co === red ?? green !! red; self }
+        method name() { green ~ '' }
+    }
+    my $e = E.new;
+    $e.go for ^N;
+    is "$e.co()$e.free()", 'greenred', 'enum values from the method itself';
+    $e.flip for ^(N + 1);
+    is $e.co, red, 'and compared';
+    my $names = '';
+    $names = $e.name for ^N;
+    is $names, 'green', 'and as text';
 }
 
 my $sum = 0;

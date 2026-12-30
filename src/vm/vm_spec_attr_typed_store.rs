@@ -124,25 +124,28 @@ impl Interpreter {
     }
 
     /// Whether a scalar declared `tc` takes `value`, an inert payload, and
-    /// whether that holds for every value of its kind.
+    /// whether that holds for every value of its kind. (`false` leaves the
+    /// value to the general store.)
     // Cost: O(|tc|) hash probes plus at most one type match.
     fn nominal_type_admits(&mut self, tc: &str, value: &Value) -> (bool, bool) {
         if super::vm_spec_body_typed::is_uint(tc) {
             return (self.spec_uint_check(value), false);
         }
         // `Int:D` and its kin: the kind of the bare name settles the value.
-        let core = AttrStoreKind::classify(Some(tc));
+        // (The caller checked a `:D`.)
+        let root = crate::runtime::types::strip_type_smiley(tc).0;
+        let core = AttrStoreKind::classify(Some(root));
         if core != AttrStoreKind::Nominal {
             let answer = self.types.subsets_keep_core_names() && core.accepts(value);
             return (answer, false);
         }
         // A sized native type wraps what it stores, a `subset` runs its
         // `where`.
-        if crate::runtime::methods_object::native_scalar_default(tc).is_some()
-            || crate::runtime::native_types::is_native_int_type(tc)
-            || self.types.registry().subsets.contains_key(tc)
+        if crate::runtime::methods_object::native_scalar_default(root).is_some()
+            || crate::runtime::native_types::is_native_int_type(root)
+            || self.types.registry().subsets.contains_key(root)
         {
-            return (false, false);
+            return (false, true);
         }
         let plain = self.spec_plain_builtin_constraint(tc) || self.spec_plain_class_constraint(tc);
         if !plain && value.is_inert_scalar_store_payload() && !is_enum(value) {

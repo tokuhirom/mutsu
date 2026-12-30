@@ -62,7 +62,7 @@ impl Interpreter {
             }
             SOp::BareWord(idx) => {
                 let v = self.bare_word_memo_answer(body, idx)?;
-                if !matches!(v.view(), ValueView::Package(_)) {
+                if !matches!(v.view(), ValueView::Package(_) | ValueView::Enum { .. }) {
                     return None;
                 }
                 stack.push(v)?;
