@@ -1025,6 +1025,27 @@ impl Interpreter {
         Some((key.as_str(), cells))
     }
 
+    /// The file's own scalar `name` that the running code closes over:
+    /// [`Self::unit_lexical_slot`] without the variable of a routine that
+    /// encloses the running sub. A sub called through its code object reads its
+    /// capture instead, which holds the file's variables when no routine
+    /// encloses the sub.
+    // Cost: as `unit_lexical_slot`; O(1) for a captured name.
+    pub(crate) fn own_unit_variable(&self, name: &str, sym: Symbol) -> Option<Value> {
+        if self.env().frame_capture_holds_name(name, Some(sym)) {
+            return self
+                .running_code()
+                .filter(|code| code.is_routine && !code.declared_in_routine)
+                .and_then(|_| self.env().get_sym(sym))
+                .filter(|captured| captured.is_container_ref())
+                .cloned();
+        }
+        if self.lexsub_alias_slot_sym(name, Some(sym)).is_some() {
+            return None;
+        }
+        self.unit_lexical_slot(name, Some(sym))
+    }
+
     /// The store entry `name` names from the frame that is running, or `None`.
     ///
     /// A free reference reaches here in one of two shapes, exactly as it does for
