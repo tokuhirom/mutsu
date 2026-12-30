@@ -496,6 +496,16 @@ pub enum FailedSource {
     Throws,
 }
 
+/// The variable a hyper method call is written on (`@a>>++`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct HyperTargetVar {
+    /// Constant-pool index of its name, sigil included.
+    pub name_idx: u32,
+    /// The local slot the compiler resolved it to, when it is a local of this
+    /// frame.
+    pub slot: Option<u32>,
+}
+
 /// Payload of `OpCode::ForLoop`, boxed to keep `size_of::<OpCode>()` small.
 /// This is by far the widest instruction (it used to carry three `Vec<String>`s
 /// plus two `Option<String>`s inline, padding EVERY opcode in every
@@ -4414,8 +4424,13 @@ pub enum OpCode {
     /// (possibly shaped) Positional, while `{...}` / `<...>` walks a chain of
     /// nested Hash keys — an Associative has no shape, so each level
     /// autovivifies a Hash and stringifies its key.
+    ///
+    /// `target_slot` is the local slot the compiler resolved the variable to,
+    /// when it is a local of this frame: a search by name finds the outer one
+    /// of two variables of that name.
     MultiDimIndexAssign {
         name_idx: u32,
+        target_slot: Option<u32>,
         ndims: u32,
         is_positional: bool,
     },
@@ -4428,9 +4443,11 @@ pub enum OpCode {
     /// root variable, so the assignment lands in the real container instead of
     /// the detached value `MultiDimIndexAssignGeneric` would have popped.
     /// `prefix_flags_idx` names a constant Array of Bool: the `is_positional`
-    /// flag of each prefix subscript, innermost first.
+    /// flag of each prefix subscript, innermost first. `target_slot` is as in
+    /// `MultiDimIndexAssign`.
     MultiDimIndexAssignNested {
         name_idx: u32,
+        target_slot: Option<u32>,
         prefix_depth: u32,
         prefix_flags_idx: u32,
         ndims: u32,
@@ -5619,7 +5636,7 @@ pub enum OpCode {
         /// that binding (cell-write if bound, COW-detach otherwise) instead of
         /// the Arc-identity scan that over-reaches COW-shared copies. `None` for
         /// non-variable targets (`@b[0]>>++`, `(1,2,3)>>.uc`).
-        target_name_idx: Option<u32>,
+        target_var: Option<HyperTargetVar>,
         /// ADR-0054 S3: `|EXPR` positions, baked the same way `CallMethod`'s
         /// `arg_sources_idx` is.
         arg_sources_idx: Option<u32>,

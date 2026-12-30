@@ -145,7 +145,8 @@ impl Interpreter {
             return false;
         }
         // A variable still holding a deferred vivification token is resolved by
-        // `try_deferred_token_index_assign`, which finds its slot BY NAME. The
+        // `try_deferred_token_index_assign`, which finds its slot by name when it
+        // is given none. The
         // lane's own `strong_count`/`resolve_local_slot` bookkeeping uses the
         // compiler-baked `target_slot`, which does not address this frame when
         // it is out of range; close that gap explicitly, as the Positional
