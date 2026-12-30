@@ -21,6 +21,27 @@ pub(super) struct InlineCodeOutcome {
 /// frame. Its presence also records that the block ran.
 pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 
+/// Call `found` with the env name of each variable and term that `stmts`
+/// declare in their own scope, a list declaration (`my ($a, $b) = ...`)
+/// included.
+// Cost: O(s), s = the statements of the scope.
+// ast-walkers: allow -- the declarations of one scope; must not enter nested blocks
+fn for_each_declared_variable(stmts: &[Stmt], found: &mut dyn FnMut(String)) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::DestructureGroup(parts) | Stmt::TermDeclGroup(parts) => {
+                for_each_declared_variable(parts, found);
+            }
+            Stmt::VarDecl { .. } => {
+                if let Some(name) = crate::term_names::stmt_decl_storage_name(stmt) {
+                    found(name);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Interpreter {
     /// Preserve a control signal or exception until the match entry point can
     /// re-raise it after the regex engine unwinds.
@@ -463,17 +484,21 @@ impl Interpreter {
         // block overwrites the freshly-initialized slot with the outer binding
         // (or `Any` when there is none).
         let mut block_locals: Vec<String> = Vec::new();
-        for stmt in stmts.iter() {
-            if let Stmt::VarDecl { name, .. } = stmt {
-                if !block_locals.contains(name) {
-                    block_locals.push(name.clone());
-                }
-                let sym = Symbol::intern(name);
-                if !scoped.contains(&sym) {
-                    scoped.push(sym);
+        for_each_declared_variable(&stmts, &mut |name| {
+            let sym = Symbol::intern(&name);
+            if !scoped.contains(&sym) {
+                scoped.push(sym);
+            }
+            if name.starts_with(crate::term_names::TERM_PREFIX) {
+                let marker = crate::meta_ns::MetaNs::SigillessReadonly.key(sym);
+                if !scoped.contains(&marker) {
+                    scoped.push(marker);
                 }
             }
-        }
+            if !block_locals.contains(&name) {
+                block_locals.push(name);
+            }
+        });
         let saved: Vec<(Symbol, Option<Value>)> = scoped
             .iter()
             .map(|k| (*k, self.env.get_sym(*k).cloned()))

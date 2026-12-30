@@ -15150,7 +15150,8 @@ impl CompiledCode {
     }
 
     /// Names this code declares itself: `my` declarations (`SetVarDynamic`)
-    /// and `for`-loop parameters (`ForLoop`). A lazily-forced `gather` body
+    /// with the readonly marker of a term, and `for`-loop parameters
+    /// (`ForLoop`). A lazily-forced `gather` body
     /// uses this to keep its OWN declarations out of the pull-site env merge —
     /// a body loop var that shadows a consumer-scope lexical of the same name
     /// (`for f() -> $a { ... }` pulling a gather whose body also loops `-> $a`)
@@ -15174,7 +15175,11 @@ impl CompiledCode {
                     if let Some(ValueView::Str(name)) =
                         self.constants.get(*name_idx as usize).map(Value::view)
                     {
-                        declared.insert(Symbol::intern(&name));
+                        let name = Symbol::intern(&name);
+                        declared.insert(name);
+                        if name.as_str().starts_with(crate::term_names::TERM_PREFIX) {
+                            declared.insert(crate::meta_ns::MetaNs::SigillessReadonly.key(name));
+                        }
                     }
                 }
                 OpCode::ForLoop(spec) => {
