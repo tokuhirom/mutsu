@@ -30,19 +30,638 @@
     "unresolved": []
   },
   "dist": "PDF::Class",
-  "files": [],
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-readme.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 0.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/defs.t",
+      "raku": {
+        "nok": 0,
+        "ok": 6,
+        "plan": 6,
+        "secs": 2.26,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/embedded-file.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/helloworld.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/html-canvas.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/image-png.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 11.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/load-delegate.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.26,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-acroform.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-action.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-annot.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 7.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-catalog.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.35,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-cmap.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-colorspace-devicen.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-colorspace.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-destination.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-font-cidfont.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-font-descriptor.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-font.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-function-exponential.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-function-postscript.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-function-sampled.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-function-stitching.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-group.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-lite.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-metadata.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-nametree.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-numbertree.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-optional-content.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-outline.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-outlines.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.91,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-page.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.73,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-pages.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-pattern.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-resources.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 8.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-shading.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-signature.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 10.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-struct.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-xobject-form.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pdf-xobject-image.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/render.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 11.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/type-extensibility.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": 10,
+        "secs": 14.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/update.t",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 9.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/util.t",
+      "raku": {
+        "nok": 0,
+        "ok": 22,
+        "plan": 22,
+        "secs": 1.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
     "PDF::AcroForm": "ok",
     "PDF::Action": "ok",
-    "PDF::Action::GoTo": "raku_also_fails",
+    "PDF::Action::GoTo": "ok",
     "PDF::Action::GoToR": "raku_also_fails",
-    "PDF::Action::JavaScript": "Method 'type' must be implemented by PDF::Action::JavaScript because it is required by roles: PDF::Action. [at PDF/Action/JavaScript.rakumod:2]",
-    "PDF::Action::Launch": "Method 'type' must be implemented by PDF::Action::Launch because it is required by roles: PDF::Action. [at PDF/Action/Launch.rakumod:2]",
-    "PDF::Action::Named": "Method 'type' must be implemented by PDF::Action::Named because it is required by roles: PDF::Action. [at PDF/Action/Named.rakumod:2]",
-    "PDF::Action::Sound": "Method 'type' must be implemented by PDF::Action::Sound because it is required by roles: PDF::Action. [at PDF/Action/Sound.rakumod:2]",
-    "PDF::Action::SubmitForm": "Method 'type' must be implemented by PDF::Action::SubmitForm because it is required by roles: PDF::Action. [at PDF/Action/SubmitForm.rakumod:2]",
-    "PDF::Action::Thread": "Failed to parse module 'PDF::Action::Thread': Failed to parse module 'PDF::Bead-Thread': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::S [at PDF/Action/Thread.rakumod:1]",
-    "PDF::Action::URI": "Method 'type' must be implemented by PDF::Action::URI because it is required by roles: PDF::Action. [at PDF/Action/URI.rakumod:2]",
+    "PDF::Action::JavaScript": "ok",
+    "PDF::Action::Launch": "ok",
+    "PDF::Action::Named": "ok",
+    "PDF::Action::Sound": "ok",
+    "PDF::Action::SubmitForm": "ok",
+    "PDF::Action::Thread": "ok",
+    "PDF::Action::URI": "ok",
     "PDF::Annot": "raku_also_fails",
     "PDF::Annot::AdditionalActions": "ok",
     "PDF::Annot::Caret": "raku_also_fails",
@@ -67,10 +686,10 @@
     "PDF::Attributes::PrintField": "ok",
     "PDF::Attributes::Table": "ok",
     "PDF::Attributes::UserProperties": "ok",
-    "PDF::Bead-Thread": "Failed to parse module 'PDF::Bead-Thread': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subtyped. [at lib/PDF/Bead-Thread.rakumod:1]",
+    "PDF::Bead-Thread": "ok",
     "PDF::Border": "ok",
     "PDF::CIDSystemInfo": "ok",
-    "PDF::CMap": "Method 'type' must be implemented by PDF::CMap because it is required by roles: PDF::Class::Type. [at lib/PDF/CMap.rakumod:3]",
+    "PDF::CMap": "ok",
     "PDF::Catalog": "raku_also_fails",
     "PDF::Catalog::AdditionalActions": "ok",
     "PDF::Class": "raku_also_fails",
@@ -89,7 +708,7 @@
     "PDF::ColorSpace::CalGray": "ok",
     "PDF::ColorSpace::CalRGB": "ok",
     "PDF::ColorSpace::DeviceN": "ok",
-    "PDF::ColorSpace::ICCBased": "Failed to parse module 'PDF::ColorSpace::ICCBased': Failed to parse module 'PDF::ICCProfile': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Ty [at PDF/ColorSpace/ICCBased.rakumod:1]",
+    "PDF::ColorSpace::ICCBased": "ok",
     "PDF::ColorSpace::Indexed": "ok",
     "PDF::ColorSpace::Lab": "ok",
     "PDF::ColorSpace::Pattern": "ok",
@@ -97,7 +716,7 @@
     "PDF::Destination": "ok",
     "PDF::EmbeddedFile": "ok",
     "PDF::Encoding": "ok",
-    "PDF::ExData::Markup3D": "Method 'type' must be implemented by PDF::ExData::Markup3D because it is required by roles: PDF::Class::Type. [at PDF/ExData/Markup3D.rakumod:1]",
+    "PDF::ExData::Markup3D": "ok",
     "PDF::ExtGState": "raku_also_fails",
     "PDF::Field": "ok",
     "PDF::Field::AdditionalActions": "ok",
@@ -115,37 +734,37 @@
     "PDF::Font::Type0": "raku_also_fails",
     "PDF::Font::Type1": "raku_also_fails",
     "PDF::Font::Type3": "raku_also_fails",
-    "PDF::FontDescriptor": "Failed to parse module 'PDF::FontDescriptor': Failed to parse module 'PDF::FontFile': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subt [at lib/PDF/FontDescriptor.rakumod:1]",
-    "PDF::FontDescriptor::CID": "Failed to parse module 'PDF::FontDescriptor::CID': Failed to parse module 'PDF::FontDescriptor': Failed to parse module 'PDF::FontFile': Method 'subtype' must be implemented by PDF::Metadata::XML beca [at PDF/FontDescriptor/CID.rakumod:1]",
-    "PDF::FontFile": "Failed to parse module 'PDF::FontFile': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subtyped. [at lib/PDF/FontFile.rakumod:1]",
+    "PDF::FontDescriptor": "ok",
+    "PDF::FontDescriptor::CID": "ok",
+    "PDF::FontFile": "ok",
     "PDF::Function": "ok",
     "PDF::Function::Exponential": "ok",
     "PDF::Function::PostScript": "ok",
     "PDF::Function::Sampled": "ok",
     "PDF::Function::Stitching": "ok",
-    "PDF::Group": "Method 'subtype' must be implemented by PDF::Group because it is required by roles: PDF::Class::Type::Subtyped. [at lib/PDF/Group.rakumod:3]",
-    "PDF::Group::Transparency": "Failed to parse module 'PDF::Group::Transparency': Method 'subtype' must be implemented by PDF::Group because it is required by roles: PDF::Class::Type::Subtyped. [at PDF/Group/Transparency.rakumod:3]",
-    "PDF::ICCProfile": "Failed to parse module 'PDF::ICCProfile': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subtyped. [at lib/PDF/ICCProfile.rakumod:1]",
-    "PDF::Image": "Failed to parse module 'PDF::Image': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subtyped. [at lib/PDF/Image.rakumod:1]",
+    "PDF::Group": "ok",
+    "PDF::Group::Transparency": "ok",
+    "PDF::ICCProfile": "ok",
+    "PDF::Image": "ok",
     "PDF::Info": "ok",
     "PDF::MCR": "raku_also_fails",
     "PDF::MarkInfo": "ok",
     "PDF::Mask": "raku_also_fails",
     "PDF::Mask::Alpha": "raku_also_fails",
     "PDF::Mask::Luminosity": "raku_also_fails",
-    "PDF::Metadata::XML": "Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subtyped. [at PDF/Metadata/XML.rakumod:1]",
+    "PDF::Metadata::XML": "ok",
     "PDF::NameTree": "ok",
     "PDF::Names": "ok",
     "PDF::Namespace": "ok",
     "PDF::NumberTree": "ok",
     "PDF::OBJR": "raku_also_fails",
-    "PDF::OCG": "Method 'type' must be implemented by PDF::OCG because it is required by roles: PDF::Class::Type. [at lib/PDF/OCG.rakumod:2]",
+    "PDF::OCG": "ok",
     "PDF::OCG::PageElement": "ok",
     "PDF::OCG::User": "ok",
-    "PDF::OCMD": "Failed to parse module 'PDF::OCMD': Method 'type' must be implemented by PDF::OCG because it is required by roles: PDF::Class::Type. [at lib/PDF/OCMD.rakumod:2]",
+    "PDF::OCMD": "ok",
     "PDF::Outline": "raku_also_fails",
     "PDF::Outlines": "raku_also_fails",
-    "PDF::OutputIntent": "Failed to parse module 'PDF::OutputIntent': Failed to parse module 'PDF::ICCProfile': Method 'subtype' must be implemented by PDF::Metadata::XML because it is required by roles: PDF::Class::Type::Subt [at lib/PDF/OutputIntent.rakumod:1]",
+    "PDF::OutputIntent": "ok",
     "PDF::Page": "raku_also_fails",
     "PDF::Page::AdditionalActions": "ok",
     "PDF::Pages": "raku_also_fails",
@@ -173,10 +792,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-29",
+    "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "d7d983a9",
+    "mutsu_commit": "1812e3ab",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -187,12 +806,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/P/DF/PDF_CLASS/305fa1ce7948fd0b9e92670e67a16478c435c61a.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 28,
+    "baseline_files": 2,
+    "mutsu_assertions": 28,
+    "parity_files": 2,
     "regressed_files": 0
   },
   "version": "0.6.1"

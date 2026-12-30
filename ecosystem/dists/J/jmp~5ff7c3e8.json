@@ -1,0 +1,483 @@
+{
+  "axis": "native",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "jmp",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 48,
+        "plan": 48,
+        "secs": 0.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 48,
+        "plan": 48,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-template.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/02-words.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/03-json.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-config.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-150993' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 9,
+        "secs": 2.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/05-finder.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/06-hit-later.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-memory.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-970162' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 10,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-editor.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-607003' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 12,
+        "secs": 0.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/09-decoder.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/10-screen-parts.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.83,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-preview.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-382726' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 17,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-welcome.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-264917' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 30,
+        "plan": 34,
+        "secs": 1.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-log.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-869167' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 9,
+        "secs": 0.65,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20-interface.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-398073' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 108,
+        "secs": 1.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/30-command-line.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-939355' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 45,
+        "secs": 0.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/31-update.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-141451' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 5,
+        "plan": 36,
+        "secs": 1.02,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/40-in-a-terminal.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-test-2-749449' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 16,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/50-source-map.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 78,
+        "plan": 78,
+        "secs": 0.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/51-copyright.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 78,
+        "plan": 78,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/52-meta.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/invariant-5.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/jmp-invariant-5-test-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": 6,
+        "secs": 0.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "JMP": "ok",
+    "JMP::CLI": "ok",
+    "JMP::CLI::Update": "ok",
+    "JMP::Config": "ok",
+    "JMP::Config::Defaults": "ok",
+    "JMP::Editor": "ok",
+    "JMP::File::Hit": "ok",
+    "JMP::File::HitLater": "ok",
+    "JMP::Finder": "ok",
+    "JMP::JSON": "ok",
+    "JMP::JSON::Reader": "ok",
+    "JMP::Memory": "ok",
+    "JMP::Memory::Command": "ok",
+    "JMP::Memory::Hit": "ok",
+    "JMP::Programs": "ok",
+    "JMP::Settings": "ok",
+    "JMP::State": "ok",
+    "JMP::Template": "ok",
+    "JMP::Terminal": "ok",
+    "JMP::Terminal::Decoder": "ok",
+    "JMP::Terminal::Key": "ok",
+    "JMP::UI": "ok",
+    "JMP::UI::Divider": "ok",
+    "JMP::UI::Help": "ok",
+    "JMP::UI::Hints": "ok",
+    "JMP::UI::Keymap": "ok",
+    "JMP::UI::Keys": "ok",
+    "JMP::UI::Layout": "ok",
+    "JMP::UI::Log": "ok",
+    "JMP::UI::Pane": "ok",
+    "JMP::UI::Preview": "ok",
+    "JMP::UI::Prompt": "ok",
+    "JMP::UI::Row": "ok",
+    "JMP::UI::Screen": "ok",
+    "JMP::UI::Title": "ok",
+    "JMP::Update": "ok",
+    "JMP::Update::Checksum": "ok",
+    "JMP::Update::Outcome": "ok",
+    "JMP::Update::OwnFile": "ok",
+    "JMP::Update::Release": "ok",
+    "JMP::Version": "ok",
+    "JMP::Welcome": "ok",
+    "JMP::Welcome::Canvas": "ok",
+    "JMP::Welcome::Once": "ok",
+    "JMP::Welcome::Player": "ok",
+    "JMP::Welcome::Texticon": "ok",
+    "JMP::Words": "ok",
+    "JMP::Words::English": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-30",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "1812e3ab",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/J/MP/JMP/c0b28cab9e9d2ee04e7edb16c9029778981446ce.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 261,
+    "baseline_files": 11,
+    "mutsu_assertions": 261,
+    "parity_files": 11,
+    "regressed_files": 0
+  },
+  "version": "58"
+}

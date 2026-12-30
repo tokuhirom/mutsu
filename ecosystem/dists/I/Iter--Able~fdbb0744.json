@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.3,
+        "secs": 0.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,29 +24,30 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.33,
+        "secs": 1.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 11,
+        "first_failure": "with `&abs`",
+        "nok": 5,
+        "ok": 6,
         "plan": 11,
-        "secs": 0.08,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/01-group-conseq.rakutest",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 1.49,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,7 +59,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 0.11,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -68,7 +69,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 1.06,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -90,7 +91,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 1.16,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +103,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.09,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -112,7 +113,51 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.25,
+        "secs": 0.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/05-enumerate.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/06-annotate.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -129,56 +174,12 @@
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/05-enumerate.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 1.18,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 0.11,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/06-annotate.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 1.45,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 10,
-        "plan": 10,
-        "secs": 0.06,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
       "path": "t/07-cycle.rakutest",
       "raku": {
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 1.06,
+        "secs": 0.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -190,7 +191,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.08,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -200,7 +201,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.96,
+        "secs": 0.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -212,7 +213,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.08,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -222,7 +223,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.97,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -234,7 +235,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.09,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -244,7 +245,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 1.43,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -256,7 +257,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.11,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -266,7 +267,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 1.7,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -278,7 +279,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -288,7 +289,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 1.3,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -300,7 +301,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.1,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -310,7 +311,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.17,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -322,7 +323,7 @@
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 0.13,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -332,7 +333,7 @@
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 1.61,
+        "secs": 0.89,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -344,7 +345,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.09,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -354,7 +355,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 1.23,
+        "secs": 0.93,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -366,7 +367,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.09,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -376,7 +377,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 1.07,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -398,7 +399,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.99,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -410,7 +411,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 0.1,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -420,7 +421,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 1.13,
+        "secs": 0.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -432,7 +433,7 @@
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 0.11,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -442,7 +443,7 @@
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 1.25,
+        "secs": 0.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -454,7 +455,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.07,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -464,7 +465,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.07,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -476,7 +477,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -486,7 +487,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.97,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -498,7 +499,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 0.08,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -508,7 +509,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 1.05,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -520,7 +521,7 @@
         "nok": 0,
         "ok": 26,
         "plan": 26,
-        "secs": 0.09,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -530,7 +531,7 @@
         "nok": 0,
         "ok": 26,
         "plan": 26,
-        "secs": 1.13,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -542,7 +543,7 @@
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 0.18,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -552,29 +553,7 @@
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 1.44,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.06,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/25-fill-undef.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.89,
+        "secs": 1.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -591,12 +570,34 @@
         "todo": 0,
         "verdict": "pass"
       },
+      "path": "t/25-fill-undef.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
       "path": "t/26-remove-prefix.rakutest",
       "raku": {
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.81,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -618,7 +619,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.78,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -630,7 +631,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.06,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -640,7 +641,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 1.04,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -652,7 +653,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.07,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -662,7 +663,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.01,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -674,7 +675,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 0.08,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -684,7 +685,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 1.03,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -696,7 +697,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.07,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -706,7 +707,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.88,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -718,7 +719,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.06,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -728,7 +729,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.95,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -771,10 +772,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-29",
+    "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "d7d983a9",
+    "mutsu_commit": "1812e3ab",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -785,13 +786,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/I/TE/ITER_ABLE/006dc2c0563fd77700e980e60eb9eb6df10fb8fb.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 561,
     "baseline_files": 33,
-    "mutsu_assertions": 561,
-    "parity_files": 33,
-    "regressed_files": 0
+    "mutsu_assertions": 556,
+    "parity_files": 32,
+    "regressed_files": 1
   },
   "version": "0.2.0"
 }
