@@ -731,6 +731,9 @@ impl Interpreter {
                 }
             }
         }
+        if !wants_cells && !matches!(method_raw, "postfix:<++>" | "postfix:<-->") {
+            super::vm_hyper_source::read_missing_elements(&mut items);
+        }
         // A QuantHash target hypers over its *weights*, keeping the elements
         // aside to rebuild the same QuantHash type below (see `QuantHashHyper`).
         let quant_kind = quanthash_hyper_kind(&target);
@@ -818,14 +821,7 @@ impl Interpreter {
             }
             // A missing element (`@a»[2]»++`): the step creates it.
             if steps_container && item.is_hash_entry_ref_value() {
-                let old = Self::normalize_incdec_source(item.hash_entry_read());
-                let new = if method == "postfix:<++>" {
-                    self.increment_value_smart(&old)?
-                } else {
-                    self.decrement_value_smart(&old)?
-                };
-                self.write_missing_element(item, new)?;
-                results.push(old);
+                results.push(self.step_missing_element(item, &method)?);
                 continue;
             }
             // ADR-0058: an element that is itself a `.map` / `.grep` Seq
@@ -1473,6 +1469,13 @@ impl Interpreter {
             }
             return Ok((result, item.clone()));
         }
+        // An element of a nested list that is not there is read.
+        if item.is_hash_entry_ref_value() && !matches!(method, "postfix:<++>" | "postfix:<-->") {
+            let read = item.hash_entry_read();
+            let (result, _) =
+                self.hyper_method_apply_recursive(&read, method, method_sym, args, skip_native)?;
+            return Ok((result, item.clone()));
+        }
         if let Some(list) = nested_range_list(item) {
             let (result, _) =
                 self.hyper_method_apply_recursive(&list, method, method_sym, args, skip_native)?;
@@ -1656,6 +1659,20 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `++` / `--` on the element `item`, which is not there: the step creates
+    /// it. Answers the value before.
+    // Cost: O(p), p = the entry's path, plus the step.
+    fn step_missing_element(&mut self, item: &Value, method: &str) -> Result<Value, RuntimeError> {
+        let old = Self::normalize_incdec_source(item.hash_entry_read());
+        let new = if method == "postfix:<++>" {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        self.write_missing_element(item, new)?;
+        Ok(old)
+    }
+
     /// `>>++` / `>>--` below the top level: step the containers `item`'s
     /// elements live in and answer the old values. An element with no
     /// container is refused, as rakudo's `rw` candidates refuse it.
@@ -1691,6 +1708,9 @@ impl Interpreter {
                 self.hyper_method_apply_recursive(item, method, method_sym, &[], skip_native)?;
             drop(updated);
             return Ok(old);
+        }
+        if item.is_hash_entry_ref_value() {
+            return self.step_missing_element(item, method);
         }
         let elements = match item.view() {
             ValueView::Array(elements, _) => match Self::array_element_cells(item) {
@@ -2035,6 +2055,9 @@ impl Interpreter {
         } else {
             hyper_source_items(&target)
         };
+        if !writes {
+            super::vm_hyper_source::read_missing_elements(&mut items);
+        }
         // A QuantHash target hypers over its *weights* (mirrors the non-dynamic
         // `exec_hyper_method_call_op`); see `QuantHashHyper`.
         let quant_kind = quanthash_hyper_kind(&target);

@@ -1626,6 +1626,19 @@ impl Value {
         }
     }
 
+    /// Replace an element that is not there, bare or in a cell, by what a read
+    /// of it answers (the default of its hash or array). Any other value stays.
+    // Cost: O(1) for a value that is there; else O(p), p = the entry's path.
+    pub fn read_missing_element(&mut self) {
+        if self.is_container_ref() {
+            if self.with_deref(Value::is_hash_entry_ref_value) {
+                *self = self.deref_clone().hash_entry_read();
+            }
+        } else if self.is_hash_entry_ref_value() {
+            *self = self.hash_entry_read();
+        }
+    }
+
     /// [`Value::into_deref`] of a clone of `self`, without cloning a cell
     /// handle that is only read through: the owned read of a closure's
     /// captured container.

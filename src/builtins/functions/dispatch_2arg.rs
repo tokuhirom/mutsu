@@ -265,6 +265,15 @@ pub(crate) fn native_function_2arg(
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;
             }
+            // An element that is not there counts as what a read of it answers.
+            if arg1.with_deref(Value::is_hash_entry_ref_value)
+                || arg2.with_deref(Value::is_hash_entry_ref_value)
+            {
+                let (mut arg1, mut arg2) = (arg1.clone(), arg2.clone());
+                arg1.read_missing_element();
+                arg2.read_missing_element();
+                return native_function_2arg(name, &arg1, &arg2);
+            }
             // Nothing but undefined values is an empty list to the fold.
             use crate::vm::vm_undefined_operands::is_undefined_operand;
             if is_undefined_operand(arg1) && is_undefined_operand(arg2) {
