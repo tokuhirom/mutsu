@@ -23,20 +23,30 @@ static ANY_COMPUTED_DEFAULT: AtomicBool = AtomicBool::new(false);
 /// Note the signature of a freshly registered rule.
 // Cost: O(p), p = the parameters.
 pub(super) fn note_computed_defaults(param_defs: &[ParamDef]) {
-    if param_defs.iter().any(has_computed_default) {
+    let window = has_written_param(param_defs);
+    if param_defs.iter().any(|pd| passes_default(pd, window)) {
         ANY_COMPUTED_DEFAULT.store(true, Ordering::Relaxed);
     }
 }
 
+/// Whether the rule's code may write one of its parameters (`is copy`,
+/// `is rw`), which makes them variables of the match window.
+// Cost: O(p), p = the parameters.
+pub(super) fn has_written_param(params: &[ParamDef]) -> bool {
+    use super::regex_rule_params::{is_copy_param, is_rw_param};
+    params
+        .iter()
+        .any(|pd| !pd.named && (is_copy_param(pd) || is_rw_param(pd)))
+}
+
 /// Whether the call passes `pd`'s default itself: one that runs code, or one
-/// of an `is copy` parameter, a variable of the match window that the rule's
-/// code may write.
+/// of a rule whose parameters are variables of the match `window`
+/// ([`has_written_param`]), which binds an argument for each of them.
 // Cost: O(1).
-fn has_computed_default(pd: &ParamDef) -> bool {
+fn passes_default(pd: &ParamDef, window: bool) -> bool {
     !pd.slurpy
         && pd.default.as_ref().is_some_and(|default| {
-            super::regex_rule_params::is_copy_param(pd)
-                || CompiledFunction::constant_default_value(default).is_none()
+            window && !pd.named || CompiledFunction::constant_default_value(default).is_none()
         })
 }
 
@@ -77,7 +87,8 @@ impl Interpreter {
             && let Some(value) = self.resolve_lexical_regex(spec, pkg)
         {
             let signature = value.regex_signature()?;
-            if !signature.iter().any(has_computed_default) {
+            let window = has_written_param(&signature);
+            if !signature.iter().any(|pd| passes_default(pd, window)) {
                 return None;
             }
             let scope = value
@@ -111,7 +122,8 @@ impl Interpreter {
         let [def] = defs.as_slice() else {
             return None;
         };
-        if !def.param_defs.iter().any(has_computed_default) {
+        let window = has_written_param(&def.param_defs);
+        if !def.param_defs.iter().any(|pd| passes_default(pd, window)) {
             return None;
         }
         let def = std::sync::Arc::clone(def);
@@ -133,6 +145,7 @@ impl Interpreter {
         if super::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
             return None;
         }
+        let window = has_written_param(params);
         let mut given = args
             .iter()
             .filter(|arg| !arg.unwrap_varref().is_string_pair_value());
@@ -162,7 +175,7 @@ impl Interpreter {
                 (Some(value), _) => value,
                 (None, Some(default)) if pd.named || !positionals_end => {
                     let rule_self = entered.and_then(|((chars, pos), pkg)| {
-                        let computed = has_computed_default(pd);
+                        let computed = passes_default(pd, window);
                         let entered_at = RuleSelf::EnteredAt { from: pos, pos };
                         self.enter_rule_self(computed, entered_at, chars, pkg)
                     });
