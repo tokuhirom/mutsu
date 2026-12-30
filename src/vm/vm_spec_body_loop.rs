@@ -177,6 +177,8 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         // `for @a`: the tag names the loop's source, for a parameter that
         // writes back to its elements; the shape below has none.
         OpCode::TagContainerRef(..) => (LoopSource::Array, at + 1),
+        // `for self.rows($x) -> @r`: the Array or List a call answered.
+        OpCode::ForLoop(_) => (LoopSource::Array, at),
         op => {
             // The mark asks the call for the elements' containers, which the
             // loop's items are anyway.
@@ -234,7 +236,6 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         && spec.rw_param_names.is_empty()
         && !spec.kv_mode
         && spec.source_var_names.is_empty()
-        && spec.autothread_params == 0
         && !spec.zero_positional_params
         && !spec.fatal_items
         && spec.param_type_constraint.is_none()
@@ -253,7 +254,8 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
     if source == LoopSource::Kv {
         // `-> $i, $x`, both bound in their slots, with no prefix.
         let base = spec.multi_param_slot_base?;
-        let ok = spec.param_idx.is_none()
+        let ok = spec.autothread_params == 0
+            && spec.param_idx.is_none()
             && spec.arity == 2
             && spec.multi_param_names.len() == 2
             && spec
@@ -272,7 +274,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         });
     }
     if topic.is_some() && spec.param_idx.is_none() && spec.param_local.is_none() {
-        return (!restore && spec.arity == 1).then_some(LoopShape {
+        return (!restore && spec.arity == 1 && spec.autothread_params == 0).then_some(LoopShape {
             param: topic?,
             params: 1,
             arrays: 0,
@@ -294,6 +296,10 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
     let param = spec.param_local?;
     let name = body.locals.get(param as usize)?;
     let at_sigil = array && name.starts_with('@');
+    // (An `@x` takes Arrays and Lists alone here, never a Junction.)
+    if spec.autothread_params != 0 && !at_sigil {
+        return None;
+    }
     (at_sigil || name.starts_with(is_scalar_name_start)).then_some(LoopShape {
         param,
         params: 1,

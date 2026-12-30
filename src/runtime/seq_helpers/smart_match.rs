@@ -532,10 +532,15 @@ impl Interpreter {
                 left.view(),
                 ValueView::Enum { enum_type, .. } if enum_type.as_str() == base_type
             );
-            let own_type_object = matches!(
-                left.view(),
-                ValueView::Package(lhs_name) if lhs_name.as_str() == base_type
-            );
+            // `S ~~ E` of a `subset S of E` asks the type check.
+            let own_type_object = match left.view() {
+                ValueView::Package(lhs_name) => {
+                    lhs_name.as_str() == base_type
+                        || self.types.registry().subsets.contains_key(lhs_name.as_str())
+                            && self.type_matches_value(base_type, left)
+                }
+                _ => false,
+            };
             return match smiley {
                 Some(":U") => own_type_object,
                 Some(":D") => enum_match,

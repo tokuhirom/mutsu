@@ -121,7 +121,31 @@ impl Interpreter {
         } else {
             assoc_walk_level(target)
         };
-        let mut result = self.multi_dim_index_read(&target, &dims)?;
+        // `%h[0;0]`: a hash is a list of one below a positional subscript.
+        let plain = target.deref_container();
+        let entries = match plain.descalarize().view() {
+            ValueView::Hash(map) if is_positional => Some(map.len()),
+            _ => None,
+        };
+        let mut result = if let Some(entries) = entries {
+            let dims = hash_as_one_item(entries, &dims)?;
+            if dims.is_empty() {
+                Value::array(Vec::new())
+            } else if let Some(answer) = scalar_level_read(&target, &dims) {
+                answer
+            } else {
+                self.multi_dim_index_read(&Value::array(vec![plain]), &dims)?
+            }
+        } else {
+            self.multi_dim_index_read(&target, &dims)?
+        };
+        if (result.is_nil()
+            || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
+            && is_positional
+            && let Some(of) = missing_typed_element(&target, &dims)
+        {
+            result = of;
+        }
         if (result.is_nil()
             || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
             && let Some(hole) = crate::runtime::methods_jagged_array::jagged_hole(&target)
@@ -211,9 +235,13 @@ impl Interpreter {
         dims.reverse();
         let target = self.stack.pop().unwrap_or(Value::NIL);
         // A 6.e hash slice over `*` (`%h{*;"b"}`) answers the values it found,
-        // not their containers.
-        let values_only = !is_positional
-            && !assoc_multislice(is_positional)
+        // not their containers. A hash read by position is one item.
+        let one_item = is_positional
+            && matches!(
+                target.deref_container().descalarize().view(),
+                ValueView::Hash(..)
+            );
+        let values_only = (one_item || !is_positional && !assoc_multislice(is_positional))
             && dims
                 .iter()
                 .any(|dim| matches!(normalize_multidim_dim(dim).view(), ValueView::Whatever));
@@ -2680,6 +2708,49 @@ fn scalar_level_read(target: &Value, dims: &[Value]) -> Option<Value> {
             .map(Value::array),
         _ => None,
     }
+}
+
+/// `dims` for a hash of `entries` entries read by position: a `*` counts the
+/// entries, but only index 0 is there. No dimensions are left where a `*`
+/// counts none.
+// Cost: O(d), d = dimensions.
+fn hash_as_one_item(entries: usize, dims: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+    let is_star = |dim: &Value| matches!(dim.view(), ValueView::Whatever);
+    if !dims.iter().any(is_star) {
+        return Ok(dims.to_vec());
+    }
+    match entries {
+        0 => Ok(Vec::new()),
+        1 => Ok(dims
+            .iter()
+            .map(|dim| match is_star(dim) {
+                true => Value::array(vec![Value::int(0)]),
+                false => dim.clone(),
+            })
+            .collect()),
+        _ => Err(RuntimeError::out_of_range("Index", Value::int(1), "0..0")),
+    }
+}
+
+/// What `@a[7;1]` of a `my Array[Int] @a` reads where no row is: the element
+/// type of the rows. `None` when a dimension is a slice or a level has no
+/// such type.
+// Cost: O(d), d = dimensions, plus the length of the type's name.
+fn missing_typed_element(target: &Value, dims: &[Value]) -> Option<Value> {
+    let plain = target.deref_container();
+    let ValueView::Array(items, _) = plain.descalarize().view() else {
+        return None;
+    };
+    let of = items.value_type.clone()?;
+    let mut of = of.as_str();
+    for dim in &dims[1..] {
+        if !matches!(dim.view(), ValueView::Int(_)) {
+            return None;
+        }
+        of = of.strip_prefix("Array[")?.strip_suffix(']')?;
+    }
+    (matches!(dims[0].view(), ValueView::Int(_)) && !of.contains(','))
+        .then(|| Value::package(crate::symbol::Symbol::intern(of)))
 }
 
 /// Read from a hash using one multi-dim dimension, recursing for the rest.

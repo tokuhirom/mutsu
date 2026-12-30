@@ -632,6 +632,11 @@ pub(super) enum SOp {
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),
+    /// `e>>.WHICH.join(c)`, by the constant's index: the text alone, without
+    /// the identities it is made of (`vm_spec_hyper`).
+    WhichJoin(u32),
+    /// `|e` as the whole right side of a `my @x =`: the elements of `e`.
+    SlipList,
     /// `[op] |e` (`slip`) or `[op] e` for the built-in `+` or `*`
     /// (`vm_spec_reduce`); `import` is the body op that asks whether an import
     /// binds the operator.

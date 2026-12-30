@@ -54,6 +54,37 @@ impl Interpreter {
         self.reify_nested_map_grep_for_read(value)
     }
 
+    /// Reify what `make` left in the Match `value` and in its captures, which
+    /// `.raku` shows (`make $<w>.map({ .made }).List`).
+    // Cost: O(c + n), c = captures, n = elements of the made values, plus
+    // their callbacks.
+    pub(crate) fn reify_made_of_match(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        crate::vm::vm_stack_guard::check_now()?;
+        if let ValueView::Array(items, _) = value.view() {
+            for item in items.iter() {
+                self.reify_made_of_match(item)?;
+            }
+            return Ok(());
+        }
+        if !value.is_match_instance() {
+            return Ok(());
+        }
+        if let Some(made) = value.match_ast() {
+            self.reify_nested_map_grep_for_read_element(&made)?;
+            self.pull_nested_lists(&made, true, &mut Default::default())?;
+        }
+        if let Some(list) = value.match_list() {
+            self.reify_made_of_match(&list)?;
+        }
+        let named = value.match_named();
+        if let Some(ValueView::Hash(named)) = named.as_ref().map(Value::view) {
+            for capture in named.map.values() {
+                self.reify_made_of_match(capture)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Read `value` and every list below it that pulls its elements from a
     /// source to the end, for a string context.
     // Cost: as `pull_nested_lists`.

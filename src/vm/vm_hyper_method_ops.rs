@@ -2272,6 +2272,12 @@ fn hyper_target(target: Value) -> (Value, bool) {
     if target.is_match_instance() {
         return (target.match_list_view(), false);
     }
+    // The container of a hash's element (`$pair.value`) holds the item.
+    let target = if crate::vm::vm_value_binding::cell_holds_item(&target) {
+        target.deref_container()
+    } else {
+        target
+    };
     let was_itemized = matches!(target.view(), ValueView::Scalar(..));
     let target = target.into_descalarized();
     if was_itemized && target.is_match_instance() {

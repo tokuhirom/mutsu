@@ -104,6 +104,33 @@ impl Interpreter {
         self.invalidate_fn_resolution();
     }
 
+    /// [`Self::scope_main_family_if_contested`] for a plain package-less
+    /// routine: a module whose private `multi` has the script's name for it
+    /// does not see it, so a call by `name` resolves per compunit.
+    // Cost: O(1) hash probes; a copy-on-write insert for a contested name.
+    pub(crate) fn scope_main_routine_if_contested(
+        &mut self,
+        name: &str,
+        source_file: Option<&str>,
+    ) {
+        self.scope_main_family_if_contested(name, source_file);
+        let main = crate::runtime::main_unit();
+        let Some(name_sym) = Symbol::lookup(name) else {
+            return;
+        };
+        if self
+            .module
+            .operator_import_units
+            .get(&name_sym)
+            .is_some_and(|families| families.contains_key(&main))
+            && !self.module.world.unit_private_names.read().contains(&name_sym)
+        {
+            crate::runtime::cow_table_mut(&mut self.module.world.unit_private_names.write_guard())
+                .insert(name_sym);
+            self.invalidate_fn_resolution();
+        }
+    }
+
     /// Add the record of the main script's family `name`: the script sees it,
     /// and so does each unit whose family of that name the script imported,
     /// as a `multi` the script declares then joins the imported family

@@ -31,7 +31,7 @@ use crate::routine_frame::ExitTarget;
 
 /// The routine a `return` executed in `env` (the running frame's env,
 /// or a block's captured env) should target: the enclosing routine recorded
-/// by [`record_block_return_target`] when `env` belongs to a running block,
+/// by [`bind_block_ids`] when `env` belongs to a running block,
 /// otherwise the running callable's own id.
 // Cost: O(1).
 pub(crate) fn return_target_in_env(env: &Env) -> Option<ExitTarget> {

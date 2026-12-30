@@ -2599,6 +2599,7 @@ impl Interpreter {
                     subset_base
                 } else {
                     self.resolve_lexical_type_key(&subset_base)
+                        .or_else(|| self.resolve_enum_type_key(&subset_base))
                         .unwrap_or(subset_base)
                 };
                 if constraint == package_name.resolve()
