@@ -191,8 +191,12 @@ impl Interpreter {
                 self.set_current_package_sym(throw_package);
             }
             match outcome {
-                CatchRunOutcome::Resumed => return Ok(Value::package(crate::symbol::wk::any())),
-                CatchRunOutcome::Handled(mut e, value) => {
+                CatchRunOutcome::Resumed(caught) => {
+                    self.publish_caught(caught, (installing_base, installing_call_depth), (token, same_routine));
+                    return Ok(Value::package(crate::symbol::wk::any()));
+                }
+                CatchRunOutcome::Handled(mut e, value, caught) => {
+                    self.publish_caught(caught, (installing_base, installing_call_depth), (token, same_routine));
                     e.set_catch_inline_verdict(Some((token, CatchInlineVerdict::Handled)));
                     e.set_catch_inline_payload(value.map(CatchInlinePayload::Value));
                     return Err(e);
@@ -279,6 +283,28 @@ impl Interpreter {
         Err(err)
     }
 
+    /// Leave a handled or resumed exception in the `$!` of the scope that
+    /// installed the handler of region `token`, as rakudo's `try` does
+    /// (#12904), and of the throwing block when it is a block of the same
+    /// routine. A routine in between keeps its own `$!`. An activation whose
+    /// environment no call frame holds gets it when the region ends.
+    // Cost: O(d + h), d = as `Env::assign_error_var`, h = hooks running at once.
+    fn publish_caught(
+        &mut self,
+        caught: Value,
+        (base, depth): (usize, usize),
+        (token, same_routine): (u64, bool),
+    ) {
+        if same_routine {
+            self.env_mut().assign_error_var(caught.clone());
+        }
+        match self.installing_env_mut(base, depth) {
+            Some(env) => env.assign_error_var(caught),
+            None if !same_routine => self.control.left_catch = Some((token, caught)),
+            None => {}
+        }
+    }
+
     /// Run `code[catch_begin..control_begin]` as a CATCH handler for `err`, with
     /// the exception as the topic.
     fn run_catch_handler_inline(
@@ -355,24 +381,13 @@ impl Interpreter {
             self.env_mut().remove("_");
         }
 
-        // A handled (or resumed) exception is published in `$!`, as rakudo's
-        // `try` does (#12904).
         match result {
             // `.resume` — the throw resumes at its own call site.
-            Err(ce) if ce.is_resume() => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Resumed
-            }
+            Err(ce) if ce.is_resume() => CatchRunOutcome::Resumed(err_val),
             // A `when`/`default` matched and exited via succeed: handled, but not
             // resumed — the region must still be abandoned, which needs unwinding.
-            Err(ce) if ce.is_succeed() => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Handled(err, ce.return_value)
-            }
-            Ok(()) if handled => {
-                self.env_mut().assign_error_var(err_val);
-                CatchRunOutcome::Handled(err, None)
-            }
+            Err(ce) if ce.is_succeed() => CatchRunOutcome::Handled(err, ce.return_value, err_val),
+            Ok(()) if handled => CatchRunOutcome::Handled(err, None, err_val),
             Ok(()) => CatchRunOutcome::Declined(err),
             // The handler itself threw (an explicit `die`, a `.rethrow`, or a
             // control signal such as `return`).
@@ -384,10 +399,11 @@ impl Interpreter {
 /// What one inline `CATCH` handler run decided.
 enum CatchRunOutcome {
     /// `.resume`: the throw site continues.
-    Resumed,
+    Resumed(Value),
     /// A `when`/`default` matched without resuming: the region ends, with the
-    /// value the arm succeeded with, if any.
-    Handled(RuntimeError, Option<Value>),
+    /// value the arm succeeded with, if any. The last field, as that of
+    /// `Resumed`, is the exception object.
+    Handled(RuntimeError, Option<Value>, Value),
     /// No arm matched: the exception is still live.
     Declined(RuntimeError),
     /// The handler raised something (a new or re-thrown exception, or a

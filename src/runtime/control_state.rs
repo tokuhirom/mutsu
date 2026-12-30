@@ -137,8 +137,9 @@ pub(crate) struct ControlState {
     /// swapped back in (`try_catch_inline`).
     pub(crate) nested_run_frames: Vec<Vec<crate::vm::VmCallFrame>>,
     /// The region whose inline `CATCH` handler was left by a control signal
-    /// last, and the exception it had: its scope's `$!` once the signal gets
-    /// there.
+    /// last, or resumed an exception where no call frame holds the region's
+    /// environment, and the exception it had: its scope's `$!` once the signal
+    /// or the resumed body gets there.
     pub(crate) left_catch: Option<(u64, Value)>,
     /// Monotonic id source for `CatchHandlerEntry::token`.
     pub(crate) catch_handler_seq: u64,
