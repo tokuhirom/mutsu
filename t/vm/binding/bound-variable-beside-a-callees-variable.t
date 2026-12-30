@@ -3,7 +3,7 @@ use Test;
 # A callee that binds, stores or lends a variable of its own never changes a
 # variable of the caller that has the same name and was declared with `:=`.
 
-plan 14;
+plan 18;
 
 sub binder { my $z = 1; sub { my $w := $z; $w + 1 } }
 my &F = binder();
@@ -56,3 +56,14 @@ is substituted('abc'), 'Qbc Qbc', 'a substitution';
 sub F2 { $CALLER::z = 7 }
 sub dynamic { my $q is dynamic = 3; my $z is dynamic := $q; F2(); $z }
 is dynamic(), 7, '$CALLER::';
+
+# A caller further out with a variable of that name keeps its own too.
+{
+    my &code = M::{'&temporary'};
+    sub inner($p) { my $q = $p; my $z; $z := $q; my $r = code(); "$r $z" }
+    sub outer { my $z = 50; my $r = inner(9); "$r $z" }
+    is outer(), '6 9 50', "two callers, call $_" for 1..3;
+    sub outer-bound { my $z := 50; my $r = inner(9); "$r $z" }
+    outer-bound();
+    is outer-bound(), '6 9 50', 'two callers, both bound';
+}

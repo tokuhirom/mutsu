@@ -16,6 +16,7 @@ use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use super::Compiler;
@@ -41,8 +42,14 @@ struct WriteScan {
     attributes: HashMap<String, (bool, bool)>,
     /// The names of the methods the tree declares.
     methods: HashSet<String>,
-    /// Whether the class being read is declared `is rw`.
+    /// The `is rw` scalar attributes each class of the tree declares, by the
+    /// last part of the class's name; those all of them have when several
+    /// share it.
+    class_rw: HashMap<String, HashSet<String>>,
+    /// The class being read: whether it is declared `is rw`, and the `is rw`
+    /// attributes it has.
     in_rw_class: bool,
+    own_rw: HashSet<String>,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -63,8 +70,12 @@ impl WriteScan {
             own_map,
             attributes,
             methods,
+            class_rw,
             ..
         } = inner;
+        for (class, own) in class_rw {
+            self.add_class(class, own);
+        }
         for (name, (rw, ro)) in attributes {
             let known = self.attributes.entry(name).or_default();
             *known = (known.0 | rw, known.1 | ro);
@@ -76,6 +87,16 @@ impl WriteScan {
         self.bound.extend(bound);
         self.written
             .extend(written.into_iter().filter(|name| !declared.contains(name)));
+    }
+
+    // Cost: O(a), a = attributes of the class.
+    fn add_class(&mut self, class: String, own: HashSet<String>) {
+        match self.class_rw.entry(class) {
+            Entry::Occupied(mut known) => known.get_mut().retain(|name| own.contains(name)),
+            Entry::Vacant(place) => {
+                place.insert(own);
+            }
+        }
     }
 
     /// Record `name := source`.
@@ -221,11 +242,20 @@ impl<'ast> Visit<'ast> for WriteScan {
             let rw = *is_rw || self.in_rw_class && !is_readonly;
             let known = self.attributes.entry(name.resolve()).or_default();
             *known = (known.0 | rw, known.1 | !rw);
+            if rw {
+                self.own_rw.insert(name.resolve());
+            }
         }
-        if let Stmt::ClassDecl { class_is_rw, .. } = stmt {
+        if let Stmt::ClassDecl {
+            name, class_is_rw, ..
+        } = stmt
+        {
             let outer = std::mem::replace(&mut self.in_rw_class, *class_is_rw);
+            let outer_rw = std::mem::take(&mut self.own_rw);
             walk_stmt(self, stmt);
             self.in_rw_class = outer;
+            let own = std::mem::replace(&mut self.own_rw, outer_rw);
+            name.with_str(|name| self.add_class(last_part(name).to_string(), own));
             return;
         }
         match stmt {
@@ -427,6 +457,8 @@ pub(super) struct UnitWrites {
     attributes: HashMap<String, (bool, bool)>,
     /// The names of the methods the unit declares.
     methods: HashSet<String>,
+    /// As in [`WriteScan`].
+    class_rw: HashMap<String, HashSet<String>>,
     /// Whether the unit declares a method `map`, which a `for` over an object
     /// of that class may have to call (`for_own_map`).
     pub(super) own_map: bool,
@@ -450,18 +482,32 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
         own_map: scan.own_map,
         attributes: scan.attributes,
         methods: scan.methods,
+        class_rw: scan.class_rw,
     }
 }
 
+/// The last part of the package name `name`.
+// Cost: O(l), l = length of the name.
+fn last_part(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
+}
+
 impl UnitWrites {
-    /// Whether the accessor `name` answers a container, when the attributes and
-    /// methods the unit declares tell.
+    /// Whether every attribute `name` the unit declares is read-only, and no
+    /// method has the name.
     // Cost: O(l), l = length of the name.
-    pub(super) fn is_rw_accessor(&self, name: &str) -> Option<bool> {
-        match self.attributes.get(name) {
-            Some((rw, ro)) if rw != ro && !self.methods.contains(name) => Some(*rw),
-            _ => None,
-        }
+    pub(super) fn is_readonly_accessor(&self, name: &str) -> bool {
+        self.attributes.get(name).is_some_and(|(rw, ro)| *ro && !rw) && !self.methods.contains(name)
+    }
+
+    /// Whether `$.name` in a method of `class` reads an `is rw` attribute that
+    /// the class declares itself, so that a second read runs no code.
+    // Cost: O(l), l = length of the names.
+    pub(super) fn is_own_rw_attribute(&self, class: &str, name: &str) -> bool {
+        self.class_rw
+            .get(last_part(class))
+            .is_some_and(|own| own.contains(name))
+            && !self.methods.contains(name)
     }
 }
 
