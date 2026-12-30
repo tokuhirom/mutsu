@@ -2796,7 +2796,7 @@ impl Interpreter {
                 } else {
                     // No baked slot (a captured-outer free-var write, …): resolve
                     // the owning slot by name within this frame's code.
-                    self.find_local_slot(code, &source)
+                    self.slot_of_written_name(code, &source)
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
@@ -3403,6 +3403,25 @@ impl Interpreter {
         code.local_slots_named(name)
             .first()
             .map(|&slot| slot as usize)
+    }
+
+    /// The slot a value written to the env as `name` belongs to. Of two
+    /// variables of that name it is the one that already shows the value
+    /// (`-> $e is rw { { my $e; $e.push(4) } }`), else the first.
+    // Cost: O(1); O(s) for a name with s > 1 slots.
+    fn slot_of_written_name(&self, code: &CompiledCode, name: &str) -> Option<usize> {
+        let slots = code.local_slots_named(name);
+        if slots.len() > 1
+            && let Some(written) = self.env().get(name)
+            && let Some(&shown) = slots.iter().find(|&&slot| {
+                self.locals.get(slot as usize).is_some_and(|held| {
+                    crate::value::identity::container_identity_identical(held, written)
+                })
+            })
+        {
+            return Some(shown as usize);
+        }
+        slots.first().map(|&slot| slot as usize)
     }
 
     pub(crate) fn update_local_if_exists(&mut self, code: &CompiledCode, name: &str, val: &Value) {

@@ -130,7 +130,8 @@ impl Interpreter {
             return None;
         }
         // A variable still holding a deferred vivification token is resolved by
-        // `try_deferred_token_index_assign`, which finds its slot BY NAME. The
+        // `try_deferred_token_index_assign`, which finds its slot by name when it
+        // is given none. The
         // lane's own dual-store coherence check uses the compiler-baked
         // `target_slot` and would catch the token there -- except when the
         // baked slot is out of range for this frame, where the lane skips the

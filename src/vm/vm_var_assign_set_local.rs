@@ -1478,7 +1478,11 @@ impl Interpreter {
                         && let Some(sym) = code.locals_sym.get(idx).copied()
                         && matches!(
                             self.env().get_sym(sym).map(Value::view),
-                            Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                            Some(
+                                ValueView::ContainerRef(_)
+                                    | ValueView::Proxy { .. }
+                                    | ValueView::HashEntryRef { .. }
+                            )
                         )
                     {
                         if self
@@ -1497,7 +1501,10 @@ impl Interpreter {
                         .any(|&(source, _)| source == idx);
                     if !self_captured_decl
                         && !bound_by_sibling_lexical
-                        && matches!(self.locals[idx].view(), ValueView::ContainerRef(_))
+                        && matches!(
+                            self.locals[idx].view(),
+                            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+                        )
                     {
                         self.locals[idx] = Value::NIL;
                     }
