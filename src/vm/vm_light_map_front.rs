@@ -99,6 +99,10 @@ impl Interpreter {
         if !block.is_live() {
             slot.light_front = Some((origin, false));
         }
+        slot.light_pull = match front {
+            Ok(None) if arity == 1 => block.into_pull(),
+            _ => None,
+        };
         front
     }
 
