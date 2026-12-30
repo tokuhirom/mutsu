@@ -374,7 +374,7 @@ impl Interpreter {
                 self.mixin_role_attribute_objects(&args[0], &owner_class)
             };
             if !(local_only && !values.is_empty()) {
-                values.extend(self.collect_attribute_objects(&owner_class, local_only));
+                values.extend(self.listed_attribute_objects(Symbol::intern(&owner_class), local_only));
             }
             Ok(Value::array(values))
     }
