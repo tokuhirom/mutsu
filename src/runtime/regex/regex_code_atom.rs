@@ -233,10 +233,12 @@ impl Interpreter {
             saved.push((k.clone(), self.env.get(k).cloned()));
             self.env.insert(k.clone(), v.clone());
         }
+        let writable = self.enter_regex_variables(saved.iter().map(|(name, _)| name));
         let mut writes: Vec<String> = Vec::new();
         let in_code = std::mem::replace(&mut self.regex_state.in_regex_code_block, true);
         let result = self.eval_block_value_reporting_writes(body, &mut writes);
         self.regex_state.in_regex_code_block = in_code;
+        self.lexicals.exit_readonly_frame(writable);
         let value = match variable {
             Some(name) => self.env.get(name).cloned().unwrap_or(Value::NIL),
             None => result.unwrap_or(Value::NIL),
