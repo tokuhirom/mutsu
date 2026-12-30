@@ -582,13 +582,17 @@ impl Interpreter {
                 let Some(key) = self.pull_source_element(source, idx)? else {
                     return Ok(AdaptorStep::finished(idx));
                 };
+                let key = key.into_deref();
                 if matches!(key.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
                     return Ok(one(vec![key], idx + 1));
                 }
                 let Some(value) = self.pull_source_element(source, idx + 1)? else {
                     return Err(crate::builtins::method_table::odd_pairup_error());
                 };
-                Ok(one(vec![Value::value_pair(key, value)], idx + 2))
+                Ok(one(
+                    vec![Value::value_pair(key.deitemize_element(), value)],
+                    idx + 2,
+                ))
             }
             PipeAdaptor::Produce { op, acc } => {
                 // Rakudo's one-behind emit order (see `eval_produce_over_items`):
@@ -738,6 +742,16 @@ impl Interpreter {
                     *base = idx;
                 }
                 Ok(AdaptorStep::finished(idx))
+            }
+            PipeAdaptor::ArrayCells => {
+                self.reify_array_to(source, idx + 1)?;
+                let there = source
+                    .with_array_inplace(|data, _| idx < data.len())
+                    .unwrap_or(false);
+                match there.then(|| source.array_slot_ref(idx, true)).flatten() {
+                    Some(cell) => Ok(one(vec![cell], idx + 1)),
+                    None => Ok(AdaptorStep::finished(idx)),
+                }
             }
             // `step_lazy_adaptor` refuses a Busy adaptor before getting here.
             PipeAdaptor::Busy => Ok(AdaptorStep::finished(idx)),

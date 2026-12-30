@@ -18,7 +18,7 @@ impl Compiler {
         // the callbacks of that `Seq` may `take`. Not where a `let` asks for
         // the value: rakudo leaves it unsunk there.
         let sunk = match Self::has_real_let_deep(body) {
-            true => None,
+            true => super::sunk_tail::body_after_loop(body),
             false => super::sunk_tail::sunk_body(body),
         };
         let mut body = sunk.unwrap_or_else(|| body.to_vec());

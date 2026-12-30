@@ -40,7 +40,8 @@ impl Interpreter {
         self.control
             .handled_exceptions
             .push(exception.unwrap_or(Value::NIL));
-        let result = self.run_range(code, begin, end, compiled_fns);
+        let result =
+            self.run_take_deferring_handler(|vm| vm.run_range(code, begin, end, compiled_fns));
         self.control.handled_exceptions.pop();
         for (slot, saved) in topic_slots {
             self.locals[slot] = saved;

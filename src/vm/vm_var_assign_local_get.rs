@@ -39,6 +39,7 @@ impl Interpreter {
         } else {
             local_idx
                 .and_then(|idx| self.locals.get(idx as usize).cloned())
+                .or_else(|| self.captured_scalar_container(name))
                 .or_else(|| self.get_env_with_main_alias(name))
         }
         .unwrap_or(Value::NIL);

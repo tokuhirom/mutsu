@@ -240,6 +240,12 @@ impl Interpreter {
             // The arguments of the `await` are not those of the calls that tap
             // the supply.
             return self.without_pending_call_arg_sources(|this| {
+                if class_name == crate::sym!("Supply")
+                    && let ValueView::Instance { attributes, .. } = v.view()
+                {
+                    let supply = attributes.to_map();
+                    return this.native_supply(&supply, "Promise", vec![Value::TRUE]);
+                }
                 this.call_method_with_values(v, "Promise", vec![])
             });
         }

@@ -832,6 +832,14 @@ impl crate::runtime::control_state::ControlState {
     pub(crate) fn let_saves_len(&self) -> usize {
         self.let_saves.len()
     }
+
+    /// Whether there are saves above `mark`, all of a `temp`.
+    // Cost: O(s), s = those saves.
+    pub(crate) fn saves_only_temps_above(&self, mark: usize) -> bool {
+        self.let_saves
+            .get(mark..)
+            .is_some_and(|saves| !saves.is_empty() && saves.iter().all(|save| save.is_temp))
+    }
 }
 
 #[cfg(test)]

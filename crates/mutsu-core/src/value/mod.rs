@@ -4292,6 +4292,10 @@ pub enum PipeAdaptor {
         part: usize,
         base: usize,
     },
+    /// The element containers of the `Array` that is the source, whose lazy
+    /// tail is stored in the array as far as the elements are asked for: a
+    /// write to an element of `@lazy.values` reaches the array.
+    ArrayCells,
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,
@@ -5017,6 +5021,9 @@ struct PromiseState {
     /// nqp::ctx)` gave this promise: a Hash from name to container. Code whose
     /// `$*PROMISE` is this promise finds them behind its own.
     dynamic_scope: Option<Value>,
+    /// Whether the result is handed out without the container it came in, as
+    /// `Supply.Promise` does with the last value emitted.
+    bare_result: bool,
 }
 
 #[derive(Debug, Clone)]
