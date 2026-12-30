@@ -109,6 +109,7 @@ pub(crate) fn bind_constructor_attribute(
 ) {
     let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
     let value = if value.is_container_ref() || value.is_proxy_value() {
+        crate::vm::vm_attr_bound_cell::note_attr_bound_to_container();
         attrs.remove(marker);
         value
     } else {

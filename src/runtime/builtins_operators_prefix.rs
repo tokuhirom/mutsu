@@ -38,6 +38,14 @@ impl Interpreter {
         // read its value. Without this `-$x` computed `-(VarRef)`, i.e. 0.
         let name = self.core_prefix_operand_name(arg);
         let arg = arg.unwrap_varref();
+        if matches!(op, "~" | "-" | "−")
+            && let Err(refused) = self.refuse_prefix_outside_any(
+                if op == "~" { "prefix:<~>" } else { "prefix:<->" },
+                &arg.deref_container(),
+            )
+        {
+            return Some(Err(refused));
+        }
         if op == "~" && arg.with_deref(Value::is_package_value) {
             return Some(self.coerce_stringy_operand_named(arg.deref_container(), name.as_deref()));
         }

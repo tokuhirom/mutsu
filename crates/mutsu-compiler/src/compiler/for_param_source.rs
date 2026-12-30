@@ -42,8 +42,9 @@ impl Compiler {
     }
 
     /// Tell `sub`, the compiler of a body inside this one, about the bare
-    /// parameters it can name.
-    // Cost: O(p), p = the parameters of the routines around `sub`.
+    /// parameters it can name, and about the types a `:=` in it checks.
+    // Cost: O(p), p = the parameters and the variables declared by a typed
+    // bind around `sub`.
     pub(super) fn pass_on_bare_params(&self, sub: &mut Compiler) {
         let inherited = |name: &str| !self.local_map.contains_key(name);
         sub.enclosing_decont_scalar_params.extend(
@@ -60,6 +61,18 @@ impl Compiler {
                 .chain(&self.nominal_scalar_params)
                 .map(|(name, tc)| (name.clone(), tc.clone())),
         );
+        sub.enclosing_rebindable_types.extend(
+            self.enclosing_rebindable_types
+                .iter()
+                .filter(|(name, _)| inherited(name))
+                .map(|(name, ty)| (name.clone(), ty.clone())),
+        );
+        for (name, (ty, slot)) in &self.rebindable_typed_params {
+            if *slot == self.local_map.get(name).copied() {
+                sub.enclosing_rebindable_types
+                    .insert(name.clone(), ty.clone());
+            }
+        }
     }
 
     /// Before the source of `for $x` is compiled as the one-item list

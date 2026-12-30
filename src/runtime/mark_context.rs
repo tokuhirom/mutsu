@@ -173,6 +173,16 @@ impl MarkContextState {
         pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
     }
 
+    /// [`Self::only_scalar_var_bind_declaration_marks`] for an `@` or `%`
+    /// variable (`my @b := @a`).
+    // Cost: O(1).
+    pub(crate) fn only_var_bind_declaration_marks(&self) -> bool {
+        const REQUIRED: u16 = bit::VARDECL | bit::BIND;
+        const ALLOWED: u16 = REQUIRED | bit::DECL_TYPECHECKED;
+        let pending = self.flags.get() & Self::CONSUMED_BY_STORE;
+        pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
+    }
+
     /// [`Self::only_declaration_marks`] for a `$` scalar's `:=` declaration
     /// (`my $x := EXPR`): the declaration and its scalar-bind mark, with no
     /// plain bind, rebind, `constant`, shaped, raw-param or array-share

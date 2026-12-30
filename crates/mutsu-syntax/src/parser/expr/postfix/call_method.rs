@@ -255,7 +255,9 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         if r2.starts_with(';') {
             has_semicolons = true;
             // Finish current dimension
-            let dim_expr = subscript_dimension(std::mem::take(&mut current_dim), false);
+            let dim_expr =
+                subscript_dimension(std::mem::take(&mut current_dim), has_trailing_comma);
+            has_trailing_comma = false;
             dimensions.push(dim_expr);
             current_dim = Vec::new();
             let (r3, _) = parse_char(r2, ';')?;
@@ -287,7 +289,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         }
         if has_semicolons {
             // Finish last dimension
-            let dim_expr = subscript_dimension(current_dim, false);
+            let dim_expr = subscript_dimension(current_dim, has_trailing_comma);
             dimensions.push(dim_expr);
             return Ok((r2, ParsedBracketIndex::MultiDim(dimensions)));
         }
