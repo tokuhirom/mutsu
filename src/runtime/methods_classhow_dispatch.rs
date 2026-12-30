@@ -272,6 +272,16 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let invocant = args.first()?;
+        if self.how_has_no_such(method, invocant) {
+            let how = match self.call_method_with_values(invocant.clone(), "HOW", Vec::new()) {
+                Ok(how) => how,
+                Err(err) => return Some(Err(err)),
+            };
+            return Some(Err(crate::runtime::did_you_mean::method_not_found(
+                method,
+                &how_class_name(&how),
+            )));
+        }
         let ValueView::Package(name) = invocant.view() else {
             return None;
         };
@@ -339,6 +349,45 @@ impl Interpreter {
             method,
             &how_class_name(&how),
         )))
+    }
+}
+
+impl Interpreter {
+    /// Whether the metaobject of the type object `invocant` lacks `method`:
+    /// `mro` for a role, `enum_value_list` for a class or a role, and
+    /// `parameterize` for a class of the program below `Any`.
+    // Cost: O(1) for any other method, else O(m), m = the class's MRO.
+    fn how_has_no_such(&mut self, method: &str, invocant: &Value) -> bool {
+        if !matches!(method, "mro" | "enum_value_list" | "parameterize") {
+            return false;
+        }
+        let ValueView::Package(name) = invocant.view() else {
+            return false;
+        };
+        let name = name.as_str();
+        let (role, class) = {
+            let registry = self.types.registry();
+            if registry.enum_types.contains_key(name) || registry.subsets.contains_key(name) {
+                return false;
+            }
+            (
+                registry.roles.contains_key(name),
+                registry.classes.contains_key(name),
+            )
+        };
+        match method {
+            "mro" => role && !class,
+            "enum_value_list" => role || class,
+            _ => {
+                class
+                    && !role
+                    && self.types.class_mro(name).iter().all(|ancestor| {
+                        matches!(ancestor.as_str(), "Any" | "Mu")
+                            || self.types.user_declared_classes.contains(ancestor.as_str())
+                    })
+                    && !self.has_user_method(name, "^parameterize")
+            }
+        }
     }
 }
 

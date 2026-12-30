@@ -153,13 +153,11 @@ impl Interpreter {
                 if let Some(refused) = self.native_ctor_refusal(base, args) {
                     return Err(refused);
                 }
-                let built = self.dispatch_new(
-                    Value::package(Symbol::intern(base)),
-                    args.iter()
-                        .filter(|arg| !arg.is_string_pair_value())
-                        .cloned()
-                        .collect(),
-                )?;
+                let built = self
+                    .dispatch_new(Value::package(Symbol::intern(base)), positional())
+                    .map_err(|err| {
+                        super::methods_signature_errors::no_match_of_subclass(err, class, base, args)
+                    })?;
                 let slot = match base {
                     "Int" => INT_PAYLOAD,
                     "Num" => NUM_PAYLOAD,

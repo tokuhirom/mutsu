@@ -64,6 +64,15 @@ impl Interpreter {
             ) {
                 return Err(RuntimeError::meta_method_not_found("ver", &name));
             }
+            // The class a role is punned to has the version of the language,
+            // whatever the role declares.
+            if !args[0].is_package_value()
+                && !matches!(args[0].view(), ValueView::ParametricRole { .. })
+                && self.types.is_role(name.split('[').next().unwrap_or(&name))
+            {
+                let letter = self.mop_language_revision(args)?.to_string_value();
+                return Ok(Value::str(format!("6.{letter}")));
+            }
             if let Some(meta) = self.types.type_metadata.get(&name)
                 && let Some(value) = meta.get("ver").cloned()
             {

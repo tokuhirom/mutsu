@@ -62,7 +62,17 @@ impl Interpreter {
         // An attribute that several classes of the hierarchy declare is one of
         // each: a twiddle goes to every one that has an accessor.
         let redeclared = self.per_class_attrs_shared(class_name.as_str());
+        let ancestors = self.types.class_mro(class_name.as_str());
         let is_public = |name: &str| {
+            // The accessors of rakudo's exception classes are not all what the
+            // declarations here say: some are built-in rows (`X::AdHoc`'s
+            // `payload`), some stand for a method (`X::TypeCheck`'s `got`).
+            if let Some(accessor) = ancestors
+                .iter()
+                .find_map(|class| crate::runtime::builtin_exception_attrs::has_accessor(class.as_str(), name))
+            {
+                return accessor;
+            }
             let mut declared = class_attrs_info
                 .iter()
                 .chain(redeclared.iter().map(|(_, attr)| attr));
