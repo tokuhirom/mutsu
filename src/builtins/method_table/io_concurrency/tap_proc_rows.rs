@@ -200,8 +200,13 @@ fn respawn(
     };
     let mut all = args.to_vec();
     all.extend(named.pairs().iter().cloned());
-    Some(interp.proc_respawn(&all, shell).map(|(result, updates)| {
-        attributes.write_keys(updates);
-        result
-    }))
+    let before = attributes.to_map();
+    Some(
+        interp
+            .proc_respawn(&before, &all, shell)
+            .map(|(result, updates)| {
+                attributes.write_keys(updates);
+                result
+            }),
+    )
 }

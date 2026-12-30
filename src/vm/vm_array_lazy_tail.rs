@@ -112,6 +112,23 @@ impl Interpreter {
         from: usize,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // The elements are all there (`lazy 1..9`): forcing would copy each.
+        if list.is_cache_only()
+            && let Some(all) = list
+                .cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_deref()
+        {
+            if needed >= all.len() {
+                list.mark_exhausted();
+            }
+            let end = needed.min(all.len());
+            return Ok(all
+                .get(from..end)
+                .map(<[Value]>::to_vec)
+                .unwrap_or_default());
+        }
         let prefix = if list.scan_spec.is_some() {
             self.force_scan_lazy_list(list, needed)?
         } else if list.coroutine.is_some()

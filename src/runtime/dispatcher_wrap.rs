@@ -339,7 +339,7 @@ impl Interpreter {
     /// `call_sub_value` entry. The interpreter carrier that entry uses for a
     /// closure recompiles the body from its AST and costs several times the
     /// call itself (#12875).
-    // Cost: O(1) besides the wrapper's own body.
+    // Cost: O(a), a = arguments, besides the wrapper's own body.
     pub(crate) fn call_method_wrapper(
         &mut self,
         wrapper: Value,
@@ -349,6 +349,9 @@ impl Interpreter {
             && data.compiled_code.is_some()
             && !data.is_decl_expr_thunk
         {
+            if let Some(code) = data.compiled_code.as_deref() {
+                crate::vm::refuse_named_for_topic_block(&data, code, &args)?;
+            }
             return self.vm_call_on_value(wrapper, args, None);
         }
         self.call_sub_value(wrapper, args)

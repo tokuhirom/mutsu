@@ -1,6 +1,7 @@
 //! Native constructors: io temporal family (lifted from `dispatch_new_unallocated`).
 
 use super::CtorCall;
+use crate::runtime::native_methods::PROC_OPTIONS;
 use crate::runtime::*;
 
 impl Interpreter {
@@ -71,6 +72,57 @@ impl Interpreter {
              IO::Socket::Async.connect, IO::Socket::Async.listen,\n\
              IO::Socket::Async.udp, or IO::Socket::Async.bind-udp",
         ))
+    }
+
+    /// `Proc`: keeps the stream options (`:out`, `:bin`, `:enc`, ...) for the
+    /// `.spawn` or `.shell` that starts the program. A pipe that was asked for
+    /// is there from the start.
+    // Cost: O(a), a = arguments.
+    pub(super) fn ctor_proc(
+        &mut self,
+        c: &CtorCall<'_>,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if args.iter().any(|arg| !matches!(arg.view(), ValueView::Pair(..))) {
+            return Err(crate::runtime::methods_object_dispatch_new::constructor_positional_error(
+                c.class_name.as_str(),
+            ));
+        }
+        self.require_named_encoding(&args)?;
+        let given = |name: &str| {
+            args.iter().rev().find_map(|arg| match arg.view() {
+                ValueView::Pair(key, value) if key == name => Some(value.deref_container()),
+                _ => None,
+            })
+        };
+        let mut attrs = AttrMap::new();
+        for stream in ["in", "out", "err"] {
+            let is_new_pipe = given(stream).is_some_and(|value| {
+                !matches!(value.view(), ValueView::Instance { .. }) && value.truthy()
+            }) || (stream == "out" && given("out").is_none()
+                && given("merge").is_some_and(|merge| merge.truthy()));
+            attrs.insert(stream, if is_new_pipe {
+                crate::runtime::builtins_system_proc::make_io_pipe_bin(Vec::new(), false)
+            } else {
+                Value::package(crate::sym!("IO::Pipe"))
+            });
+        }
+        attrs.insert("os-error", Value::package(crate::sym!("Str")));
+        attrs.insert("exitcode", given("exitcode").unwrap_or(Value::NIL));
+        attrs.insert("signal", Value::package(crate::sym!("Any")));
+        attrs.insert("pid", Value::NIL);
+        let command = given("command").map(|command| crate::runtime::utils::value_to_list(&command));
+        attrs.insert("command", Value::real_array(command.unwrap_or_default()));
+        let options = args
+            .iter()
+            .filter(|arg| {
+                matches!(arg.view(), ValueView::Pair(key, _)
+                    if matches!(key.as_str(), "in" | "out" | "err" | "bin" | "chomp" | "merge" | "enc" | "nl"))
+            })
+            .cloned()
+            .collect();
+        attrs.insert(PROC_OPTIONS, Value::array(options));
+        Ok(Value::make_instance(c.class_name, attrs))
     }
 
     /// `Proc::Async`.

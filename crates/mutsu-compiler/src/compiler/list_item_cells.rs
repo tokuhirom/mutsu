@@ -830,10 +830,13 @@ fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
 // Cost: O(n), n = AST nodes of the places `expr` answers.
 pub(super) fn stored_item(expr: &Expr) -> Option<Expr> {
     if is_slice(expr) {
-        Some(call_helper(KEPT_SLICE, expr.clone()))
-    } else {
-        answering_kept_slices(expr)
+        return Some(call_helper(KEPT_SLICE, expr.clone()));
     }
+    let slip = matches!(expr.peel_parens(), Expr::MethodCall { name, args, .. }
+        if args.is_empty() && name.as_str() == "Slip");
+    slip.then(|| kept_source(expr))
+        .flatten()
+        .or_else(|| answering_kept_slices(expr))
 }
 
 /// `items` with [`stored_item`] applied to each. `None` when it changes none.
@@ -1069,7 +1072,9 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
             break;
         }
         if let Some(held) = held_list(target) {
-            if !(matches!(held, Expr::Var(_)) || chooses(held)) || !lists(name.as_str()) {
+            // `$s = $o.items.Slip` is written for the elements themselves.
+            let known = matches!(held, Expr::Var(_)) || chooses(held);
+            if !(known && lists(method) || method == "Slip") {
                 return None;
             }
             break;

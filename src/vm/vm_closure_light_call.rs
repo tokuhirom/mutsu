@@ -583,7 +583,7 @@ impl Interpreter {
         if !shape
             .bare_words
             .iter()
-            .all(|&idx| self.bare_word_memo_env_free(cc, idx))
+            .all(|&idx| self.bare_word_memo_env_free(cc, idx, &data.env))
         {
             return None;
         }

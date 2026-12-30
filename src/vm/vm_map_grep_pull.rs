@@ -255,7 +255,21 @@ impl Interpreter {
             *pos = items.len();
             return Ok(true);
         }
+        if needed == 1 && plan.light_pull.is_some() {
+            let map = super::vm_light_map_pull::PulledMap {
+                func,
+                fatal: *fatal,
+                mode,
+                items,
+                pos,
+                live: live.as_ref(),
+            };
+            if let Some(exhausted) = self.light_pull_one(map, plan, out)? {
+                return Ok(exhausted);
+            }
+        }
         // A pure Int callback is served a batch (see `pure_int_prefix_batch`).
+        let mut pure_op = false;
         let needed = self
             .dispatch
             .pure_int_prefix_batch(func.as_ref(), mode, items, *pos, needed);
@@ -272,6 +286,7 @@ impl Interpreter {
             && self.dispatch.user_declared_infix_ops.is_empty()
             && let Some(op) = super::vm_map_grep_pure::pure_int_topic_op(func.as_ref())
         {
+            pure_op = true;
             while out.produced.len() - produced_base < needed {
                 let Some(value) = items.get(*pos).and_then(|elem| op.apply(&elem)) else {
                     break;
@@ -310,6 +325,10 @@ impl Interpreter {
                 out,
             );
             follow_detached(live.as_ref(), items, mode);
+            // The operator serves the next element for less than a call.
+            if pure_op {
+                plan.light_pull = None;
+            }
             if last? {
                 return Ok(true);
             }
@@ -336,7 +355,10 @@ impl Interpreter {
             )?;
             follow_detached(live.as_ref(), items, mode);
         }
-        Ok(at_end)
+        // The consumer may push onto a live Array before it asks again.
+        Ok(at_end
+            && !(matches!(items, MapGrepItems::Live(_))
+                && out.produced.len() - produced_base >= needed))
     }
 
     /// One chunk of a prefix pull: run the callback over the source elements
@@ -445,67 +467,7 @@ impl Interpreter {
         }
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
-        // Same contract as `force_lazy_list_vm`: this force IS the
-        // effective call site for the callbacks it runs, so a
-        // captured-outer lexical the callback mutated (`LAST $ran =
-        // True`, `$count++`) has to be drained back into the consuming
-        // frame's local slots — the reify is not a call op, so nothing
-        // else would.
-        let caller_code = self.current_code;
-        // `use fatal` is lexical to the `.map` call site, not to
-        // whoever consumes the Seq — see `SeqSource::MapGrep::fatal`.
-        let saved_fatal = std::mem::replace(&mut self.module.fatal_mode, fatal);
-        // Run the callback under its DECLARING package, exactly as
-        // `call_compiled_closure_in_unit` does when a Sub value is
-        // invoked from a foreign frame. The map loop drives the block
-        // through `run_reuse`, which bypasses that guard, and the pull
-        // happens wherever the Seq is consumed -- so
-        // `class Outer { our sub f(@n) { @n.map({ Inner.new }) } }`
-        // consumed from `GLOBAL` could no longer resolve `Inner`
-        // (`t/closure-package-nested-class.t`). Eager `map` never hit
-        // this because the loop ran inside the declaring routine.
-        // Which package that is depends on the callback alone, so a Seq
-        // pulled a chunk at a time works it out once (`plan`); only the
-        // comparison with the running package is per pull.
-        let callback_package = plan.callback_package(|| match func.as_ref().map(Value::view) {
-            Some(ValueView::Sub(data))
-                if !data.package.as_str().is_empty()
-                    && !crate::runtime::utils::has_routine_scope_marker(data.package.as_str()) =>
-            {
-                Some(data.package)
-            }
-            _ => None,
-        });
-        let _pkg_guard = callback_package
-            .filter(|&pkg| {
-                let current = self.current_package_sym();
-                // As `enter_closure_package`: a role method's block stays in
-                // the composition that runs it.
-                pkg != current && !self.runs_in_composition_of(pkg, current)
-            })
-            .map(|pkg| self.enter_package_guarded_sym(pkg));
-        // And under its DECLARING compunit: the same `run_reuse` bypass skips
-        // the unit switch of `call_compiled_closure_with_topic`, so a Seq
-        // pulled by another unit's routine (`subtest { (1,).map: { is f() } }`
-        // returns the lazy Seq to Test's `subtest`) would resolve the block's
-        // imports against that routine's unit (#12161).
-        // The inline loop pushes no frame for the callback either, so its
-        // declaring compunit's file-scope lexicals (`my constant %keys` of a
-        // module whose routine returned the lazy `.map`, Text::T9) are found
-        // through the same not-yet-framed marker a multi candidate's `where`
-        // uses (`candidate_scope_unit`), not through the consuming frame.
-        let saved_unit = match func.as_ref().map(Value::view) {
-            // A callback minted while another inline-loop callback ran (a
-            // nested `.map` in a lazy `.map`'s block) may record no file of
-            // its own; it is in the enclosing callback's unit.
-            Some(ValueView::Sub(data)) if data.source_file.is_some() => {
-                let unit = self.io.unit_of_source_sym(data.source_file);
-                let depth = self.routine_stack().len();
-                let saved_scope = self.lexicals.candidate_scope_unit.replace((unit, depth));
-                Some((std::mem::replace(&mut self.current_unit, unit), saved_scope))
-            }
-            _ => None,
-        };
+        let scope = self.enter_pull_scope(func, fatal, plan);
         // The end of the source elements consumed: `end`, unless a grep fed
         // lazily stopped at its last match first.
         let mut consumed_end = end;
@@ -590,37 +552,8 @@ impl Interpreter {
                 }
             },
         };
-        self.module.fatal_mode = saved_fatal;
-        if let Some((unit, saved_scope)) = saved_unit {
-            self.current_unit = unit;
-            self.lexicals.candidate_scope_unit = saved_scope;
-        }
-        self.reconcile_caller_after_lazy_force(caller_code);
-        // A lazy list the callback slipped that cannot be seen to end waits in
-        // the plan for the next prefix pull (#14295).
-        let result = result.and_then(|()| {
-            let slipped =
-                self.settle_map_slip_markers(&mut out.produced, produced_base, plan.stream_slips)?;
-            if let Some(slipped) = slipped {
-                plan.pending_slip = Some((slipped, 0));
-            }
-            Ok(())
-        });
-        // A `fail` (and `...`, which IS a `fail`) raised by the
-        // callback escapes as a `Control::Fail` error, which the next
-        // routine boundary would soften into a returned `Failure`.
-        // Under the `use fatal` that was lexically in force at the
-        // `.map` CALL — most often an enclosing `try`, which implies
-        // it — rakudo throws instead, and that boundary is nowhere
-        // near here: it is whichever routine encloses the CONSUMER.
-        // So decide it here, where the call site's `fatal` is known,
-        // by turning the soft failure into a hard throw.
-        result.map_err(|mut e| {
-            if fatal && e.is_fail() {
-                e.control = None;
-            }
-            e
-        })?;
+        let _package = self.leave_pull_scope(scope);
+        self.settle_pull(result, plan, produced_base, fatal, out)?;
         Ok(consumed_end)
     }
 

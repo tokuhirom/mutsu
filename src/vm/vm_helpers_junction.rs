@@ -467,6 +467,7 @@ impl Interpreter {
         );
         // The history runs ahead of the cache by what a front mutation removed.
         let target = needed + own_len.saturating_sub(cached_len);
+        let _producing = origin.claim_producer().map_err(RuntimeError::new)?;
         self.fill_closure_sequence(origin, target)?;
         let fresh: Vec<Value> = match origin
             .generation_state

@@ -56,6 +56,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Divide(_)
         | SOp::Negate
         | SOp::NumCmp(_)
+        | SOp::Order(_)
         | SOp::StrCmp(_)
         | SOp::StrCmpRead { .. }
         | SOp::Not
@@ -196,6 +197,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Divide(_)
             | SOp::Negate
             | SOp::NumCmp(_)
+            | SOp::Order(_)
             | SOp::StrCmp(_)
             | SOp::StrCmpRead { .. }
             | SOp::Not

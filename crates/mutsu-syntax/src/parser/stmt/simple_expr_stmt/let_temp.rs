@@ -211,6 +211,7 @@ fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, temporize(is_temp, target, Assigned::Plain(value))?);
     }
     let (rest, _) = expression(input)?;
+    refuse_binding(rest, input)?;
     parse_statement_modifier(rest, temporize(is_temp, target, Assigned::No)?)
 }
 
@@ -269,6 +270,15 @@ fn contextualized_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> 
     crate::ast::call_result::contextualized_sigil(&operand)
         .is_some()
         .then(|| operand_stmt(input, is_temp))
+}
+
+/// `temp $x := 5`: what the prefix answers is no name to bind.
+// Cost: O(1).
+fn refuse_binding(rest: &str, statement: &str) -> Result<(), PError> {
+    match rest.starts_with(":=") || rest.starts_with("::=") {
+        true => Err(PError::no_bind_target(statement)),
+        false => Ok(()),
+    }
 }
 
 /// The sigil that says how `target` is assigned: a list to `@` and `%`.
@@ -396,6 +406,7 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         );
     }
 
+    refuse_binding(rest, input)?;
     // Bare let: let $var / let @arr / let %hash
     parse_statement_modifier(
         rest,
@@ -664,6 +675,7 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
             temporize(true, Target::Variable(full_name), Assigned::Plain(val_expr))?,
         );
     }
+    refuse_binding(rest, input)?;
     // Bare temp: temp $var
     parse_statement_modifier(
         rest,

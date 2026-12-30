@@ -104,6 +104,18 @@ pub struct InlineLoopPlan {
     pub param_slots: Option<Box<[usize]>>,
 }
 
+/// The body a light call of a `.map` callback runs. The callback itself is not
+/// held here: the Seq has it, and the cycle collector counts its owners.
+#[derive(Clone)]
+pub struct LightPull {
+    pub cc: Arc<CompiledCode>,
+    pub fns: Arc<CompiledFns>,
+    /// The body is a twin that reads `$_` from a slot.
+    pub topic: bool,
+    /// The twin ends in a subscript of the topic.
+    pub topic_element: bool,
+}
+
 /// Where a deferred `.map`/`.grep` keeps what it computed about its callback
 /// across pulls (`SeqSource::MapGrep::plan`). Empty until the first pull; a
 /// bulk loop uses a fresh one.
@@ -119,6 +131,9 @@ pub struct MapGrepPlanSlot {
     /// Whether the callback, keyed by its address, runs through the light map
     /// front (`vm/vm_light_map_front`), as far as this Seq has seen.
     pub light_front: Option<(usize, bool)>,
+    /// The callback as the light map front runs it, once that front took an
+    /// element: a one-element pull calls it at once (`vm/vm_light_map_pull`).
+    pub light_pull: Option<LightPull>,
     /// Whether the Seq can be pulled a chunk at a time
     /// (`map_grep_pullable_by_prefix`) — a function of the Seq's callback and
     /// mode, which never change.

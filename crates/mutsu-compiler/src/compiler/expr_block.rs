@@ -288,12 +288,7 @@ impl Compiler {
                     .unwrap_or(topic);
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
-                let element_ref_topic = self.is_element_loop_source(topic)
-                    && (pointy_rw
-                        || topic_container::is_nested_element(topic)
-                            && !topic_container::attribute_topic_unobservable(body));
                 let element_source = match topic {
-                    _ if element_ref_topic => None,
                     Expr::Index {
                         target,
                         index,
@@ -307,6 +302,13 @@ impl Compiler {
                         .map(|c| (c, index, *is_positional)),
                     _ => None,
                 };
+                // An element of anything but a variable (`@!l[0]`, `$o.l[0]`,
+                // `f()[0]`, `@a[0][1]`) is reached through its own container.
+                let element_ref_topic = self.is_element_loop_source(topic)
+                    && (pointy_rw
+                        || (element_source.is_none() || topic_container::is_nested_element(topic))
+                            && !topic_container::attribute_topic_unobservable(body));
+                let element_source = element_source.filter(|_| !element_ref_topic);
                 let has_element_source = element_source.is_some();
                 let mut tagged_source = false;
                 let mut choice_topic = false;

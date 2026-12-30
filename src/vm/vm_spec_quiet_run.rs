@@ -13,7 +13,7 @@
 //! the executor finds the state it would have reached by itself.
 
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp};
-use super::vm_spec_exec::{SpecRun, SpecStack, spec_upvalue};
+use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_list_elem::{immutable_items, plain_item};
 use super::vm_spec_ops::DivOp;
 use super::*;
@@ -91,7 +91,7 @@ impl Interpreter {
                 }
                 stack.push(arg.clone())?;
             }
-            SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
+            SOp::Upvalue(i) => stack.push(self.spec_upvalue(run, i)?)?,
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::ListElem => {
                 let item = self.quiet_list_item(stack.peek(1)?, stack.peek(0)?, core)?;

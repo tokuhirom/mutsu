@@ -362,10 +362,15 @@ impl Interpreter {
         at: [usize; 2],
     ) {
         // `@a »+=» $p` applies `+`.
-        let op = match op.split_first() {
-            Some((crate::compiled_operator::MetaLayer::Assign, inner)) => inner,
-            _ => op,
-        };
+        let mut op = op;
+        while let Some((
+            crate::compiled_operator::MetaLayer::Assign
+            | crate::compiled_operator::MetaLayer::Store,
+            inner,
+        )) = op.split_first()
+        {
+            op = inner;
+        }
         if !pair.iter().any(|element| {
             element.is_package_value()
                 || element.is_container_ref() && element.deref_container().is_package_value()

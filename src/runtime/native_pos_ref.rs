@@ -327,6 +327,18 @@ fn fetch(args: &[Value]) -> Result<Value, RuntimeError> {
         .map_or_else(|| kind.zero(), |v| kind.native(&v.into_deref())))
 }
 
+/// References to the elements a native array has now; `None` for any other value.
+// Cost: O(e), e = elements.
+pub(crate) fn element_refs(array: &Value) -> Option<Vec<Value>> {
+    let (data, _) = array.as_array()?;
+    let kind = NativeRefKind::of_element(data.value_type.as_deref()?)?;
+    let len = {
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+        data.len()
+    };
+    Some((0..len).map(|idx| native_pos_ref(array.clone(), idx as i64, kind)).collect())
+}
+
 /// Store `values` into the first elements of the native array `target`, one by
 /// one and as many as it has now, under one stripe: what other threads added
 /// stays. `None` for any other value.

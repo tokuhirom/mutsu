@@ -185,7 +185,7 @@ impl Interpreter {
             }
             "flat" if named.is_empty() => {
                 let args = self.streamed_args(&listed)?;
-                self.flat_around_streams(&args)
+                self.flat_args_around_streams(&args)
             }
             // The method form, over the pipe.
             "unique" | "squish" | "repeated" if listed.len() == 1 => {
