@@ -3,7 +3,7 @@
 
 use super::vm_hyper_ops::{is_itemized_operand, is_listy};
 use super::*;
-use crate::opcode::{ByNameReason, ThroughSource};
+use crate::opcode::ThroughSource;
 
 impl Interpreter {
     /// Return the number of instructions executed. Fuse the following
@@ -24,7 +24,7 @@ impl Interpreter {
             let width = match &code.ops[ip + 1..] {
                 [OpCode::AssignThroughTargets(ThroughSource::Hyper), ..] => 2,
                 [
-                    OpCode::GetGlobal(_, ByNameReason::Temporary),
+                    OpCode::GetGlobal(_, _),
                     OpCode::AssignThroughTargets(ThroughSource::Cycled(base)),
                     ..,
                 ] if *base == op => 3,
