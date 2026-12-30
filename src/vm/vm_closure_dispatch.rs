@@ -1007,7 +1007,21 @@ impl Interpreter {
                 topic_alias_cell = Some(cell);
                 topic_slot_bound = true;
             }
+            // `my $x := @d[4]; { $_ = 5 }($x)` makes the element.
+            let missing = match (topic_alias_source.as_ref(), topic_source_slot) {
+                (Some(source), Some(slot))
+                    if cc.writes_topic
+                        && !topic_slot_bound
+                        && !topic_arg_is_bare
+                        && !cc.immutable_topic =>
+                {
+                    self.caller_slot_token(source, slot, first)
+                        .map(Value::into_container_ref)
+                }
+                _ => None,
+            };
             let topic = match topic_alias_source {
+                _ if let Some(cell) = missing => cell,
                 Some(ref source)
                     if cc.writes_topic
                         && !first.is_container_ref()

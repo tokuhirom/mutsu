@@ -582,6 +582,7 @@ pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<Functi
         source_line: None,
         decl_order: crate::runtime::resolution::next_decl_order(),
         scope_depth: 0,
+        is_multi_rule: false,
         parse_order: None,
         compiled: Default::default(),
         dispatchee_host: crate::value::dispatchee_slot(code.clone()),

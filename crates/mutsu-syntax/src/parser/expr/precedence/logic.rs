@@ -622,8 +622,14 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 crate::parser::stmt::assign::written_assignment(expr, rhs),
             ));
         }
-        // `f(do { $x } = 5, 6)`: what the block answers takes a list.
-        if !ends_at_comma && crate::rakuast::is_block_answer(&expr) {
+        // `f(do { $x } = 5, 6)`: what the block answers takes a list, and so does
+        // what a parenthesized `?? !!` or block chooses.
+        if !ends_at_comma
+            && (crate::rakuast::is_block_answer(&expr)
+                || matches!(expr, Expr::Grouped(_))
+                    && (matches!(expr.peel_parens(), Expr::Ternary { .. })
+                        || crate::rakuast::is_block_answer(expr.peel_parens())))
+        {
             return Ok((
                 r,
                 crate::parser::stmt::assign::written_assignment(expr, rhs),

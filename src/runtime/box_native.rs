@@ -423,8 +423,30 @@ impl crate::runtime::type_state::TypeState {
     ) -> Option<Value> {
         match val.view() {
             ValueView::Instance { .. } => self.native_value_in_instance(constraint, val),
+            ValueView::Mixin(..) => self.native_value_in_mixin(constraint, val),
             _ => None,
         }
+    }
+
+    /// The number or string of `<3>` or `3 but Role`, for a slot of the native
+    /// type `constraint`.
+    // Cost: O(1), plus one subset probe for a native constraint.
+    #[inline(never)]
+    fn native_value_in_mixin(&mut self, constraint: &str, val: &Value) -> Option<Value> {
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        let what = native_unbox_target(base)?;
+        if self.constraint_is_user_subset(base) {
+            return None;
+        }
+        if what == "a str" {
+            return native_str_operand(val)
+                .ok()
+                .filter(|held| matches!(held.view(), ValueView::Str(_)));
+        }
+        let ValueView::Mixin(inner, _) = val.view() else {
+            return None;
+        };
+        boxes_kind(inner, what).then(|| Value::clone(inner))
     }
 
     /// The out-of-line rest of [`Self::native_value_in_object`].

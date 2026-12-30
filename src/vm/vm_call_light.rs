@@ -769,6 +769,7 @@ impl Interpreter {
             // time; `None` means the precompute never ran (a hand-built chunk),
             // which falls back to matching the constraint string per call.
             let is_native_int;
+            let mut holds_native = false;
             let ok = match cf.param_fast_types.get(param_idx) {
                 Some(crate::opcode::FastParamCheck::Unconstrained) => continue,
                 Some(crate::opcode::FastParamCheck::RequiresAny) => {
@@ -847,6 +848,8 @@ impl Interpreter {
                         let val = val.clone();
                         self.light_param_type_check(&val, kind, name_sym)
                     } else {
+                        // `<3>` for an `int $x`: the `Int` in it is bound.
+                        holds_native = val.is_mixin_value() && kind.is_native();
                         fast_type_check_tagged(val, kind, name_sym)
                     };
                     match smiley {
@@ -877,7 +880,9 @@ impl Interpreter {
                 }
             };
             // A native parameter takes the native value an object boxes.
-            let ok = ok || self.unbox_light_argument(cf, args_base + param_idx, param_idx);
+            let ok = (ok && !holds_native)
+                || self.unbox_light_argument(cf, args_base + param_idx, param_idx)
+                || ok;
             if ok && is_native_int {
                 // The check above admitted only `Int`/`BigInt`/`Bool` for a
                 // `NativeInt` param, so this reuses the exact same

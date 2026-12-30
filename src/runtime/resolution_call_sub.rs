@@ -1349,6 +1349,7 @@ fn definition_of_captured_candidate(data: &crate::value::SubData) -> Arc<Functio
         source_line: None,
         decl_order: 0,
         scope_depth: 0,
+        is_multi_rule: false,
         parse_order: None,
         compiled: Default::default(),
         dispatchee_host: Default::default(),

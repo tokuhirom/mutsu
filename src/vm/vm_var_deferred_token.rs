@@ -161,7 +161,11 @@ impl Interpreter {
         bound: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
         let token = match bound.view() {
-            ValueView::ContainerRef(cell) => cell.load(),
+            // `@a[5] andthen { $_ = Nil }` binds `$_` to a cell in a cell.
+            ValueView::ContainerRef(cell) => match cell.load() {
+                held if held.is_container_ref() => return self.missing_element_nil(&held),
+                held => held,
+            },
             ValueView::HashEntryRef { .. } => bound.clone(),
             _ => return Ok(None),
         };
