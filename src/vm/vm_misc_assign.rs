@@ -1480,13 +1480,16 @@ impl Interpreter {
             // variable that holds one (`my $t := @a[3]; my $u := $t`), and
             // so does an `is rw` parameter that takes the variable (#24468).
             value = token.clone();
-        } else if let Some(bound) = self
-            .locals
-            .get(slot as usize)
-            .filter(|raw| Self::binding_cell_of(raw).is_some())
+        } else if !scalar_bind_source
+            && !sym.as_str().starts_with(['@', '%'])
+            && let Some(bound) = self
+                .locals
+                .get(slot as usize)
+                .filter(|raw| Self::binding_cell_of(raw).is_some())
         {
             // A variable that a closure binds (`{ $q := $x }`): what takes it
-            // takes the container it is bound to now.
+            // takes the container it is bound to now. A `:=` finds that itself,
+            // and leaves the variable the cell its closures share.
             value = Self::bound_container(bound.clone());
         }
         // Propagate the compile-time slot resolution verbatim, INCLUDING the
