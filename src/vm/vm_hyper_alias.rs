@@ -51,7 +51,7 @@ impl HyperTargets {
                     self.note_left(&cell.load(), top);
                 }
             }
-            ValueView::Scalar(inner) => self.note_left(&inner, top),
+            ValueView::Scalar(inner) => self.note_left(inner, top),
             ValueView::Array(node, kind) => {
                 self.nested |= !top;
                 self.other |= node.lazy_tail.is_some();
@@ -104,7 +104,7 @@ impl HyperTargets {
                     self.note_right(&cell.load(), top, walked);
                 }
             }
-            ValueView::Scalar(inner) => self.note_right(&inner, top, walked),
+            ValueView::Scalar(inner) => self.note_right(inner, top, walked),
             ValueView::Array(node, _) => {
                 self.nested |= !top;
                 let id = crate::gc::Gc::as_ptr(&node) as usize;
