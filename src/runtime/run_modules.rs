@@ -1404,6 +1404,12 @@ impl Interpreter {
             // nobody can find) is this module's, not the importer's: render it
             // under the module's file, with a snippet of its own source.
             let result = result.map_err(|mut err| {
+                // A `fail` of the mainline has no routine to leave: whoever
+                // loads the module sees its exception.
+                if err.is_fail() && err.fail_target_callable_id().is_none() {
+                    err.control = None;
+                    err.clear_fail_in_routine_body();
+                }
                 if err.code().is_some_and(|code| code.is_parse()) && err.source_file().is_none() {
                     err.set_source_file_text(
                         source_path.to_string_lossy().to_string(),
