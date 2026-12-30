@@ -12,7 +12,7 @@ use Test;
 # entered (roast S32-io/indir.t test 75, "failures due to race conditions").
 # Only manifested when the block *assigned* to `$*CWD`.
 
-plan 3;
+plan 4;
 
 # Core repro without any filesystem dependency: a dynamic override set inside
 # the thread must be read live, even when the block also assigns to the var.
@@ -57,4 +57,17 @@ plan 3;
     my $*CWD = 'sentinel-outer';
     await start indir $dir, { $*CWD = 'clobber' };
     is $*CWD, 'sentinel-outer', 'the outer $*CWD is unchanged by the thread';
+}
+
+# The same for a dynamic declared in the body of a loop, whose closures own the
+# variables of their iteration.
+{
+    my $dir = $*TMPDIR.absolute;
+    my @seen;
+    for ^2 {
+        my $*CWD = 'sentinel-outer';
+        await start indir $dir, { $*CWD = 'clobber' };
+        @seen.push: $*CWD;
+    }
+    is-deeply @seen, ['sentinel-outer', 'sentinel-outer'], 'a loop body keeps its $*CWD';
 }

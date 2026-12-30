@@ -140,6 +140,18 @@ fn seed_sequence(mut seed: Vec<Expr>, mut sequence: Vec<Expr>) -> Expr {
     }
 }
 
+/// One dimension of a subscript from its comma-separated `items`. A list infix
+/// is looser than the comma, as in parentheses: `@a[0, 1 X+ 2]` is
+/// `@a[(0, 1) X+ 2]`.
+// Cost: O(n), n = items.
+fn subscript_dimension(mut items: Vec<Expr>, trailing_comma: bool) -> Expr {
+    match items.len() {
+        1 if !trailing_comma => items.remove(0),
+        0 | 1 => crate::parser::list_or_feed(items),
+        _ => crate::rakuast::list_infix::finalize_paren_list(items),
+    }
+}
+
 fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     // Allow phaser-only blocks (e.g. `%h{ CATCH { } }`) inside subscripts.
     // In Raku this evaluates the block which returns Nil and then indexes
@@ -233,11 +245,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         }
         if crate::parser::expr::starts_with_feed(r2) {
             // `@a[0, 1 ==> f()]`: the dimension so far is the feed's source.
-            let source = if current_dim.len() == 1 && !has_trailing_comma {
-                current_dim.remove(0)
-            } else {
-                crate::parser::list_or_feed(std::mem::take(&mut current_dim))
-            };
+            let source = subscript_dimension(std::mem::take(&mut current_dim), has_trailing_comma);
             let (r3, feed) = crate::parser::expr::feed_tail(r2, source)?;
             current_dim = vec![feed];
             has_trailing_comma = false;
@@ -247,11 +255,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         if r2.starts_with(';') {
             has_semicolons = true;
             // Finish current dimension
-            let dim_expr = if current_dim.len() == 1 {
-                current_dim.remove(0)
-            } else {
-                crate::parser::list_or_feed(std::mem::take(&mut current_dim))
-            };
+            let dim_expr = subscript_dimension(std::mem::take(&mut current_dim), false);
             dimensions.push(dim_expr);
             current_dim = Vec::new();
             let (r3, _) = parse_char(r2, ';')?;
@@ -283,21 +287,13 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
         }
         if has_semicolons {
             // Finish last dimension
-            let dim_expr = if current_dim.len() == 1 {
-                current_dim.remove(0)
-            } else {
-                crate::parser::list_or_feed(current_dim)
-            };
+            let dim_expr = subscript_dimension(current_dim, false);
             dimensions.push(dim_expr);
             return Ok((r2, ParsedBracketIndex::MultiDim(dimensions)));
         }
         return Ok((
             r2,
-            ParsedBracketIndex::Single(if current_dim.len() == 1 && !has_trailing_comma {
-                current_dim.remove(0)
-            } else {
-                crate::parser::list_or_feed(current_dim)
-            }),
+            ParsedBracketIndex::Single(subscript_dimension(current_dim, has_trailing_comma)),
         ));
     }
 }

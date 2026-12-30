@@ -91,6 +91,10 @@ pub(crate) struct DispatchState {
     /// enclosing proto body: `ProtoDispatchFrame::method_depth` records the
     /// depth a proto body runs at.
     pub(crate) method_call_depth: u32,
+    /// The newest dispatch token when the innermost method call in progress
+    /// began: a deferral frame of that token or an older one is not the
+    /// running code's (`innermost_dispatch_stack`). `None` outside methods.
+    pub(crate) method_dispatch_floor: Option<u64>,
     /// The dispatch token of the redispatch frame (a proto body's, a method
     /// wrapper chain's) whose own signature bind comes next. That bind takes
     /// it, and the containers its `|c` capture binds become the frame's
@@ -204,9 +208,6 @@ pub(crate) struct DispatchState {
     /// redispatch keyword inside does not reach (#23054). `None` outside any
     /// `EVAL`.
     pub(crate) eval_dispatch_floor: Option<u64>,
-    /// How many `$x.$code` calls are running: rakudo sets up a dispatcher for
-    /// such a call, with nothing to defer to, and all it calls finds it.
-    pub(crate) called_on_receiver: usize,
     /// One-shot chain-skip for callsame/callwith invoking the *original* sub
     /// (or an inner wrapper) of an active wrap dispatch: the very next
     /// `call_sub_value` on this sub id must run the sub directly instead of
@@ -440,6 +441,8 @@ impl DispatchState {
             // the routine hands to a worker (`.hyper.map`, `start`) still
             // re-dispatches that routine there (#20311).
             samewith_context_stack: self.samewith_context_stack.last().cloned().into_iter().collect(),
+            // The rest is not: the method that starts a thread runs its code.
+            method_dispatch_floor: Some(0),
             ..Default::default()
         }
     }

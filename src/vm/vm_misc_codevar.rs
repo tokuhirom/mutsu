@@ -1098,7 +1098,12 @@ impl Interpreter {
         // bypassing the mark.
         let has_container_source = self.topic_state.topic_container_source.is_some();
         let was_ro_kind = self.lexicals.readonly_kind("_");
-        if was_ro_kind.is_some() && self.topic_aggregate_dot_assign()? {
+        let is_value = was_ro_kind.is_some()
+            || self
+                .env()
+                .get_sym(crate::symbol::wk::topic())
+                .is_some_and(Value::is_immutable_element);
+        if is_value && self.topic_aggregate_dot_assign()? {
             return Ok(());
         }
         let bypass = was_ro_kind.is_some() && has_container_source;

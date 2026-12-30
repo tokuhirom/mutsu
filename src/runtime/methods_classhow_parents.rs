@@ -16,7 +16,7 @@ impl Interpreter {
         let tree = has_flag("tree");
         let class_name = match args[0].view() {
             ValueView::RakuAst(node) => node.class.printed_name().to_string(),
-            _ => self.mop_receiver_owner(&args[0]),
+            _ => self.mop_type_name(&args[0]),
         };
         if tree {
             // `.^parents(:tree)` returns the parent tree. A single direct parent

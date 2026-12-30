@@ -27,6 +27,9 @@ pub(super) struct LexicalScopeSnapshot {
     /// applying when it exits (see `Compiler::variables_pragma`).
     variables_pragma: Option<&'static str>,
     dynamic_scope_names: Option<std::collections::HashSet<String>>,
+    /// The types of the variables a `:=` checks: a `my Str $n := ...` in the
+    /// entered block says nothing of the `$n` around it.
+    rebindable_typed_params: std::collections::HashMap<String, (String, Option<u32>)>,
     user_listop_shadows: std::collections::HashSet<String>,
     /// ADR-0110 §3.3: the TRIR routines a call site may resolve statically.
     /// A `my sub` declared inside the entered block is lexical to it, so its
@@ -119,6 +122,7 @@ impl Compiler {
             dynamic_scope_all: self.dynamic_scope_all,
             variables_pragma: self.variables_pragma,
             dynamic_scope_names: self.dynamic_scope_names.clone(),
+            rebindable_typed_params: self.rebindable_typed_params.clone(),
             user_listop_shadows: self.user_listop_shadows.clone(),
             trir_routines: self.trir_routines.clone(),
             trir_forward: self.trir_forward_enter(),
@@ -188,6 +192,7 @@ impl Compiler {
         // Drop the exiting block's local-slot scope frame (§1.4 groundwork).
         self.pop_local_scope();
         if saved.owns_decls {
+            self.rebindable_typed_params = saved.rebindable_typed_params;
             self.decl_scope_depth -= 1;
         } else {
             self.decl_transparent_levels.pop();

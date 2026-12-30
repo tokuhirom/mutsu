@@ -32,6 +32,7 @@ impl Interpreter {
         let adverb = args[2].to_string_value();
         let raw_indices = &args[3..];
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
+        super::builtins_multidim_ops::refuse_text_index(target, &indices)?;
         // A shaped hash (#19283) tests the entry the key list names.
         if adverb == "none"
             && let Some(list) = self.shaped_hash_subscript_op(

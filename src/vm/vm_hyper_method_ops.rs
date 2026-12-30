@@ -886,6 +886,7 @@ impl Interpreter {
                     continue;
                 }
                 // An element that is a list or a hash is descended into.
+                let inner = inner.deref_container();
                 if steps_in_place(&inner) {
                     let old = self.hyper_step_nested(&inner, &method, method_sym, false)?;
                     results.push(itemize_if_descended(&inner, old));
@@ -919,8 +920,10 @@ impl Interpreter {
                 && let ValueView::ContainerRef(cell) = item.view()
             {
                 let cell = cell.clone();
-                *item = cell.load();
-                Some(cell)
+                let held = cell.load();
+                let word = item.clone();
+                *item = held.deref_container();
+                Some((cell, word, item.clone()))
             } else {
                 None
             };
@@ -1145,7 +1148,7 @@ impl Interpreter {
                                 super::vm_hyper_source::coercion_name(
                                     &target,
                                     idx,
-                                    hyper_cell.as_deref(),
+                                    hyper_cell.as_ref().map(|(cell, ..)| &**cell),
                                     method_sym,
                                 )
                             } else {
@@ -1252,12 +1255,14 @@ impl Interpreter {
             // aliasing for the writeback below.
             // A user method on an object cannot rebind the element, so its
             // cell keeps whatever the method itself stored there.
-            if let Some(cell) = hyper_cell {
-                if !element_untouched {
+            if let Some((cell, word, held)) = hyper_cell {
+                if !element_untouched && item.nanbox_bits() != held.nanbox_bits() {
                     Self::store_weight_of_cell(&cell, item)?;
                     cell.lock().unwrap().clone_from(item);
                 }
-                *item = Value::container_ref(cell);
+                // The element keeps its word: one that shares a variable's
+                // Array (`@b[0] = @a`) is not bound to that variable.
+                *item = word;
             }
         }
         if let ValueView::Array(existing, kind) = target.view() {
@@ -1662,7 +1667,8 @@ impl Interpreter {
         if item.is_container_ref()
             && let ValueView::ContainerRef(cell) = item.view()
         {
-            let inner = cell.load();
+            // An Array that is shared with a variable is in a cell of its own.
+            let inner = cell.load().deref_container();
             if steps_in_place(&inner) {
                 return self.hyper_step_nested(&inner, method, method_sym, skip_native);
             }
@@ -1869,7 +1875,7 @@ impl Interpreter {
         if let Some(callable_name) = self.types.hyper_dynamic_callable_name(&name_val) {
             let object = self.take_hyper_object(arity as usize + 1);
             let nodal = object.is_some() && self.callable_is_nodal(&name_val, &callable_name);
-            self.dispatch.called_on_receiver += 1;
+            let hidden = self.dispatch.enter_method_call();
             let called = self.exec_hyper_callable_call(
                 code,
                 callable_name,
@@ -1877,7 +1883,7 @@ impl Interpreter {
                 modifier_idx,
                 arg_sources_idx,
             );
-            self.dispatch.called_on_receiver -= 1;
+            self.dispatch.leave_method_call(hidden);
             called?;
             self.answer_hyper_object(object, nodal);
             return Ok(());

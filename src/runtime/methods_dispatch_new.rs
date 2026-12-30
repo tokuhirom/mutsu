@@ -1379,6 +1379,7 @@ impl Interpreter {
             // allocates a fresh, uninitialised object of the same class
             // (`self.CREATE!SET-SELF(...)` inside a `clone` override).
             ValueView::Instance { class_name, .. } => Some(Ok(self.create_instance(class_name))),
+            ValueView::Mixin(..) => self.nqp_create_mixin(target),
             _ => None,
         }
     }

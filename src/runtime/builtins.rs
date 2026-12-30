@@ -744,9 +744,9 @@ impl Interpreter {
             // sign removed (Category A dedup): native_function_1arg "sign"
             // (src/builtins/functions.rs) is authoritative via call_function_fallback.
             "val" => self.builtin_val_routine(&args),
-            "min" => self.builtin_min(&args),
-            "max" => self.builtin_max(&args),
-            "minmax" => self.builtin_minmax(&args),
+            "min" => self.in_method_call(|vm| vm.builtin_min(&args)),
+            "max" => self.in_method_call(|vm| vm.builtin_max(&args)),
+            "minmax" => self.in_method_call(|vm| vm.builtin_minmax(&args)),
             "cross" => self.builtin_cross(args),
             "roundrobin" => self.builtin_roundrobin(&args),
             "rotor" => self.builtin_rotor(&args),
@@ -766,9 +766,9 @@ impl Interpreter {
             "circumfix:<:{ }>" => self.builtin_object_hash(&args),
             "lol" => Ok(Value::array(args.clone())),
             "flat" => self.builtin_flat(&args),
-            "duckmap" => self.builtin_duckmap(&args),
-            "deepmap" => self.builtin_deepmap(&args),
-            "nodemap" => self.builtin_nodemap(&args),
+            "duckmap" => self.in_method_call(|vm| vm.builtin_duckmap(&args)),
+            "deepmap" => self.in_method_call(|vm| vm.builtin_deepmap(&args)),
+            "nodemap" => self.in_method_call(|vm| vm.builtin_nodemap(&args)),
             // `Slip($x)` is `$x.Slip`.
             "Slip" if args.len() == 1 && !args[0].is_package_value() => self.call_method_with_values(args[0].clone(), "Slip", vec![]),
             "slip" | "Slip" => self.builtin_slip(&args),
@@ -839,17 +839,17 @@ impl Interpreter {
                 Err(err)
             }
             "reverse" => self.builtin_reverse(&args),
-            "sort" => self.builtin_sort(&args),
-            "unique" => self.builtin_unique(&args),
-            "repeated" => self.builtin_repeated(&args),
-            "squish" => self.builtin_squish(&args),
-            "reduce" => self.builtin_reduce(&args),
-            "produce" => self.builtin_produce(&args),
+            "sort" => self.in_method_call(|vm| vm.builtin_sort(&args)),
+            "unique" => self.in_method_call(|vm| vm.builtin_unique(&args)),
+            "repeated" => self.in_method_call(|vm| vm.builtin_repeated(&args)),
+            "squish" => self.in_method_call(|vm| vm.builtin_squish(&args)),
+            "reduce" => self.in_method_call(|vm| vm.builtin_reduce(&args)),
+            "produce" => self.in_method_call(|vm| vm.builtin_produce(&args)),
             // Higher-order functions
             "map" => self.builtin_map(&args),
             "grep" => self.builtin_grep(&args),
             "snip" => self.builtin_snip(&args),
-            "first" => self.builtin_first(&args),
+            "first" => self.in_method_call(|vm| vm.builtin_first(&args)),
             // `head($n, +values)` / `tail($n, +values)`.
             "head" | "tail" => {
                 if args.is_empty() {
@@ -876,7 +876,7 @@ impl Interpreter {
             }
             "classify" | "categorize" => match self.classify_test_refusal(name, &args) {
                 Some(refused) => Err(refused),
-                None => self.builtin_classify(name, &args),
+                None => self.in_method_call(|vm| vm.builtin_classify(name, &args)),
             },
             // String functions
             "index" => {

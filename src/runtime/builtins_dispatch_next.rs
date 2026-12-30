@@ -337,6 +337,9 @@ impl Interpreter {
         if let Some(res) = self.native_builtin_new_base(&invocant, &args) {
             return Some(res);
         }
+        if let Some(res) = self.mixin_new_base(&invocant, &args) {
+            return Some(res);
+        }
         // `Mu.new(*%attrinit)` takes named arguments only, whether it
         // is called directly or reached by `callwith`/`nextwith` from a
         // user `new` — `bless` would silently drop the positionals
@@ -348,7 +351,7 @@ impl Interpreter {
             let class_name = match invocant.view() {
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Instance { class_name, .. } => class_name.resolve(),
-                _ => crate::runtime::value_type_name(&invocant).to_string(),
+                _ => crate::value::types::what_type_name(&invocant),
             };
             let mro = self.types.class_mro(&class_name);
             // A subclass of a RakuAST node class: rakudo's next
@@ -2491,7 +2494,9 @@ impl crate::runtime::dispatch_state::DispatchState {
             best = Some((entry.4, DispatchFrameKind::Multi));
         }
         // The frame around an `EVAL` is no context of the code inside it.
-        let floor = self.eval_dispatch_floor.unwrap_or(0);
+        // Nor is one from before the method call in progress, a built-in's
+        // that runs a block included.
+        let floor = self.eval_dispatch_floor.max(self.method_dispatch_floor).unwrap_or(0);
         best.filter(|(token, _)| *token > floor).map(|(_, kind)| kind)
     }
 

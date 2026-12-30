@@ -2863,7 +2863,9 @@ impl Interpreter {
                             } else if bind_mode {
                                 h.insert(k, v);
                             } else {
-                                h.insert(k, v.itemize_for_hash_element());
+                                // Through the container of an entry that a name
+                                // is bound to.
+                                Value::hash_insert_through(h, k, v);
                             }
                         }
                         // Store original keys for object hashes (embedded in
@@ -4498,7 +4500,9 @@ impl Interpreter {
         let val = if is_bind_value {
             val
         } else {
-            self.fetch_proxy_for_store(val)?
+            // What a container holds is stored, not the container
+            // (`%h<a><b> = @a.head`).
+            self.fetch_proxy_for_store(val.into_deref())?
         };
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
