@@ -19,8 +19,21 @@ impl Interpreter {
     /// shows such a Seq as `Seq.new()`.)
     // Cost: as `reify_nested_map_grep_for_read`.
     pub(crate) fn reify_nested_for_text(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        self.reify_nested_for_rendering(value, false)
+    }
+
+    /// [`Self::reify_nested_for_text`] for `.gist` when `gist` says so: that
+    /// shows a hundred elements of a list, so no more than one past them are
+    /// produced of a gather in `value`, which may be endless.
+    // Cost: as `reify_nested_map_grep_for_read`.
+    pub(crate) fn reify_nested_for_rendering(
+        &mut self,
+        value: &Value,
+        gist: bool,
+    ) -> Result<(), RuntimeError> {
         let mut seen = SeenNodes {
             for_text: true,
+            for_gist: gist,
             ..SeenNodes::default()
         };
         self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)?;
@@ -36,7 +49,9 @@ impl Interpreter {
         method: &str,
     ) -> Result<(), RuntimeError> {
         if method == "flat" {
-            if is_rows_of_leaves(value) {
+            // The elements of an Array are items, which `.flat` hands on unread.
+            let items = matches!(value.view(), ValueView::Array(_, kind) if kind.is_real_array());
+            if items || is_rows_of_leaves(value) {
                 return Ok(());
             }
             let mut seen = SeenNodes::default();
@@ -49,7 +64,7 @@ impl Interpreter {
             return Ok(());
         }
         if matches!(method, "gist" | "Str") {
-            return self.reify_nested_for_text(value);
+            return self.reify_nested_for_rendering(value, method == "gist");
         }
         if matches!(method, "raku" | "perl") {
             let mut seen = SeenNodes {
@@ -220,7 +235,11 @@ impl Interpreter {
                             )?)
                 {
                     let body = std::sync::Arc::clone(&body);
-                    self.pull_seq_body(&body)?;
+                    if seen.for_gist {
+                        self.reify_seq_body_prefix(&body, super::vm_gist_prefix::GIST_PULL)?;
+                    } else {
+                        self.pull_seq_body(&body)?;
+                    }
                 }
                 if seen.insert((0, body.identity())) {
                     for item in body.iter().filter(|item| reify_walk_may_descend(item)) {
@@ -348,6 +367,8 @@ struct SeenNodes {
     /// Whether the walk reads for a text: it throws at a `Seq` that was read
     /// before and kept nothing, and caches the others.
     for_text: bool,
+    /// Whether that text is a gist, which shows the head of a list.
+    for_gist: bool,
     /// Whether the walk reads for `.raku`, which shows what `make` left in a
     /// nested Match.
     for_raku: bool,

@@ -256,8 +256,8 @@ fn gist_item_into(v: &Value, out: &mut String) {
 }
 
 /// `open`, each item rendered by `render` and separated by a space, `close`.
-/// A nested list is cut after `GIST_ELEM_CAP` items, as an outer one is.
-// Cost: O(t), t = rendered size of the first `GIST_ELEM_CAP` items.
+/// `...` stands for the items past the first `GIST_ELEM_CAP`.
+// Cost: O(t), t = rendered size of the shown items.
 fn gist_items_into<'a>(
     items: impl Iterator<Item = &'a Value>,
     open: &str,
