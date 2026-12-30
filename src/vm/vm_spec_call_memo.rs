@@ -44,7 +44,9 @@ pub(super) struct SpecCallMemoEntry {
     arg_keys: [Option<Symbol>; MAX_ARGS],
     /// The kinds (`spec_profile::observed_kind`) of the arguments the entry
     /// was made for, and whether they passed the frame's argument gate.
+    #[cfg(feature = "jit")]
     arg_kinds: [u32; MAX_ARGS],
+    #[cfg(feature = "jit")]
     args_ok: bool,
     pub(super) plan: Arc<MethodCallPlan>,
 }
@@ -133,13 +135,17 @@ impl Interpreter {
         }
         let class = target.plain_instance_class()?;
         let mut arg_keys = [None; MAX_ARGS];
-        let mut arg_kinds = [crate::opcode::spec_profile::KIND_OTHER; MAX_ARGS];
-        for (kind, arg) in arg_kinds.iter_mut().zip(args) {
-            *kind = crate::opcode::spec_profile::observed_kind(arg);
-        }
         for (key, arg) in arg_keys.iter_mut().zip(args) {
             *key = Some(super::vm_method_site_ic::site_ic_simple_arg_key(arg)?);
         }
+        #[cfg(feature = "jit")]
+        let arg_kinds = {
+            let mut kinds = [crate::opcode::spec_profile::KIND_OTHER; MAX_ARGS];
+            for (kind, arg) in kinds.iter_mut().zip(args) {
+                *kind = crate::opcode::spec_profile::observed_kind(arg);
+            }
+            kinds
+        };
         Some(SpecCallMemoEntry {
             site,
             generation: self.types.registry_write_generation(),
@@ -147,7 +153,9 @@ impl Interpreter {
             method,
             arity: args.len() as u8,
             arg_keys,
+            #[cfg(feature = "jit")]
             arg_kinds,
+            #[cfg(feature = "jit")]
             args_ok: self.lean_args_ok(&plan.def, plan.arg_types(), args),
             plan: Arc::clone(plan),
         })
