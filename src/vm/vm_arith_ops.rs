@@ -537,7 +537,7 @@ impl Interpreter {
                 let count = range_beside(right.clone(), &left);
                 let moment = left.clone();
                 let left = beside_operand(left, &right);
-                match self.numify_beside_moment(op, count, &moment)? {
+                match self.numify_beside_moment(op, count, (&moment, true))? {
                     Ok(right) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
@@ -546,7 +546,7 @@ impl Interpreter {
                 let count = range_beside(left.clone(), &right);
                 let moment = right.clone();
                 let right = beside_operand(right, &left);
-                match self.numify_beside_moment(op, count, &moment)? {
+                match self.numify_beside_moment(op, count, (&moment, false))? {
                     Ok(left) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
@@ -567,7 +567,7 @@ impl Interpreter {
         &mut self,
         op: &str,
         operand: Value,
-        moment: &Value,
+        (moment, moment_is_left): (&Value, bool),
     ) -> Result<Result<Value, Value>, RuntimeError> {
         use crate::builtins::arith::{instance_instant_value, is_duration};
         // The bridge takes a pair: an Int is left alone in it. Beside a `Date`
@@ -584,6 +584,16 @@ impl Interpreter {
             Value::str("0".to_string())
         };
         let pair = self.coerce_numeric_bridge_pair_strict(op, operand, beside)?;
+        // The seconds of a `Duration` or an `Instant` are finite; a number
+        // minus one of them is a plain number.
+        if real
+            && (op == "+" || op == "-" && moment_is_left)
+            && let Ok((operand, _)) = &pair
+            && let ValueView::Num(number) = operand.view()
+            && !number.is_finite()
+        {
+            return Err(RuntimeError::cannot_convert_number(number, "Int"));
+        }
         Ok(pair.map(|(operand, _)| operand))
     }
 

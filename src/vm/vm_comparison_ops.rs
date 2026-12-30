@@ -24,6 +24,18 @@ impl Interpreter {
         if is_version(left) && is_version(right) {
             return Ok(());
         }
+        // `Failure.Numeric` is of a value; what the left operand has against
+        // being a number comes first.
+        let is_failure = |v: &Value| v.package_symbol() == Some(crate::sym!("Failure"));
+        if is_failure(left)
+            || is_failure(right)
+                && crate::runtime::utils::str_numeric_operand_failure(left).is_none()
+                && crate::runtime::require_numeric_candidate(left).is_ok()
+        {
+            return Err(crate::runtime::undefined_numeric::wants_defined(
+                "Failure", "Failure", "Numeric",
+            ));
+        }
         check_numberless_in_numeric_comparison(left, coercion)?;
         // The left operand fails first: `"abc" < v1.2` is about the string.
         if coercion == "Numeric"
@@ -975,9 +987,11 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        refuse_mu_operand("=~=", &left, &right)?;
         crate::runtime::require_numeric_candidate(&left)?;
         crate::runtime::require_numeric_candidate(&right)?;
         for operand in [&left, &right] {
+            refuse_tolerance_operand(operand)?;
             if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(operand) {
                 crate::vm::vm_var_ops::throw_if_failure(&failure)?;
             }
@@ -1006,6 +1020,39 @@ impl Interpreter {
         let result = (approx_f64(lr, rr) && ((li == 0.0 && ri == 0.0) || approx_f64(li, ri)))
             || ((li != 0.0 || ri != 0.0) && lr == rr && negligible(li) && negligible(ri));
         Ok(Value::truth(result))
+    }
+}
+
+/// `Err` for an operand of `=~=` that has no `.abs` or `.Num`: a type object,
+/// a set, a buffer or a `Date`.
+// Cost: O(1).
+fn refuse_tolerance_operand(operand: &Value) -> Result<(), RuntimeError> {
+    let missing = |method: &str| {
+        crate::runtime::methods_signature_errors::make_method_not_found_error(
+            method,
+            &crate::value::types::what_type_name(operand),
+            false,
+        )
+    };
+    match operand.view() {
+        ValueView::Package(name) => {
+            let name = name.resolve();
+            Err(match name.as_ref() {
+                "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Bool" => {
+                    crate::runtime::undefined_numeric::wants_defined(&name, &name, "Num")
+                }
+                "Any" => missing("Num"),
+                _ => return Ok(()),
+            })
+        }
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Err(missing("abs")),
+        ValueView::Instance { .. }
+            if Interpreter::is_buf_value(operand)
+                || super::vm_comparison_order_ops::is_date_value(operand) =>
+        {
+            Err(missing("abs"))
+        }
+        _ => Ok(()),
     }
 }
 

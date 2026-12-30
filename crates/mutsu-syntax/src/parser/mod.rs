@@ -1545,9 +1545,17 @@ fn source_ends_with_term(before: &str) -> bool {
     let word = before
         .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | '\'' | '.'))
         .map_or(before, |at| &before[at..]);
+    // `$^a`, `$!x`, `$*OUT`
+    let twigil = word.len() > 1
+        && word.starts_with(['^', ':', '!', '*', '?', '='])
+        && before[..before.len() - word.len()].ends_with(['$', '@', '%', '&']);
     // A sigil with nothing behind it is an anonymous variable; `%` may be the
     // operator.
     before.ends_with([')', ']', '}', '"', '\'', '$', '@'])
+        || twigil
+        || before.ends_with("$!")
+        || before.ends_with("$/")
+        || dangling_prefix::ends_with_word_subscript(before)
         || word.starts_with(['$', '@', '%', '&']) && word.len() > 1
         || word
             .trim_start_matches(|c: char| !c.is_alphanumeric())

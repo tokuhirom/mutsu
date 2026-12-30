@@ -2344,7 +2344,11 @@ impl Interpreter {
                     if bind_mode {
                         vals
                     } else {
+                        // Each value lands in an element's Scalar.
                         self.coerced_elements(&constraint, vals)?
+                            .into_iter()
+                            .map(Self::itemize_value_for_element_store)
+                            .collect()
                     }
                 } else {
                     vals
@@ -3121,7 +3125,16 @@ impl Interpreter {
                                 ));
                             }
                         }
-                        Some((indices, self.coerced_elements(&constraint, rhs_values)?))
+                        let mut values = self.coerced_elements(&constraint, rhs_values)?;
+                        if !bind_mode {
+                            for value in &mut values {
+                                *value = Self::itemize_value_for_element_store(std::mem::replace(
+                                    value,
+                                    Value::NIL,
+                                ));
+                            }
+                        }
+                        Some((indices, values))
                     }
                     other => other,
                 };
