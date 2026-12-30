@@ -112,12 +112,23 @@ impl Interpreter {
     /// the frame that declares them has env bindings for them (#25676).
     // Cost: O(t + k), t = registered enums, k = enum keys of the package.
     pub(super) fn add_enum_members(&self, package: &str, symbols: &mut ValueMap) {
+        let root = Symbol::intern(package) == crate::symbol::wk::global_package();
         for (key, value) in self.package_enum_keys(package) {
+            // The registry does not tell an `our` enum of the root from one
+            // of a block; the keys recorded for the root do.
+            if root
+                && let ValueView::Enum { enum_type, .. } = value.view()
+                && !crate::qualified::is_qualified(enum_type)
+                && !enum_type.as_str().contains('\0')
+                && enum_type.as_str() != "__ANON_ENUM__"
+            {
+                symbols
+                    .entry(enum_type.resolve())
+                    .or_insert_with(|| Value::package(enum_type));
+            }
             symbols.entry(key).or_insert(value);
         }
-        // The scan of `GLOBAL` reads every entry of the env and the enum keys
-        // recorded for it.
-        if Symbol::intern(package) == crate::symbol::wk::global_package() {
+        if root {
             return;
         }
         let registry = self.types.registry();

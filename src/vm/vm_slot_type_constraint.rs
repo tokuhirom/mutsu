@@ -237,6 +237,9 @@ impl Interpreter {
                 _ => None,
             });
         let Some((idx, cell)) = held else {
+            if slot_hint.is_some_and(|slot| self.slot_is_rebound(code, slot as usize, name)) {
+                return;
+            }
             self.register_container_cell_constraint_for_name(value, name);
             return;
         };

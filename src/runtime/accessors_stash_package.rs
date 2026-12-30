@@ -374,8 +374,11 @@ impl Interpreter {
                 }
                 Some(EnvStashMember::SubPackage(head)) => {
                     let qualified = Self::qualify_stash_name(&package_name, &head);
-                    // `E::a` of a `my enum E` is a name in a lexical type.
-                    if self.types.is_lexical_type(&qualified) {
+                    // `E::a` of a `my enum E` is a name in a lexical type, and
+                    // so is that of a package's enum in the body declaring it.
+                    if self.types.is_lexical_type(&qualified)
+                        || (pkg_is_global && enum_key_of_a_package(&head, val))
+                    {
                         continue;
                     }
                     symbols
@@ -1042,4 +1045,16 @@ impl crate::runtime::type_state::TypeState {
         let proto = self.routines().proto_functions.get(&key)?.clone();
         (proto.source_file == candidate.source_file).then_some(proto)
     }
+}
+
+/// Whether `value`, bound as `head::<key>` at the root, is a key of an enum
+/// `head` that a package holds: the root has no such type.
+// Cost: O(|enum name|).
+fn enum_key_of_a_package(head: &str, value: &Value) -> bool {
+    let ValueView::Enum { enum_type, .. } = value.view() else {
+        return false;
+    };
+    enum_type.as_str() != head
+        && crate::qualified::is_qualified(enum_type)
+        && crate::qualified::last_segment(enum_type).as_str() == head
 }

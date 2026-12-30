@@ -58,6 +58,24 @@ impl Interpreter {
                 .is_some_and(|sym| self.bound_to_other_container(sym))
     }
 
+    /// [`Self::scalar_is_rebound`] for the variable `name` of `code`'s slot
+    /// `slot`, whose locals are the live ones.
+    // Cost: O(|name|) for the lookup, then O(c), c = binding cells in front of
+    // the container.
+    pub(crate) fn slot_is_rebound(&self, code: &CompiledCode, slot: usize, name: &str) -> bool {
+        let bare = name.trim_start_matches('$');
+        !bare.starts_with(['@', '%', '&'])
+            && code.locals.get(slot).is_some_and(|own| own == bare)
+            && Symbol::lookup(bare).is_some_and(|sym| {
+                let (word, bit) = place(sym);
+                REBOUND[word].load(Ordering::Relaxed) & bit != 0
+                    && self
+                        .locals
+                        .get(slot)
+                        .is_some_and(|held| holds_other_container(held, sym))
+            })
+    }
+
     /// What `name` is bound to where the running code reads it.
     // Cost: O(d), d = env tiers walked.
     fn rebindable_binding(&self, name: Symbol) -> Option<Value> {

@@ -619,6 +619,9 @@ impl Interpreter {
         slot_hint: Option<u32>,
     ) -> Value {
         let box_references = !name.starts_with(['@', '%', '&']);
+        // The container of another variable the program bound `name` to does
+        // not take this one's name.
+        let rebound = slot_hint.is_some_and(|slot| self.slot_is_rebound(code, slot as usize, name));
         let cell = self
             .capture_var_cell_with(code, name, inner, true, box_references, slot_hint)
             .0;
@@ -627,7 +630,9 @@ impl Interpreter {
         // A cell named already keeps its name, so the alias-root walk (an env
         // probe, and a chain walk for a sigilless alias) runs only for an
         // unnamed one.
-        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+        if !rebound
+            && matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none())
+        {
             crate::value::name_container_cell(&cell, &self.resolve_alias_root(name));
         }
         cell
