@@ -61,6 +61,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let saved_depth = self.stack.len();
         let let_mark = self.control.let_saves_len();
+        let store_marks = self.mark_ctx.flags.get();
         let try_ip = *ip;
         let keeps_failure = Self::try_keeps_failure(code, try_ip);
         let body_start = try_ip + 1;
@@ -157,6 +158,11 @@ impl Interpreter {
         // call, which hid the need for this: with the container now reaching
         // the caller, `(try dying-fetch-proxy()).defined` would otherwise
         // FETCH *outside* the `try` and escape it.
+        // `$x := die` marks the store of a bind that never happens; the next
+        // store is another one's.
+        if body_result.is_err() {
+            self.mark_ctx.flags.set(store_marks);
+        }
         let body_result = body_result.and_then(|()| {
             if traps
                 && self.stack.len() > saved_depth
@@ -168,14 +174,6 @@ impl Interpreter {
             }
             Ok(())
         });
-        // A store that was refused before it ran leaves the marks meant for it.
-        // They must not reach the next store.
-        if let Err(e) = &body_result
-            && !crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e)
-            && !Self::is_await_park(e)
-        {
-            self.mark_ctx.take_all();
-        }
         if has_control {
             self.control.control_handler_depth -= 1;
             self.control.control_handlers.pop();
