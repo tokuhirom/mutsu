@@ -3102,12 +3102,14 @@ impl Interpreter {
             let alias_key = runtime::sigilless_alias_key(name);
             let mut resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
             if resolved_source != source_name
-                && self.alias_outlives_its_source(
-                    code,
-                    bind_source_slot,
-                    &source_name,
-                    &resolved_source,
-                )
+                && (bind_source_slot
+                    .is_some_and(|slot| self.bound_name_is_another_slot(code, slot))
+                    || self.alias_outlives_its_source(
+                        code,
+                        bind_source_slot,
+                        &source_name,
+                        &resolved_source,
+                    ))
             {
                 resolved_source.clone_from(&source_name);
             }
