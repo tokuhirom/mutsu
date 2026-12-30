@@ -380,9 +380,13 @@ impl Interpreter {
             *ip = loop_end;
             return Ok(());
         }
-        // An `Array` with a lazy tail iterates as its lazy view (ADR-19760).
+        // An `Array` with a lazy tail is read in place too, each element taken
+        // from the tail when the loop gets there (`ForItemIter::Live`). A loop
+        // that cannot read in place iterates its lazy view (ADR-19760).
         let mut tailed_array = None;
-        if let Some(view) = Self::lazy_array_view(&iterable) {
+        if for_iterates_array_in_place(spec, &iterable) {
+            self.reify_array_to(&iterable, 1)?;
+        } else if let Some(view) = Self::lazy_array_view(&iterable) {
             tailed_array = Some(std::mem::replace(&mut iterable, view));
         }
         // A bare instance with its own lazy `iterator` is pulled per iteration.
@@ -820,14 +824,13 @@ impl Interpreter {
     /// The source half of [`crate::vm::vm_for_loop_dispatch::for_iterates_array_in_place`]: a plain,
     /// non-itemized `List` / `Array` with ordinary storage and no Blob to
     /// decode. Shared with TRIR's `ForInit`, which binds one element per
-    /// iteration and so needs only this half. (A lazy-tailed Array never gets
-    /// here on the bytecode path, which takes its lazy view first; TRIR's
-    /// caller tests that itself.)
+    /// iteration and so needs only this half. An Array with a lazy tail counts:
+    /// the reader reifies it one element ahead (`has_lazy_tail`).
     // Cost: O(1).
     pub(crate) fn for_source_reads_in_place(iterable: &Value) -> bool {
         matches!(
             iterable.view(),
-            ValueView::Array(data, crate::value::ArrayKind::Array | crate::value::ArrayKind::List)
+            ValueView::Array(data, crate::value::ArrayKind::Array | crate::value::ArrayKind::List | crate::value::ArrayKind::Lazy)
                 if data.native_storage_node().is_none()
         )
             // A one-element List holding a Blob (a `Blob:D` parameter's
@@ -1297,7 +1300,7 @@ fn for_iterates_array_in_place(spec: &ForLoopSpec, iterable: &Value) -> bool {
     !spec.threaded
         && !spec.chunks_items()
         && spec.arity <= 1
-        && spec.autothread_params == 0
+        && (spec.autothread_params == 0 || spec.do_writeback && crate::vm::has_lazy_tail(iterable))
         && !spec.zero_positional_params
         && !spec.scalar_list_source
         && spec.multi_param_names.is_empty()
