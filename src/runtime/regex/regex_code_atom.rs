@@ -268,7 +268,7 @@ impl Interpreter {
         current_caps: &RegexCaptures,
     ) -> Option<(usize, RegexCaptures)> {
         let source = format!("{};", code);
-        if let Some(stmts) = self.parse_regex_code_cached(&source) {
+        if let Some((stmts, _)) = self.parse_regex_code_cached_among(&source, Some(current_caps)) {
             let mut new_caps = RegexCaptures::default();
             // Grammar-rule dynamic declarations are initialized by the
             // rule-entry frame. Keep the declaration zero-width here,

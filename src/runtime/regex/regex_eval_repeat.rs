@@ -31,7 +31,7 @@ impl Interpreter {
         code: &str,
         caps: &RegexCaptures,
     ) -> Option<(usize, Option<usize>)> {
-        let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
+        let (stmts, id) = self.parse_regex_code_cached_among(code, Some(caps))?;
         let env = self.repeat_count_env(caps);
         let val = match self.run_regex_sub_eval(env, None, |interp| {
             interp.eval_block_value_cached(&stmts, id)

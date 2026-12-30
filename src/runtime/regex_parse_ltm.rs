@@ -71,6 +71,10 @@ pub(super) fn lower_static_execution_pattern(pattern: &str) -> Option<RegexPatte
     if pattern.contains(super::regex_parse_core::SYM_LITERAL_CAPTURE_MARK) {
         return None;
     }
+    // The tree's parser does not know the terms in scope of the code.
+    if super::regex::regex_terms::may_read_term(pattern) {
+        return None;
+    }
     let (ratchet, ignore_case, ignore_mark, source) = static_execution_policy(pattern)?;
     // `lower_execution` declines every bare `<name>` / `<.name>` subrule, so
     // building the tree for such a pattern is work thrown away before the

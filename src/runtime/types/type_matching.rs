@@ -1268,7 +1268,11 @@ impl Interpreter {
             return ok;
         }
         self.keeping_call_arg_sources(|this| {
-            this.subset_predicate_holds(constraint, subset, value, predicate_value, why)
+            let holds = this.subset_predicate_holds(constraint, subset, value, predicate_value, why);
+            if holds {
+                this.note_clause_accepted(Some(crate::runtime::ctor_checks::subset_address(subset)), value);
+            }
+            holds
         })
     }
 
