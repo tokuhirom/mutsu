@@ -24,16 +24,17 @@
 //! (ADR-12529 phase 1).
 
 use crate::env::Env;
+use crate::routine_frame::ExitTarget;
 
-/// The invocation id a `return` executed in `env` (the running frame's env,
+/// The routine a `return` executed in `env` (the running frame's env,
 /// or a block's captured env) should target: the enclosing routine recorded
 /// by [`record_block_return_target`] when `env` belongs to a running block,
 /// otherwise the running callable's own id.
 // Cost: O(1).
-pub(crate) fn return_target_in_env(env: &Env) -> Option<u64> {
-    let current = env.callable_id()? as u64;
+pub(crate) fn return_target_in_env(env: &Env) -> Option<ExitTarget> {
+    let current = env.running_target()?;
     if let Some((owner, target)) = env.block_return()
-        && owner == current
+        && owner == current.routine
     {
         return Some(target);
     }
@@ -45,14 +46,14 @@ pub(crate) fn return_target_in_env(env: &Env) -> Option<u64> {
 // Cost: O(1).
 pub(crate) fn stamp_exit_target(err: &mut crate::value::RuntimeError, env: &Env) {
     if err.is_fail() {
-        if err.fail_target_callable_id().is_none() {
-            err.set_fail_target_callable_id(return_target_in_env(env));
+        if err.fail_target().is_none() {
+            err.set_fail_target(return_target_in_env(env));
         }
     } else if err.is_return()
-        && err.return_target_callable_id().is_none()
-        && let Some(id) = return_target_in_env(env)
+        && err.return_target().is_none()
+        && let Some(target) = return_target_in_env(env)
     {
-        err.set_return_target_callable_id(Some(id));
+        err.set_return_target(Some(target));
     }
 }
 
@@ -67,6 +68,21 @@ pub(crate) fn record_block_return_target(env: &mut Env, captured: &Env, block_id
 }
 
 impl crate::runtime::Interpreter {
+    /// Record in the running env which activation the routine frame on top of
+    /// the routine stack is, for the blocks its body creates. For a routine
+    /// whose callable id the env was just given.
+    // Cost: O(1).
+    pub(crate) fn bind_top_invocation(&mut self) {
+        let invocation = self.routine_stack.last().map_or(0, |f| f.invocation_id);
+        self.env_mut().set_invocation(invocation);
+    }
+
+    /// The activation of the routine frame at `index` of the routine stack.
+    // Cost: O(1).
+    pub(crate) fn invocation_at(&self, index: usize) -> u64 {
+        self.routine_stack.get(index).map_or(0, |f| f.invocation_id)
+    }
+
     /// The routine a `return` inside a `CATCH` installed here targets.
     ///
     /// Directly in a routine body (no called block between it and the
@@ -81,7 +97,7 @@ impl crate::runtime::Interpreter {
     /// `return` leaves the routine that lexically encloses it.
     // Cost: O(d) over the trailing inlined-block frames, plus one
     // registration-id lookup.
-    pub(crate) fn catch_handler_return_target(&self) -> Option<u64> {
+    pub(crate) fn catch_handler_return_target(&self) -> Option<ExitTarget> {
         let frame = self
             .routine_stack
             .iter()
@@ -96,7 +112,7 @@ impl crate::runtime::Interpreter {
                 self.registration_clone_id(frame.package.as_str(), frame.name.as_str())
             };
             if id.is_some() {
-                return id;
+                return id.map(ExitTarget::innermost);
             }
         }
         return_target_in_env(self.env())

@@ -1712,7 +1712,7 @@ impl Interpreter {
                 // Asked of the frame, not of the env: a light call leaves the
                 // caller's callable id in the env.
                 if !self.return_passes_through_innermost_routine(be)
-                    || be.return_target_callable_id() == e.return_target_callable_id()
+                    || be.return_target() == e.return_target()
                 {
                     return Err(e);
                 }

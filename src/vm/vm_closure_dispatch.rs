@@ -767,6 +767,9 @@ impl Interpreter {
             );
         }
         self.env_mut().set_callable_id(data.id as i64);
+        if cc.is_routine {
+            self.bind_top_invocation();
+        }
 
         if data.empty_sig && !args.is_empty() {
             self.truncate_routine_stack(routine_base);
@@ -1453,14 +1456,14 @@ impl Interpreter {
                         // Only propagate if we can identify the target routine.
                         // If no target exists (e.g., supply block done+return),
                         // catch it locally.
-                        let has_target = e.return_target_callable_id().is_some()
-                            || data.env.callable_id().is_some();
+                        let has_target =
+                            e.return_target().is_some() || data.env.callable_id().is_some();
                         if has_target {
-                            if e.return_target_callable_id().is_none()
-                                && let Some(id) =
+                            if e.return_target().is_none()
+                                && let Some(target) =
                                     crate::runtime::return_target::return_target_in_env(&data.env)
                             {
-                                e.set_return_target_callable_id(Some(id));
+                                e.set_return_target(Some(target));
                             }
                             loan_env!(self, restore_let_saves(let_mark));
                             handled_let_saves = true;
@@ -1471,8 +1474,8 @@ impl Interpreter {
                     }
                     // Routine closures: check if the return targets a specific
                     // callable; if so, only catch if it matches this closure.
-                    if let Some(target_id) = e.return_target_callable_id()
-                        && target_id != data.id
+                    if let Some(target) = e.return_target()
+                        && !target.names(Some(data.id), self.invocation_at(routine_base))
                     {
                         loan_env!(self, restore_let_saves(let_mark));
                         handled_let_saves = true;
@@ -1489,12 +1492,14 @@ impl Interpreter {
                     break;
                 }
                 Err(mut e) if e.is_fail() => {
-                    if !cc.is_routine && e.fail_target_callable_id().is_none() {
-                        e.set_fail_target_callable_id(
-                            crate::runtime::return_target::return_target_in_env(&data.env),
-                        );
+                    if !cc.is_routine && e.fail_target().is_none() {
+                        e.set_fail_target(crate::runtime::return_target::return_target_in_env(
+                            &data.env,
+                        ));
                     }
-                    if !cc.is_routine || e.fail_passes_frame(Some(data.id)) {
+                    if !cc.is_routine
+                        || e.fail_passes_frame(Some(data.id), self.invocation_at(routine_base))
+                    {
                         loan_env!(self, restore_let_saves(let_mark));
                         handled_let_saves = true;
                         result = Err(e);

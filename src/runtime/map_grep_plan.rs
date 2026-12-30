@@ -38,7 +38,7 @@ use std::sync::Arc;
 /// [`Interpreter::leave_inline_loop_env`].
 pub(crate) struct SavedLoopBindings {
     /// The return-target record of the consuming frame.
-    block_return: Option<(u64, u64)>,
+    block_return: Option<(u64, crate::routine_frame::ExitTarget)>,
     bindings: Vec<(Symbol, PriorInlineBinding)>,
     fixtures_mark: Option<usize>,
     /// The readonly scope of the loop (`LexicalState::exit_readonly_frame`),

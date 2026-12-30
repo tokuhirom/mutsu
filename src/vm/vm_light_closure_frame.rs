@@ -25,15 +25,17 @@ impl Interpreter {
     /// the body creates `return`s from it, and a control exception raised by
     /// code it calls unwinds through it as through a full-path frame (#17497).
     /// A no-op for a body that needs no frame of its own and for an anonymous
-    /// routine.
+    /// routine. Answers whether it named the frame: the caller then records
+    /// the activation once the routine's frame is pushed
+    /// (`bind_top_invocation`).
     // Cost: O(1) (one callable-id lookup; the short name is memoized per symbol).
     pub(super) fn name_light_closure_frame(
         &mut self,
         cf: &CompiledFunction,
         func_name_sym: Symbol,
-    ) {
+    ) -> bool {
         if !light_body_needs_own_frame(cf) || func_name_sym.with_str(str::is_empty) {
-            return;
+            return false;
         }
         // A qualified call (`R::a(...)`) arrives under its spelled name; the
         // routine is registered under its own short name in its package.
@@ -46,6 +48,7 @@ impl Interpreter {
         if callable_id != 0 {
             self.env_mut().set_callable_id(callable_id);
         }
+        callable_id != 0
     }
 }
 

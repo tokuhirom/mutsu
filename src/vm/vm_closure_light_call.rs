@@ -1101,7 +1101,7 @@ impl Interpreter {
             }
             Ok(Ok(())) => Ok(Value::NIL),
             Ok(Err(e)) if shape.routine => {
-                let exit = self.light_routine_exit(data, cc, e);
+                let exit = self.light_routine_exit(data, cc, e, routine_base);
                 failed = exit.failed;
                 exit.result
             }

@@ -1016,7 +1016,7 @@ impl Interpreter {
     ///
     /// ADR-0037 Slice 4: when a live frame matches, also resolve its
     /// registration clone id (`registration_clone_id`, keyed the same way
-    /// `RuntimeError::return_target_callable_id` is) so the caller can bake
+    /// `RuntimeError::return_target` is) so the caller can bake
     /// it onto the compiled EVAL unit's `Return` and target that frame
     /// specifically. `Live(None)` for a live frame with no resolvable id
     /// (e.g. an anonymous routine, which never registers

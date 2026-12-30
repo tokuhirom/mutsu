@@ -10257,7 +10257,7 @@ pub struct CompiledCode {
     /// payload-free (the `opcode_size_guard` test pins `size_of::<OpCode>()`).
     /// `OpCode::Return`'s exec arm reads this straight off `code` and stamps
     /// it onto the raised `RuntimeError::return_signal` as
-    /// `return_target_callable_id`, so the signal unwinds past any
+    /// `return_target`, so the signal unwinds past any
     /// intervening routine boundary to the one this id names (mirroring how
     /// a bare block's `return` already inherits its captured
     /// `__mutsu_callable_id`, see `vm_closure_dispatch.rs`). `None` for every
