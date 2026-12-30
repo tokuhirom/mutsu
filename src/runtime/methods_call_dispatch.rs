@@ -1990,6 +1990,10 @@ impl Interpreter {
                 self.force_lazy_list(&ll)
                     .and_then(|items| self.list_to_capture(&Value::array(items))),
             ),
+            ValueView::Sub(..)
+            | ValueView::Routine { .. }
+            | ValueView::Regex(..)
+            | ValueView::RegexWithAdverbs(..) => crate::builtins::method_table::code::refuse_code_capture(self, target),
             ValueView::Instance { class_name, .. }
                 if crate::runtime::builtins_dispatch_next::is_native_io_handle_class(class_name.as_str()) =>
             {

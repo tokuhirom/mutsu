@@ -59,7 +59,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         owner: "Code",
         name: "Capture",
         arity: 0,
-        handler: Handler::Narrow(capture),
+        handler: Handler::Interp(|interp, target, _, _| refuse_code_capture(interp, target)),
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
@@ -339,11 +339,16 @@ fn set_name(
 }
 
 /// `Code.Capture`: a code object cannot be unpacked.
-// Cost: O(n), n = chars of its gist.
-fn capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    Some(Err(
-        crate::builtins::methods_0arg::coercion::cannot_capture_code(target),
-    ))
+// Cost: as its `.gist`.
+pub(crate) fn refuse_code_capture(
+    interp: &mut Interpreter,
+    target: &Value,
+) -> Option<Result<Value, RuntimeError>> {
+    let gist = interp.call_method_with_values(target.clone(), "gist", Vec::new());
+    Some(gist.and_then(|gist| {
+        let gist = gist.to_string_value();
+        Err(crate::builtins::methods_0arg::coercion::cannot_capture_described(target, &gist))
+    }))
 }
 
 /// `Code.clone`: a `Sub` is copied as a new routine object, with an id of its

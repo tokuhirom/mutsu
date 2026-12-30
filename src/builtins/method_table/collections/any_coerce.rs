@@ -47,13 +47,23 @@ pub(super) static MU_CAPTURE_ROWS: &[MethodRow] = &[MethodRow {
     owner: "Mu",
     name: "Capture",
     arity: 0,
-    handler: Handler::Pure(mu_capture),
+    handler: Handler::Narrow(mu_capture),
     flags: RowFlags::TYPE_OBJECT_OK,
     named: &[],
 }];
 
 // Cost: O(a), a = attributes or elements of the receiver.
-fn mu_capture(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+fn mu_capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // The refusal of a code object shows its `.gist`, the interpreter's.
+    if matches!(
+        target.view(),
+        ValueView::Sub(..)
+            | ValueView::Routine { .. }
+            | ValueView::Regex(..)
+            | ValueView::RegexWithAdverbs(..)
+    ) {
+        return None;
+    }
     // A core type object answers as rakudo's does (#18778): `\()` without
     // attributes, the attribute read's death with them, or its own `:D`
     // `Capture`'s refusal. A user class's is the interpreter twin's.
@@ -61,9 +71,11 @@ fn mu_capture(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         && let Some(answer) =
             crate::builtins::methods_0arg::type_capture::builtin_type_object_capture(name)
     {
-        return answer;
+        return Some(answer);
     }
-    crate::builtins::methods_0arg::coercion::value_to_capture(target)
+    Some(crate::builtins::methods_0arg::coercion::value_to_capture(
+        target,
+    ))
 }
 
 /// A `Capture`'s positionals, which `self.list` reads.
