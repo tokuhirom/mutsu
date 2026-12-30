@@ -459,7 +459,7 @@ impl Interpreter {
         // still the receiver's.
         if self.class_is_grammar(&inst_cn_str)
             && self
-                .resolve_token_defs(&format!("{qualifier}::{actual_method}"))
+                .resolve_token_defs(crate::qualified::qualified_text(qualifier, actual_method).as_str())
                 .is_some()
         {
             return self

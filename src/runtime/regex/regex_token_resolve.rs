@@ -948,10 +948,11 @@ impl crate::runtime::type_state::TypeState {
     }
 
     /// Whether the class or role `scope` itself declares a public method
-    /// `name`. A `token` is not one.
-    // Cost: O(1) expected.
+    /// `name`. A `token` is not one, nor is a stub: an inherited rule
+    /// satisfies what a role requires.
+    // Cost: O(c), c = the scope's candidates of the name.
     pub(crate) fn scope_has_public_method(&self, scope: Symbol, name: Symbol) -> bool {
-        self.registry().user_method_public_presence(scope, name) == Some(true)
+        self.registry().has_implemented_public_method(scope, name)
     }
 
     fn resolve_unqualified_token_defs_in_pkg(

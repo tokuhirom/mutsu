@@ -348,24 +348,23 @@ impl Interpreter {
                         None => root_dispatch.as_ref(),
                     }
                 };
-                match slot {
-                    None => $op,
-                    Some(slot) => {
-                        let rule = RunningRule {
-                            name: running_rule!(),
-                            sym: called
-                                .and_then(|f| f.proto.as_ref())
-                                .and_then(|(cands, idx)| cands[*idx].3.as_deref()),
-                            owner: code_package!(),
-                            grammar: pkg,
-                            entry: called.map_or(start, |f| f.entry_pos),
-                        };
-                        self.lend_rule_dispatch(&mut slot.borrow_mut(), rule, chars);
-                        let result = $op;
-                        self.reclaim_rule_dispatch(&mut slot.borrow_mut());
-                        result
-                    }
+                if let Some(slot) = slot {
+                    let rule = RunningRule {
+                        name: running_rule!(),
+                        sym: called
+                            .and_then(|f| f.proto.as_ref())
+                            .and_then(|(cands, idx)| cands[*idx].3.as_deref()),
+                        owner: code_package!(),
+                        grammar: pkg,
+                        entry: called.map_or(start, |f| f.entry_pos),
+                    };
+                    self.lend_rule_dispatch(&mut slot.borrow_mut(), rule, chars);
                 }
+                let result = $op;
+                if let Some(slot) = slot {
+                    self.reclaim_rule_dispatch(&mut slot.borrow_mut());
+                }
+                result
             }};
         }
         // Keep the arguments of the call that has just entered a frame, when its
