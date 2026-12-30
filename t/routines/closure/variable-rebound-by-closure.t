@@ -3,7 +3,7 @@ use Test;
 # A variable that a closure binds to another one is that variable for
 # everything that takes it afterwards.
 
-plan 13;
+plan 17;
 
 { my $x = 1; my $q = 0; my $f = { $q := $x }; $f(); { temp $q = 5; is $x, 5, 'temp stores into the bound variable'; }; is "$x $q", '1 1', '... and restores it'; }
 { my $x = 1; my $q = 0; my $f = { $q := $x }; $f(); sub s(*@p is raw) { @p[0] = 5 }; s($q); is "$x $q", '5 5', '*@p is raw'; }
@@ -25,3 +25,16 @@ plan 13;
 
 { my $e; { $e{1;2} = 7 }(); is $e.raku, '${"1" => ${"2" => 7}}', 'a hash made in a captured variable is one item'; }
 { my $e; sub f { $e{1;2} = 7 }; f; my @a = $e; is @a.elems, 1, '... in an array'; is @a[0].^name, 'Hash', '... as it is'; }
+
+{
+    my Int $x = 3; my $q = 0; my $f = { $q := $x }; $f();
+    throws-like { $q = 'a' }, X::TypeCheck::Assignment, 'the type of the bound variable is checked';
+    is $x, 3, '... and the variable keeps its value';
+}
+{
+    my subset Positive of Int where * > 0;
+    my Positive $x = 3; my $q = 0; my $f = { $q := $x }; $f();
+    dies-ok { $q = -1 }, '... a subset too';
+    $q = 5;
+    is $x, 5, '... and a value it takes is stored';
+}
