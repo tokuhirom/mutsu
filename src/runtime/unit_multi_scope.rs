@@ -51,6 +51,20 @@ impl OwnFamilies {
             .any(|(key, _)| crate::qualified::last_segment(*key).with_str(|s| s == name))
     }
 
+    /// The compunit of the module's own candidates of the family `name`, if it
+    /// has any.
+    // Cost: O(f), f = the module's own candidates.
+    pub(crate) fn declaring_unit_of(
+        &self,
+        io: &crate::runtime::io_state::IoState,
+        name: &str,
+    ) -> Option<Symbol> {
+        self.functions
+            .iter()
+            .find(|(key, _)| function_key_base_sym(*key).with_str(|base| base == name))
+            .map(|(_, def)| io.unit_of_source(def.source_file.as_deref()))
+    }
+
     /// The module's own candidates of the family `name` (`infix:<->`).
     // Cost: O(f), f = the module's own candidates.
     pub(crate) fn family_defs(&self, name: &str) -> Vec<Arc<FunctionDef>> {
@@ -201,6 +215,20 @@ impl Interpreter {
         let gone: HashSet<&String> = added.proto_subs.iter().collect();
         self.types.routines_mut().proto_subs_retain(|key| !gone.contains(key));
         self.invalidate_fn_resolution();
+    }
+
+    /// Whether `def` is a package-less candidate whose visibility is recorded
+    /// for the compunit that declares it ([`Self::scope_unit_multi_families`]).
+    // Cost: O(1) hash probes.
+    pub(crate) fn is_scoped_to_its_unit(&self, def: &FunctionDef) -> bool {
+        crate::qualified::is_global_package(def.package)
+            && self
+                .module
+                .operator_import_units
+                .get(&def.name)
+                .is_some_and(|families| {
+                    families.contains_key(&self.io.unit_of_source(def.source_file.as_deref()))
+                })
     }
 
     /// Scope the package-less `multi`/`proto` families the compunit at
