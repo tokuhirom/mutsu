@@ -81,6 +81,57 @@ impl Compiler {
         true
     }
 
+    /// Compile `%h.BIND-KEY("a", my $x) = 5`: the call binds the element, and
+    /// the value goes into the container it answers. Returns `false`, emitting
+    /// nothing, for any other assignment.
+    // Cost: O(n) compile time, n = size of the assignment.
+    pub(super) fn compile_bound_element_store(
+        &mut self,
+        form: crate::lvalue_call::LvalueCallForm,
+        args: &[Expr],
+    ) -> bool {
+        let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
+            crate::lvalue_call::classify(form.name(), args)
+        else {
+            return false;
+        };
+        let (Expr::Literal(method), Expr::ArrayLiteral(call_args)) =
+            (call.method, call.method_args)
+        else {
+            return false;
+        };
+        let Some(method) = method
+            .as_str()
+            .filter(|method| matches!(*method, "BIND-KEY" | "BIND-POS"))
+        else {
+            return false;
+        };
+        // An array or hash is assigned as a whole, not through a container.
+        let binds_scalar = match call_args.get(1) {
+            Some(Expr::Var(_)) => true,
+            Some(Expr::DoStmt(stmt)) => {
+                matches!(stmt.as_ref(), Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
+            }
+            _ => false,
+        };
+        if !binds_scalar {
+            return false;
+        }
+        let (decl, result) = call_result::bind_call_result(Expr::MethodCall {
+            target: Box::new(call.invocant.clone()),
+            name: Symbol::intern(method),
+            args: call_args.clone(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        });
+        self.compile_stmt(&decl);
+        let slot = self.call_result_slot(&result);
+        self.with_escape(true, |c| c.compile_expr(call.value));
+        self.code.emit(OpCode::AssignThroughLocal(slot));
+        true
+    }
+
     /// `call = value` for a method call.
     // Cost: O(n) compile time, n = size of `call`.
     fn compile_method_store(&mut self, call: Expr, value: Expr) {

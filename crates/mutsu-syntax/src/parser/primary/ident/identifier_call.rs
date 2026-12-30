@@ -1548,8 +1548,29 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Ok(found);
             }
         }
+        // `only method m { 5 }.name`: a declaration as without `only`.
+        "only"
+            if let Ok((r, _)) = ws1(rest)
+                && let Some((r, is_submethod)) = keyword("method", r)
+                    .map(|r| (r, false))
+                    .or_else(|| keyword("submethod", r).map(|r| (r, true)))
+                && let Ok((r, _)) = ws1(r) =>
+        {
+            let (r, mut stmt) =
+                crate::parser::stmt::expr_position_method_decl_pub(r, is_submethod)?;
+            crate::parser::stmt::sub::mark_only(&mut stmt);
+            return Ok((r, Expr::DoStmt(Box::new(stmt))));
+        }
         "multi" => {
             let (r, _) = ws(rest)?;
+            let regex = ["token", "rule", "regex"]
+                .iter()
+                .find_map(|word| keyword(word, r));
+            if let Some(after) = regex
+                && let Some(term) = named_regex_term(input, after)?
+            {
+                return Ok(term);
+            }
             let method = keyword("method", r)
                 .map(|r| (r, false))
                 .or_else(|| keyword("submethod", r).map(|r| (r, true)));
@@ -1631,7 +1652,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             } else if r.starts_with('{') {
                 let (r, body) = parse_block_body_routine(r)?;
                 return Ok((r, make_anon_method(body, declarator)));
-            } else if r.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            } else if r
+                .strip_prefix(['!', '^'])
+                .unwrap_or(r)
+                .starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && let Some((r_decl, stmt)) =
                     unless_refused(crate::parser::stmt::expr_position_method_decl_pub(
                         r,

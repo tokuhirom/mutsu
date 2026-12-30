@@ -325,8 +325,6 @@ impl Interpreter {
             .then(|| method.to_string())
     }
 
-    /// What assigning `Nil` to attribute `attr` actually stores.
-    ///
     /// The `is default(...)` of the attribute `attr` of an object of the class
     /// `class_name`: that of the nearest class declaring one of that name.
     // Cost: O(d * a), d = ancestors up to that class, a = attributes each
@@ -344,6 +342,8 @@ impl Interpreter {
         None
     }
 
+    /// What assigning `Nil` to attribute `attr` actually stores.
+    ///
     /// Raku's `=` restores a container's *default* when handed `Nil`: the
     /// `is default(...)` value when the declaration has one, otherwise the
     /// declared type object (`A` for `has A $.a`) — and `Any` for an untyped

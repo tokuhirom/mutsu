@@ -196,6 +196,8 @@ fn array(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         return None;
     }
     let (items, _) = plain_array(target)?;
+    let plain = crate::value::quanthash_weights::unlinked_listing(target, items.as_slice());
+    let items = plain.as_deref().unwrap_or(items.as_slice());
     Some(Ok(crate::runtime::utils::itemize_real_array_elements(
         Value::real_array(super::seq::nil_to_any_items(items.iter().cloned())),
     )))

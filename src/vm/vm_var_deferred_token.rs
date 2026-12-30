@@ -133,10 +133,9 @@ impl Interpreter {
         let mut extended_path = path.clone();
         extended_path.extend(steps);
         let extended = Value::hash_entry_ref(root.clone(), extended_path);
-        if let Err(refused) = self.vivify_typed_levels(&extended, None) {
+        if let Err(refused) = self.write_missing_element(&extended, raw_val.clone()) {
             return Some(Err(refused));
         }
-        extended.hash_entry_write(raw_val.clone());
 
         // The token's own slot now holds the outermost created container:
         // promote the bound variable to a shared cell over it so the two alias.

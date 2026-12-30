@@ -3,6 +3,7 @@
 //! lives in `value` (#10779); `runtime::utils::coerce_to_array` adds the
 //! unbounded-range case (a lazy `@` array) in front of it.
 
+use crate::value::quanthash_weights::{unlinked_listing, value_to_plain_list};
 use crate::value::shaped_array::mark_shaped_array;
 use crate::value::to_list::{value_to_list, walk_list_candidates};
 use crate::value::{ArrayKind, Value, ValueView};
@@ -135,6 +136,8 @@ fn coerce_to_array_inner(value: Value) -> Value {
                     items.items_with_default(kind).iter().cloned().collect();
                 copy.lazy_tail = items.lazy_tail.clone();
                 crate::gc::Gc::new(copy)
+            } else if let Some(pairs) = unlinked_listing(&value, items.as_slice()) {
+                crate::gc::Gc::new(pairs.into_iter().collect())
             } else {
                 items.clone()
             };
@@ -244,7 +247,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
             }
         }
         ValueView::Slip(_) | ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
-            let mut items = value_to_list(&value);
+            let mut items = value_to_plain_list(&value);
             // Like the `Array` arm: assigning to an `@` variable snapshots
             // element VALUES, so decontainerize any shared `ContainerRef` cells the
             // Seq carries (e.g. `my @g = @a.grep(...)`, whose Seq references @a's
@@ -304,7 +307,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
         // `value_to_list` restores each element's original key object (`typed_key`),
         // so `my @a = bag(1, 2)` holds `1 => 1`, not the internal `Int|1` key.
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
-            Value::real_array(value_to_list(&value))
+            Value::real_array(value_to_plain_list(&value))
         }
         // A package Stash is Associative, so assigning it to an array
         // materializes its symbol table as key/value pairs rather than
