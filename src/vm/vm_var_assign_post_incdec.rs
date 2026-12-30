@@ -158,6 +158,13 @@ impl Interpreter {
                 self.stack.push(new_val);
                 return Ok(());
             }
+            // A name bound to a value (`given (1, 2)[0]`): refused before the
+            // lock, which the error reads the value under.
+            if let Some(kind) = arc.readonly_kind() {
+                return Err(crate::vm::vm_check_read_only::readonly_binding_error(
+                    kind, &held,
+                ));
+            }
             // Hold the cell lock across the whole read-modify-write so concurrent
             // threads can't interleave and lose updates. `rhs` was already popped
             // (a concrete value), and the base op operates only on `old`/`rhs`, so

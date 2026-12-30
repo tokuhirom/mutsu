@@ -397,6 +397,7 @@ impl Interpreter {
                     // The elements taken, this one included: if the callback
                     // dies, the Seq resumes after it (#12401).
                     *consumed = consumed_base + i + arity;
+                    own_shared_elements(&mut src.buf[i..i + arity], elements.as_ref(), i);
                     array_topic.bind(vm, elements.as_ref().map(|(a, start)| (a, start + i)), &src.buf[i]);
                     if let Some(k) = kernel.as_mut()
                         && let Some(val) = k.call(&super::resolution_map_grep::unobservable_topic(
@@ -659,5 +660,28 @@ impl Interpreter {
         // Non-Sub func: delegate to regular map (which never writes back)
         let rest = std::mem::replace(src, LoopSource::list(Vec::new()));
         self.eval_map_loop(func, rest, &mut MapGrepPlanSlot::default(), out)
+    }
+}
+
+/// Give each of `items` that shares an Array or a Hash with a variable
+/// (`@b[0] = @a`) the container of its element, which the block writes: the
+/// item's own cell is the variable's. `elements`: the array the items were read
+/// from and the index its first item has there; `at`: where `items` start.
+// Cost: O(k), k = items of one call.
+fn own_shared_elements(items: &mut [Value], elements: Option<&(Value, usize)>, at: usize) {
+    for (offset, item) in items.iter_mut().enumerate() {
+        if !item.is_element_share_word() {
+            continue;
+        }
+        *item = elements
+            .filter(|(array, first)| {
+                Interpreter::promotable_array_len(array).is_some_and(|len| first + at + offset < len)
+            })
+            .and_then(|(array, first)| array.array_slot_ref(first + at + offset, true))
+            .unwrap_or_else(|| {
+                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                    item.clone(),
+                )))
+            });
     }
 }

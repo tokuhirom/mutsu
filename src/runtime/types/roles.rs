@@ -972,7 +972,12 @@ impl Interpreter {
             for attr in role.attributes.iter().filter(|_| refused.is_none()) {
                 let attr_name = &attr.name;
                 // An object of the type runs the defaults when it is built.
-                let default_expr = if of_type_object { &None } else { &attr.default };
+                // One that was only allocated runs none.
+                let default_expr = if of_type_object || !is_built {
+                    &None
+                } else {
+                    &attr.default
+                };
                 let sigil = &attr.sigil;
                 let supplied = role_args
                     .first()
@@ -1018,6 +1023,10 @@ impl Interpreter {
                     } else {
                         raw
                     }
+                } else if !is_built && !of_type_object && !matches!(sigil, '@' | '%') {
+                    let constraint = mixed_in_constraint(attr, Some(&mixins));
+                    self.role_attr_cell_default(role_name, attr_name)
+                        .unwrap_or_else(|| self.unset_attr_value(*sigil, constraint.as_deref()))
                 } else {
                     // Default value based on sigil: @ -> [], % -> {}, $ -> the
                     // type object. An uninitialised scalar attribute is `Any`

@@ -1008,6 +1008,7 @@ impl LightClosureShape {
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopKeepProxy(..)
                 | OpCode::SinkPopAssign
+                | OpCode::AssignedAccessorContainer(..)
                 | OpCode::ExistsIndexAdv(_)
                 | OpCode::MetaAssignIdentity(_)
                 // A plain parameter handed out as the body's value (#17134).
