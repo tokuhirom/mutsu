@@ -3961,8 +3961,11 @@ impl Interpreter {
         // First write through a missing-key `:=` bind: materialize the path into
         // a shared `ContainerRef` cell (phantom-entry; see
         // `materialize_bound_slot_to_cell`).
+        // A declaration is a variable of its own: its slot was seeded with the
+        // binding of a same-named parameter it shadows.
         if !is_bind
             && !is_rebind
+            && !is_vardecl
             && matches!(self.locals[idx].view(), ValueView::HashEntryRef { .. })
         {
             self.materialize_bound_slot_to_cell(code, idx, val)?;
@@ -4495,7 +4498,11 @@ impl Interpreter {
             && crate::symbol::maybe_env_key(sym)
             && matches!(
                 self.env().get_sym(sym).map(Value::view),
-                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+                Some(
+                    ValueView::ContainerRef(_)
+                        | ValueView::Proxy { .. }
+                        | ValueView::HashEntryRef { .. }
+                )
             )
         {
             if self
