@@ -10922,6 +10922,8 @@ pub type JitRangeTable = Vec<((u32, u32), std::sync::Arc<JitRangeState>)>;
 #[derive(Debug, Default)]
 pub struct JitRangeState {
     pub calls: std::sync::atomic::AtomicU32,
+    /// The `calls` at which fast-tier code moves up; stored before `entry`.
+    pub moves_up_at: std::sync::atomic::AtomicU32,
     pub entry: std::sync::atomic::AtomicU64,
 }
 
