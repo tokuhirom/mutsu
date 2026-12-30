@@ -667,6 +667,7 @@ fn lazy_list_roundtrips_by_identity() {
         cached_no_sink: false,
         generator_origin: None,
         exhausted: Default::default(),
+        iterator_use: Default::default(),
         itemized: false,
     });
     match roundtrip(ValueRepr::LazyList(node.clone())) {

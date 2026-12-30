@@ -70,6 +70,20 @@ pub(crate) fn seq_resolved_owner(method: &str) -> Option<&'static str> {
     seq_rows(name).next().map(|row| row.owner())
 }
 
+/// Whether no row a `Seq` resolves `method` to takes `given` positional
+/// arguments. `false` for a method without rows.
+// Cost: O(log N) to find the name, N = distinct row names, then O(o * k) as
+// [`seq_rows`].
+pub(crate) fn seq_refuses_arity(method: &str, given: usize) -> bool {
+    let Ok(name) = NAMES.binary_search(method) else {
+        return false;
+    };
+    // A slurpy row is registered up to 7.
+    let given = u8::try_from(given.min(7)).unwrap_or(7);
+    let mut rows = seq_rows(name).peekable();
+    rows.peek().is_some() && !rows.any(|row| row.arities().contains(&given))
+}
+
 /// The flags the rows a `Seq` resolves `method` to agree on (the tests pin
 /// that they agree on each of [`SEQ_FLAGS`]). Every consuming method call on
 /// a `Seq` asks up to three of these, so the answer is one hash probe into

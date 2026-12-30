@@ -33,6 +33,7 @@ impl Interpreter {
             } else {
                 value
             };
+            let held = crate::value::lazy_iterator_use::own_lazy_seq(held)?;
             return self.take_hyper_seq(held);
         }
         self.own_shared_seq(value, sigil)
