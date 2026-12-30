@@ -102,6 +102,13 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if args.is_empty()
+            && target.plain_instance_class().is_some()
+            && let Some(result) =
+                self.try_internal_conversion_call(Symbol::intern(method), &target)
+        {
+            return result;
+        }
         crate::vm::vm_stats_slow_path_sites::record(site, method);
         // A routine receiver answers with the roles composed into the routine
         // so far, whichever alias of it this is (ADR-11827).

@@ -166,6 +166,8 @@ OVERRIDES: dict[str, str] = {
     # of `for`-loop control flow as a language feature (the `^for-` rule would
     # otherwise place it in `control`).
     "for-loop-topic-deep-readonly-nesting": "vm/binding",
+    # A `:=` in a caller beside a callee's variable of the same name (#25620).
+    "callee-beside-a-callers-bound-variable": "vm/binding",
     # The two element-store fast lanes' own decline rules (#8069): the
     # associative lane consulted before the shared preamble, and the chained
     # store's new lane. What breaks if either file breaks is the store path's
