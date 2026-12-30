@@ -1162,6 +1162,7 @@ mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_family;
 mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
