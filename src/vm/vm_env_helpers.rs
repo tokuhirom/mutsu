@@ -3488,6 +3488,7 @@ impl Interpreter {
     ) {
         match slot {
             Some(slot) => self.update_local_at_slot(code, slot as usize, name, val),
+            None if Self::names_outer_variable(code, name) => {}
             None => self.update_local_if_exists(code, name, val),
         }
     }
@@ -3503,6 +3504,7 @@ impl Interpreter {
     ) -> Option<Value> {
         match slot {
             Some(slot) => self.locals.get(slot as usize).cloned(),
+            None if Self::names_outer_variable(code, name) => None,
             None => self.locals_get_by_name(code, name),
         }
     }
@@ -3595,8 +3597,22 @@ impl Interpreter {
             // "not a local here" (do not fall back to a by-name match, which
             // could pick a different variable's slot).
             Some(_) => None,
+            None if Self::names_outer_variable(code, name) => None,
             None => self.find_local_slot(code, name),
         }
+    }
+
+    /// Whether `name`, which the compiler resolved to no slot of `code`, is a
+    /// variable of an enclosing scope beside one of `code`'s own nested blocks
+    /// (`{ if 1 { my $f = 7 }; $f[0]++ }`): a search by name would find the
+    /// nested one.
+    // Cost: O(1) for a name without a slot, else O(f), f = free names of `code`.
+    fn names_outer_variable(code: &CompiledCode, name: &str) -> bool {
+        code.local_slots_named(name).first().is_some_and(|&slot| {
+            code.local_sym(slot as usize).is_some_and(|sym| {
+                code.free_var_syms.contains(&sym) || code.forced_free_var_syms.contains(&sym)
+            })
+        })
     }
 
     /// Read the local resolved by [`Self::resolve_local_slot`] when it exists.

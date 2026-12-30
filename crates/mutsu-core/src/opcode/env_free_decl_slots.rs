@@ -178,7 +178,8 @@ impl CompiledCode {
             })
     }
 
-    // Cost: O(1) expected (hash-set probes).
+    // Cost: O(1) expected (hash-set probes); O(f), f = enclosing variables that
+    // share a name with a local.
     fn env_free_decl_compute(&self, idx: usize) -> u16 {
         if self.staging_array_only_indexed(idx) {
             return ENV_FREE_DECL_STAGING;
@@ -230,6 +231,9 @@ impl CompiledCode {
             || self.needs_cell_ref_capture_slots.contains(&(idx as u32))
             || self.needs_cell_escaping_our_sub.contains(&sym)
             || self.self_capture_decl_locals.contains(&sym)
+            // The body names an enclosing variable of the same name too, which
+            // an op without a slot reads from the env (`{ if 1 { my $f }; $f[0]++ }`).
+            || self.forced_free_var_syms.contains(&sym)
         {
             return bits;
         }
