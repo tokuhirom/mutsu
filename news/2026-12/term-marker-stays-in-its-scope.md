@@ -10,3 +10,5 @@
 - `e++` and `e = ...` on a read-only `\e` are refused again in a sub that also
   declares its own `\e` in a nested block.
 - `my \b = (@a[1] := $v); b = 4` writes `$v` instead of refusing the store.
+- `{ try { if 1 { my $e = 7 } }; $e }` reads the enclosing `$e` again after the
+  block, and `my $h := $e` after such a block binds the enclosing one.
