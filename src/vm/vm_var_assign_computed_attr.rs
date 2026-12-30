@@ -12,6 +12,18 @@ pub(super) struct QualifiedAttrKeys {
     pub(super) plain: crate::symbol::Symbol,
 }
 
+/// The containers a `$!attr := VALUE` lets go of ahead of the store.
+pub(super) struct LeftAttrCell {
+    /// The one the local slot held.
+    slot: Option<Value>,
+    /// The one the attribute held, with its place.
+    attribute: Option<(
+        crate::gc::Gc<crate::value::InstanceAttrs>,
+        crate::symbol::Symbol,
+        Value,
+    )>,
+}
+
 thread_local! {
     /// Memo of [`QualifiedAttrKeys`] per `(owner, bare, sigil)`. The keys are a
     /// pure function of three interned names, but building them meant
@@ -698,24 +710,30 @@ impl Interpreter {
 
     /// Ahead of `$!attr := VALUE` at local slot `idx`: the slot and the
     /// attribute let go of the container they hold. Others may hold it too (a
-    /// Pair made of `$!attr`), and it keeps its value.
+    /// Pair made of `$!attr`), and it keeps its value. The answer is what
+    /// [`Self::return_to_bound_attr_cell`] needs when the bind is refused.
     // Cost: as one scalar attribute read; O(1) more when it holds a container.
-    pub(super) fn leave_bound_attr_cell(&mut self, code: &CompiledCode, idx: usize) {
+    pub(super) fn leave_bound_attr_cell(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> LeftAttrCell {
         let release = |slot: &mut Value| {
             let held = match slot.view() {
                 ValueView::ContainerRef(cell) => cell.load(),
-                _ => return,
+                _ => return None,
             };
-            *slot = held;
+            Some(std::mem::replace(slot, held))
         };
-        if let Some(slot) = self.locals.get_mut(idx) {
-            release(slot);
-        }
+        let mut left = LeftAttrCell {
+            slot: self.locals.get_mut(idx).and_then(release),
+            attribute: None,
+        };
         let Some((bare, true, sigil)) = code.local_attr_key(idx) else {
-            return;
+            return left;
         };
         let Some(self_val) = self.attr_access_self(code) else {
-            return;
+            return left;
         };
         let holder = self.with_self_attr(
             &self_val,
@@ -730,7 +748,26 @@ impl Interpreter {
             },
         );
         if let Some(Some((attributes, key))) = holder {
-            attributes.with_attr_mut(key, release);
+            left.attribute = attributes
+                .with_attr_mut(key, release)
+                .flatten()
+                .map(|cell| (attributes, key, cell));
+        }
+        left
+    }
+
+    /// After a refused `$!attr := VALUE` at local slot `idx`: the slot and the
+    /// attribute hold the container they held before it.
+    // Cost: O(1).
+    #[cold]
+    pub(super) fn return_to_bound_attr_cell(&mut self, idx: usize, left: LeftAttrCell) {
+        if let Some(cell) = left.slot
+            && let Some(slot) = self.locals.get_mut(idx)
+        {
+            *slot = cell;
+        }
+        if let Some((attributes, key, cell)) = left.attribute {
+            attributes.with_attr_mut(key, |slot| *slot = cell);
         }
     }
 
