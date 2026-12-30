@@ -1525,6 +1525,32 @@ impl Compiler {
             self.compile_hyper_step_of_subscript(target.peel_parens(), *name);
             return;
         }
+        // `($c ?? @a[0, 1] !! @b)>>++` steps the branch it chooses.
+        if args.is_empty()
+            && modifier.is_none()
+            && matches!(resolved.as_str(), "postfix:<++>" | "postfix:<-->")
+            && let Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } = target.peel_parens()
+        {
+            let step = |branch: &Expr| {
+                Box::new(Expr::HyperMethodCall {
+                    target: Box::new(branch.clone()),
+                    name: *name,
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted,
+                })
+            };
+            self.compile_expr(&Expr::Ternary {
+                cond: cond.clone(),
+                then_expr: step(then_expr),
+                else_expr: step(else_expr),
+            });
+            return;
+        }
         let cells = resolved
             .contains("fix:<")
             .then(|| self.core_list_cells(target, super::list_item_cells::containers_source))
