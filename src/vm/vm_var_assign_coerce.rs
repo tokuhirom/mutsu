@@ -1291,6 +1291,13 @@ impl Interpreter {
             } else {
                 Value::container_ref_itemized(cell)
             };
+        // Bound to an element that did not exist (`my $q := %h<n>; $q = @v`):
+        // the store makes the element, which the name stands for from then on.
+        if self.locals[idx].is_hash_entry_ref_value()
+            && self.materialize_bound_slot_to_cell(code, idx, itemized_container.clone())?
+        {
+            return Ok(());
+        }
         // The scalar owns a distinct container. Its value is the itemized
         // share word, while the source owns the plain word over the same cell.
         // Preserve an existing cell so a `:=` alias or captured lexical sees

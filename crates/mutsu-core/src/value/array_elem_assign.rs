@@ -14,7 +14,7 @@
 //!   not a `Value`, so it cannot put a raw `Nil` into a real Array element,
 //!   which is why it is not one of the ratcheted raw writers.
 
-use super::{ArrayData, ArrayKind, ContainerCell, NativeNilStore, Value, ValueView};
+use super::{ArrayData, ArrayKind, ContainerCell, NativeNilStore, Value};
 use crate::gc::Gc;
 
 impl ArrayData {
@@ -34,7 +34,7 @@ impl ArrayData {
     ) -> Result<(), NativeNilStore> {
         if let Some(bound) = self
             .get(i)
-            .filter(|slot| matches!(slot.view(), ValueView::ContainerRef(_)))
+            .filter(|slot| slot.is_container_ref() && !slot.is_element_share_word())
         {
             // The clone shares the cell: writing through it leaves the slot
             // as it is.
@@ -58,6 +58,7 @@ impl ArrayData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::ValueView;
 
     fn no_nominal(_: &str) -> Value {
         panic!("nominal type object not needed")
