@@ -390,6 +390,27 @@ lowers the ones that matter. N2 is the first Cranelift stage and is mechanical (
 where the unboxed values pay. Inlining (N4) comes after N3 because an inlined callee is only
 cheaper than a direct call once both are native.
 
+**N4 as built (2026-12-31, #22733).** `vm_spec_native_inline.rs` chooses the callees and
+`vm_spec_native_callee.rs` emits them. A callee is inlined when its call site has settled on one
+plan, its body has at most 48 ops and no loop or call, and it stores into no attribute, or into
+one as its last effect (a setter). One failed check anywhere in it makes the call again in full,
+so no resume is needed. The generated accessors are read by a helper from native code. Nested
+callees (a callee that itself calls) and callees with `$!x++` are left for N5. At most 16 calls
+are inlined per body; a site that fails more than a quarter of its runs is given up.
+
+| Caller's body, instructions per run (callgrind) | before | after |
+|---|---:|---:|
+| `self.add(1) + self.add(2)` (`$!w + $x`) | 6,281 | 4,071 |
+| `self.set(3); self.set(4)` | 9,071 | 5,543 |
+| `self.ret(1) + self.ret(5)` (`return $x if $x > 2; $!w`) | 8,328 | 4,865 |
+
+About 3,000 of each row is the `for` loop and the caller's own entry, so an inlined call costs a
+few hundred instructions, against 1,600 before. Most of what is left is the per-call checks of
+the registry generation, the class and the entry gates, and the attribute's read guard.
+
+Memory: an inlined call keeps a compiled copy of its callee (a few hundred bytes to 4 KB) and its
+native code, for as long as the caller's compiled body lives.
+
 ## 4. Consequences
 
 - A second executor for the same `SOp` list. Every new `SOp` needs an emission or a shim; a shim

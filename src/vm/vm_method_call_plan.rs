@@ -687,6 +687,16 @@ impl MethodCallPlan {
         (!kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)).then_some((kernel, body))
     }
 
+    /// The code a compiled body of the method is made from: the slot frame's
+    /// copy when the plan has one, else the method's own.
+    // Cost: O(1).
+    pub(super) fn spec_body_code(&self) -> Option<&CompiledCode> {
+        match self.slot_body.as_deref() {
+            Some(slot_body) if self.slot_replay.is_none() => Some(slot_body),
+            _ => self.def.compiled_code.as_deref(),
+        }
+    }
+
     /// Whether a call replays on the lean frame when its arguments pass the
     /// per-call checks: the plan's body passed that frame's tests.
     // Cost: O(1).
