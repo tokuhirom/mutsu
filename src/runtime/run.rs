@@ -909,6 +909,21 @@ impl Interpreter {
         // with the undeclared routines (#9768, #20060).
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
+        // rakudo stops at an undeclared variable as it reads it: only a type its
+        // grammar needs can be missed ahead of it.
+        let variable_first = early_routine.is_none()
+            && match (&forward_vars, &undeclared_types) {
+                (Err(variable), Err(other)) => {
+                    !super::type_name_place::refuses_a_type_name(other)
+                        || super::type_name_place::is_undeclared_ahead_of_type(variable, other, &preprocessed)
+                }
+                (Err(_), Ok(())) => true,
+                (Ok(()), _) => false,
+            };
+        let (undeclared_types, not_reached) = match variable_first {
+            true => (std::mem::replace(&mut forward_vars, Ok(())), undeclared_types.err()),
+            false => (undeclared_types, None),
+        };
         let checked = undeclared_types
             .and_then(|()| match self
                 .check_undeclared_symbols_with_guards(&body_main)
@@ -995,6 +1010,7 @@ impl Interpreter {
                     && let Err(e) = self.run_begin_prologue_only(&body_main[..prologue_len])
                     // The declaration the check refused is in it too.
                     && e.message != err.message
+                    && not_reached.is_none_or(|other| other.message != e.message)
                     && !super::type_name_place::is_undeclared_ahead(&err, &e, &preprocessed)
                 {
                     return Err(crate::runtime::undeclared_routines::at_compile_time(
