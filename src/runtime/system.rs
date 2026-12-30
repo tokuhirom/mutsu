@@ -117,11 +117,39 @@ impl Interpreter {
             );
             return calls;
         }
+        // Nor has a unit that only reads variables, but for the variables. One
+        // of these checks that refuses it leaves the diagnosis to all of them.
+        if crate::runtime::eval_pure_unit::declares_nothing(stmts)
+            && self.check_eval_reads(stmts, imports_unseen).is_ok()
+        {
+            debug_assert!(
+                self.check_eval_all(stmts, imports_unseen).is_ok(),
+                "an EVAL unit that declares nothing passes its checks but not the full ones"
+            );
+            return Ok(());
+        }
         self.check_eval_all(stmts, imports_unseen)?;
         if !imports_unseen {
             self.check_eval_unknown_traits(stmts)?;
         }
         self.check_type_capture_inheritance(stmts)
+    }
+
+    /// The checks of [`Self::check_eval_all`] that a unit which declares
+    /// nothing can fail.
+    // Cost: O(n), n = size of the unit, plus a registry lookup per call.
+    fn check_eval_reads(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
+        self.check_eval_mainline_placeholders(stmts)?;
+        self.check_eval_mainline_attributes(stmts)?;
+        super::undeclared_attributes::check_undeclared_attributes(
+            stmts,
+            self.get_env_self().is_some(),
+        )?;
+        self.check_eval_undeclared_vars(stmts)?;
+        if crate::runtime::eval_pure_unit::calls_a_routine(stmts) {
+            self.check_eval_calls(stmts, imports_unseen)?;
+        }
+        crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)
     }
 
     /// The checks of [`Self::validate_eval_source_with`] that judge calls,
@@ -711,8 +739,8 @@ impl Interpreter {
         // A unit with a BEGIN prologue keeps its per-run capture bucket
         // (`eval_unit_capture_key`): the declaring frame's reads of the bucket
         // name the running unit's key (`eval_unit_declaring_key`, #16476).
-        // A pure-expression unit declares nothing these passes move.
-        let pure = crate::runtime::eval_pure_unit::is_pure_expression_unit(&stmts);
+        // A unit that declares nothing has nothing these passes move.
+        let pure = crate::runtime::eval_pure_unit::declares_nothing(&stmts);
         let prologue_len = if pure {
             0
         } else {
@@ -771,7 +799,7 @@ impl Interpreter {
         // -> `visible_keys_where` fix already made for the `&`-code-var
         // shadow snapshot in `eval_eval_string`.)
         //
-        // A pure-expression unit declares no lexical, so it skips the
+        // A unit that declares nothing declares no lexical, so it skips the
         // snapshot (debug builds still take it and assert nothing leaked).
         let eval_pre_lexicals: Option<HashSet<crate::symbol::Symbol>> =
             (!pure || cfg!(debug_assertions)).then(|| {

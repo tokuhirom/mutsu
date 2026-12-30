@@ -126,6 +126,34 @@ impl Interpreter {
         }
     }
 
+    /// The elements a growing method (`push`, `append` ...) adds to the array
+    /// `container`, held by the variable `name`: a `Nil` among them is the
+    /// array's default.
+    // Cost: O(k), k = values.
+    pub(crate) fn decay_grown_nils(
+        &mut self,
+        name: &str,
+        container: &Value,
+        mut values: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !values.iter().any(Value::is_nil) {
+            return Ok(values);
+        }
+        let default = self
+            .assign_store_nil_default(None, name, container)
+            .map_err(|native| {
+                native
+                    .with_first_refused(&values)
+                    .into_error(crate::value::NativeNilStoreOp::Grow)
+            })?;
+        for value in &mut values {
+            if value.is_nil() {
+                *value = default.clone();
+            }
+        }
+        Ok(values)
+    }
+
     /// ADR-0049 at a **chained** subscript store (`@d[0][0] = Nil`,
     /// `%h<a><b> = Nil`, and their 3+-level twin).
     ///

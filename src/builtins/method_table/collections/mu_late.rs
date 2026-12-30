@@ -129,7 +129,9 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
 /// too: `42.does("Int")` asks `Int` about `Str`, as in rakudo (#20631).
 // Cost: O(m), m = classes and roles in the receiver's type.
 fn does(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    Some(Ok(Value::truth(does_type(i, t, &args[0]))))
+    let answer = does_type(i, t, &args[0]);
+    i.note_type_answer(crate::sym!("does"), t, &args[0], answer);
+    Some(Ok(Value::truth(answer)))
 }
 
 /// Whether `t` does `arg`, a type object or a value standing for its type.

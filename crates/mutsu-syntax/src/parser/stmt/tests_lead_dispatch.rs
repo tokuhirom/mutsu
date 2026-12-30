@@ -2,11 +2,18 @@
 
 use super::*;
 
-/// Statement heads led by words no gated parser lists, plus a few that are
-/// gated keywords of other parsers.
+/// Statement heads led by words no gated parser lists, a few that are gated
+/// keywords of other parsers, and heads that start with a sigil.
 const OTHER_HEADS: &[&str] = &[
     "$x = 1;",
     "@a.push(2);",
+    "%h<a> = 1;",
+    "$x.say for 1..2;",
+    "@a = 1, 2;",
+    "%h := { };",
+    "$*OUT.say(1);",
+    "@$x;",
+    "$ = 1;",
     "foo(1);",
     "my $y = 2;",
     "sub f { }",
@@ -23,14 +30,9 @@ const OTHER_HEADS: &[&str] = &[
 #[test]
 fn a_gated_parser_fails_softly_on_another_leading_word() {
     for &(parser, leads) in STMT_PARSERS {
-        if leads.is_empty() {
-            continue;
-        }
         for head in OTHER_HEADS {
-            let Some(lead) = statement_lead_word(head) else {
-                continue;
-            };
-            if leads.contains(&lead) {
+            // What `statement` does not try must have nothing to say.
+            if !skips_parser(head, statement_lead_word(head), leads) {
                 continue;
             }
             let result = parser(head);

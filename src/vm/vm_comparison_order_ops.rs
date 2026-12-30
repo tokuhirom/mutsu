@@ -5,7 +5,7 @@ use super::vm_comparison_ops::{
     value_to_f64,
 };
 use super::vm_small_real_order::small_real_order;
-use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
+use super::vm_undefined_operands::version_operands;
 use super::*;
 use crate::builtins::native_base::pair_of as carried_pair;
 use crate::value::SeqTaken;
@@ -221,7 +221,7 @@ impl Interpreter {
             // `<=>` is numeric (unlike generic `cmp`): a bare numeric type object
             // operand throws X::Numeric::Uninitialized, matching rakudo.
             let (l, r) = version_operands(l, r);
-            refuse_mu_operand("<=>", &l, &r)?;
+            vm.refuse_outside_any("<=>", &l, &r)?;
             vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = crate::runtime::utils::lazy_operand_failure(&l)
                 .or_else(|| crate::runtime::utils::lazy_operand_failure(&r))

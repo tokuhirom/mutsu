@@ -164,6 +164,7 @@ fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
         return Some(Ok(Value::TRUE));
     }
     if let Some(isa) = i.types.mu_isa_late(t, asked) {
+        i.note_type_answer(crate::sym!("isa"), t, asked, isa.truthy());
         return Some(Ok(isa));
     }
     // A plain value (`5.isa(&abs.WHAT)`) is not of a composed type.

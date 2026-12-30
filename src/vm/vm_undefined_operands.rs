@@ -44,22 +44,6 @@ pub(crate) fn numifies_operands(op: &str) -> bool {
     )
 }
 
-/// `X::Multi::NoMatch` when either operand is `Mu`, which no candidate takes.
-// Cost: O(1).
-pub(crate) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
-    let is_mu =
-        |v: &Value| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu"));
-    if is_mu(left) || is_mu(right) {
-        let name = if op.contains(['<', '>']) {
-            format!("infix:«{op}»")
-        } else {
-            format!("infix:<{op}>")
-        };
-        return Err(routine_no_match(&name, &[left.clone(), right.clone()]));
-    }
-    Ok(())
-}
-
 /// Two versions as the core candidates of a comparison take them: an instance
 /// of an `is Version` class stands for the version it carries when the other
 /// operand is a version too (#23459). Any other pair is handed back.
@@ -90,7 +74,7 @@ impl Interpreter {
         right: Value,
         names: [Option<String>; 2],
     ) -> Result<(Value, Value), RuntimeError> {
-        refuse_mu_operand(op, &left, &right)?;
+        self.refuse_outside_any(op, &left, &right)?;
         let [left_name, right_name] = names;
         if op == "div" {
             return Ok((
@@ -147,9 +131,9 @@ impl Interpreter {
                 self.require_instance_number(&right, "Numeric")?;
             }
         }
-        for operand in [&left, &right] {
-            let parsed = imaginary_text(operand);
-            let operand = parsed.as_ref().unwrap_or(operand);
+        for given in [&left, &right] {
+            let parsed = imaginary_text(given);
+            let operand = parsed.as_ref().unwrap_or(given);
             // `NaN` and the infinities have no `.Int`.
             if let ValueView::Num(number) = operand.view()
                 && !number.is_finite()
@@ -174,8 +158,14 @@ impl Interpreter {
                 } else {
                     "Int"
                 };
+                // An allomorph is named by its text.
+                let source = if matches!(given.view(), ValueView::Mixin(..)) {
+                    given
+                } else {
+                    operand
+                };
                 return Err(crate::builtins::methods_0arg::complex_not_real_error(
-                    re, im, target, operand,
+                    re, im, target, source,
                 ));
             }
         }

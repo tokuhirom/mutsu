@@ -2,7 +2,6 @@
 //! `vm_set_ops` (§7-8). The binary set operators live in
 //! `runtime::utils::set_algebra`.
 use super::vm_set_ops::refuse_lazy_sets;
-use super::vm_undefined_operands::refuse_mu_operand;
 use super::*;
 
 impl Interpreter {
@@ -27,7 +26,7 @@ impl Interpreter {
             }
         }
         let op = names[0].trim_start_matches("infix:<").strip_suffix('>');
-        refuse_mu_operand(op.unwrap_or(names[0]), &left, &right)?;
+        self.refuse_outside_any(op.unwrap_or(names[0]), &left, &right)?;
         refuse_lazy_sets(&left, &right)?;
         let (left, right) = self.walk_set_operands(None, left, right)?;
         let result = self.eval_binary_with_junctions(left, right, f)?;
