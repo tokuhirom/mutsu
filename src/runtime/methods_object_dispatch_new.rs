@@ -1391,22 +1391,7 @@ impl Interpreter {
                 // Semaphore takes a positional permits argument; build the
                 // instance directly using the semaphore registry.
                 if class_key == "Semaphore" {
-                    let permits = args
-                        .first()
-                        .map(|v| match v.view() {
-                            ValueView::Int(i) => i,
-                            ValueView::Num(f) => f as i64,
-                            _ => v.to_string_value().parse::<i64>().unwrap_or(1),
-                        })
-                        .unwrap_or(1)
-                        .max(0);
-                    let mut attrs = HashMap::new();
-                    attrs.insert("permits".to_string(), Value::int(permits));
-                    attrs.insert(
-                        "semaphore-id".to_string(),
-                        Value::int(super::native_methods::next_semaphore_id(permits) as i64),
-                    );
-                    return Ok(Value::make_instance(*class_name, attrs));
+                    return Self::new_semaphore(*class_name, &args);
                 }
                 // An explicit `proto method new` owns dispatch. When there are
                 // no multi candidates it is registered only as a proto (so
@@ -2440,24 +2425,7 @@ impl Interpreter {
                             attribute_facts_from_args(&args).collect();
                         Ok(Value::make_instance(crate::sym!("Attribute"), attrs))
                     }
-                    "Semaphore" => {
-                        let permits = args
-                            .first()
-                            .map(|v| match v.view() {
-                                ValueView::Int(i) => i,
-                                ValueView::Num(f) => f as i64,
-                                _ => v.to_string_value().parse::<i64>().unwrap_or(1),
-                            })
-                            .unwrap_or(1)
-                            .max(0);
-                        let mut attrs = HashMap::new();
-                        attrs.insert("permits".to_string(), Value::int(permits));
-                        attrs.insert(
-                            "semaphore-id".to_string(),
-                            Value::int(super::native_methods::next_semaphore_id(permits) as i64),
-                        );
-                        Ok(Value::make_instance(name, attrs))
-                    }
+                    "Semaphore" => Self::new_semaphore(name, &args),
                     // `Metamodel::ClassHOW.new` is a HOW instance (RedFactory:
                     // `Metamodel::ClassHOW.new.new_type: :name(..)`); the
                     // metamethods resolve on it as on the type object.

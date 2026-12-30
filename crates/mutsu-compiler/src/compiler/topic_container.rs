@@ -87,7 +87,10 @@ impl Compiler {
     pub(super) fn compile_block_topic(&mut self, topic: &Expr) {
         let vivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
         let terminal = std::mem::replace(&mut self.bind_terminal, true);
+        // The topic is not the value a `.map` block around it answers.
+        let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);
         self.compile_return_rw_arg(topic.peel_parens());
+        self.rw_tail_elems_only = elems_only;
         self.scalar_bind_autovivify = vivify;
         self.bind_terminal = terminal;
     }

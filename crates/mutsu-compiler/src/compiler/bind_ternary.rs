@@ -213,6 +213,21 @@ impl Compiler {
         escaping: bool,
         suppress_multidim_bind_ref: bool,
     ) -> bool {
+        // A bind or an argument in the body of a `.map` block is not the value
+        // the block answers.
+        let elems_only = std::mem::take(&mut self.rw_tail_elems_only);
+        let compiled = self.bind_through_block(arg, escaping, suppress_multidim_bind_ref);
+        self.rw_tail_elems_only = elems_only;
+        compiled
+    }
+
+    // Cost: as `compile_bind_through_block`.
+    fn bind_through_block(
+        &mut self,
+        arg: &Expr,
+        escaping: bool,
+        suppress_multidim_bind_ref: bool,
+    ) -> bool {
         // `($x with 1)`: a statement whose value is a statement's.
         let mut arg = arg;
         while let Expr::DoStmt(stmt) = arg

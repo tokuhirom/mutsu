@@ -19,7 +19,7 @@ pub(super) mod arguments;
 mod basic;
 mod collections;
 mod concurrency;
-pub(crate) use concurrency::TAP_ON_CLOSE;
+pub(crate) use concurrency::{MAX_THREADS, TAP_ON_CLOSE};
 mod distribution;
 mod io_temporal;
 mod meta;

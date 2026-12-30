@@ -117,7 +117,10 @@ impl Interpreter {
         }
         if start == Start::UndefinedReal
             && let Some(name) = self.undefined_real_type(&left)
-            && (right.is_numeric() || matches!(right.view(), ValueView::Bool(_)))
+            && (right.is_numeric()
+                || matches!(right.view(), ValueView::Bool(_))
+                || self.is_real_object(&right)
+                || self.is_bridged_type(&right))
             && !open(&right)
         {
             return Err(RuntimeError::numeric_uninitialized(name.as_str()));
@@ -140,6 +143,15 @@ impl Interpreter {
             }
             _ => None,
         })
+    }
+
+    /// Whether `value` is the type object of a class of the program that is a
+    /// `Real` number by a `Bridge` of its own.
+    // Cost: O(1); O(d) for a type of the program, d = its MRO depth.
+    fn is_bridged_type(&mut self, value: &Value) -> bool {
+        matches!(value.view(), ValueView::Package(name) if is_program_type(name))
+            && self.type_matches_value("Real", value)
+            && self.undefined_real_type(value).is_none()
     }
 
     /// The start of a Range, and what it asks of the end.
@@ -165,7 +177,8 @@ impl Interpreter {
             )
             || matches!(left.view(), ValueView::Instance { class_name, .. }
                 if class_name == crate::sym!("Duration") || class_name == crate::sym!("Instant"))
-            || self.is_real_object(&left);
+            || self.is_real_object(&left)
+            || self.is_bridged_type(&left);
         Ok((left, if is_real { Start::Real } else { Start::Other }))
     }
 

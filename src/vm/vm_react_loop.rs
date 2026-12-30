@@ -697,13 +697,10 @@ impl Interpreter {
                     }
                     // Channel source: poll values directly from the channel
                     ValueView::Channel(ch) => {
-                        let last_callbacks = items
-                            .get(2)
-                            .and_then(crate::runtime::react_whenever::value_array_items)
-                            .unwrap_or_default();
                         react_subs.push(ReactSubscription {
                             whenever_id,
-                            last_callbacks,
+                            last_callbacks: Self::marker_phasers(&items, 2),
+                            quit_callbacks: Self::marker_phasers(&items, 3),
                             channel: Some(ch.clone()),
                             ..ReactSubscription::new(callback)
                         });

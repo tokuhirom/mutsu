@@ -146,12 +146,8 @@ impl Interpreter {
         } else {
             self.multi_dim_index_read(&target, &dims)?
         };
-        if (result.is_nil()
-            || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
-            && is_positional
-            && let Some(of) = missing_typed_element(&target, &dims)
-        {
-            result = of;
+        if let Some(of) = missing_typed_element(&target, dims.len()) {
+            result = fill_missing_leaves(result, dims.iter().any(dim_is_multi), &of);
         }
         if (result.is_nil()
             || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
@@ -2754,25 +2750,55 @@ fn hash_as_one_item(entries: usize, dims: &[Value]) -> Result<Vec<Value>, Runtim
     }
 }
 
-/// What `@a[7;1]` of a `my Array[Int] @a` reads where no row is: the element
-/// type of the rows. `None` when a dimension is a slice or a level has no
-/// such type.
-// Cost: O(d), d = dimensions, plus the length of the type's name.
-fn missing_typed_element(target: &Value, dims: &[Value]) -> Option<Value> {
+/// What `@a[7;1]` of a `my Array[Int] @a`, and `%h{"a";"b"}` of a
+/// `my Hash[Int] %h`, read where no row is: the element type of the rows.
+/// `None` when a level of the `levels` ones has no such type.
+// Cost: O(d), d = levels, plus the length of the type's name.
+fn missing_typed_element(target: &Value, levels: usize) -> Option<Value> {
     let plain = target.deref_container();
-    let ValueView::Array(items, _) = plain.descalarize().view() else {
-        return None;
+    let (of, row) = match plain.descalarize().view() {
+        ValueView::Array(items, _) => (items.value_type.clone()?, "Array["),
+        ValueView::Hash(map) => (map.value_type.clone()?, "Hash["),
+        _ => return None,
     };
-    let of = items.value_type.clone()?;
     let mut of = of.as_str();
-    for dim in &dims[1..] {
-        if !matches!(dim.view(), ValueView::Int(_)) {
-            return None;
-        }
-        of = of.strip_prefix("Array[")?.strip_suffix(']')?;
+    for _ in 1..levels {
+        of = of.strip_prefix(row)?.strip_suffix(']')?;
     }
-    (matches!(dims[0].view(), ValueView::Int(_)) && !of.contains(','))
-        .then(|| Value::package(crate::symbol::Symbol::intern(of)))
+    (!of.contains(',')).then(|| Value::package(crate::symbol::Symbol::intern(of)))
+}
+
+/// `result`, or its leaves where it `is_slice`, with `of` for what is not there:
+/// no element of a typed container is the type object `Any`.
+// Cost: O(1) for a leaf, O(n) for a slice of n leaves.
+fn fill_missing_leaves(result: Value, is_slice: bool, of: &Value) -> Value {
+    let missing = |leaf: &Value| {
+        leaf.is_nil()
+            || matches!(leaf.view(), ValueView::Package(name) if name == crate::sym!("Any"))
+    };
+    if missing(&result) {
+        return of.clone();
+    }
+    let filled: Option<Vec<Value>> = match result.view() {
+        ValueView::Array(items, kind)
+            if is_slice && !kind.is_itemized() && items.iter().any(missing) =>
+        {
+            Some(
+                items
+                    .iter()
+                    .map(|leaf| {
+                        if missing(leaf) {
+                            of.clone()
+                        } else {
+                            leaf.clone()
+                        }
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
+    filled.map_or(result, Value::array)
 }
 
 /// Read from a hash using one multi-dim dimension, recursing for the rest.
