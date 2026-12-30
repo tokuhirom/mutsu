@@ -51,9 +51,8 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: bool,
     ) -> Option<()> {
-        // A plain object is kept as it is by an untyped attribute; a typed one
-        // refuses it at the store (`accepts`).
-        if !(v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) {
+        // (The store asks the attribute's declared type.)
+        if !super::vm_spec_attr_typed_store::attr_store_payload(v) {
             return None;
         }
         if effected {
