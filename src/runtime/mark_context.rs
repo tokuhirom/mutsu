@@ -163,6 +163,18 @@ impl MarkContextState {
         pending & bit::VARDECL != 0 && pending & !ALLOWED == 0
     }
 
+    /// [`Self::only_bound_term_declaration_marks`] for a term bound to a
+    /// variable (`my \z = $w`): the bind mark is there, and the source is not
+    /// a value.
+    // Cost: O(1).
+    pub(crate) fn only_term_alias_declaration_marks(&self) -> bool {
+        const REQUIRED: u16 = bit::VARDECL | bit::BIND;
+        let pending = self.flags.get();
+        pending & REQUIRED == REQUIRED
+            && pending & bit::BOUND_VALUE == 0
+            && self.only_bound_term_declaration_marks()
+    }
+
     /// [`Self::only_scalar_bind_declaration_marks`] for a variable source
     /// (`my $x := $y`), whose compile adds the plain bind mark.
     // Cost: O(1).
