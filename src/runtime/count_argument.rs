@@ -107,6 +107,16 @@ fn refuses_quanthash(routine: Symbol) -> bool {
     crate::sym_in!(routine, "pick" | "roll" | "roots" | "base")
 }
 
+/// Whether a range without an end (`1..*`) is the count `Inf` of `routine`,
+/// which then takes everything.
+// Cost: O(1).
+pub(super) fn reads_endless_range(routine: Symbol) -> bool {
+    crate::sym_in!(
+        routine,
+        "words" | "lines" | "comb" | "split" | "head" | "tail" | "substr"
+    )
+}
+
 /// Whether the argument `at` (counted from the first count) of `routine` may be
 /// a Range that is no count: the part `.substr` takes, the sizes of
 /// `.combinations`.
@@ -369,6 +379,11 @@ impl Interpreter {
         let list = value.deref_container().deitemize_element();
         if list.is_quanthash() && refuses_quanthash(routine) {
             return Ok(None);
+        }
+        if reads_endless_range(routine)
+            && let Some(count) = crate::value::flat::endless_range_number(&list)
+        {
+            return Ok(Some(Value::num(count)));
         }
         self.read_unread_seq(&list)?;
         if crate::builtins::methods_0arg::is_value_lazy(&list) {

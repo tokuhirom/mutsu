@@ -46,7 +46,7 @@ const FAILURE_THROWING_ROUTINES: &[&str] = &[
 
 /// Whether the native arm of the routine `name` reads some argument in `args`
 /// as text or as a number that only the method can judge: a `Whatever`, a
-/// code object, a pair or a set is no `Cool`, and a list has a number of its
+/// regex, a code object, a pair or a set is no `Cool`, and a list has a number of its
 /// own.
 // Cost: O(a), a = arguments, plus O(n), n = the elements of a list, up to the
 // first object.
@@ -56,6 +56,8 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
         matches!(
             value.view(),
             ValueView::Whatever
+                | ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(..)
                 | ValueView::ValuePair(..)
                 | ValueView::Sub(_)
                 | ValueView::Routine { .. }
@@ -79,7 +81,7 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
     match name {
         "lc" | "uc" | "fc" | "tc" | "tclc" | "wordcase" | "flip" | "chars" | "chomp" | "chop"
         | "ord" | "ords" | "chr" | "uniname" | "uninames" | "unival" | "univals" | "uniprop"
-        | "uniprops" | "unimatch" | "index" | "rindex" | "indices" | "substr" => no_cool(&first),
+        | "uniprops" | "unimatch" | "uniparse" | "lines" | "words" | "index" | "rindex" | "indices" | "substr" => no_cool(&first),
         "samecase" | "samemark" => {
             let unfit = |value: &Value| no_cool(value) || undefined(value);
             unfit(&first) || args.get(1).is_some_and(|arg| unfit(&bare(arg)))

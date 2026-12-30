@@ -89,7 +89,6 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "cis",
     "classify",
     "close",
-    "codes",
     "combinations",
     "copy",
     "cos",

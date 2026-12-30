@@ -400,7 +400,22 @@ impl Interpreter {
             {
                 self.call_compiled_method_slot(&call, args, target, resume)
             } else {
-                self.call_compiled_method_lean(&call, args, target, resume)
+                // As the general binder: a redispatch reads the method's name
+                // and invocant here when no frame has a candidate left.
+                let redispatches = cc.uses_dispatcher;
+                if redispatches {
+                    self.push_method_samewith_context(
+                        class_sym.as_str(),
+                        method_sym.as_str(),
+                        &args,
+                        Some(target.clone()),
+                    );
+                }
+                let result = self.call_compiled_method_lean(&call, args, target, resume);
+                if redispatches {
+                    self.dispatch.pop_method_samewith_context();
+                }
+                result
             }
         } else if resume.is_some() {
             Err(RuntimeError::new(
