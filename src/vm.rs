@@ -687,6 +687,7 @@ mod vm_loop_writeback_shaped;
 mod vm_lvalue_object_subscript;
 mod vm_lvalue_unit_redirect;
 mod vm_make_ops;
+mod vm_map_entry_store;
 mod vm_map_grep_chain;
 pub(crate) mod vm_map_grep_pull;
 pub(crate) mod vm_map_kernel;
@@ -766,7 +767,9 @@ pub(crate) mod vm_method_site_ic;
 mod vm_method_site_ic_answer;
 pub(crate) mod vm_method_site_ic_kernel;
 mod vm_method_site_ic_late;
+mod vm_method_site_ic_mixin;
 mod vm_method_site_ic_proxy;
+mod vm_method_site_ic_type_object;
 pub(crate) mod vm_method_slot_frame;
 pub(crate) mod vm_method_slot_replay;
 mod vm_method_straight;
@@ -1018,6 +1021,10 @@ mod vm_spec_map_shape;
 mod vm_spec_native;
 #[cfg(feature = "jit")]
 mod vm_spec_native_build;
+#[cfg(feature = "jit")]
+mod vm_spec_native_callee;
+#[cfg(feature = "jit")]
+mod vm_spec_native_inline;
 #[cfg(feature = "jit")]
 mod vm_spec_native_ops;
 #[cfg(feature = "jit")]

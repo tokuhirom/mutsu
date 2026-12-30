@@ -490,10 +490,8 @@ impl Interpreter {
             };
             // ADR-0040 slice 2: a `%(...)` literal's values are `Scalar`
             // containers, so an aggregate value itemizes on the way in.
-            let val = pair[1]
-                .clone()
-                .without_readonly_cell()
-                .itemize_for_element_store();
+            // They are new containers: `{ v => (@a[0] := $x) }` copies `$x`.
+            let val = pair[1].deref_container().itemize_for_element_store();
             map.insert(key, val);
         }
         let result = self.decay_nil_container_elements(Value::hash(map));

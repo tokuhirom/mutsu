@@ -142,10 +142,7 @@ impl Interpreter {
         let cc = def.compiled_code.as_deref()?;
         // The slot frame's copy when the plan has one (its attribute sites
         // are the ones the slot frame warms), else the method's own code.
-        let body_code = match plan.slot_body.as_deref() {
-            Some(slot_body) if plan.slot_replay.is_none() => slot_body,
-            _ => cc,
-        };
+        let body_code = plan.spec_body_code()?;
         // A method the slot frame runs is entered (and counted) as its slot
         // body, a copy with its own feedback state.
         #[cfg(feature = "jit")]

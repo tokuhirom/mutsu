@@ -1450,6 +1450,7 @@ impl Interpreter {
         // `.cache`'s `with_cached_no_sink`.
         if !is_bind
             && !is_rebind
+            && !scalar_bind
             && let ValueView::LazyList(list) = raw_popped.view()
             && !list.is_itemized()
         {

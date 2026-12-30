@@ -363,6 +363,7 @@ impl Interpreter {
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
+            self.pun_memoized_role_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
             self.decont_itemized_instance_receiver(receiver_idx, name.sym);
             self.object_endpoint_range_receiver(receiver_idx, name.sym)?;

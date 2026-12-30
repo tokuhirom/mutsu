@@ -207,3 +207,19 @@ pub(super) fn role_bindings_unobservable<'a>(
                 .is_none_or(|spelling| !seen(Symbol::intern(spelling)))
     })
 }
+
+/// Whether the signature of `method_def` names none of the bindings `syms`
+/// and carries nothing the token scan does not see into.
+// Cost: O(b), b = the bindings.
+pub(super) fn signature_names_none(
+    method_def: &crate::runtime::MethodDef,
+    syms: &[Symbol],
+) -> bool {
+    method_def.signature_name_tokens().is_some_and(|signature| {
+        syms.iter().all(|sym| {
+            !signature.contains(sym)
+                && crate::term_names::term_spelling(sym.as_str())
+                    .is_none_or(|spelling| !signature.contains(&Symbol::intern(spelling)))
+        })
+    })
+}

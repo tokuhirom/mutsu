@@ -6,6 +6,7 @@
 //! the assignment, with each subscript evaluated once, and then names the
 //! element.
 
+use super::deferred_slip::slip_operand;
 use super::list_item_cells::is_slice;
 use super::*;
 use crate::ast::call_result;
@@ -173,7 +174,7 @@ fn may_answer_container(expr: &Expr) -> bool {
         } => may_answer_container(left) || may_answer_container(right),
         Expr::DoBlock { body, .. } | Expr::Try { body, .. } => body_may_answer_container(body),
         Expr::DoStmt(stmt) => stmt_may_answer_container(stmt),
-        _ => false,
+        expr => call_result::binds_element(expr),
     }
 }
 
@@ -417,11 +418,44 @@ impl Compiler {
         self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
     }
 
+    /// Whether `expr` is an array variable from outside of this routine, or an
+    /// attribute.
+    // Cost: O(n), n = methods of the chain that answer their invocant.
+    fn is_outer_array(&self, expr: &Expr) -> bool {
+        matches!(super::list_item_cells::array_behind(expr), Expr::ArrayVar(name)
+            if name.starts_with('!') || !self.local_map.contains_key(format!("@{name}").as_str()))
+    }
+
+    /// `slip @a` as the value of a routine, reading the containers of the
+    /// elements of an array from outside of it. `None` for anything else.
+    // Cost: O(n), n = AST nodes of `expr`.
+    pub(super) fn returned_slip_cells(&self, expr: &Expr) -> Option<Expr> {
+        let Expr::Call { name, args, .. } = expr.peel_parens() else {
+            return None;
+        };
+        let [list] = args.as_slice() else {
+            return None;
+        };
+        (self.is_routine
+            && *name == crate::sym!("slip")
+            && self.is_outer_array(slip_operand(list).unwrap_or(list)))
+        .then(|| self.core_list_cells(expr, super::list_item_cells::containers_source))
+        .flatten()
+    }
+
     /// The value of a routine or block just compiled is `expr`: a slice of a
     /// variable from outside of it is the List of the elements' containers.
     /// Nothing else sees the containers of a variable of its own.
     // Cost: O(d), d = depth of the subscript chain, plus the parentheses.
     pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
+        if self.is_routine
+            && let Some(operand) = slip_operand(expr.peel_parens())
+            && self.is_outer_array(operand)
+        {
+            // `sub f { |@a }`: the Slip holds the elements themselves.
+            self.mark_trailing_slip_as_cells(expr);
+            return;
+        }
         let expr = expr.peel_parens();
         if let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = expr
             && let Some(name) = chain_root(target).and_then(|root| match root {

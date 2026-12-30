@@ -299,6 +299,19 @@ pub(crate) fn hash_contents(v: &Value) -> Option<Value> {
     Some(Value::hash(parts))
 }
 
+/// The entries of `hash` as their element containers; `None` for a hash that
+/// holds its values bare.
+// Cost: O(n), n = entries.
+fn hash_entries_to_share(
+    hash: &Value,
+    data: &crate::value::HashData,
+) -> Option<Vec<(String, Value)>> {
+    if data.bare_values || data.declared_type.as_deref() == Some("Map") {
+        return None;
+    }
+    hash.hash_element_cells(|key, cell| (key.to_string(), cell))
+}
+
 /// Convert a slice of items to a Hash, optionally checking for odd element
 /// count. With `share` (`.Map`) an entry keeps the container its Pair holds; a
 /// Hash has element containers of its own.
@@ -334,9 +347,14 @@ fn items_to_hash(items: &[Value], check_odd: bool, share: bool) -> Result<Value,
             }
             // A non-itemized Hash/Map/Stash item contributes its pairs, as in
             // list assignment to a hash (`sub EXPORT(--> Map()) { Foo::, ... }`).
+            // A Map takes the element containers themselves.
             ValueView::Hash(inner) => {
-                for (k, v) in inner.iter() {
-                    map.insert(k.clone(), v.clone());
+                if share && let Some(cells) = hash_entries_to_share(item, &inner) {
+                    map.extend(cells);
+                } else {
+                    for (k, v) in inner.iter() {
+                        map.insert(k.clone(), v.clone());
+                    }
                 }
             }
             _ => {
@@ -461,6 +479,11 @@ fn hash_of(target: Value, check_odd: bool, share: bool) -> Result<Value, Runtime
                 result.with_hash_mut(|arc| {
                     let data = crate::gc::Gc::make_mut(arc);
                     data.declared_type = None;
+                    data.bare_values = false;
+                    // The containers a Map keeps are its Pairs' own.
+                    for value in data.map.values_mut() {
+                        *value = value.deref_container().itemize_for_hash_element();
+                    }
                 });
                 Ok(result)
             } else {
@@ -497,6 +520,11 @@ fn hash_of(target: Value, check_odd: bool, share: bool) -> Result<Value, Runtime
         // non-`Str` key stringifies (raku: `(1 => "a").Hash` is `{"1" => "a"}`).
         _ => {
             if check_odd {
+                let pair_value = if share {
+                    pair_value_of_item
+                } else {
+                    pair_value_for_new_hash
+                };
                 match target.view() {
                     // The new Hash gets its own element container: a Pair
                     // built from `k => $v` holds `$v`'s cell, and storing
@@ -504,12 +532,12 @@ fn hash_of(target: Value, check_odd: bool, share: bool) -> Result<Value, Runtime
                     // copies the value, as `my %h = $pair` does; #19776).
                     ValueView::Pair(k, v) => {
                         let mut map = ValueMap::default();
-                        map.insert(k.to_string(), pair_value_for_new_hash(v));
+                        map.insert(k.to_string(), pair_value(v));
                         return Ok(Value::hash(map));
                     }
                     ValueView::ValuePair(k, v) => {
                         let mut map = ValueMap::default();
-                        map.insert(k.to_string_value(), pair_value_for_new_hash(v));
+                        map.insert(k.to_string_value(), pair_value(v));
                         return Ok(Value::hash(map));
                     }
                     _ => {}
@@ -602,7 +630,10 @@ pub(crate) fn to_map(target: Value) -> Result<Value, RuntimeError> {
         hashed.with_hash_mut(|arc| {
             let data = crate::gc::Gc::make_mut(arc);
             for v in data.map.values_mut() {
-                *v = v.clone().deitemize_element();
+                // A container (`a => $x`) stays the entry.
+                if !v.is_container_ref() || v.is_element_share_word() {
+                    *v = v.clone().deitemize_element();
+                }
             }
             data.bare_values = true;
         });

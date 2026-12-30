@@ -1581,9 +1581,6 @@ impl Interpreter {
             body: body.to_vec(),
             is_test_assertion,
             is_hidden_from_backtrace,
-            is_implementation_detail: custom_traits
-                .iter()
-                .any(|(t, _)| t == "implementation-detail"),
             is_cached: custom_traits.iter().any(|(t, _)| t == "cached"),
             is_rw,
             is_raw,
@@ -2423,8 +2420,8 @@ impl Interpreter {
                     // when the declaration is loaded from EVAL).
                     && *t != "cached"
                     // `is implementation-detail` is likewise a built-in
-                    // routine trait now recorded on the def via
-                    // `is_implementation_detail` (`Code.is-implementation-detail`).
+                    // routine trait, kept on the routine's cell
+                    // (`DeclaredTraits::implementation_detail`).
                     && *t != "implementation-detail"
             }) {
                 if trait_name == crate::ast::routine_trait::BEGIN_EFFECT {
@@ -2980,7 +2977,6 @@ impl Interpreter {
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,
-                is_implementation_detail: false,
                 is_rw: false,
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,
@@ -3082,7 +3078,6 @@ impl Interpreter {
                 body: body.to_vec(),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: false,
-                is_implementation_detail: false,
                 is_rw: false,
                 is_raw: false,
                 declarator: crate::ast::RoutineDeclarator::Sub,

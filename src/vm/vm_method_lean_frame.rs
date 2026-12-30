@@ -186,7 +186,12 @@ pub(crate) fn lean_frame_eligible_with(
         && !interp.types.is_role(owner_name)
         && (!interp.types.method_has_role_bindings(def, owner_name, receiver.as_str())
             || (shapes != LeanShapes::PhaseStep
-                && interp.method_sees_no_role_binding(def, cc, owner_name, receiver.as_str())))
+                && interp.method_sees_no_role_binding(def, cc, owner_name, receiver.as_str()))
+            // A body that names one (`T`) runs with them installed; a
+            // signature that does has its types answered through them, which
+            // no plan does.
+            || (shapes == LeanShapes::DefaultedMethod
+                && interp.signature_sees_no_role_binding(def, owner_name, receiver.as_str())))
         // A planned call registers attribute defaults on entry
         // (`vm_method_attr_defaults`); a phase step's entry does not.
         && (shapes != LeanShapes::PhaseStep
@@ -275,8 +280,9 @@ pub(super) fn lean_default_deferred(
 /// Whether a name a lean frame's env holds is the frame's own, kept out of
 /// the runtime-name carry: a frame fixture, a parameter, a compiled local or
 /// an env-only `my` or a dynamic one (class-body statics and attribute
-/// twigil forms are tested by the caller). The lean frame admits no role binding, sub-signature,
-/// type capture or sigilless parameter, the fast binder's other own names.
+/// twigil forms are tested by the caller, and so are the names of the role
+/// bindings it installed). The lean frame admits no sub-signature, type
+/// capture or sigilless parameter, the fast binder's other own names.
 // Cost: O(p + l), p = parameters, l = locals and env-only declarations.
 fn lean_frame_owns_name(s: &str, def: &crate::runtime::MethodDef, cc: &CompiledCode) -> bool {
     // The read-only mark of a `|c` is the frame's as the parameter is.
@@ -310,6 +316,9 @@ pub(super) struct LeanMethodCall<'a> {
     /// the overlay; otherwise it carries the frame's pending runtime-name
     /// writes out, as the fast binder's non-skip exit does.
     pub(super) can_skip_merge: bool,
+    /// The body names a role composition binding (`T`): the frame installs
+    /// them (`MethodCallPlan::installs_role_bindings`).
+    pub(super) installs_role_bindings: bool,
     /// The body a slot frame runs (`MethodCallPlan::slot_body`); `None` runs
     /// `cc`. Only the ops run from it: frame plans and facts stay keyed on
     /// `cc`, the method's own code.
@@ -523,6 +532,7 @@ impl Interpreter {
             body_package,
             role_context,
             can_skip_merge,
+            installs_role_bindings,
             // The lean frame runs the method's own code.
             slot_body: _,
             slot_overlay: _,
@@ -717,6 +727,15 @@ impl Interpreter {
 
         let class_val = Value::package(owner_sym);
         self.inject_method_body_statics(owner_sym, method_def);
+        // The composition's bindings (`T => Int`), under the parameters.
+        let role_binding_names = installs_role_bindings.then(|| {
+            self.install_method_role_bindings(
+                receiver_class.as_str(),
+                owner_sym,
+                method_sym.as_str(),
+                method_def,
+            )
+        });
         self.insert_fast_param_values_by_name(
             &param_values,
             method_def,
@@ -730,7 +749,10 @@ impl Interpreter {
             self.bind_light_aggregate_constraint(name, sym, &val);
         }
         self.dispatch.discard_pending_call_arg_sources();
-        self.install_method_capture_fast(cc, method_def);
+        // A role's type parameter is nearer than a captured name spelled alike.
+        if self.install_method_capture_fast(cc, method_def) && installs_role_bindings {
+            self.apply_method_role_bindings(method_def);
+        }
         self.mark_fast_method_params_readonly(method_def);
         for sym in raw_readonly_params {
             self.lexicals
@@ -947,6 +969,13 @@ impl Interpreter {
                 .coherence
                 .carried_runtime_name_writes(&current_env, &|s: &str| {
                     lean_frame_owns_name(s, method_def, cc)
+                        || role_binding_names.as_ref().is_some_and(|names| {
+                            names.iter().any(|n| n == s)
+                                || method_def
+                                    .role_param_bindings
+                                    .as_deref()
+                                    .is_some_and(|own| own.iter().any(|(n, _)| n == s))
+                        })
                         || class_body_static_names
                             .get(statics_owner.as_str())
                             .is_some_and(|names| names.contains(s))

@@ -1065,6 +1065,7 @@ mod declaration_plan_tests {
 mod adverb_interp;
 mod amp_scope;
 mod assign_operator_routine;
+mod assign_value_operand;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod class_body_order;
@@ -2741,6 +2742,10 @@ pub struct Compiler {
     /// which for a non-`rw` scalar accessor is a throwaway -- see
     /// `OpCode::AssignExpr`'s flag, which this becomes.
     dot_twigil_rmw_assign: bool,
+    /// Set for the assignment a consumer of plain values is about to compile
+    /// (`assign_value_operand`), and consumed by the very next
+    /// `compile_expr_assign`: nobody asks which variable its value is of.
+    assign_value_only: bool,
     /// Set by the `Expr::CompoundAssign` arm for the `AssignExpr` its
     /// expansion emits: a read-modify-write, whose read-only refusal names
     /// an immutable binding's value (#18986).
@@ -3215,6 +3220,7 @@ impl Compiler {
             current_distribution: None,
             escaping_position: false,
             dot_twigil_rmw_assign: false,
+            assign_value_only: false,
             compound_assign_target: false,
             compound_element_read: false,
             compiling_our_sub: false,

@@ -3141,7 +3141,7 @@ impl Compiler {
                         self.code.emit(OpCode::Not);
                     }
                 } else {
-                    self.compile_condition_expr(cond);
+                    self.compile_tested_condition(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
                 let body_start = self.code.ops.len();
@@ -3315,7 +3315,7 @@ impl Compiler {
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
                     self.exempt_condition(cond_expr);
-                    self.compile_condition_expr(cond_expr);
+                    self.compile_tested_condition(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
                 }
@@ -3503,7 +3503,9 @@ impl Compiler {
                 let copied = self.return_is_routine().then_some(expr);
                 let value_only = self.note_value_only(copied);
                 // A returned closure escapes the routine frame (escape analysis).
-                self.with_escape(true, |c| c.compile_expr(expr));
+                let cells = self.returned_slip_cells(expr);
+                let returned = cells.as_ref().unwrap_or(expr);
+                self.with_escape(true, |c| c.compile_expr(returned));
                 self.value_only_expr = value_only;
                 self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches

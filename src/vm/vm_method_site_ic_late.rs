@@ -64,7 +64,14 @@ impl Interpreter {
         want_ref: bool,
         plan: &std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>,
     ) {
-        if want_ref || self.caches.method_site_ic_site.is_none() || !target.is_instance_value() {
+        if want_ref || self.caches.method_site_ic_site.is_none() {
+            return;
+        }
+        if target.is_package_value() {
+            self.note_type_object_lane_plan((lane_key.0, lane_key.1), &lane_key.2, arity, plan);
+            return;
+        }
+        if !target.is_instance_value() {
             return;
         }
         self.install_method_site_ic(

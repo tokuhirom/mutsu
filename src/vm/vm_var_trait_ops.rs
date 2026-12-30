@@ -2,6 +2,55 @@
 use super::*;
 use crate::ast::hash_type_arguments::HashTypeArguments;
 
+/// The entries of the initializer `raw` of a `my %m is Map` that the Map keeps
+/// as they are: those that are containers, and `Nil`.
+// Cost: O(e + k), e = entries (at most one cell allocation each for a Hash),
+// k = total key bytes.
+fn map_init_containers(raw: &Value) -> Vec<(String, Value)> {
+    let kept = |value: &Value| value.is_nil() || value.is_container_ref();
+    if let ValueView::Hash(data) = raw.view() {
+        let key_text = |key: &str| {
+            if data.has_typed_keys() {
+                data.typed_key(key).to_string_value()
+            } else {
+                key.to_string()
+            }
+        };
+        // A Hash hands out its elements, an immutable Map has only the
+        // containers it was given.
+        if !data.bare_values && data.declared_type.as_deref() != Some("Map") {
+            return raw
+                .hash_element_cells(|key, cell| (key_text(key), cell))
+                .unwrap_or_default();
+        }
+        let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, raw);
+        return data
+            .iter()
+            .filter(|(_, value)| kept(value))
+            .map(|(key, value)| (key_text(key), value.clone()))
+            .collect();
+    }
+    // A single Pair initializer arrives as the data flavour a literal mints,
+    // `ValuePair` (ADR-0021), as well (#17932).
+    if !matches!(
+        raw.view(),
+        ValueView::Array(..) | ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Seq(..)
+    ) {
+        return Vec::new();
+    }
+    let Ok(map) = crate::builtins::map_hash_coerce::to_map(raw.clone()) else {
+        return Vec::new();
+    };
+    let ValueView::Hash(entries) = map.view() else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter(|(_, value)| kept(value))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
 impl Interpreter {
     /// The declared value an `is <Type>` trait is about to coerce, read
     /// THROUGH a capture cell.
@@ -580,34 +629,15 @@ impl Interpreter {
             }
             let name_str = name.to_string();
             // A Map holds its values bare, so `Map.STORE` keeps a `Nil` value
-            // as `Nil`. The declaration's hash assignment ran first and put each
-            // value in a Hash container, which turned a `Nil` into `Any`
-            // (`my %type is Map = a => Nil; %type<a> =:= Nil`, #12478): read
-            // which keys the initializer gives `Nil`, as `Map.new` would, and
-            // put the `Nil` back.
-            let nil_keys: Vec<_> = stashed_init
+            // as `Nil`, and a value that is a container (`a => $x`) as that
+            // container. The declaration's hash assignment ran first and put
+            // each value in a Hash container of its own, which turned a `Nil`
+            // into `Any` (`my %type is Map = a => Nil; %type<a> =:= Nil`,
+            // #12478): take those entries from the initializer, as `Map.new`
+            // would.
+            let kept = stashed_init
                 .as_ref()
-                .filter(|raw| {
-                    // A single Pair initializer arrives as the data flavour a
-                    // literal mints, `ValuePair` (ADR-0021), as well (#17932).
-                    matches!(
-                        raw.view(),
-                        ValueView::Array(..)
-                            | ValueView::Pair(..)
-                            | ValueView::ValuePair(..)
-                            | ValueView::Seq(..)
-                    )
-                })
-                .and_then(|raw| crate::builtins::map_hash_coerce::to_map(raw.clone()).ok())
-                .map(|map| match map.view() {
-                    ValueView::Hash(h) => h
-                        .iter()
-                        .filter(|(_, v)| v.is_nil())
-                        .map(|(k, _)| k.clone())
-                        .collect(),
-                    _ => Vec::new(),
-                })
-                .unwrap_or_default();
+                .map_or_else(Vec::new, map_init_containers);
             // Register container type metadata with declared_type "Map"
             if let Some(mut container) = self.read_var_trait_target(code, eff_slot, &name_str) {
                 // A Map holds its values bare: the declaration's hash
@@ -618,9 +648,9 @@ impl Interpreter {
                     for v in data.map.values_mut() {
                         *v = v.clone().deitemize_element();
                     }
-                    for key in nil_keys {
+                    for (key, value) in kept {
                         if let Some(v) = data.map.get_mut(&key) {
-                            *v = Value::NIL;
+                            *v = value;
                         }
                     }
                 });

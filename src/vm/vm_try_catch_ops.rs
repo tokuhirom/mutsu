@@ -612,8 +612,12 @@ impl Interpreter {
                                     compiled_fns,
                                 );
                             }
-                            let body_result =
-                                self.run_range(code, resume_point, catch_begin, compiled_fns);
+                            let body_result = self.run_resumed_range(
+                                code,
+                                resume_point,
+                                catch_begin,
+                                compiled_fns,
+                            );
                             if catch_token.is_some() {
                                 self.control.catch_handlers.pop();
                             }

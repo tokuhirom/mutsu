@@ -560,6 +560,13 @@ impl Value {
             }
             return self.deitemize_element().listify_repeat_operand();
         }
+        if let ValueView::LazyList(list) = self.view()
+            && !list.in_list_context()
+            && list.keep_elements().is_ok()
+            && let Some(kept) = list.cache_lazy_view()
+        {
+            return kept;
+        }
         self.deitemize_element()
     }
 
