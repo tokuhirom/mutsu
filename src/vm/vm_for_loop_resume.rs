@@ -52,6 +52,7 @@ impl Interpreter {
         if let Some(detached) = registration.as_ref().and_then(|r| r.take_detached()) {
             array = detached;
         }
+        self.reify_array_to(&array, items.len() + 1)?;
         if super::vm_for_loop_items::for_live_array_item(&array, items.len()).is_none() {
             return Ok(());
         }

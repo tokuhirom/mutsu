@@ -729,7 +729,6 @@ fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
 /// `@row` from the `@m` element it was sharing (row 37).
 fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::ArrayKind) -> bool {
     if kind.is_immutable_list()
-        || matches!(kind, crate::value::ArrayKind::Lazy)
         || data.native_storage_node().is_some()
     {
         return false;

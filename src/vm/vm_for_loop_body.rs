@@ -2033,6 +2033,7 @@ impl Interpreter {
                                 // Assigned by this very iteration (#23222).
                                 *array = detached;
                             }
+                            let mut lazy_rest = None;
                             let mut resume_items = match (live, &mut loop_items) {
                                 (Some(live_array), current) => {
                                     // A detached source (#22125) is what the
@@ -2041,7 +2042,14 @@ impl Interpreter {
                                         ForItemIter::Live { array, .. } => &*array,
                                         _ => live_array,
                                     };
+                                    // The rest of a lazy tail is still to be
+                                    // pulled: the loop goes on in the Array.
+                                    let lazy = has_lazy_tail(array);
+                                    lazy_rest = lazy.then(|| array.clone());
                                     match array.view() {
+                                        ValueView::Array(current, _) if lazy => {
+                                            current.iter().take(idx + 1).cloned().collect()
+                                        }
                                         ValueView::Array(current, _) => current.to_vec(),
                                         _ => Vec::new(),
                                     }
@@ -2067,7 +2075,7 @@ impl Interpreter {
                             self.async_state.gather_for_loop_resume =
                                 Some(crate::value::ForLoopResumeState::List {
                                     items: resume_items,
-                                    live: None,
+                                    live: lazy_rest,
                                     next_index: if nested.is_some() || resume_body_ip.is_some() {
                                         idx
                                     } else {
