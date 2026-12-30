@@ -400,9 +400,12 @@ are inlined per body; a site that fails more than a quarter of its runs is given
 
 | Caller's body, instructions per run (callgrind) | before | after |
 |---|---:|---:|
-| `self.add(1) + self.add(2)` (`$!w + $x`) | 6,281 | 4,071 |
-| `self.set(3); self.set(4)` | 9,071 | 5,543 |
-| `self.ret(1) + self.ret(5)` (`return $x if $x > 2; $!w`) | 8,328 | 4,865 |
+| `self.add(1) + self.add(2)` (`$!w + $x`) | 6,281 | 4,058 |
+| `self.set(3); self.set(4)` | 9,071 | 5,527 |
+| `self.cond(1) + self.cond(5)` (`$x > 2 ?? $!w !! $x`) | 6,521 | 3,797 |
+| `self.ret(1) + self.ret(5)` (`return $x if $x > 2; $!w`) | 8,328 | 4,853 |
+
+The Anton programs (1D, nD, Classification) do not change beyond their noise.
 
 About 3,000 of each row is the `for` loop and the caller's own entry, so an inlined call costs a
 few hundred instructions, against 1,600 before. Most of what is left is the per-call checks of
