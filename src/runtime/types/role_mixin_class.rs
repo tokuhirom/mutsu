@@ -386,6 +386,7 @@ impl Interpreter {
         for (name, args, parametric) in roles {
             match (args.as_slice(), parametric) {
                 ([], _) => {
+                    self.check_role_mixed_in_bare(left, name)?;
                     role_keys.push(name.clone());
                     role_args.push(None);
                 }

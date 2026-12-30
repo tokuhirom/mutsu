@@ -251,6 +251,15 @@ impl Interpreter {
             let args = Self::capture_to_call_args(left);
             return self.signature_binds_in_scope(binder, &args);
         }
+        // A signature of a declaration takes a capture when the one signature
+        // binder does, as a call of its routine would.
+        if let Some(defs) = &signature.param_defs
+            && matches!(left.view(), ValueView::Capture { .. })
+            && !defs.iter().any(|def| def.is_invocant)
+        {
+            let args = Self::capture_to_call_args(left);
+            return self.signature_binds(defs, &args);
+        }
         let capture_source = self.coerce_via_user_capture(left);
         let Some((positional, named)) = Self::signature_capture_like(&capture_source) else {
             return false;

@@ -285,15 +285,31 @@ impl Interpreter {
         Value::vm_array(positional)
     }
 
-    fn nqp_p6isbindable(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (defs, names) = nqp_signature_params("p6isbindable", &operand(args, 0))?;
-        let call_args = nqp_capture_args("p6isbindable", &operand(args, 1))?;
+    /// Whether the parameters `defs` bind `call_args`.
+    // Cost: one bind of the parameters, O(p) plus their code.
+    pub(in crate::runtime) fn signature_binds(
+        &mut self,
+        defs: &[ParamDef],
+        call_args: &[Value],
+    ) -> bool {
+        // The binder leaves the arity of a routine without parameters to its
+        // callers.
+        if defs.is_empty() {
+            return call_args.is_empty();
+        }
+        let names: Vec<String> = defs.iter().map(|def| def.name.clone()).collect();
         // A dry run: whatever the binder declared is dropped with the scratch
         // scope (the env is a shared, copy-on-write tier, so this is cheap).
         let saved = self.env.clone();
-        let bound = self.bind_function_args_values(&defs, &names, &call_args);
+        let bound = self.bind_function_args_values(defs, &names, call_args);
         self.env = saved;
-        Ok(Value::int(i64::from(bound.is_ok())))
+        bound.is_ok()
+    }
+
+    fn nqp_p6isbindable(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let (defs, _) = nqp_signature_params("p6isbindable", &operand(args, 0))?;
+        let call_args = nqp_capture_args("p6isbindable", &operand(args, 1))?;
+        Ok(Value::int(i64::from(self.signature_binds(&defs, &call_args))))
     }
 
     fn nqp_p6bindcaptosig(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
