@@ -66,7 +66,34 @@ impl Interpreter {
         // An attribute that several classes of the hierarchy declare is one of
         // each: a twiddle goes to every one that has an accessor.
         let redeclared = self.per_class_attrs_shared(class_name.as_str());
+        let ancestors = self.types.class_mro(class_name.as_str());
+        // What the program's own exception classes declare: that comes before
+        // the accessors of the core class above them.
+        let own_declared: Vec<(String, bool)> = if ancestors.iter().any(|class| class.as_str() == "Exception") {
+            let registry = self.types.registry();
+            ancestors
+                .iter()
+                .filter(|class| self.types.user_declared_classes.contains(class.as_str()))
+                .filter_map(|class| registry.classes.get(class.as_str()))
+                .flat_map(|class| &class.attributes)
+                .map(|attr| (attr.name.to_string(), attr.is_public))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let is_public = |name: &str| {
+            let mut own = own_declared.iter().filter(|(own, _)| own == name).peekable();
+            if own.peek().is_some() {
+                return own.any(|(_, public)| *public);
+            }
+            // The accessors of rakudo's exception classes are not all what the
+            // declarations here say: some are built-in rows (`X::AdHoc`'s
+            // `payload`), some stand for a method (`X::TypeCheck`'s `got`).
+            if let Some(accessor) = ancestors.iter().find_map(|class| {
+                crate::runtime::builtin_exception_attrs::has_accessor(class.as_str(), name)
+            }) {
+                return accessor;
+            }
             let mut declared = class_attrs_info
                 .iter()
                 .chain(redeclared.iter().map(|(_, attr)| attr));

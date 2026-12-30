@@ -1343,9 +1343,12 @@ impl Interpreter {
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
             && (!var_name.starts_with('%')
-                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target))
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target)
+                || (is_positional && self.is_hash_object_without_positions(&target)))
             && crate::runtime::types::value_is_defined(&target)
-            && let Some(err) = if is_positional && is_keyed_container(&target) {
+            && let Some(err) = if is_positional
+                && (is_keyed_container(&target) || self.is_hash_object_without_positions(&target))
+            {
                 // A Hash or a QuantHash is not Positional: index 0 is the
                 // variable that holds it.
                 Some(RuntimeError::assignment_ro_value(target.clone()))
@@ -5889,7 +5892,22 @@ impl Interpreter {
         }
         self.stack.push(val.into_deref());
         match target_slot {
-            Some(slot) => self.exec_assign_expr_local_op_inner(code, slot),
+            Some(slot) => {
+                self.exec_assign_expr_local_op_inner(code, slot)?;
+                // The frame's environment may still hold the object an earlier
+                // `$x<k> = v` wrote to, and what follows an element store takes
+                // the variable's object from there.
+                if self.env().get_sym_in_frame(name_sym).is_some_and(|held| {
+                    matches!(
+                        held.view(),
+                        ValueView::Instance { .. } | ValueView::Mixin(..)
+                    )
+                }) && let Some(stored) = self.locals.get(slot as usize).cloned()
+                {
+                    self.env_mut().insert_sym(name_sym, stored);
+                }
+                Ok(())
+            }
             None => self.exec_assign_expr_op(code, name_idx, false),
         }
     }

@@ -50,8 +50,9 @@ pub struct OpScanIndex {
     /// The ip of each `BlockScope` / `BlockLocalScope` op -> the facts of the
     /// range it scopes.
     block_facts: FxHashMap<usize, BlockRangeFacts>,
-    /// The `SetTermMark { on: false }` ops in ip order: each opens the
-    /// declaration of a readonly sigilless term.
+    /// The ops that write the marker of a sigilless term declared here, in ip
+    /// order: `SetTermMark { on: false }`, which opens the declaration of a
+    /// readonly one, and `MarkSigillessBind`, which ends that of any other.
     term_marks: Box<[(usize, Symbol, u32)]>,
     /// `slot` -> the ip of its FIRST declaring op (`SetLocalDecl`).
     first_decl_ip: FxHashMap<usize, usize>,
@@ -199,6 +200,11 @@ impl OpScanIndex {
                     on: false,
                     slot,
                 } => term_marks.push((ip, code.const_sym(*key_idx), *slot)),
+                OpCode::MarkSigillessBind { name_idx, slot, .. } => term_marks.push((
+                    ip,
+                    crate::meta_ns::MetaNs::SigillessReadonly.key(code.const_sym(*name_idx)),
+                    *slot,
+                )),
                 OpCode::SetLocalDecl { slot, .. } => {
                     first_decl_ip.entry(*slot as usize).or_insert(ip);
                 }
@@ -365,7 +371,7 @@ impl CompiledCode {
         }
     }
 
-    /// The marker key and slot of each readonly sigilless term that the ops in
+    /// The marker key and slot of each sigilless term that the ops in
     /// `[start, end)` declare. None for a chunk whose index is stale.
     // Cost: O(log m + k), m = such declarations of the chunk, k = those found.
     pub fn term_marks_in(
