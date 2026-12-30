@@ -198,6 +198,7 @@ impl Interpreter {
         code: &CompiledCode,
         idx: u32,
         scope: u32,
+        package: u32,
     ) -> Result<(), RuntimeError> {
         let stmt = &code.stmt_pool[idx as usize];
         if let Stmt::EnumDecl {
@@ -222,10 +223,13 @@ impl Interpreter {
             if *is_my && !name.as_str().is_empty() {
                 self.save_lexical_type_binding_for_scope_exit(name.as_str());
             }
-            let shell_package = (!*is_my)
-                .then(|| self.types.enum_shell_values.get(decl_id))
-                .flatten()
-                .map(|shell| shell.package.clone());
+            let shell_package = match code.constants.get(package as usize).map(Value::view) {
+                Some(ValueView::Str(package)) if *is_my => Some(package.to_string()),
+                _ => (!*is_my)
+                    .then(|| self.types.enum_shell_values.get(decl_id))
+                    .flatten()
+                    .map(|shell| shell.package.clone()),
+            };
             let saved_package = shell_package.map(|package| {
                 let saved = self.current_package();
                 self.set_current_package(package);

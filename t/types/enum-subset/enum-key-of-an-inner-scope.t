@@ -3,7 +3,7 @@ use Test;
 # #25742: an enum key declared in the body of a loop, an `if` or a `when`
 # shadows the key of an outer enum. Only two enums of one scope poison it.
 
-plan 10;
+plan 17;
 
 my enum G <xx yy>;
 
@@ -49,3 +49,32 @@ is yy.Int, 1, 'the outer key is back after them';
 
 throws-like 'for ^2 { my enum A <kk>; my enum B <kk ll>; say kk.Int }', X::PoisonedAlias,
     'two enums of one loop body still poison it';
+
+# A key declared further on in the block does not take the word from a routine
+# or a type, but it does from the key of an outer enum.
+{
+    sub ff { 8 }
+    @got = ();
+    { @got.push: ff.Int; my enum H (ff => 42) }
+    { @got.push: ff.Int; my enum H (ff => 42); @got.push: ff.Int }
+    is-deeply @got, [8, 8, 42], 'a routine read before the declaration';
+    my @lazy = gather { take ff.Int; my enum H (ff => 42) };
+    is-deeply @lazy, [8], 'and in a gather';
+}
+@got = ();
+if $i { @got.push: yy.Int; my enum H (yy => 42); @got.push: yy.Int }
+@got.push: yy.Int;
+is-deeply @got, [42, 42, 1], 'an outer key read before the declaration';
+
+class C {
+    method q { my enum H (yy => 42); if 1 { my enum I (yy => 43) }; yy.Int }
+    method same { my enum H (yy => 42); yy === H::yy }
+}
+is C.q, 42, 'in a method, after the block of an inner enum';
+module M { our sub q { my enum H (yy => 42); if 1 { my enum I (yy => 43) }; yy.Int } }
+is M::q(), 42, 'in the routine of a module';
+module N { our sub q { C.q, C.same } }
+is-deeply N::q().List, (42, True), 'in a method called from a module';
+role R { method q { my enum H (yy => 42); if 1 { my enum I (yy => 43) }; yy.Int } }
+class D does R { }
+is D.q, 42, 'in the method of a role';

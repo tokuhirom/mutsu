@@ -277,7 +277,6 @@ impl Compiler {
             // A `my enum` is registered by its site
             // (`TypeState::enum_storage_key`).
             None if !self.in_role_body
-                && (in_global || !self.current_package.contains("::&"))
                 && let Stmt::EnumDecl {
                     is_my: true,
                     decl_id: id @ 1..,

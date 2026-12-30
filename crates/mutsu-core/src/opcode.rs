@@ -6108,8 +6108,10 @@ pub enum OpCode {
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
     /// values are added to the enclosing block's declared names. `scope` tells
     /// the lexical scopes of one code object apart: only two enums of one scope
-    /// poison a key that both declare.
-    RegisterEnum { idx: u32, scope: u32 },
+    /// poison a key that both declare. `package` indexes the constant that names
+    /// the package a `my enum` is written in (`u32::MAX`: the running one): a
+    /// method runs in the package of its caller.
+    RegisterEnum { idx: u32, scope: u32, package: u32 },
     /// Install an `our` enum declared inside code in its package, as the
     /// compile-time half of the declaration. Stack: `[] → []`.
     ///

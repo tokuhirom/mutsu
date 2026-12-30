@@ -461,7 +461,10 @@ impl Compiler {
     /// registered name is not known.
     ///
     /// The frame's own scopes count because the body of a loop, an `if` or a
-    /// `when` leaves its key bound in the env past its end (#25742).
+    /// `when` leaves its key bound in the env past its end (#25742). A key that
+    /// such a scope declares further on is the word's only where the scopes
+    /// around it have a key or a constant of the name, as in Rakudo: a routine
+    /// or a type of the name is what the word means.
     // Cost: O(s), s = scope frames.
     pub(super) fn written_enum_key(&self, name: &str) -> Option<String> {
         if self.in_role_body || crate::qualified::is_qualified_str(name) {
@@ -471,6 +474,14 @@ impl Compiler {
         let hides = |frame: &super::lex_scope::ScopeFrame| {
             frame.names_type(name) || frame.contains_key(&term) || frame.contains_key(&routine)
         };
+        // The key that the innermost scope declaring one declares further on.
+        let ahead = self
+            .local_scopes
+            .iter()
+            .rev()
+            .find(|frame| frame.enum_key(name).is_some() || hides(frame))
+            .filter(|frame| frame.enum_key_ahead(name))
+            .and_then(|frame| registered_enum_key(frame, name));
         if let Some(declared) = self.class_body_types.get(&enum_key_entry(name)) {
             // The chunk of an attribute's or a parameter's default has the
             // scopes around it apart.
@@ -490,33 +501,47 @@ impl Compiler {
             let nearer = around
                 .iter()
                 .chain(self.enclosing_scopes.iter())
-                .chain(self.local_scopes.iter())
+                .map(|frame| (frame, false))
+                .chain(self.local_scopes.iter().map(|frame| (frame, true)))
                 .skip(outer)
-                .any(|frame| frame.enum_key(name).is_some() || hides(frame));
+                .any(|(frame, own)| {
+                    let key = frame.enum_key(name).is_some();
+                    (key && !(own && frame.enum_key_ahead(name))) || hides(frame)
+                });
             if !nearer {
-                return declared
-                    .registered
-                    .clone()
-                    .filter(|full| crate::qualified::is_qualified_str(full));
+                return ahead.or_else(|| {
+                    let registered = declared.registered.clone();
+                    registered.filter(|full| crate::qualified::is_qualified_str(full))
+                });
             }
         }
         for frame in self
             .local_scopes
             .iter()
             .rev()
+            .filter(|frame| !frame.enum_key_ahead(name))
             .chain(self.enclosing_scopes.iter().rev())
             .chain(self.declaring_scopes.iter().rev())
         {
-            if let Some(full) = frame.enum_key(name) {
-                // No enum's for a key that two enums of the scope share.
-                let (ty, key) = full.rsplit_once("::")?;
-                let registered = frame.type_in_scope(ty).flatten()?;
-                return Some(format!("{registered}::{key}"));
+            if frame.enum_key(name).is_some() {
+                return ahead.or_else(|| registered_enum_key(frame, name));
             }
             if hides(frame) {
-                return None;
+                // A routine or a type is what the word means already; a
+                // constant is looked up by name, as a key is.
+                return ahead.filter(|_| frame.contains_key(&term));
             }
         }
         None
     }
+}
+
+/// The full name of the key `name` that an enum of the scope `frame` declares.
+/// `None` for a key that two enums of the scope share, and where the enum's
+/// registered name is not known.
+// Cost: O(|name|).
+fn registered_enum_key(frame: &super::lex_scope::ScopeFrame, name: &str) -> Option<String> {
+    let (ty, key) = frame.enum_key(name)?.rsplit_once("::")?;
+    let registered = frame.type_in_scope(ty).flatten()?;
+    Some(format!("{registered}::{key}"))
 }
