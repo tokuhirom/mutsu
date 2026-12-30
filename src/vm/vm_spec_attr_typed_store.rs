@@ -36,7 +36,33 @@ fn is_enum(v: &Value) -> bool {
     matches!(v.view(), ValueView::Enum { .. })
 }
 
+// Cost: O(1).
+fn is_type_object(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Package(_))
+}
+
 impl Interpreter {
+    /// What `$!x = Nil` stores into the attribute behind local slot `idx` of
+    /// `body`: its `is default`, or the type object of its declared type.
+    /// `None` for what is no private scalar attribute and for a default of
+    /// `Nil`; whether the attribute takes the value is the store's to ask.
+    // Cost: O(d * a), d = ancestors up to the declaring class, a = attributes
+    // each declares.
+    pub(super) fn spec_attr_nil_reset(
+        &mut self,
+        body: &CompiledCode,
+        receiver: &Value,
+        idx: u32,
+    ) -> Option<Value> {
+        let (bare, true, '$') = body.local_attr_key(idx as usize)? else {
+            return None;
+        };
+        let name = body.locals.get(idx as usize)?;
+        let class = self.attr_declaring_class(self.attr_declaring_start(receiver)?, name);
+        let reset = self.attr_store_nil_default(class.as_str(), bare.as_str(), '$', Value::NIL);
+        attr_store_payload(&reset).then_some(reset)
+    }
+
     /// Store `value` into the receiver's attribute behind local slot `idx`
     /// of `body` (the cached `(layout_id, slot)`), when its declared type
     /// takes `value` unchanged, as the frame's typed store would.
@@ -86,6 +112,12 @@ impl Interpreter {
         let definite = match kind {
             Some(AttrStoreKind::Nominal) => false,
             Some(AttrStoreKind::Definite) => true,
+            Some(
+                AttrStoreKind::CoreInt
+                | AttrStoreKind::CoreStr
+                | AttrStoreKind::CoreNum
+                | AttrStoreKind::CoreBool,
+            ) if is_type_object(value) => false,
             _ => return false,
         };
         if value.is_nil()
@@ -136,7 +168,9 @@ impl Interpreter {
         let root = crate::runtime::types::strip_type_smiley(tc).0;
         let core = AttrStoreKind::classify(Some(root));
         if core != AttrStoreKind::Nominal {
-            let answer = self.types.subsets_keep_core_names() && core.accepts(value);
+            let answer = self.types.subsets_keep_core_names()
+                && (core.accepts(value)
+                    || is_type_object(value) && self.declared_type_matches(tc, value));
             return (answer, false);
         }
         // A sized native type wraps what it stores, a `subset` runs its

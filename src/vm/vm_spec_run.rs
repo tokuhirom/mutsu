@@ -484,8 +484,6 @@ impl Interpreter {
             };
         }
         let mut layout = None;
-        // The stores into typed attributes that take their values.
-        let mut admitted = 0u64;
         let mut items = Vec::with_capacity(stores.len);
         for i in 0..stores.len {
             let (idx, value) = stores.take(i);
@@ -496,23 +494,37 @@ impl Interpreter {
             if *layout.get_or_insert(layout_id) != layout_id {
                 return false;
             }
-            if self.attr_store_admits(body, receiver, idx, (layout_id, slot), &value) {
-                admitted |= 1 << i;
-            }
             items.push((slot, value));
         }
         let Some(layout_id) = layout else {
             return false;
         };
-        match attributes.store_slots_checked(layout_id, items, allow_typed, admitted) {
-            Ok(keys) => {
-                for key in keys {
-                    self.types.record_build_attr_write(&attributes, key);
+        // Attributes that any scalar or a core type goes into, the common ones,
+        // need no more than the slot's own check.
+        let stored = match attributes.store_slots_checked(layout_id, items, allow_typed, 0) {
+            Ok(keys) => Ok(keys),
+            Err(items) => {
+                let mut admitted = 0u64;
+                for (i, (slot, value)) in items.iter().enumerate() {
+                    // (`take` left the local slot in place.)
+                    let idx = stores.items[i].0;
+                    if self.attr_store_admits(body, receiver, idx, (layout_id, *slot), value) {
+                        admitted |= 1 << i;
+                    }
                 }
-                true
+                if admitted == 0 {
+                    return false;
+                }
+                attributes.store_slots_checked(layout_id, items, allow_typed, admitted)
             }
-            Err(_) => false,
+        };
+        let Ok(keys) = stored else {
+            return false;
+        };
+        for key in keys {
+            self.types.record_build_attr_write(&attributes, key);
         }
+        true
     }
 }
 
