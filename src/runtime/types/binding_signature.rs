@@ -2643,8 +2643,9 @@ impl Interpreter {
                                 // A caller local the call-frame record names:
                                 // the element is the caller's own slot, promoted
                                 // in place, and nothing is written back by name
-                                // (ADR-19693 D1, stage 4).
-                                items.push(cell);
+                                // (ADR-19693 D1, stage 4). Of a variable that a
+                                // closure binds it is the container bound now.
+                                items.push(Self::bound_container(cell));
                             } else {
                                 // A scalar source (`incr($a, $b)`) or an indexed
                                 // element passed by reference (`incr(@a[0])`).

@@ -274,10 +274,17 @@ impl Interpreter {
             // writable (`decide_captured_cell`): the registry's mark is then
             // another variable's.
             code.local_slots_of(sym).is_empty()
-                && self
+                && (self
                     .unit_lexical_slot(name, Some(sym))
-                    .filter(Value::is_container_ref)
                     .is_some_and(|cell| Self::binding_chain_readonly_kind(&cell) == Some(None))
+                    // Undecided: the mark is a caller's when a routine still
+                    // running made it (#25620).
+                    || self.own_unit_variable(name, sym).is_some_and(|cell| {
+                        Self::binding_chain_readonly_kind(&cell)
+                            .map_or_else(|| self.lexicals.unmarked_outside_routines(sym), |kind| {
+                                kind.is_none()
+                            })
+                    }))
                 || crate::value::readonly_binding_cells_possible()
                     && matches!(
                         self.free_var_binding_decision(code, name, sym),
@@ -291,7 +298,8 @@ impl Interpreter {
     /// Its store records a read-only binding on the variable's cell, and a
     /// writable one only while a statement of the body shadows the variable
     /// (`share_shadowed_lexical`): the mark is then that statement's. Without a
-    /// decision, the registry's mark is another variable's when a routine still running made it, over a name that was not marked.
+    /// decision, the registry's mark is another variable's when a routine still
+    /// running made it, over a name that was not marked.
     /// A routine can also declare its own variable of that name in a block
     /// (`$x //= do { my $x; ... }`): the mark is a caller's once the running
     /// code's own marks are gone.

@@ -282,6 +282,10 @@ pub fn lexically_scoped_name(s: &str) -> bool {
         || is_attr_twigil_env_key(s)
         || s.strip_prefix(crate::symbol::TYPE_META_PREFIX)
             .is_some_and(is_plain_user_lexical)
+        // What a caller's `$x` is bound to says nothing about the running
+        // code's own `$x` (#25620).
+        || s.strip_prefix(crate::symbol::SIGILLESS_ALIAS_KEY_PREFIX)
+            .is_some_and(is_plain_user_lexical)
         || upper_ident(s)
         || s.starts_with(crate::meta_ns::MetaNs::ModuleMerge.prefix())
         // A sigil-less term (`my constant SECRET`, `my \Thing`) is a lexical

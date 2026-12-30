@@ -262,7 +262,11 @@ impl Interpreter {
     /// own `:=` declaration, asked per execution (the memo covers the other
     /// declarations). `None` = declined; else `(lean_term, lean_bound)`.
     // Cost: O(1) expected (hash-set probes).
-    fn env_free_scalar_bind_static(&self, code: &CompiledCode, idx: usize) -> Option<(bool, bool)> {
+    pub(super) fn env_free_scalar_bind_static(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> Option<(bool, bool)> {
         let lean_bound = code.lean_bound_term_slot(idx);
         code.simple_scalar_local_desc(idx)?;
         if code.needs_env_sync.get(idx).copied().unwrap_or(true)

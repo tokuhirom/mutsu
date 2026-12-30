@@ -3135,7 +3135,11 @@ impl Interpreter {
             // (The SetGlobal bind path already propagates this.)
             let source_kind = self.source_readonly_kind(&resolved_source);
             let readonly_key = runtime::sigilless_readonly_key(name);
-            if source_kind.is_some() {
+            // The marker is for a sigilless term only: a callee's assignment to
+            // a variable of its own that has this one's name would find it
+            // through the env (#25620). `$x` has its mark in the registry,
+            // which tells the variables apart.
+            if source_kind.is_some() && name.starts_with(crate::term_names::TERM_PREFIX) {
                 self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
             } else if crate::env::sigilless_readonly_keys_possible()
                 && self.env().contains_key_sym(readonly_key)
@@ -3398,17 +3402,21 @@ impl Interpreter {
                     self.locals[source_idx] = source_container.clone();
                     self.flush_local_to_env(code, source_idx);
                 }
-                self.set_env_with_main_alias(&effective_source, source_container.clone());
-                // Propagate the shared cell into saved call frames so the
-                // binding survives method returns (env restore) without
-                // reverting to a stale value (same as the scalar path below).
-                // See `propagate_bind_to_ancestor_frames`'s doc comment for
-                // what actually carries the binding across the call chain.
-                self.propagate_bind_to_ancestor_frames(
-                    &effective_source,
-                    effective_source_is_own_lexical,
-                    &source_container,
-                );
+                // A closure's captured variable holds the container already, and
+                // the names below are the caller's (#25620).
+                if !self.captures_container(code, &effective_source, &container) {
+                    self.set_env_with_main_alias(&effective_source, source_container.clone());
+                    // Propagate the shared cell into saved call frames so the
+                    // binding survives method returns (env restore) without
+                    // reverting to a stale value (same as the scalar path below).
+                    // See `propagate_bind_to_ancestor_frames`'s doc comment for
+                    // what actually carries the binding across the call chain.
+                    self.propagate_bind_to_ancestor_frames(
+                        &effective_source,
+                        effective_source_is_own_lexical,
+                        &source_container,
+                    );
+                }
                 self.set_env_with_main_alias(name, container.clone());
                 self.flush_local_to_env(code, idx);
                 return Ok(());
@@ -3754,9 +3762,13 @@ impl Interpreter {
                 //   guard writes to say "this is a FRESH binding, do not
                 //   inherit the outer cell". That marker means the opposite of
                 //   what the splice reads it as.
+                // * a closure's captured variable: its cell is the container
+                //   already, and the names below are the caller's (#25620).
                 if !source_keeps_binding_cell
                     && !source_is_attr_home
                     && !hides_outer
+                    && !(source_local.is_none()
+                        && self.captures_container(code, &resolved_source, &container))
                     && !self.unit_scope_lexical_bind(&resolved_source, &container)
                 {
                     // Update source in env
