@@ -3,7 +3,7 @@ use Test;
 # The targets of a list assignment name their containers before the first of
 # them is written.
 
-plan 22;
+plan 33;
 
 {
     my $i = 1;
@@ -92,4 +92,49 @@ plan 22;
     my @x = 1;
     is fill(@x), 5, 'in a routine';
     is-deeply @x, [6, 7], '... with an array that a parameter holds';
+}
+
+# An accessor named `list` or `hash` is no array.
+{
+    my class Holder { has $.list is rw = 1; has $.hash is rw = 1 }
+    my $o = Holder.new;
+    my $a;
+    ($a, $o.list) = 5, 6, 7;
+    is-deeply $o.list, 6, 'an accessor named list takes one value';
+    ($o.hash, $a) = 5, 6;
+    is-deeply $o.hash, 5, '... and one named hash';
+    is $a, 6, '... which leaves the next to the scalar';
+    my $r = [1, 2];
+    ($a, $r.list) = 5, 6, 7;
+    is-deeply $r, [6, 7], '.list of an array takes the rest';
+}
+
+# A subscript after one that runs code reads what that left.
+{
+    my $i = 0;
+    my @a = [1, 2, 3], [4, 5, 6];
+    ($i, @a[$i++][$i]) = 5, 9;
+    is-deeply @a, [[1, 9, 3], [4, 5, 6]], '@a[$i++][$i]';
+    $i = 0;
+    @a = [1, 2, 3], [4, 5, 6];
+    ($i, @a[$i][$i++]) = 5, 9;
+    is-deeply @a, [[9, 2, 3], [4, 5, 6]], '@a[$i][$i++]';
+    $i = 0;
+    @a = [1, 2, 3], [4, 5, 6];
+    ($i, @a[$i++; $i]) = 5, 9;
+    is-deeply @a, [[1, 9, 3], [4, 5, 6]], '@a[$i++; $i]';
+    is $i, 5, '... whose subscripts run once';
+}
+{
+    my $i = 0;
+    my %h = a => [1, 2, 3];
+    ($i, %h{do { $i++; 'a' }}[$i]) = 5, 9;
+    is-deeply %h<a>, [1, 9, 3], 'a block as the first subscript';
+    is $i, 5, '... that runs once';
+    my @seen;
+    my sub at($x) { @seen.push($x); $x }
+    $i = 0;
+    my @a = [1, 2], [3, 4];
+    ($i, @a[at($i)][at($i + 1)]) = 5, 9;
+    is-deeply @seen, [0, 1], 'routines as subscripts run once, in order';
 }
