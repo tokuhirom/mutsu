@@ -105,6 +105,13 @@ impl Interpreter {
                 {
                     return true;
                 }
+                // `Attribute.set_value($obj, @a[0])` binds the element's
+                // container (rakudo's `Mu \value` is raw).
+                if index == 1
+                    && self.set_value_binds_container(code.const_sym(*name_idx), stack_offset)
+                {
+                    return true;
+                }
                 // The MRO walk below is the only expensive branch, and a
                 // container-binding method parameter is rare; skip it whole
                 // when no program-wide declaration could satisfy it. The filter
@@ -153,6 +160,9 @@ impl Interpreter {
                 let method = method.into_deref();
                 if let ValueView::Str(name) = method.view() {
                     let name = Symbol::intern(&name);
+                    if index == 1 && self.set_value_binds_container(name, stack_offset + 1) {
+                        return true;
+                    }
                     return self
                         .rw_arg_callee_stack_value(stack_offset + 1)
                         .is_some_and(|on| self.method_binds_container_at(&on, name, positional));
@@ -340,6 +350,17 @@ impl Interpreter {
             | crate::opcode::RwArgCallee::Named { .. } => None,
         };
         callee.is_some_and(|c| code_value_binds_topic_raw(&c))
+    }
+
+    /// Whether a call of `method` on the value `stack_offset` names is the
+    /// built-in `Attribute.set_value`, which binds its second argument.
+    // Cost: O(1) for another method name; O(m + r) for `set_value`, m =
+    // receiver MRO, r = mixed-in roles.
+    fn set_value_binds_container(&mut self, method: Symbol, stack_offset: usize) -> bool {
+        method == crate::sym!("set_value")
+            && self
+                .rw_arg_callee_stack_value(stack_offset)
+                .is_some_and(|on| self.attribute_meta_row_will_handle(&on.into_deref(), method))
     }
 
     /// The callee's stack slot for a marker whose argument sits `stack_offset`
