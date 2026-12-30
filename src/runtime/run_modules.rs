@@ -392,6 +392,7 @@ impl Interpreter {
         // deferral builtin is noted (`parser::parse_program`); note it here.
         crate::opcode::note_dispatcher_mention(&code);
         crate::parser::static_outer_latch::note_mention(&code);
+        crate::parser::succeed_latch::note_mention(&code);
         // A built-in core module has no file to key a cache entry by.
         let precomp_eligible = !crate::bundle_paths::is_builtin(source_path)
             && self.module_precomp_eligible(&code)
@@ -922,6 +923,7 @@ impl Interpreter {
                 // deferral builtin is noted (`parser::parse_program`).
                 crate::opcode::note_dispatcher_mention(&source_text);
                 crate::parser::static_outer_latch::note_mention(&source_text);
+                crate::parser::succeed_latch::note_mention(&source_text);
                 // The tree the compile retained builds this unit's `$*CU`,
                 // as the parse's own tree would have (#17558 plan B.5).
                 if let Some(tree) = &entry.cu_tree {

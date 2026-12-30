@@ -155,7 +155,11 @@ impl Compiler {
             self.exempt_condition(cond);
             has_element_source_capture =
                 self.with_element_capture(then_branch, else_branch, cond, |c| {
-                    c.compile_condition_expr(cond)
+                    if needs_cond_value || !else_branch.is_empty() {
+                        c.compile_condition_expr(cond)
+                    } else {
+                        c.compile_tested_condition(cond)
+                    }
                 });
         }
         if needs_cond_value {

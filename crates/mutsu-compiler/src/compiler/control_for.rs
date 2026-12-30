@@ -1632,7 +1632,11 @@ impl Compiler {
             // `push_loop_local_scope`/`pop_loop_local_scope` just like the
             // statement form, so a `my TYPE $x` here is env-restored on exit and
             // can use the env-only scoped constraint opcode.
+            let in_when_block = self.in_when_block;
+            let succeed_taker = self.emit_succeed_taker_of_body(&loop_body);
             self.compile_scope_restored_body_value(&loop_body, is_statement_modifier);
+            self.close_succeed_taker(succeed_taker);
+            self.in_when_block = in_when_block;
             // Emitted AFTER that call, so outside the body's own `let`/`temp`
             // save frame (#7677): `exec_let_block_op` jumps the ip past
             // everything inside the frame's range, and this tag has to run.

@@ -145,6 +145,24 @@ impl Compiler {
         slot
     }
 
+    /// The slot of the `state` variable `name` declared here: never that of a
+    /// variable of an ended sibling block, whose stores would reach the state
+    /// store.
+    // Cost: O(d), d = enclosing scopes.
+    pub(super) fn declare_state_local(&mut self, name: &str, marks: &VarMarks) -> u32 {
+        let in_scope = self
+            .local_scopes
+            .iter()
+            .any(|scope| scope.contains_key(name));
+        if !in_scope && let Some(sibling) = self.local_map.remove(name) {
+            // A later `my` of a sibling block goes on in that slot.
+            self.slots_before_state
+                .entry(name.to_string())
+                .or_insert(sibling);
+        }
+        self.declare_marked_local(name, marks)
+    }
+
     /// Compile a body again that `origin` was compiled from: its `state` variables
     /// keep their keys, so a block that `.map` runs and a call of the same block
     /// have them in common.

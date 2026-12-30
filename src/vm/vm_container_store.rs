@@ -341,7 +341,7 @@ impl Interpreter {
                 let failed = crate::value::failure_class::is_failure_value(&val);
                 // `Int(Str)` takes a Str or an Int, nothing else.
                 if !failed && !self.declared_type_accepts(&coercion, &val)? {
-                    return Err(self.cell_store_refusal(&c, &val));
+                    return Err(self.cell_store_refusal(cell, &c, &val));
                 }
                 let coerced = self.try_coerce_value_for_constraint(&coercion, val)?;
                 // `my Int(Str) $x = 'q'` holds the Failure the coercion answered.
@@ -368,7 +368,7 @@ impl Interpreter {
             if let Some(refusal) = self.native_element_refusal(&c.ty, &val, None) {
                 return Err(refusal);
             }
-            return Err(self.cell_store_refusal(&c, &val));
+            return Err(self.cell_store_refusal(cell, &c, &val));
         }
         if let Some(check) = &c.where_check
             && !val.is_nil()
@@ -396,6 +396,7 @@ impl Interpreter {
     // Cost: O(1) plus the `.raku` of `val`.
     fn cell_store_refusal(
         &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
         c: &crate::value::CellConstraint,
         val: &Value,
     ) -> RuntimeError {
@@ -404,7 +405,13 @@ impl Interpreter {
             // `assign_to` is the name the cell was promoted from, so a write
             // arriving through an alias or from another frame still reads
             // "in assignment to $a" like rakudo's descriptor-carried wording.
-            None => self.typecheck_assignment_failure(&c.ty, val, c.assign_to.as_deref()),
+            None => {
+                let named = c.assign_to.clone().or_else(|| {
+                    let name = cell.descriptor_name()?;
+                    Some(name.as_str().to_owned())
+                });
+                self.typecheck_assignment_failure(&c.ty, val, named.as_deref())
+            }
         }
     }
 }

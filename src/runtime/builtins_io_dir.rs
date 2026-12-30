@@ -147,8 +147,8 @@ impl Interpreter {
             let _ = std::env::set_current_dir(&canonical);
         }
         // `$*CWD` keeps the links of the path, so a later `chdir ".."` goes back
-        // to where the link is.
-        let cwd_val = self.make_io_path_instance(&shown);
+        // to where the link is. Extra slashes would each cost a `..`.
+        let cwd_val = self.make_io_path_instance(&super::io_env::plain_path(target).to_string_lossy());
         self.env.insert("$*CWD".to_string(), cwd_val.clone());
         self.env.insert("*CWD".to_string(), cwd_val.clone());
         // Carry the write across the return of every enclosing routine, as

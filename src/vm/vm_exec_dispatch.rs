@@ -838,6 +838,7 @@ impl Interpreter {
                 // Only clear rebind_context if this is actually a binding operation
                 if is_rebind {
                     self.rebind_context().set(false);
+                    crate::runtime::note_rebound_scalar(code.const_sym(*name_idx));
                 }
                 let name_str = match code.constants[*name_idx as usize].as_str() {
                     Some(s) => s,
@@ -1877,6 +1878,11 @@ impl Interpreter {
                         !raw_mode && !is_bind_ctx && !is_rebind && !fresh_binding_decl,
                     )
                 };
+                let scalar_constraint = scalar_constraint.or_else(|| {
+                    ((is_bind_ctx || is_rebind) && !self.vardecl_context().get())
+                        .then(|| self.rebound_declared_type(&name))
+                        .flatten()
+                });
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the
@@ -8345,9 +8351,17 @@ impl Interpreter {
             OpCode::SucceedBarrier {
                 body_end,
                 has_value,
+                reach,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(
+                    code,
+                    *body_end,
+                    *has_value,
+                    *reach,
+                    ip,
+                    compiled_fns,
+                )?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {

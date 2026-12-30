@@ -1155,7 +1155,7 @@ fn cached_home_string() -> Option<&'static str> {
 /// `path` without `.` segments and without repeated or closing separators. A
 /// path that is not UTF-8 stays as it is.
 // Cost: O(n), n = length of the path.
-fn plain_path(path: PathBuf) -> PathBuf {
+pub(super) fn plain_path(path: PathBuf) -> PathBuf {
     use super::native_io::{io_spec_kind::SpecKind, io_spec_lexical::canonpath};
     // Nearly every path is plain already: one look at the bytes says so.
     let bytes = path.as_os_str().as_encoded_bytes();
