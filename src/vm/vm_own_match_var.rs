@@ -125,6 +125,7 @@ impl Interpreter {
                 .map(|value| (name, value.clone()))
                 .into_iter()
                 .collect(),
+            let_saves: Vec::new(),
         }
     }
 

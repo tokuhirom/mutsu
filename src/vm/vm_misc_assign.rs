@@ -1340,7 +1340,7 @@ impl Interpreter {
                 .env()
                 .get_sym(sym)
                 .is_some_and(|named| named.same_binding(&bound));
-            if bound.is_container_ref() && !named_here {
+            if bound.is_container_ref() && (!named_here || scalar_bind_source) {
                 self.stack.pop();
                 let argument = if super::vm_check_read_only_binding::boxes_bare_object(&bound) {
                     bound.deref_container()

@@ -374,10 +374,30 @@ impl Interpreter {
         let mut light_test = self.light_mapper(Some(&mapper));
         let mut light_as = self.light_mapper(as_mapper.as_ref());
 
+        // What the mapper gave for the item before.
+        let mut previous: Option<Value> = None;
         for item in &items {
             let mapped = match mapper.view() {
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
-                    self.call_classify_callable(&mapper, &mut light_test, callable_item(item), bare_items)?
+                    // The first item is asked before the loop starts.
+                    let _loop = previous
+                        .is_some()
+                        .then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+                    let mapped = self.call_classify_callable(
+                        &mapper,
+                        &mut light_test,
+                        callable_item(item),
+                        bare_items,
+                    );
+                    let mapped = match (mapped, previous.take()) {
+                        // `last` ends the walk with the buckets made so far.
+                        (Err(e), Some(_)) if e.is_own_last() => break,
+                        // The item of a `next` goes where the one before went.
+                        (Err(e), Some(before)) if e.is_own_next() || e.is_own_redo() => before,
+                        (mapped, _) => mapped?,
+                    };
+                    previous = Some(mapped.clone());
+                    mapped
                 }
                 // `classify(*)` / `categorize(*)` classify on the *identity* of
                 // each element (documented under `multi method classify(Whatever)`;
@@ -437,7 +457,19 @@ impl Interpreter {
             self.reify_gather_seq(&mapped)?;
 
             let mapped_item = if let Some(as_fn) = &as_mapper {
-                self.call_classify_callable(as_fn, &mut light_as, callable_item(item), bare_items)?
+                let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+                let made = loop {
+                    let item = callable_item(item);
+                    match self.call_classify_callable(as_fn, &mut light_as, item, bare_items) {
+                        Err(e) if e.is_own_redo() => {}
+                        made => break made,
+                    }
+                };
+                match made {
+                    Err(e) if e.is_own_last() => break,
+                    Err(e) if e.is_own_next() => continue,
+                    made => made?,
+                }
             } else {
                 item.clone()
             };

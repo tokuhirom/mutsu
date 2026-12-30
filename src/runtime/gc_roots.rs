@@ -369,10 +369,8 @@ impl Interpreter {
             visitor.visit_value(value);
         }
         for save in &self.control.let_saves {
-            visitor.visit_value(&save.value);
-            if let Some((container, key)) = &save.elem {
-                visitor.visit_value(container);
-                visitor.visit_value(key);
+            for value in save.values() {
+                visitor.visit_value(value);
             }
         }
         for frame in &self.async_state.supply_emit_buffer {

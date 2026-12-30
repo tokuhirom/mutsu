@@ -362,6 +362,7 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "__mutsu_succeed" => Err(self.succeed_of_when_block(&args)),
             "proceed" => Err(self.proceed_error()),
             "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),

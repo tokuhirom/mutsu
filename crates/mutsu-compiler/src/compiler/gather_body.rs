@@ -15,8 +15,13 @@ impl Compiler {
     // Cost: O(n), n = size of `body`.
     pub(super) fn compile_gather_body(&mut self, body: &[Stmt], wraps_construct: bool) -> u32 {
         // The body runs for its `take`s: a lazy `Seq` it ends with is sunk, as
-        // the callbacks of that `Seq` may `take`.
-        let mut body = super::sunk_tail::sunk_body(body).unwrap_or_else(|| body.to_vec());
+        // the callbacks of that `Seq` may `take`. Not where a `let` asks for
+        // the value: rakudo leaves it unsunk there.
+        let sunk = match Self::has_real_let_deep(body) {
+            true => None,
+            false => super::sunk_tail::sunk_body(body),
+        };
+        let mut body = sunk.unwrap_or_else(|| body.to_vec());
         // A `sub` the body declares ends with it, through the block's
         // `BlockScope`, which a suspended body leaves and enters again.
         let scoped = Self::stmts_declare_routines(&body);
