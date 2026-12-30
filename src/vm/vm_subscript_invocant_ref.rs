@@ -752,7 +752,7 @@ impl Interpreter {
             if !argument && i as usize >= len {
                 return None;
             }
-            if crate::value::shaped_array::shaped_array_row(&target, i as usize).is_some() {
+            if crate::value::shaped_array::shaped_array_row(target, i as usize).is_some() {
                 return None;
             }
             // `terminal: true`: past the end this is the deferred token, never
