@@ -579,6 +579,17 @@ impl Interpreter {
         } else {
             args
         };
+        // `flat $list` around a gather or an endless list among the elements.
+        if name_sym == crate::sym!("flat")
+            && let [arg] = args
+            && matches!(
+                arg.view(),
+                ValueView::Array(_, crate::value::ArrayKind::ItemList)
+            )
+            && let Some(flat) = self.flat_args_around_streams(args).transpose()
+        {
+            return Some(flat);
+        }
         // For functions that need to iterate their arguments (e.g. flat),
         // force any LazyList arguments first so the pure builtin can process them.
         if args

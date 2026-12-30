@@ -12,6 +12,7 @@ use crate::ast::scope_scan::{
 };
 use crate::ast::{AssignOp, ControlFlowKind, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::OpCode;
 use crate::regex_tree::RegexNode;
 use crate::token_kind::TokenKind;
@@ -581,6 +582,16 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
                 expr,
                 ..
             } if is_topic(expr) => self.found = true,
+            // `($_, my $q) = 3, 4`
+            Expr::LvalueCall {
+                form: LvalueCallForm::AssignCallable,
+                args,
+                ..
+            } if matches!(args.first(), Some(Expr::ArrayLiteral(items))
+                    if items.iter().any(|item| is_topic(item.peel_parens()))) =>
+            {
+                self.found = true;
+            }
             Expr::TopicDotAssign(_)
             | Expr::Subst { .. }
             | Expr::Transliterate {
