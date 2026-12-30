@@ -77,6 +77,10 @@ impl TreeCopy {
                 let mut items = items.to_vec();
                 self.copy_all(items.iter_mut(), depth)?
                     .then(|| Value::slip(items))
+                    .map(|slip| match value.slip_is_itemized() {
+                        true => slip.item(),
+                        false => slip,
+                    })
             }
             _ => None,
         })

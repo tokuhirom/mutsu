@@ -836,7 +836,8 @@ impl Interpreter {
             }
             ValueView::Array(..) if terminal => {
                 if let Some(idx) = crate::vm::vm_var_multidim_helpers::index_to_usize(&index) {
-                    if let Some(slot_ref) = resolved.array_slot_ref(idx, true) {
+                    let row = crate::value::shaped_array::shaped_array_row(&resolved, idx);
+                    if let Some(slot_ref) = row.or_else(|| resolved.array_slot_ref(idx, true)) {
                         self.stack.push(slot_ref);
                     } else {
                         self.stack.push(Value::NIL);
