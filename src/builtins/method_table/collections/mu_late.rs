@@ -111,7 +111,8 @@ fn return_rw(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answe
 }
 
 /// `Mu.can($name)`: the methods of that name the receiver's MRO provides.
-// Cost: O(m), m = classes in the receiver's MRO.
+// Cost: O(1) amortized for a class or a plain scalar (`collect_can_methods_memo`),
+// else O(m), m = classes in the receiver's MRO.
 fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     // A mixin answers with its roles' methods too.
     if let Some(found) = i.mixin_can(t, &args[0]) {
@@ -120,7 +121,7 @@ fn can(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let name = args[0].to_string_value();
     let parent = i.asked_past_accessor(t, &name);
     let asked = parent.as_ref().unwrap_or(t);
-    Some(Ok(Value::array(i.collect_can_methods(asked, &name))))
+    Some(Ok(Value::array(i.collect_can_methods_memo(asked, &name))))
 }
 
 /// `Mu.does($type)`: whether the receiver does the type, named by a type

@@ -137,23 +137,25 @@ impl Interpreter {
 
     /// The CHECK-time checks of [`Self::validate_eval_source_with`] that
     /// `Str.AST` makes too, in order.
+    // Cost: O(n), n = size of the unit; O(n * s) when it is refused, s = its
+    // top-level statements.
     pub(super) fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
         self.check_eval_mainline_attributes(stmts)?;
         self.check_eval_class_redeclarations(stmts)?;
-        self.check_eval_undeclared_trusts(stmts)?;
-        crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
-        self.check_eval_undeclared_types(stmts, !imports_unseen)?;
-        super::undeclared_attributes::check_undeclared_attributes(
-            stmts,
-            self.get_env_self().is_some(),
-        )?;
-        if self.get_env_self().is_none() {
-            super::objectless_self::check_objectless_self(stmts)?;
+        if let Err(refused) = self.check_eval_declarations(stmts, imports_unseen) {
+            // rakudo stops at an undeclared variable as it reads it, and finds
+            // these when it has read the unit, but for a type's name.
+            let ahead = match super::type_name_place::refuses_a_type_name(&refused) {
+                true => (1..stmts.len())
+                    .find(|end| self.check_eval_declarations(&stmts[..*end], imports_unseen).is_err())
+                    .unwrap_or(stmts.len())
+                    .saturating_sub(1),
+                false => stmts.len(),
+            };
+            self.check_eval_undeclared_vars(&stmts[..ahead])?;
+            return Err(refused);
         }
-        super::unresolved_packages::check_unresolved_packages(stmts)?;
-        super::static_default_check::check_static_defaults(stmts)?;
-        super::role_our_scope_check::check_roles_declare_no_our(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
         // Before the undeclared calls: `PDG.new; my class PDG { }` names a type
@@ -166,6 +168,24 @@ impl Interpreter {
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
         self.check_eval_param_type_constraints(stmts)
+    }
+
+    /// The checks of [`Self::check_eval_all`] that judge what the declarations
+    /// of the unit name.
+    fn check_eval_declarations(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
+        self.check_eval_undeclared_trusts(stmts)?;
+        crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
+        self.check_eval_undeclared_types(stmts, !imports_unseen)?;
+        super::undeclared_attributes::check_undeclared_attributes(
+            stmts,
+            self.get_env_self().is_some(),
+        )?;
+        if self.get_env_self().is_none() {
+            super::objectless_self::check_objectless_self(stmts)?;
+        }
+        super::unresolved_packages::check_unresolved_packages(stmts)?;
+        super::static_default_check::check_static_defaults(stmts)?;
+        super::role_our_scope_check::check_roles_declare_no_our(stmts)
     }
 
     /// Run the unit's top-level `use`s and `import`s before the CHECK-time

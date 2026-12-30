@@ -1046,8 +1046,8 @@ impl Interpreter {
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }
-            SOp::CodeParam(slot) => {
-                let callee = Self::spec_code_param(run, u32::from(slot))?;
+            SOp::CodeParam(arg) => {
+                let callee = Self::spec_code_param(run, arg)?;
                 stack.push(self.keep_composition_scope(callee))?;
             }
             SOp::SlipCallee(at) => {

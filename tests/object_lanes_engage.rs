@@ -395,3 +395,33 @@ fn a_sub_that_calls_its_code_parameter_runs_its_compiled_body() {
         assert_eq!(unhandled, 0, "{sub}");
     }
 }
+
+/// The same for a method, whose invocant takes a local slot but no argument.
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_calls_its_code_parameter_runs_its_compiled_body() {
+    for (method, call) in [
+        (
+            "method m(&c, $x) { c($x) }",
+            "$o.m(-> $v { $v + 1 }, 4) == 5",
+        ),
+        ("method m($x, &c) { c($x) }", "$o.m(4, &g) == 4"),
+        ("method m(&c) { c() }", "$o.m({ 5 }) == 5"),
+        ("method m(&c) { c($!n) }", "$o.m({ $_ + 1 }) == 11"),
+        (
+            "method m(&c, $x) { my $r = c($x); $r + 1 }",
+            "$o.m(&g, 4) == 5",
+        ),
+        ("method m(&c, $x) { self.h(&c, $x) }", "$o.m(&g, 4) == 4"),
+    ] {
+        let code = format!(
+            "sub g($v) {{ $v }}; \
+             class C {{ has $.n = 10; method h(&c, $x) {{ c($x) }}; {method} }}; \
+             my $o = C.new; \
+             sub run() {{ for ^2000 {{ die unless {call} }} }}; run()"
+        );
+        let (entries, unhandled) = tier_outcomes(&code);
+        assert!(entries > 1500, "{entries} compiled runs of {method}");
+        assert_eq!(unhandled, 0, "{method}");
+    }
+}

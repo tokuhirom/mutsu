@@ -82,6 +82,8 @@ pub(crate) struct SpecBody {
     /// layout id << 16 | (slot + 1)` (0: none): the next read on a receiver
     /// of that layout takes the slot without the by-key search.
     pub(super) attr_code_memo: AtomicU64,
+    /// The routine's `&f` parameters, which the body may call.
+    pub(super) code_params: super::vm_spec_param_code::CodeParams,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
     /// Runs counted toward lowering the body to native code, and its native

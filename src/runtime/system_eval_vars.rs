@@ -154,7 +154,10 @@ impl Interpreter {
     ) -> RuntimeError {
         let mut finished = crate::parser::unit_prefix::take();
         let whole_unit = finished.whole_unit;
-        let open = finished.with_open_blocks(source);
+        let failed_at = failure
+            .parse_pos()
+            .and_then(|pos| source.char_indices().map(|(at, _)| at).chain([source.len()]).nth(pos));
+        let open = finished.with_open_blocks(source, failed_at);
         let Err(undeclared) = check(self, &finished.into_checked_form()) else {
             return open
                 .and_then(|open| check(self, &open.into_checked_form()).err())

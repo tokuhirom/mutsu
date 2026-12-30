@@ -334,7 +334,7 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         },
         "Unexplained error",
     );
-    if let Some(report) = compile_time_gist(target, &msg) {
+    if let Some(report) = compile_time_gist(target, &msg, None) {
         return Some(Ok(Value::str(report)));
     }
     let trace = attr(target, "backtrace").filter(|v| !matches!(v.view(), ValueView::Package(_)));
@@ -361,9 +361,10 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 /// the `===SORRY!===` heading, the message, `at FILE:LINE` and the excerpt
 /// around `<HERE>` (#19994). An `X::Undeclared::Symbols` report names each
 /// symbol's line itself, so its gist is the heading and the message alone.
+/// `unit` is the file of an exception that names none.
 // Cost: O(m + h), m = chars of the message, h = chars of the excerpt and
 // the expectations.
-fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
+fn compile_time_gist(target: &Value, message: &str, unit: Option<&str>) -> Option<String> {
     let set = |name: &str| {
         attr(target, name)
             .map(|v| v.deref_container())
@@ -372,7 +373,9 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
     if !set("is-compile-time")?.truthy() {
         return None;
     }
-    let file = set("filename").map(|f| f.to_string_value());
+    let file = set("filename")
+        .map(|f| f.to_string_value())
+        .or_else(|| unit.map(str::to_string));
     if class_of(target) == "X::Comp::Group"
         && let Some(report) = group_gist(target, file.as_deref())
     {
@@ -401,15 +404,40 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
             out.push_str(&format!("\n        {}", one.to_string_value()));
         }
     }
-    // `X::Comp::BeginTime` adds what went wrong in the phaser, which is its
-    // message after the line that names the phaser.
-    if class_of(target) == "X::Comp::BeginTime"
-        && let Some((_, details)) = message.split_once('\n')
-    {
-        out.push_str("\nException details:");
-        for line in details.lines() {
-            out.push_str(&format!("\n  {line}"));
+    if let Some(details) = begin_time_details(
+        target,
+        set("filename").map(|f| f.to_string_value()).as_deref(),
+    ) {
+        out.push('\n');
+        out.push_str(&details);
+    }
+    Some(out)
+}
+
+/// What an `X::Comp::BeginTime` adds to its own report: that of the exception
+/// that left the phaser, with the routines it came through, or with its place
+/// when it has one. `None` for another exception.
+// Cost: O(m + b), m = chars of the messages, b = chars of the backtrace.
+pub(crate) fn begin_time_details(target: &Value, unit: Option<&str>) -> Option<String> {
+    if class_of(target) != "X::Comp::BeginTime" {
+        return None;
+    }
+    // Its message is that of the exception after the line that names the phaser.
+    let message = attr(target, "message")?.to_string_value();
+    let (_, message) = message.split_once('\n')?;
+    let raised = attr(target, "exception").map(crate::value::rat_parts::unwrap_mixin);
+    let report = raised.and_then(|raised| {
+        if class_of(&raised) == "X::Comp::BeginTime" {
+            return None;
         }
+        compile_time_gist(&raised, message, unit).or_else(|| {
+            let trace = attr(&raised, "backtrace").filter(|trace| !trace.is_nil())?;
+            Some(format!("{message}\n{}", trace.to_string_value()))
+        })
+    });
+    let mut out = "Exception details:".to_string();
+    for line in report.as_deref().unwrap_or(message).trim_end().lines() {
+        out.push_str(&format!("\n  {line}"));
     }
     Some(out)
 }
