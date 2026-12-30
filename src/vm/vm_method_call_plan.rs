@@ -695,6 +695,16 @@ impl MethodCallPlan {
         self.lean || self.lean_but_slurpy || self.lean_but_defaults
     }
 
+    /// Whether no parameter of the method can keep or write the container of
+    /// an argument: the lean frame, whose shapes have no `is rw`, raw, capture
+    /// or `*%h` parameter, and whose body neither reads `%_` nor hands its
+    /// arguments on to the next candidate.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn binds_only_values(&self) -> bool {
+        self.lean && self.arg_sources_unread && !self.container_params && !self.named_slurpy
+    }
+
     /// How this plan's lean frame checks its user-typed arguments.
     // Cost: O(1).
     #[inline]

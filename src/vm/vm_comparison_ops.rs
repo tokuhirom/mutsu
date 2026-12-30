@@ -1038,7 +1038,7 @@ fn refuse_tolerance_operand(operand: &Value) -> Result<(), RuntimeError> {
         ValueView::Package(name) => {
             let name = name.resolve();
             Err(match name.as_ref() {
-                "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Bool" => {
+                "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Bool" | "Str" => {
                     crate::runtime::undefined_numeric::wants_defined(&name, &name, "Num")
                 }
                 "Any" => missing("Num"),
