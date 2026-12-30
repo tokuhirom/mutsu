@@ -362,6 +362,23 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
                 self.enter(name.resolve().to_string(), "class", stmt, body);
                 return;
             }
+            // The run-time half of a class body. Its other half, which is judged,
+            // has the methods declared in the expressions of this one.
+            Stmt::PackageRuntimeBody {
+                name,
+                decl: crate::ast::PackageRuntimeDecl::Class { .. },
+                ..
+            } => {
+                let unjudged = Enclosing {
+                    attributes: None,
+                    name: name.resolve().to_string(),
+                    kind: "class",
+                };
+                let outer = self.enclosing.replace(unjudged);
+                walk_stmt(self, stmt);
+                self.enclosing = outer;
+                return;
+            }
             Stmt::Package { name, is_unit: false, kind, .. } => {
                 self.packages.push(self.full_name(name, false));
                 let outer = self.package_kind.replace(*kind);

@@ -1475,6 +1475,7 @@ impl Compiler {
             {
                 self.compile_expr(&source);
             }
+            Expr::LvalueCall { form, args } if self.compile_bound_element_store(*form, args) => {}
             Expr::LvalueCall { form, args } => {
                 if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
                     && let [invocant, method, rest @ ..] = args.as_slice()

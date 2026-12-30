@@ -58,7 +58,8 @@ pub(super) use class_decl::{also_trait_stmt, apply_supersede, class_decl_body};
 pub use class_decl::{anon_class_decl, augment_class_decl, class_decl, declare_decl, native_decl};
 pub(in crate::parser) use grammar_module::module_decl;
 pub(super) use grammar_module::{
-    does_decl, grammar_decl, grammar_decl_my, token_decl, token_decl_scoped, trusts_decl,
+    does_decl, grammar_decl, grammar_decl_my, token_decl, token_decl_scoped, token_stmt,
+    trusts_decl,
 };
 pub(in crate::parser) use package_decl::package_decl;
 pub(super) use package_decl::{module_stmt, package_decl_my, package_stmt, unit_module_stmt};
