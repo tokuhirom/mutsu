@@ -18,6 +18,17 @@ use crate::opcode::kernel_slot::{LoopKernelInfo, LoopSite, SlotKind};
 /// Loop entries before a site that is not already known hot is compiled.
 const LOOP_ENTRY_THRESHOLD: u32 = 16;
 
+/// The iterations after which a running loop is hot.
+// Cost: O(1).
+#[cfg(feature = "jit")]
+pub(super) fn hot_iterations() -> u32 {
+    if crate::opcode::spec_profile::eager() {
+        1
+    } else {
+        256
+    }
+}
+
 /// The most slots a loop kernel carries in and out.
 const MAX_CARRIED: usize = 24;
 
@@ -224,7 +235,11 @@ impl Interpreter {
                 site.skip -= 1;
                 return Ok(LoopOutcome::Declined);
             }
-            if !hot && site.entries < LOOP_ENTRY_THRESHOLD && site.variants.is_empty() {
+            if !hot
+                && site.entries < LOOP_ENTRY_THRESHOLD
+                && site.variants.is_empty()
+                && !crate::opcode::spec_profile::eager()
+            {
                 return Ok(LoopOutcome::Declined);
             }
             (

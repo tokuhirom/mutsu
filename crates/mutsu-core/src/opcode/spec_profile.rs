@@ -26,6 +26,18 @@ pub const SETTLE_AT: u32 = 200;
 /// iteration of the loop observes its ops.
 pub const RECORD_WITH_HOT_LOOP: u32 = 4;
 
+/// `MUTSU_SPEC_EAGER=1`: bodies are compiled from the second call on, for what
+/// the first one observed, then lowered to native code two runs later, and a
+/// running loop is compiled after its first iteration. Tests call a routine a
+/// few times, so under the thresholds above they never reach a compiled body;
+/// this mode runs them on one.
+// Cost: O(1) after the first call.
+#[inline]
+pub fn eager() -> bool {
+    static EAGER: OnceLock<bool> = OnceLock::new();
+    *EAGER.get_or_init(|| std::env::var("MUTSU_SPEC_EAGER").is_ok_and(|v| v == "1"))
+}
+
 /// A recorded slot half that saw nothing yet.
 pub const KIND_EMPTY: u32 = 0;
 /// A slot that saw more than two kinds.
@@ -147,6 +159,13 @@ impl SpecProfile {
             return None;
         }
         let mut n = self.entries.load(Relaxed).saturating_add(1);
+        if eager() {
+            n = if state == STATE_RECORDING {
+                SETTLE_AT
+            } else {
+                RECORD_AFTER
+            };
+        }
         if self.hot_loop.load(Relaxed) {
             n = n.max(if state == STATE_RECORDING {
                 SETTLE_AT - RECORD_WITH_HOT_LOOP
@@ -182,11 +201,16 @@ impl SpecProfile {
         self.state.load(Relaxed) == STATE_RECORDING
     }
 
-    /// Whether the chunk has reached [`SETTLE_AT`] entries.
+    /// Whether the chunk has reached [`SETTLE_AT`] entries, or one in the
+    /// [`eager`] mode.
     // Cost: O(1).
     #[inline]
     pub fn settled(&self) -> bool {
-        self.state.load(Relaxed) == STATE_SETTLED
+        match self.state.load(Relaxed) {
+            STATE_SETTLED => true,
+            STATE_RECORDING => eager(),
+            _ => false,
+        }
     }
 
     /// Entries counted so far (saturating at [`SETTLE_AT`]).
