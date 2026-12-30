@@ -4,7 +4,7 @@ use Test;
 # A loop's own variables end with it and keep their own type, however long the
 # loop ran (loops of 16 iterations and more run in native code).
 
-plan 14;
+plan 20;
 
 sub refused(&store) { try { store(); return False }; True }
 
@@ -54,3 +54,19 @@ nok (try EVAL '$inner; True'), 'an EVAL after a list loop does not see the body\
 my $shadow = 99;
 for @items { my $shadow = $_ }
 is EVAL('$shadow'), 99, 'but the outer one of that name';
+
+# A variable that the condition declares outlives the loop, also when the
+# condition is false at once.
+sub in-while($n, $m) { my $k = 0; while (my $x = $n + $k) < $m { $k++ }; $x }
+sub in-until($n, $m) { my $k = 0; until (my $x = $n + $k) >= $m { $k++ }; $x }
+sub in-cstyle($n, $m) { my $k = 0; loop (; (my $x = $n + $k) < $m; ) { $k++ }; $x }
+sub skipped($a, $n, $m) { my $k = 0; while $a > 0 && (my $x = $n + $k) < $m { $k++ }; $x // 'none' }
+sub other-way($a, $n) { my $k = 0; while $a > $k || (my $x = $n) > 9 { $k++ }; $x // 'none' }
+for &in-while, &in-until, &in-cstyle -> &f {
+    f(1, 1000) for ^40;
+    is (f(5, 3) for ^20).unique.join(' '), '5', "&f.name() with a condition that fails at once";
+}
+skipped(1, 1, 1000) for ^40;
+is (skipped(0, 5, 3) for ^20).unique.join(' '), 'none', 'a declaration that the condition skipped';
+is (skipped(1, 5, 3) for ^20).unique.join(' '), '5', 'and one it reached';
+is (other-way(300, 5) for ^20).unique.join(' '), '5', 'one it reached last';

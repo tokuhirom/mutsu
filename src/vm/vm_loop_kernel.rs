@@ -678,31 +678,34 @@ impl Interpreter {
             }
             return Ok(LoopOutcome::Bailed(buf[0] as i64, loop_wait(code, ip)));
         }
-        if iterations > 0 {
-            // The body's declarations as the last iteration left them.
-            let mut at = at;
-            for &(decl_ip, slot, kind) in info.decls.iter() {
-                let w = buf[at];
-                let w1 = if kind == SlotKind::Rat {
-                    buf[at + 1]
-                } else {
-                    0
-                };
-                at += super::vm_loop_kernel_compile::words(kind);
-                self.kernel_declare(code, decl_ip as usize)?;
-                // A declaration is an `Int`, a `Num` or a `Rat`
-                // (`SetLocalDecl`'s value kind), never an append-only `Str`.
-                self.stack.push(match kind {
-                    SlotKind::Num => Value::num(f64::from_bits(w)),
-                    SlotKind::Rat => crate::value::make_rat(w as i64, w1 as i64),
-                    _ => Value::int(w as i64),
-                });
-                self.explicit_initializer_context().set(true);
-                self.vardecl_context().set(true);
-                self.decl_typechecked_context().set(false);
-                self.exec_set_local_op(code, slot)?;
-                self.publish_state_local(code, slot);
+        // The declarations as the last iteration left them; a condition that
+        // failed at once made its own all the same.
+        for &(decl_ip, slot, kind) in info.decls.iter() {
+            let w = buf[at];
+            let w1 = if kind == SlotKind::Rat {
+                buf[at + 1]
+            } else {
+                0
+            };
+            at += super::vm_loop_kernel_compile::words(kind);
+            if iterations == 0 && !shape.in_condition(decl_ip as usize) {
+                continue;
             }
+            self.kernel_declare(code, decl_ip as usize)?;
+            // A declaration is an `Int`, a `Num` or a `Rat`
+            // (`SetLocalDecl`'s value kind), never an append-only `Str`.
+            self.stack.push(match kind {
+                SlotKind::Num => Value::num(f64::from_bits(w)),
+                SlotKind::Rat => crate::value::make_rat(w as i64, w1 as i64),
+                _ => Value::int(w as i64),
+            });
+            self.explicit_initializer_context().set(true);
+            self.vardecl_context().set(true);
+            self.decl_typechecked_context().set(false);
+            self.exec_set_local_op(code, slot)?;
+            self.publish_state_local(code, slot);
+        }
+        if iterations > 0 {
             // Each scalar-replaced object, built once from its lanes.
             self.loop_virt_writeback(code, &info, &ctor_memos, &buf[at..])?;
             self.nqp_virt_writeback(code, &info, &buf[at..])?;
