@@ -69,7 +69,7 @@ impl TrirCompiler<'_> {
     /// frame can still write, rather than a value or a container of its own.
     /// An expression kind not known to be safe counts as one that may.
     // ast-walkers: allow -- visits answer positions only; an unknown kind declines
-    // Cost: O(n), n = operands `expr` may answer unchanged.
+    // Cost: O(n), n = the operands and arguments `expr` may answer unchanged.
     fn may_answer_a_variable(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Var(name) => !matches!(
@@ -90,6 +90,17 @@ impl TrirCompiler<'_> {
                 right,
                 ..
             } => self.may_answer_a_variable(left) || self.may_answer_a_variable(right),
+            // An `is rw` routine may answer the container it was handed.
+            Expr::Call { args, .. }
+            | Expr::UserRoutineCall { args, .. }
+            | Expr::MethodCall { args, .. } => args.iter().any(|arg| match arg {
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    right,
+                    ..
+                } => self.may_answer_a_variable(right),
+                _ => self.may_answer_a_variable(arg),
+            }),
             Expr::Binary { .. }
             | Expr::Literal(_)
             | Expr::LiteralSrc(..)
@@ -100,9 +111,6 @@ impl TrirCompiler<'_> {
             | Expr::ArrayLiteral(_)
             | Expr::BracketArray(..)
             | Expr::Hash(..)
-            | Expr::Call { .. }
-            | Expr::UserRoutineCall { .. }
-            | Expr::MethodCall { .. }
             | Expr::Index { .. }
             | Expr::PostfixOp { .. } => false,
             _ => true,
