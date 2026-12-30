@@ -411,6 +411,23 @@ impl Interpreter {
         })
     }
 
+    /// The environment that the activation at slot base `base` put aside for
+    /// the call at depth `depth`. `None` when no call frame holds it.
+    // Cost: O(h), h = hooks running at once (nested `use`s).
+    pub(crate) fn installing_env_mut(
+        &mut self,
+        base: usize,
+        depth: usize,
+    ) -> Option<&mut crate::env::Env> {
+        self.installing_call_frame(base, depth)?;
+        if self.module.hook_importer_env(depth).is_some() {
+            return self.module.hook_importer_env_mut(depth);
+        }
+        self.call_frames
+            .get_mut(depth)
+            .map(|frame| &mut frame.saved_env)
+    }
+
     /// Undo [`Self::enter_installing_env`] and route the handler's writes. A
     /// write to a lexical the throw site sees as the same variable also goes
     /// to the throw site's env (the by-name store the frames in between hand

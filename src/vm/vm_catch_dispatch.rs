@@ -76,8 +76,9 @@ impl Interpreter {
             V::Handled => {
                 // A handled exception ends the region with `Nil`, the same value
                 // the non-inline path leaves (the compiled CATCH range ends in
-                // `LoadNil`). `$!` was already restored to its pre-throw value by
-                // the inline runner.
+                // `LoadNil`), and the exception stays in `$!`.
+                let err_val = self.caught_exception_value(&e);
+                self.env_mut().assign_error_var(err_val);
                 self.stack.truncate(saved_depth);
                 let mut e = e;
                 let value = match e.take_catch_inline_payload() {
