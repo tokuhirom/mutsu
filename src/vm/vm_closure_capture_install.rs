@@ -280,7 +280,13 @@ impl Interpreter {
         // re-injection would otherwise leak in). Applied *before* the
         // per-instance-state override below so a mutating loop closure's
         // accumulated state still wins on later calls. See PLAN.md lever C.
-        for sym in &data.owned_captures {
+        // A dynamic is the running dynamic scope's (`indir`'s `$*CWD`), not the
+        // loop's, as for the cells above.
+        for sym in data
+            .owned_captures
+            .iter()
+            .filter(|sym| !sym.is_dynamic_var_env_key())
+        {
             if let Some(val) = data.env.get_sym(*sym).cloned() {
                 self.env_mut().insert_sym(*sym, val);
             }

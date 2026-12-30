@@ -50,55 +50,42 @@ impl Interpreter {
     /// Insert a key-value pair into a hash with push/append semantics.
     /// push: if key exists, stack the new value (existing becomes [existing, new])
     /// append: if key exists, flatten arrays when appending
-    // Cost: O(1) amortized when the key holds an unshared Array (in-place extend); O(m) copying a shared one, m = its length.
+    // Cost: O(a) amortized, a = elements added; plus O(m) for `.append` onto a List of m elements.
     pub(crate) fn hash_push_insert(hash: &mut ValueMap, key: String, value: Value, is_push: bool) {
         // ADR-0040 slice 1: itemize the value at the store, same as a plain
         // `%h<k> = v` element assign (`%h.push('a' => [1,2]); %h<a>.raku` is
         // `$[1, 2]` in raku, not `[1, 2]`).
         let value = value.itemize_for_hash_element();
-        // An Array that only this slot owns is the stack of earlier pushes:
-        // extend it in place. Copying it per push made N pushes onto one key
-        // O(N^2) (#15367). A shared Array (a pushed `@a`, a `my $r = %h<k>`
-        // alias) keeps the copying path below, so no other holder sees the push.
-        if let Some(slot) = hash.get_mut(&key) {
-            let appended = slot
-                .with_array_mut(|gc, kind| {
-                    if !kind.is_real_array() || crate::gc::Gc::strong_count_of(gc) != 1 {
-                        return false;
-                    }
-                    let items = crate::gc::Gc::make_mut(gc);
-                    each_stacked(&value, is_push, |item| items.push(item));
-                    true
-                })
-                .unwrap_or(false);
-            if appended {
-                return;
-            }
-        }
-        if let Some(existing) = hash.get(&key) {
-            // Hash elements are itemized in Scalar containers. If a prior read
-            // (for example `.values`) shared the stack Array, the in-place path
-            // above is skipped; inspect the contained value before deciding
-            // whether to copy that stack or start a new one.
-            let new_val = existing.with_deref(|existing| match existing.view() {
-                // For `push` only a real Array is a stack of earlier pushes; an
-                // immutable List value (`push('k' => ('a','b'))`) is one element
-                // to wrap. `append` flattens a List value into the stack.
-                ValueView::Array(arr, kind) if kind.is_real_array() || !is_push => {
-                    let mut items = arr.to_vec();
-                    each_stacked(&value, is_push, |item| items.push(item));
-                    Value::real_array(items)
-                }
-                _ => {
-                    // First duplicate: create array [existing, new]
-                    let mut items = vec![existing.clone()];
-                    each_stacked(&value, is_push, |item| items.push(item));
-                    Value::real_array(items)
-                }
-            });
-            hash.insert(key, new_val.itemize_for_hash_element());
-        } else {
+        let Some(slot) = hash.get_mut(&key) else {
             hash.insert(key, value);
+            return;
+        };
+        // Collected first: `value` can be the very Array that is extended.
+        let mut added = Vec::with_capacity(1);
+        each_stacked(&value, is_push, |item| added.push(item));
+        let stacked = slot.with_deref(|existing| match existing.view() {
+            // The push goes into the Array the key holds, which every other
+            // holder of it (`%h<a> = @a`, `my $r = %h<a>`) sees.
+            ValueView::Array(array, kind) if is_push_stack(&array, kind) => {
+                existing.with_array_inplace(|array, _| array.extend(added));
+                None
+            }
+            // For `push` an immutable List value (`push('k' => ('a','b'))`) is
+            // one element to wrap; `append` flattens it into the stack.
+            ValueView::Array(arr, kind) if !is_push && !kind.is_real_array() => {
+                Some(arr.iter().cloned().chain(added).collect::<Vec<_>>())
+            }
+            // First duplicate: create array [existing, new]
+            _ => Some(std::iter::once(existing.clone()).chain(added).collect()),
+        });
+        if let Some(items) = stacked {
+            let stack = Value::real_array(items).itemize_for_hash_element();
+            if slot.is_element_share_word() {
+                *slot = stack;
+            } else {
+                // Through the container of an entry a name is bound to.
+                Value::hash_insert_through(hash, key, stack);
+            }
         }
     }
 
@@ -128,6 +115,17 @@ impl Interpreter {
         }
         Self::hash_push_insert(hash, key, value, is_push);
     }
+}
+
+/// Whether a repeated key's values are pushed into the Array it holds: a native
+/// `array[int]` is no `Array`, so it becomes the first item of a new one.
+// Cost: O(1).
+pub(crate) fn is_push_stack(array: &crate::value::ArrayData, kind: crate::value::ArrayKind) -> bool {
+    kind.is_real_array()
+        && !array
+            .declared_type
+            .as_deref()
+            .is_some_and(|declared| declared.starts_with("array["))
 }
 
 /// Hand `add` what stacking `value` onto the values of a key adds: the elements
