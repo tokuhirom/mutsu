@@ -730,7 +730,8 @@ impl Interpreter {
             if delegate == Value::NIL {
                 return Err(RuntimeError::new(format!(
                     "No such method '{}' for invocant of type '{}'",
-                    target_method, receiver_class_name
+                    target_method,
+                    crate::value::user_facing_type_name(receiver_class_name)
                 )));
             }
             if let Some(element) = self.delegated_element_container(&delegate, target_method, &args)

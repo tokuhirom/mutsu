@@ -475,7 +475,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::Whatever
         | ValueView::HyperWhatever => Err(cannot_capture_value(target)),
         // Sub → X::Cannot::Capture (Callable)
-        ValueView::Sub(..) => Err(cannot_capture(&crate::value::types::what_type_name(target))),
+        ValueView::Sub(..) => Err(cannot_capture_code(target)),
         // Regex → X::Cannot::Capture. RegexWithAdverbs is the metadata-carrying
         // representation used for source-preserving regex literals, but it has
         // the same nominal Capture behavior as a plain Regex.
@@ -511,6 +511,22 @@ pub(crate) fn cannot_capture(type_name: &str) -> RuntimeError {
 // Cost: O(n), n = chars of the value's gist.
 pub(crate) fn cannot_capture_value(target: &Value) -> RuntimeError {
     cannot_capture_described(target, &crate::value::gist::gist_value(target))
+}
+
+/// [`cannot_capture_value`] of a code object: a named routine is `&name`.
+// Cost: O(n), n = chars of the code object's gist.
+pub(crate) fn cannot_capture_code(target: &Value) -> RuntimeError {
+    let gist = crate::value::gist::gist_value(target);
+    let named = match target.view() {
+        ValueView::Sub(data) => !gist.is_empty() && data.name.resolve() == gist,
+        ValueView::Routine { .. } => !gist.starts_with('&'),
+        _ => false,
+    };
+    if named {
+        cannot_capture_described(target, &format!("&{gist}"))
+    } else {
+        cannot_capture_described(target, &gist)
+    }
 }
 
 /// [`cannot_capture_value`] naming `target` by `gist`, its `.gist` when the
