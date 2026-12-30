@@ -1010,13 +1010,17 @@ pub(crate) fn sort_value_generic(
             } else {
                 // The sorted elements become a `Seq`, not a store into the
                 // receiver: sort a copy of them.
-                let mut sorted = items_arc.as_slice().to_vec();
+                let mut sorted = crate::value::quanthash_weights::unlinked_listing(
+                    &target,
+                    items_arc.as_slice(),
+                )
+                .unwrap_or_else(|| items_arc.as_slice().to_vec());
                 sort_items_generic(caller, &mut sorted, callable_ref, arity)?;
                 Ok(Value::seq(sorted))
             }
         }
         ValueView::Seq(_) | ValueView::Slip(_) => {
-            let mut sorted = Interpreter::value_to_list(&target);
+            let mut sorted = crate::value::quanthash_weights::value_to_plain_list(&target);
             if return_indices {
                 Ok(Value::array(sort_indices_generic(
                     caller,
@@ -1055,6 +1059,10 @@ pub(crate) fn sort_value_generic(
         // Set yields `key => True`), with the original key type preserved so the
         // ordering and `.gist` match Raku. Without this they fell through to
         // `other => Ok(other)` and `.sort` wrongly returned the container itself.
+        ValueView::Set(_, true) => {
+            let items = Interpreter::value_to_list(&target);
+            sort_value_generic(caller, Value::array(items), args)
+        }
         ValueView::Set(s, _) => {
             let items: Vec<Value> = s
                 .iter()

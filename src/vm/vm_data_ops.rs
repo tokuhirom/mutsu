@@ -369,7 +369,7 @@ impl Interpreter {
                         // An Array holds copies of the listed elements.
                         let val = self.take_hyper_seq(val)?;
                         elems.extend(
-                            runtime::value_to_list(&val)
+                            crate::value::quanthash_weights::value_to_plain_list(&val)
                                 .into_iter()
                                 .map(Value::into_deref),
                         );

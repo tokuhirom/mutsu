@@ -741,6 +741,7 @@ pub use uni_codes::UniCodes;
 mod promise_await;
 pub mod promise_wake;
 pub mod quanthash_keys;
+pub mod quanthash_weights;
 pub mod radix_numeric;
 pub mod rat_parts;
 pub mod regex_caps;

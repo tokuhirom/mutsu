@@ -321,6 +321,11 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             if crate::runtime::utils::sort_needs_dispatched_cmp(items.iter()) {
                 return None;
             }
+            if let Some(plain) =
+                crate::value::quanthash_weights::unlinked_listing(target, items.as_slice())
+            {
+                return sort(&Value::array(plain), &[]);
+            }
             // A List keeps its variables' containers (`($u, 2).sort[0] = 9`
             // writes `$u`), ordered by what they held when the sort began.
             if !kind.is_real_array() && items.iter().any(Value::is_container_ref) {

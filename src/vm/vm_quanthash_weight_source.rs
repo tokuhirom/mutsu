@@ -21,34 +21,7 @@ impl Interpreter {
     /// (ADR-21132 D1).
     // Cost: O(1) expected (one weight-map probe).
     pub(crate) fn quanthash_weight_pair_value(pair: &Value) -> Option<Value> {
-        let source = pair.quanthash_weight_source()?;
-        let key = match pair.view() {
-            ValueView::Pair(key, _) => Value::str(key.clone()),
-            ValueView::ValuePair(key, _) => key.clone(),
-            _ => return None,
-        };
-        let (store_key, _) = crate::runtime::utils::quanthash_elem_entry(&key);
-        let ValueView::ContainerRef(cell) = source.view() else {
-            return None;
-        };
-        match Some(cell.load()).as_ref().map(Value::view) {
-            Some(ValueView::Set(set, true)) => {
-                Some(Value::truth(set.elements.contains(&store_key)))
-            }
-            Some(ValueView::Bag(bag, true)) => Some(
-                bag.counts
-                    .get(&store_key)
-                    .map(|weight| Value::from_bigint(weight.clone()))
-                    .unwrap_or_else(|| Value::int(0)),
-            ),
-            Some(ValueView::Mix(mix, true)) => Some(
-                mix.weights
-                    .get(&store_key)
-                    .map(|weight| crate::value::mix_weight_to_value(weight.clone()))
-                    .unwrap_or_else(|| Value::int(0)),
-            ),
-            _ => None,
-        }
+        crate::value::quanthash_weights::live_weight(pair)
     }
 
     /// Produce `.pairs`/`.values` for a mutable QuantHash. A QuantHash weight is not an
@@ -96,20 +69,24 @@ impl Interpreter {
                 .collect(),
             _ => return None,
         };
-        Some(Value::seq(
-            weights
-                .into_iter()
-                .map(|(key, weight)| {
-                    if method == "pairs" {
-                        Value::quanthash_weight_pair(key, weight, source.clone())
-                    } else {
-                        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(weight));
-                        crate::value::register_quanthash_weight_ref(&cell, source.clone(), key);
-                        Value::container_ref(cell)
-                    }
-                })
-                .collect(),
-        ))
+        let items = weights
+            .into_iter()
+            .map(|(key, weight)| {
+                if method == "pairs" {
+                    Value::quanthash_weight_pair(key, weight, source.clone())
+                } else {
+                    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(weight));
+                    crate::value::register_quanthash_weight_ref(&cell, source.clone(), key);
+                    Value::container_ref(cell)
+                }
+            })
+            .collect();
+        // The pairs of `.pairs` are values; the weights of `.values` containers.
+        Some(if method == "pairs" {
+            Value::seq_bare_values(items)
+        } else {
+            Value::seq(items)
+        })
     }
 
     /// The container of the variable `name` that holds the mutable QuantHash
