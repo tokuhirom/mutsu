@@ -325,7 +325,8 @@ impl Interpreter {
         if !ch.can_send() {
             return Err(channel_send_closed_error());
         }
-        self.channel_send_value(ch, value);
+        // A receiver gets the value, not the container of `$list` it came in.
+        self.channel_send_value(ch, value.deitemize_element());
         Ok(Value::NIL)
     }
 

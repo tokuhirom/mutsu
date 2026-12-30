@@ -273,7 +273,10 @@ impl Interpreter {
     // Cost: O(a * p), a = routines that block imported, p = bare-name packages.
     fn add_scope_imported_routines(&self, scope: usize, entries: &mut ValueMap) {
         let packages = self.bare_name_packages_syms();
-        for &alias in &self.module.import_scopes()[scope].own_routine_imports {
+        for &alias in self.module.import_scopes()[scope]
+            .own_routine_imports
+            .iter()
+        {
             let name = crate::qualified::unqualified_part(alias);
             if !packages
                 .iter()

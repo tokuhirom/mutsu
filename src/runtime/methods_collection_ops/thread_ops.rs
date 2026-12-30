@@ -32,6 +32,7 @@ impl Interpreter {
             }
         }
 
+        self.bind_callable_param("&code", &block)?;
         let thread_id = super::next_thread_id();
         super::claim_thread_start(thread_id);
 

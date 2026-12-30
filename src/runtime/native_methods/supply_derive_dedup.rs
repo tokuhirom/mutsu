@@ -171,17 +171,29 @@ impl Interpreter {
 
 }
 
-/// The derived per-tap Supply for `source.repeated(:as, :with)` over a
-/// live source: the values `unique` would drop (ADR-18443).
+/// The derived Supply for `source.repeated(:as, :with)` that taps `source`
+/// anew for each tap: the values `unique` would drop.
+// Cost: O(1).
+pub(in crate::runtime) fn make_per_tap_repeated_supply(
+    source: Value,
+    as_fn: Option<Value>,
+    with_fn: Option<Value>,
+) -> Value {
+    crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
+        source,
+        "repeated",
+        dedup_callable(as_fn, with_fn, None),
+    )
+}
+
+/// [`make_per_tap_repeated_supply`] over a live source (ADR-18443).
 // Cost: O(1).
 pub(in crate::runtime) fn make_on_demand_repeated_supply(
     source: Value,
     as_fn: Option<Value>,
     with_fn: Option<Value>,
 ) -> Value {
-    crate::runtime::Interpreter::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
-        source,
-        "repeated",
-        dedup_callable(as_fn, with_fn, None),
+    crate::runtime::Interpreter::mark_live_recipe(make_per_tap_repeated_supply(
+        source, as_fn, with_fn,
     ))
 }

@@ -625,9 +625,17 @@ impl Interpreter {
                                 progressed = true;
                             }
                         }
-                        Err(_err) => {
+                        // `Channel.fail`: what the channel still held was
+                        // delivered, and its failure quits the `whenever`.
+                        Err(reason) => {
                             sub.done = true;
                             progressed = true;
+                            let owner = sub.emitter_supplier_id;
+                            let quit_cbs = sub.quit_callbacks.clone();
+                            let reason = self.channel_quit_reason(reason);
+                            if self.deliver_block_quit(&quit_cbs, reason, owner, &policy)? {
+                                return Ok(());
+                            }
                         }
                     }
                     continue;

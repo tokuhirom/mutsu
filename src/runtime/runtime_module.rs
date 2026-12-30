@@ -185,7 +185,7 @@ impl Interpreter {
         let importer = self.executing_unit_sym_for_module_load();
         if let Some(top) = importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
-            top.own_routine_imports.insert(alias);
+            std::sync::Arc::make_mut(&mut top.own_routine_imports).insert(alias);
         }
         std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).insert(alias);
         // The body of a `module K { use M }` sees what it imports; `K` has no

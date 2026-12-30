@@ -53,7 +53,7 @@ plan 6;
     my $s = supply {
         my $r = emit(42);
     }
-    $s.tap({});
+    $s.tap({;});
     is-deeply @calls, [42], 'the lexical &emit was actually invoked with the call argument';
 }
 

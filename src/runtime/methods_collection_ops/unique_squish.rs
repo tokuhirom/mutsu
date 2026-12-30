@@ -254,9 +254,9 @@ impl Interpreter {
     /// Cost: O(e) average plus one `:as` call per element, e = elements of the
     /// invocant, plus O(e * j) key comparisons for the j keys of a kind
     /// `IdentityIndex` cannot bucket (a Junction, a by-name Routine, a
-    /// Capture, ...). `:with` is O(e * u) comparator calls (u = distinct keys),
+    /// Proxy, ...). `:with` is O(e * u) comparator calls (u = distinct keys),
     /// as in Rakudo.
-    /// A lazy invocant is forced whole. Rakudo: O(e) without `:with` -- see #9161.
+    /// A lazy invocant is forced whole. Rakudo: O(e) without `:with`.
     pub(crate) fn dispatch_unique(
         &mut self,
         target: Value,
@@ -296,7 +296,7 @@ impl Interpreter {
 
     /// Cost: same as `Interpreter::dispatch_unique`: O(e) average, plus
     /// O(e * j) for j keys of an unbucketed kind, O(e * u) comparator calls
-    /// under `:with`. Rakudo: O(e) without `:with` -- see #9161.
+    /// under `:with`. Rakudo: O(e) without `:with`.
     pub(crate) fn dispatch_repeated(
         &mut self,
         target: Value,
