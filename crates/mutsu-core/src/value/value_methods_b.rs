@@ -471,8 +471,13 @@ impl Value {
                 .descriptor_name
                 .as_deref()
                 .filter(|n| n.starts_with('@'))
-                .unwrap_or("@")
-                .to_string();
+                .unwrap_or("@");
+            // The element's container is named after its owner (`my $y := @a[1];
+            // $y.VAR.name` is `@a`), before a bind names the cell after the
+            // alias; an anonymous owner leaves it to the bind (#19157).
+            let cell_name = (owner.len() > 1).then(|| crate::symbol::Symbol::intern(owner));
+            // Only a constraint spells it, so an untyped array copies nothing.
+            let owner = value_type.is_some().then(|| owner.to_string());
             // An Array's nqp null (a hole holding the `Mu` marker) is promoted
             // to a cell holding the array's default, which it reads as
             // (#20085); the cell stays a hole until something is written.
@@ -504,17 +509,18 @@ impl Value {
                     // rakudo's element of a shaped array names no array.
                     crate::value::register_container_constraint(&cell, tc);
                 } else {
-                    crate::value::register_element_constraint(&cell, tc, &owner);
+                    crate::value::register_element_constraint(
+                        &cell,
+                        tc,
+                        owner.as_deref().unwrap_or("@"),
+                    );
                 }
             }
             if let Some(def) = default {
                 cell.set_default(def);
             }
-            // The element's container is named after its owner (`my $y := @a[1];
-            // $y.VAR.name` is `@a`), before a bind names the cell after the
-            // alias; an anonymous owner leaves it to the bind (#19157).
-            if owner.len() > 1 {
-                cell.name_once(crate::symbol::Symbol::intern(&owner));
+            if let Some(name) = cell_name {
+                cell.name_once(name);
             }
             *elem = Value::ContainerRef(cell.clone());
             Some(Value::ContainerRef(cell))
