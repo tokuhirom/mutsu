@@ -179,7 +179,7 @@ impl Interpreter {
         val: Value,
     ) -> Result<Value, RuntimeError> {
         if cell.is_readonly() {
-            return Err(Self::refuse_element_store(cell.load()));
+            return Err(Self::refuse_element_store(cell.load()).storing(val));
         }
         let val = if val.is_nil() {
             self.cell_nil_reset_value(cell)
@@ -187,6 +187,26 @@ impl Interpreter {
             val
         };
         self.coerce_container_cell_store(cell, val)
+    }
+
+    /// `cell`, the container of an element that was asked for: the Array or Hash
+    /// itself when the element was bound to one (`@l[2] := @v`).
+    // Cost: O(1).
+    pub(super) fn bound_aggregate_or_cell(cell: Value) -> Value {
+        if let ValueView::ContainerRef(held) = cell.view()
+            && held.is_readonly()
+        {
+            let held = held.load();
+            let is_container = match held.view() {
+                ValueView::Array(_, kind) => kind.is_real_array() && !kind.is_itemized(),
+                ValueView::Hash(_) => !held.is_immutable_map(),
+                _ => false,
+            };
+            if is_container {
+                return held;
+            }
+        }
+        cell
     }
 
     /// Refuse `ASSIGN-KEY` on a key whose entry was bound to a bare value.

@@ -137,6 +137,18 @@ impl Interpreter {
                 return Ok(());
             }
             self.store_key_on_top()?;
+            // `$array<z>.push(1)`: an Array has no keys.
+            if let Some(at) = self.stack.len().checked_sub(2)
+                && self.stack[at]
+                    .with_deref(|held| matches!(held.descalarize().view(), ValueView::Array(..)))
+            {
+                let held = self.stack[at].deref_container();
+                if let Some(refusal) =
+                    self.scalar_subscript_protocol_error(held.descalarize(), false)
+                {
+                    return Err(refusal);
+                }
+            }
         }
         // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
         if vivify
@@ -630,7 +642,7 @@ impl Interpreter {
         let cell = self.subscript_element_cell(&target, &index, is_positional, argument)?;
         self.stack.pop();
         self.stack.pop();
-        Some(cell)
+        Some(Self::bound_aggregate_or_cell(cell))
     }
 
     /// The container of the element a `handles <AT-POS AT-KEY>` forwarder asks

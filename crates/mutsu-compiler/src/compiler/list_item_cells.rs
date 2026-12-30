@@ -948,7 +948,7 @@ fn held_list(target: &Expr) -> Option<&Expr> {
         held,
         Expr::MethodCall { name, args, modifier: None, quoted: false, .. }
             if args.is_empty() && !keeps_containers(name.as_str()) && !takes_values(name.as_str())
-    );
+    ) && !flattens_slice(held);
     let listed = match held {
         Expr::Contextualizer {
             kind: ContextKind::List,
@@ -963,6 +963,16 @@ fn held_list(target: &Expr) -> Option<&Expr> {
         || is_routine_call(held)
         || matches!(held, Expr::Var(_) | Expr::Index { .. }))
     .then_some(held)
+}
+
+/// Whether `expr` is `@a[0, 1].flat` or `flat(@a[0, 1])`, whose items [`link_source`] makes the
+/// elements' containers.
+// Cost: O(d), d = dimensions of the subscript.
+fn flattens_slice(expr: &Expr) -> bool {
+    matches!(expr, Expr::MethodCall { target, name, args, modifier: None, quoted: false, .. }
+        if args.is_empty() && *name == crate::sym!("flat") && is_slice(target.peel_parens()))
+        || matches!(expr, Expr::Call { name, args, .. } if *name == crate::sym!("flat")
+            && matches!(args.as_slice(), [list] if is_slice(list)))
 }
 
 /// Whether `expr` calls a routine whose answer may be an Array of the program,
@@ -1177,6 +1187,7 @@ fn check_root(expr: &Expr) -> Option<()> {
     match expr {
         Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::ArrayLiteral(_) => Some(()),
         Expr::Grouped(inner) => check_root(inner),
+        _ if flattens_slice(expr) => Some(()),
         Expr::MethodCall {
             target,
             name,

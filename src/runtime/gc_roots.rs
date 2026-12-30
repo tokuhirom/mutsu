@@ -365,7 +365,9 @@ impl Interpreter {
         self.control
             .once_values
             .visit_done_values(|v| visitor.visit_value(v));
-        visit_map_values(visitor, &self.types.attr_var_defaults);
+        for (_, value) in self.types.attr_var_defaults.values().flatten() {
+            visitor.visit_value(value);
+        }
         for save in &self.control.let_saves {
             visitor.visit_value(&save.value);
             if let Some((container, key)) = &save.elem {

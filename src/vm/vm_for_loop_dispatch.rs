@@ -576,6 +576,12 @@ impl Interpreter {
             items
         } else if let Some(cells) = array_subclass_element_cells(&iterable) {
             cells
+        } else if spec.single_array_source.is_none()
+            && !spec.chunks_items()
+            && (spec.do_writeback || !spec.topic_alias_unobservable)
+            && let Some(cells) = shaped_array_cells(&iterable)
+        {
+            cells
         } else {
             self.reify_hyper_stage(&iterable)?;
             runtime::value_to_list(&iterable)
@@ -1309,6 +1315,21 @@ fn array_subclass_element_cells(iterable: &Value) -> Option<Vec<Value>> {
         .get(crate::symbol::wk::array_storage())?
         .deref_container();
     crate::runtime::Interpreter::array_element_cells(&storage)
+}
+
+/// The element containers of a shaped array, in iteration order (`my \p =
+/// @shaped; .++ for p`, `for $shaped[] { $_ = 0 }`). `None` for any other value,
+/// and for a native array.
+// Cost: O(E * d), E = elements, d = dimensions; O(1) for another value.
+fn shaped_array_cells(iterable: &Value) -> Option<Vec<Value>> {
+    use crate::value::shaped_array;
+    let shape = shaped_array::shaped_array_shape(iterable)?;
+    if shape.len() == 1 {
+        return crate::runtime::Interpreter::array_element_cells(iterable);
+    }
+    (0..shape.iter().product())
+        .map(|at| shaped_array::shaped_array_leaf_cell(iterable, at))
+        .collect()
 }
 
 /// Whether `iterable` yields its items without a container around each, except

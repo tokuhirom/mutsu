@@ -700,11 +700,15 @@ impl crate::runtime::type_state::TypeState {
         };
         // Drop the sentinel descriptor's own tag keys; keep only the role/
         // attribute mixin keys that apply to a real attribute value.
-        let clean: rustc_hash::FxHashMap<String, Value> = overrides
+        let mut clean: rustc_hash::FxHashMap<String, Value> = overrides
             .iter()
             .filter(|(k, _)| !k.starts_with("__mutsu_attr_container_"))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        clean.insert(
+            super::vm_type_object_attributes::CONTAINER_ROLES.to_string(),
+            Value::TRUE,
+        );
         self.registry_mut()
             .class_attribute_container_mixins
             .entry((owner.to_string(), attr.to_string()))

@@ -486,7 +486,10 @@ impl Interpreter {
         let mode = match target.view() {
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray,
+                crate::value::ArrayKind::Array
+                | crate::value::ArrayKind::ItemArray
+                | crate::value::ArrayKind::Shaped
+                | crate::value::ArrayKind::ItemShaped,
             ) => crate::value::MapGrepMode::MapRw(target.clone()),
             _ => crate::value::MapGrepMode::Map,
         };

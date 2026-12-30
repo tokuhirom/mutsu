@@ -841,7 +841,7 @@ impl Interpreter {
                     None => unreachable!("SetGlobal name must be a string constant"),
                 };
                 if matches!(name_str.as_bytes(), [b'@' | b'%' | b'&', b'!', _, ..]) {
-                    self.refuse_private_attr_of_type_object(name_str)?;
+                    self.refuse_private_attr_of_type_object(name_str, is_bind_ctx || is_rebind)?;
                 }
                 // `&!f = ...`: the private code attribute of `self`, stored in
                 // its own slot so a same-named `$!f` is not overwritten

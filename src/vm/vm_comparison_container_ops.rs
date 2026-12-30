@@ -458,10 +458,17 @@ impl Interpreter {
         // An element bound straight to an aggregate (`@d[0] := @c`) has no
         // container of its own: it IS that Array/Hash, so it is `=:=` to the
         // variable holding the same object (#18566).
-        if let Some(bound) =
-            Self::bound_value_of_element(&left).or_else(|| Self::bound_value_of_element(&right))
-        {
-            let other = if Self::bound_value_of_element(&left).is_some() {
+        // The element read may have handed on that object itself; an itemized
+        // one is the content of a Scalar.
+        let is_aggregate = |held: &Value| Self::is_sigilless_assignable_aggregate(held);
+        let both_bare =
+            is_aggregate(&left.deref_container()) && is_aggregate(&right.deref_container());
+        let bound_to = |element: &Value| {
+            Self::bound_value_of_element(element)
+                .or_else(|| (both_bare && is_aggregate(element)).then(|| element.clone()))
+        };
+        if let Some(bound) = bound_to(&left).or_else(|| bound_to(&right)) {
+            let other = if bound_to(&left).is_some() {
                 &right
             } else {
                 &left

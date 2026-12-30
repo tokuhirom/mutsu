@@ -137,11 +137,6 @@ impl Interpreter {
     // catalog lookup.
     pub(crate) fn enum_base_type_mro(&self, name: &str) -> Option<&'static [&'static str]> {
         let key = self.resolve_enum_type_key(name)?;
-        let base: String = match &self.types.registry().enum_types.get(key.as_str())?.first()?.1 {
-            EnumValue::Int(_) => "Int".to_string(),
-            EnumValue::Str(_) => "Str".to_string(),
-            EnumValue::Generic(value) => crate::value::what_type_name(value),
-        };
-        Some(crate::builtin_types::catalog::builtin_type_info(&base)?.mro)
+        self.types.registry().enum_base_mro(&key)
     }
 }

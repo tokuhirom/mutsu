@@ -10,8 +10,8 @@
 //!
 //! An attribute's default is different: method dispatch registers it under
 //! the twigil names a method body reads it by (`!x`, `.x`, `@!x`, ...), which
-//! no lexical can carry, so those stay in the name-keyed
-//! `Interpreter::attr_var_defaults` table.
+//! no lexical can carry, so those stay in the `TypeState::attr_var_defaults`
+//! table, under the name and the declaring class or role.
 
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -51,8 +51,6 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn set_var_default(&mut self, name: &str, value: Value) {
         if is_attr_twigil_name(name) {
-            self.types.attr_var_defaults.insert(name.to_string(), value);
-            self.types.attr_var_defaults_epoch += 1;
             return;
         }
         VAR_DEFAULT_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -103,10 +101,8 @@ impl Interpreter {
 
     pub(crate) fn var_default(&self, name: &str) -> Option<&Value> {
         if is_attr_twigil_name(name) {
-            if self.types.attr_var_defaults.is_empty() {
-                return None;
-            }
-            return self.types.attr_var_defaults.get(name);
+            let registered = self.types.attr_var_defaults.get(name)?;
+            return self.own_attr_default(name, registered);
         }
         if !VAR_DEFAULT_SEEN.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
@@ -131,9 +127,6 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn clear_var_default_for(&mut self, name: &str, name_sym: Option<Symbol>) {
         if is_attr_twigil_name(name) {
-            if self.types.attr_var_defaults.remove(name).is_some() {
-                self.types.attr_var_defaults_epoch += 1;
-            }
             return;
         }
         // `is default(...)` is rare: the common program never registers one,
@@ -170,19 +163,22 @@ impl crate::runtime::type_state::TypeState {
     /// six key strings per defaulted attribute per call — Text::CSV's
     /// `CSV::Field` (five `is default` attributes) paid ~30 of them on each of
     /// the dozens of method calls a parsed CSV field makes (#9494).
-    // Cost: O(1) expected (six hash probes; an insert only on a changed value).
-    pub(crate) fn set_attr_var_defaults(&mut self, attr_name: &str, value: Value) {
+    // Cost: O(c) expected, c = classes with a default for an attribute of that
+    // name (six hash probes; an insert only on a changed value).
+    pub(crate) fn set_attr_var_defaults(&mut self, class: Symbol, attr_name: &str, value: Value) {
         let names = crate::qualified::attr_twigil_names(Symbol::intern(attr_name));
         for name in names {
             let name = name.as_str();
-            if self.attr_var_defaults
-                .get(name)
-                .is_some_and(|old| crate::vm::vm_method_dispatch::cheaply_unchanged(old, &value))
-            {
-                continue;
+            let registered = self.attr_var_defaults.entry(name.to_string()).or_default();
+            match registered.iter_mut().find(|(owner, _)| *owner == class) {
+                Some((_, old))
+                    if crate::vm::vm_method_dispatch::cheaply_unchanged(old, &value) =>
+                {
+                    continue;
+                }
+                Some((_, old)) => *old = value.clone(),
+                None => registered.push((class, value.clone())),
             }
-            self.attr_var_defaults
-                .insert(name.to_string(), value.clone());
             self.attr_var_defaults_epoch += 1;
         }
     }

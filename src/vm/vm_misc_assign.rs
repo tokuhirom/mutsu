@@ -72,7 +72,12 @@ impl Interpreter {
             return Ok(val);
         };
         let Some(class) = self.self_instance_class() else {
-            return Ok(val);
+            // A role mixed into a value that is no object.
+            let Some(def) = self.var_default(name).cloned() else {
+                return Ok(val);
+            };
+            let val = self.tag_container_default(val, def);
+            return self.decay_nil_elements_for_var_assign(name, val);
         };
         // The default is registered under the class that declares the
         // attribute, which may be a base of the invocant's class.

@@ -20,6 +20,9 @@ impl Compiler {
             } => {
                 matches!(target.as_ref(), Expr::Var(_) | Expr::HashVar(_))
                     && (*is_positional || !matches!(index.as_ref(), Expr::Whatever))
+                    // One element is no slice: `%w<k> »+=» 1` writes into the
+                    // array the element holds.
+                    && !matches!(index.as_ref(), Expr::Literal(_) | Expr::Var(_))
             }
             _ => false,
         }

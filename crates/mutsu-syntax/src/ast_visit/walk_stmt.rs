@@ -393,7 +393,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             name,
             body,
             does_roles,
-            is_role: _,
+            kind: _,
         } => {
             v.visit_name(name.as_str(), NameKind::Decl);
             for r in does_roles {

@@ -93,35 +93,31 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             excl_end,
         } => generic_range_to_list(val, start, end, excl_start, excl_end),
         ValueView::Set(items, mutable) => {
-            let present = crate::value::quanthash_keys::set_pair_value(mutable);
+            let pair = weight_pair_maker(val, mutable);
             items
                 .iter()
-                .map(|s| {
-                    crate::value::quanthash_keys::quanthash_typed_pair(
-                        items.typed_key(s),
-                        present.clone(),
+                .map(|s| pair(items.typed_key(s), Value::TRUE))
+                .collect()
+        }
+        ValueView::Bag(items, mutable) => {
+            let pair = weight_pair_maker(val, mutable);
+            items
+                .iter()
+                .map(|(k, v)| pair(items.typed_key(k), Value::from_bigint(v.clone())))
+                .collect()
+        }
+        ValueView::Mix(items, mutable) => {
+            let pair = weight_pair_maker(val, mutable);
+            items
+                .iter()
+                .map(|(k, v)| {
+                    pair(
+                        items.typed_key(k),
+                        crate::value::mix_weight_to_value(v.clone()),
                     )
                 })
                 .collect()
         }
-        ValueView::Bag(items, _) => items
-            .iter()
-            .map(|(k, v)| {
-                crate::value::quanthash_keys::quanthash_typed_pair(
-                    items.typed_key(k),
-                    Value::from_bigint(v.clone()),
-                )
-            })
-            .collect(),
-        ValueView::Mix(items, _) => items
-            .iter()
-            .map(|(k, v)| {
-                crate::value::quanthash_keys::quanthash_typed_pair(
-                    items.typed_key(k),
-                    crate::value::mix_weight_to_value(v.clone()),
-                )
-            })
-            .collect(),
         ValueView::Slip(items) => items.to_vec(),
         // A Uni (and its NFC/NFD/NFKC/NFKD forms) does `Positional[uint32]`:
         // in list context it flattens to its codepoints, not to itself as one
@@ -243,5 +239,23 @@ pub fn stash_symbol_entries(value: &Value) -> Vec<(Value, Value)> {
             .map(|(key, value)| (symbols.typed_key(key), value.clone()))
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+/// Makes the pairs that a QuantHash lists as. A pair of a mutable one
+/// (`BagHash`, `MixHash`, `SetHash`) writes its weight through `.value`, as
+/// those of `.pairs` do.
+// Cost: O(1), and O(1) for each pair made.
+fn weight_pair_maker(quanthash: &Value, mutable: bool) -> impl Fn(Value, Value) -> Value {
+    // A weight is stored in the QuantHash itself, so a container of our own
+    // reaches it as well as the variable's.
+    let source = mutable.then(|| {
+        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+            quanthash.clone(),
+        )))
+    });
+    move |key, weight| match &source {
+        Some(source) => Value::quanthash_weight_pair(key, weight, source.clone()),
+        None => crate::value::quanthash_keys::quanthash_typed_pair(key, weight),
     }
 }

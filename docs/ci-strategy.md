@@ -133,6 +133,20 @@ One entry per change, newest first. **Aim**: which number should move, and how f
 **After**: the same number, with the days it was read on. **Verdict**: keep, revert or adjust, and
 why. An entry without an "After" is open; whoever makes the next CI change fills it in first.
 
+### 2026-12-30: pull requests that change the same place land one after the other
+
+- **Aim.** Fewer breakages of `main` by two pull requests that were each green alone, without the
+  half hour that batched merges would add to every merge. Only the overlapping ones wait, for about
+  one CI run each.
+- **Change.** `scripts/pr-overlap.py <n>` names the earlier open pull requests with a hunk within 20
+  lines of one of this one's; the author lands after them, with CI run on the result (`AGENTS.md`,
+  "PR workflow", step 3).
+- **Before.** Of the 200 pull requests opened before 12-30 08:20 JST, 20 pairs (33 pull requests)
+  were open together and overlapped. Tried on three past breakages, it names two: #24682 with #24710,
+  and #24089 with #24109. It misses #23803 with #23814, which share no file: a test listed behaviour
+  the other one changed. That kind needs batched merges or a merge queue.
+- **After.** Open.
+
 ### 2026-12-28: a merge starts CI on `main` when the last run is an hour old
 
 - **Aim.** A run on `main` at least every hour while there are merges, so that a broken `main` is

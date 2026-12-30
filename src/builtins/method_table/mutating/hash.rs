@@ -142,6 +142,19 @@ fn push_or_append(
             ),
         );
     }
+    // A name that does not lead to the hash, such as a loop topic that lives in
+    // a local slot only: the receiver the call read shares the caller's
+    // container, so it is written as it is.
+    let is_hash = |value: &Value| matches!(value.view(), ValueView::Hash(_));
+    let mut receiver = place.value().deref_container().descalarize().clone();
+    if is_hash(&receiver) && !place.slot(interp).is_some_and(|v| is_hash(v)) {
+        return push_or_append(
+            interp,
+            &mut ReceiverPlace::detached(&mut receiver),
+            is_push,
+            args,
+        );
+    }
     // The pairs come from iterating the arguments, which consumes a Seq.
     let owned: Vec<Value>;
     let args = if args.iter().any(Value::is_seq_value) {

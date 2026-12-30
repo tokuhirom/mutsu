@@ -1,5 +1,6 @@
 #[cfg(feature = "jit")]
 use super::vm_lean_store_slot::LeanStoreSlot;
+use super::vm_type_object_attributes::{attribute_refusal, is_mixed_in_type_object};
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
 use crate::meta_ns::MetaNs;
@@ -1248,9 +1249,14 @@ impl Interpreter {
                             subclass: Some(_),
                             ..
                         }
-                )
+                ) && !is_mixed_in_type_object(v)
             })
         {
+            // The marks of this store are not the next one's.
+            let marks = self.mark_ctx.consume_for_store();
+            if let Some(refusal) = attribute_refusal(&self_val, marks.bind() || marks.rebind()) {
+                return Err(refusal);
+            }
             // self is a type object - determine class name for error message
             let class_name = match self_val.view() {
                 ValueView::Package(sym) => sym.to_string(),
@@ -2623,7 +2629,9 @@ impl Interpreter {
             // A sigilless alias of another variable: the Nil decays against
             // that variable's container, not this name (#11110).
             val = decayed;
-        } else if !self.locals[idx].is_nil()
+        } else if (!self.locals[idx].is_nil() || name_is_attr_twigil(name))
+            // (The slot of an attribute is no storage: a block of a method
+            // has nothing in it.)
             && let Some(def) = self.var_default(name)
         {
             val = def.clone();
@@ -3315,6 +3323,16 @@ impl Interpreter {
                     // not over-constrain the shared container.
                     let constraint = self.types.bound_container_constraint(name, &inner);
                     self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
+                }
+                // `my Array $a; my $r := $a`: `$r = 5` is checked as `$a = 5` is.
+                if !effective_source.starts_with(['@', '%', '&'])
+                    && crate::value::attr_twigil_base(&effective_source).is_none()
+                    && crate::value::lookup_container_constraint(&cell).is_none()
+                    && let Some(ty) =
+                        self.bind_source_scalar_type(code, bind_source_slot, &effective_source)
+                {
+                    let display = format!("${}", effective_source.trim_start_matches('$'));
+                    crate::value::register_container_constraint_named(&cell, &ty, &display);
                 }
                 let container = Value::container_ref(cell);
                 // What the SOURCE's own stores hold: its binding cell when it

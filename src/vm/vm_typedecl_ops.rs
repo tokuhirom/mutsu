@@ -1771,10 +1771,9 @@ impl Interpreter {
             name,
             body,
             does_roles,
-            is_role,
+            kind,
         } = stmt
         {
-            let name_str = name.resolve();
             // Check MONKEY-TYPING pragma: we check if `use MONKEY-TYPING` or `use MONKEY`
             // was issued. Since the compiler simply ignores these `use` statements,
             // we track them at the interpreter level.
@@ -1784,9 +1783,11 @@ impl Interpreter {
                     "augment not allowed without 'use MONKEY-TYPING'",
                 ));
             }
-            if *is_role {
-                return Err(self.augment_role_error(&name_str));
-            }
+            let target = loan_env!(self, augment_target(*kind, name.as_str()));
+            let target = match target {
+                Ok(target) => target,
+                Err(e) => return Err(self.augment_refusal(e)),
+            };
             // Real Raku elaborates `augment` at compile time of the enclosing
             // code, once, however many times that code is later invoked. A
             // `sub EXPORT { augment class Any {...} }` re-runs the whole sub
@@ -1806,17 +1807,19 @@ impl Interpreter {
                 crate::runtime::once_store::OnceClaim::Claimed => {}
             }
             let does_role_names: Vec<String> = does_roles.iter().map(|s| s.resolve()).collect();
+            let package = self.current_package();
             let result = loan_env!(
                 self,
-                augment_class(&name_str, body, &does_role_names, lexical_import_chain)
+                augment_class(&target, body, &does_role_names, lexical_import_chain)
             );
             if let Err(e) = result {
+                self.set_current_package(package);
                 store.abandon(cache_key);
-                return Err(e);
+                return Err(self.augment_refusal(e));
             }
             store.fulfill(cache_key, Value::NIL);
             // Recompile augmented class methods for the fast path
-            self.compile_class_methods(&name_str);
+            self.compile_class_methods(&target);
             // Augment can add methods/attributes — drop cached construction plans.
             self.caches.native_ctor_plan_cache.clear();
             self.caches.native_ctor_plan_builtin.clear();
