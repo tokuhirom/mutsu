@@ -58,7 +58,8 @@ impl Interpreter {
     /// element at a time and run this callback over each element as it
     /// arrives, so the two callbacks interleave per element as Rakudo's pull
     /// pipeline does. A callback that cannot be run a chunk at a time (see
-    /// `pull_map_grep_prefix`) drains the upstream first and runs once. The
+    /// `pull_map_grep_prefix`) drains the upstream first and runs once, and so
+    /// does one that has no effect over an upstream that runs no code. The
     /// elements produced go into `out`; when this callback dies, `pos` is past
     /// the failing element, so the next pull resumes there (#12401).
     // Cost: one upstream pull plus one callback call per upstream element up
@@ -97,6 +98,9 @@ impl Interpreter {
             && self
                 .dispatch
                 .can_batch_pure_int_chain(&chain, func.as_ref(), mode))
+            || (needed == usize::MAX
+                && chain.upstream_only_reads()
+                && func.as_ref().is_some_and(|f| self.matcher_is_silent(f)))
             || !plan.prefix_pullable(|| map_grep_pullable_by_prefix(func.as_ref(), mode))
         {
             while chain.extend(|source| self.pull_map_grep_prefix(source, usize::MAX))? > 0 {}

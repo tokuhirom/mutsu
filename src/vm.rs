@@ -283,6 +283,7 @@ mod vm_seq_map_lane;
 mod vm_seq_nested_store;
 mod vm_seq_store_consume;
 mod vm_shapeless_site_lane;
+mod vm_var_reflection_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
 mod vm_accessor_read_plan;
