@@ -149,6 +149,7 @@ impl Interpreter {
             })
             .collect();
         let run = SpecRun {
+            held_back: false,
             spec,
             target: SpecTarget {
                 def,

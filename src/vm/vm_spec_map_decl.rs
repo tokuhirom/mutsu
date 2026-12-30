@@ -391,6 +391,7 @@ impl Interpreter {
                 return None;
             }
             let element = SpecRun {
+                held_back: run.held_back || stores.len > 0,
                 spec: block,
                 target: entry.target(),
                 cc,
