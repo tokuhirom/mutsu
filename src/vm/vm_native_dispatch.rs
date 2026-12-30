@@ -570,6 +570,15 @@ impl Interpreter {
         {
             return Some(self.builtin_map_coerce(args));
         }
+        // `flat` reads an array with an unread tail as the lazy list of its
+        // elements.
+        let listed;
+        let args = if name_sym == crate::sym!("flat") && args.iter().any(has_lazy_tail) {
+            listed = vm_array_lazy_tail::lazy_arrays_as_lists("flat", args.to_vec());
+            listed.as_slice()
+        } else {
+            args
+        };
         // For functions that need to iterate their arguments (e.g. flat),
         // force any LazyList arguments first so the pure builtin can process them.
         if args

@@ -298,6 +298,9 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
             | "VAR"
             | "WHAT"
             | "HOW"
+            // Renders as the array: `[...]`.
+            | "say"
+            | "note"
             | "isa"
             | "does"
             | "can"
@@ -322,6 +325,50 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
         return lazy_array_cells(target);
     }
     crate::runtime::Interpreter::lazy_array_view(target)
+}
+
+/// The arguments of the routine form `name` (`map(&f, @a)`, `flat(@a, 3)`)
+/// with each `Array` that has a lazy tail replaced by the lazy list of its
+/// elements. `flat` descends into every argument that is no item; the others
+/// (`&matcher, +values`) into their only list.
+// Cost: O(a), a = arguments; O(r) more for a list read by value, r = elements
+// the array already holds.
+pub(crate) fn lazy_arrays_as_lists(name: &str, mut args: Vec<Value>) -> Vec<Value> {
+    let is_flat = name == "flat";
+    let first = usize::from(matches!(name, "map" | "grep" | "first"));
+    let lists = args
+        .iter()
+        .skip(first)
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+        .count();
+    if !is_flat && lists != 1 {
+        return args;
+    }
+    let method_args = args.first().cloned().into_iter().collect::<Vec<_>>();
+    for arg in args.iter_mut().skip(first) {
+        let is_item = matches!(arg.view(), ValueView::Array(_, kind) if kind.is_itemized());
+        if has_lazy_tail(arg) && (!is_item || is_flat && lists == 1) {
+            let elements = lazy_receiver_elements(arg, name, &method_args);
+            if let Some(elements) = elements {
+                *arg = elements;
+            }
+        }
+    }
+    args
+}
+
+/// [`lazy_array_receiver_view`] for a call with `args`: a `.map` whose callback
+/// only reads the element gets the values, which costs no container for each.
+// Cost: as `lazy_array_receiver_view`, plus O(p + n) for a `.map`, p =
+// parameters and n = instructions of the callback.
+fn lazy_receiver_elements(target: &Value, method: &str, args: &[Value]) -> Option<Value> {
+    if method == "map"
+        && let [callback] = args
+        && !crate::runtime::callback_containers::map_callback_takes_containers(callback)
+    {
+        return crate::runtime::Interpreter::lazy_array_view(target);
+    }
+    lazy_array_receiver_view(target, method)
 }
 
 /// Whether `method` answers elements of its receiver, or passes them to a
@@ -442,7 +489,7 @@ impl Interpreter {
                 self.reify_array_to(&target, bound)?;
                 Ok(target)
             }
-            _ => Ok(lazy_array_receiver_view(&target, method).unwrap_or(target)),
+            _ => Ok(lazy_receiver_elements(&target, method, args).unwrap_or(target)),
         }
     }
 }

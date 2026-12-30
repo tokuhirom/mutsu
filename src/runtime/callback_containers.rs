@@ -99,6 +99,37 @@ fn passes_topic(code: &crate::opcode::CompiledCode) -> bool {
     })
 }
 
+/// Whether `func`, the callback of a `.map`, may write the element it is called
+/// on or hand its container on, as [`hyper_callback_takes_containers`] and by
+/// answering it (`{ $_ }`) or closing over it. A callback without compiled code
+/// may.
+// Cost: O(p + n), p = parameters, n = instructions.
+pub(crate) fn map_callback_takes_containers(func: &Value) -> bool {
+    use crate::opcode::OpCode;
+    let ValueView::Sub(data) = func.view() else {
+        return true;
+    };
+    let Some(code) = &data.compiled_code else {
+        return true;
+    };
+    hyper_callback_takes_containers(func)
+        || data.param_defs.iter().any(|pd| {
+            pd.sigilless || pd.slurpy || pd.traits.iter().any(|t| t == "rw" || t == "raw")
+        })
+        || code.ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::WrapVarRef { .. }
+                    | OpCode::CaptureVarCell
+                    | OpCode::MakeAnonSub(..)
+                    | OpCode::MakeAnonSubParams(..)
+                    | OpCode::MakeLambda(..)
+                    | OpCode::MakeBlockClosure(..)
+                    | OpCode::MakeGather(..)
+            )
+        })
+}
+
 /// Whether none of `args` is a container or `Iterable`: with either among
 /// them, every element of a `*@x` gets a container of its own. A call site
 /// marked bare still asks, since the value of a constant, a topic or a

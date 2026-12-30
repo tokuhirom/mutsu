@@ -2,7 +2,7 @@ use Test;
 
 # The elements of a lazy array that a listing hands out are its containers.
 
-plan 33;
+plan 48;
 
 sub written(&code) {
     my @v = lazy 1..4;
@@ -93,4 +93,39 @@ is-deeply written({ .deepmap(*++) }), (2, 3, 4, 5), '.deepmap';
     .value = 9 for @v.pairup;
     is-deeply @v, [1, 9, 3, 9], 'the values of .pairup are containers';
     throws-like { [1, 2, 3].pairup.eager }, X::Pairup::OddNumber, '... and an odd element is refused';
+}
+
+# The routine forms read the elements too, whatever holds the array.
+{
+    class Holder {
+        has @.a = lazy 1..5;
+        method inside { (map({ $_ }, @!a)[^3], flat(@!a)[^3], grep({ $_ > 1 }, @!a)[^3]) }
+    }
+    my $h = Holder.new;
+    is-deeply map({ $_ }, $h.a)[^3], (1, 2, 3), 'map(&f, $obj.a)';
+    is-deeply flat($h.a)[^3], (1, 2, 3), 'flat($obj.a)';
+    is-deeply flat($h.a, 9)[^3], (1, 2, 3), 'flat($obj.a, 9)';
+    is-deeply $h.inside, ((1, 2, 3), (1, 2, 3), (2, 3, 4)), 'the same in a method, over @!a';
+    my @bound := $h.a;
+    is-deeply map({ $_ * 2 }, @bound)[^3], (2, 4, 6), 'map over a variable bound to it';
+
+    my @a = 1..Inf;
+    is-deeply map({ $_ * 2 }, @a)[^3], (2, 4, 6), 'map over an endless array';
+    is-deeply flat(@a, 3)[^3], (1, 2, 3), 'flat over an endless array and a value';
+    is-deeply flat(0, @a)[^3], (0, 1, 2), 'flat over a value and an endless array';
+    is-deeply (@a, 1).flat[^3], (1, 2, 3), '.flat of a list with an endless array';
+    is first(* > 3, @a), 4, 'first';
+    is-deeply unique(@a)[^2], (1, 2), 'unique';
+}
+{
+    my @a = lazy 1..5;
+    for map({ $_++; $_ }, @a) { last if $_ > 3 }
+    is-deeply @a[^5], (2, 3, 4, 4, 5), 'a map(...) callback writes the elements';
+    for flat(@a, 3) { $_ = 0; last if $++ }
+    is-deeply @a[^3], (0, 0, 4), 'a loop over flat(...) writes the elements';
+    for @a.map({ $_ if 1 }) { $_ = 9; last }
+    is @a[0], 9, 'a loop over what a .map callback answers writes the element';
+    my @later = @a.map({ -> { $_ = 7 } }).head(1);
+    @later[0]();
+    is @a[0], 7, 'a closure made by a .map callback writes the element';
 }
