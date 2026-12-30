@@ -2255,7 +2255,11 @@ impl Compiler {
         } else {
             // `{ f($x) }()`: the block runs in a frame of its own, as a stored
             // one does, so a variable it hands to a call is a shared cell.
-            let escaping = self.escaping_position || Self::is_closure_literal_arg(target);
+            let literal = match target {
+                Expr::Grouped(inner) => inner,
+                _ => target,
+            };
+            let escaping = self.escaping_position || Self::is_closure_literal_arg(literal);
             self.with_escape(escaping, |c| c.compile_expr(target));
             // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
             // argument behind its invocant as one; any other call keeps its

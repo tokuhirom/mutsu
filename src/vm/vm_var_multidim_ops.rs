@@ -537,11 +537,28 @@ impl Interpreter {
                     deferred_multi_dim_leaves(cur, crate::value::EntryStep::Index(i), rest, out)?;
                     continue;
                 }
+                if let ValueView::Array(items, ..) = cur.view()
+                    && let Some(item) = items.get(i)
+                    && self.is_leaf_of_zeros(item, rest)
+                {
+                    out.push(cur.array_slot_ref(i, true)?);
+                    continue;
+                }
                 let child = cur.ensure_array_child(i)?;
                 self.collect_multi_dim_leaf_cells(&child, rest, out)?;
             }
         }
         Some(())
+    }
+
+    /// Whether the element `item` is itself what the dimensions `rest` name
+    /// below it: one value that is no list is its own element 0 (`@a[1;0]`).
+    // Cost: O(d), d = dimensions left; as `holds_one_item` when all are 0.
+    fn is_leaf_of_zeros(&mut self, item: &Value, rest: &[Value]) -> bool {
+        rest.iter().all(|dim| dim.as_int() == Some(0)) && {
+            let held = item.deref_container();
+            !held.is_proxy_value() && self.holds_one_item(&held)
+        }
     }
 
     /// Descend a nested array/hash through all-scalar dimensions, promoting the
@@ -599,6 +616,9 @@ impl Interpreter {
                     };
                     if idx >= items.len() {
                         return Ok(None);
+                    }
+                    if !terminal && self.is_leaf_of_zeros(&items[idx], &dims[i + 1..]) {
+                        return Ok(cur.array_slot_ref(idx, true));
                     }
                     match cur.array_slot_ref(idx, terminal) {
                         Some(v) => v,

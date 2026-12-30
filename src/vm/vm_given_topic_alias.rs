@@ -241,7 +241,7 @@ impl Interpreter {
         for (depth, (index, positional)) in path.iter().enumerate() {
             self.stack.push(index.clone());
             let last = depth + 1 == path.len();
-            if last && observed && self.take_bare_element_topic(*positional) {
+            if last && observed && self.take_bare_element_topic(*positional)? {
                 return Ok(true);
             }
             self.exec_index_autovivify_lazy_op(last, *positional)?;
@@ -256,14 +256,17 @@ impl Interpreter {
         Ok(true)
     }
 
-    /// Replace a List or a Map and the index on top of the stack by the element
+    /// Replace a List, a Range or a Map and the index on top of the stack by the element
     /// they name when that is a value in no container (`given (1, 2)[0]`), and
     /// have the topicalizer bind `$_` to a cell that refuses a store. `false`
     /// with nothing changed for anything else.
     // Cost: O(1).
-    pub(super) fn take_bare_element_topic(&mut self, positional: bool) -> bool {
+    pub(super) fn take_bare_element_topic(
+        &mut self,
+        positional: bool,
+    ) -> Result<bool, RuntimeError> {
         let [.., target, index] = self.stack.as_slice() else {
-            return false;
+            return Ok(false);
         };
         let holder = target.deref_container();
         let index = index.deref_container();
@@ -280,18 +283,29 @@ impl Interpreter {
                     _ => None,
                 }
             }
+            _ if positional
+                && holder.descalarize().is_range()
+                && index.as_int().is_some_and(|i| i >= 0) =>
+            {
+                self.exec_index_op_with_positional(true)?;
+                let element = self.stack.last().cloned().unwrap_or(Value::NIL);
+                if !element.is_nil() {
+                    self.topic_state.element_topic_cell = Some(Value::bound_element(element));
+                }
+                return Ok(true);
+            }
             _ => None,
         };
         let Some(element) = element else {
-            return false;
+            return Ok(false);
         };
         if Self::holds_container(&element) {
-            return false;
+            return Ok(false);
         }
         self.stack.truncate(self.stack.len() - 2);
         self.stack.push(element.clone());
         self.topic_state.element_topic_cell = Some(Value::bound_element(element));
-        true
+        Ok(true)
     }
 
     /// Refuse a value the attribute behind `given $!x` does not accept, before
