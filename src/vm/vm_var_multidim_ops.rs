@@ -1591,8 +1591,7 @@ impl Interpreter {
     pub(super) fn exec_multi_dim_index_assign_nested_op(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        target_slot: Option<u32>,
+        (name_idx, target_slot): (u32, Option<u32>),
         prefix_depth: u32,
         prefix_flags_idx: u32,
         ndims: u32,

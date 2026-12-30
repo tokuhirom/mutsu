@@ -5928,8 +5928,7 @@ impl Interpreter {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let stored = self.exec_multi_dim_index_assign_nested_op(
                     code,
-                    *name_idx,
-                    *target_slot,
+                    (*name_idx, *target_slot),
                     *prefix_depth,
                     *prefix_flags_idx,
                     *ndims,
