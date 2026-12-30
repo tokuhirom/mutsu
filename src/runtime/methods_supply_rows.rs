@@ -329,7 +329,7 @@ impl Interpreter {
                 .and_then(Value::as_int)
                 .is_some_and(|id| crate::runtime::native_methods::interval_timer::is_interval(id as u64))
         {
-            return Some(self.supply_tap_into_channel(target).map(Value::channel));
+            return Some(self.supply_tap_into_channel(target, true).map(Value::channel));
         }
         if op == SupplyOp::Migrate {
             return Some(Ok(Self::make_migrate_supply(target.clone())));
@@ -527,7 +527,7 @@ impl Interpreter {
         supply: &Value,
         seq: bool,
     ) -> Result<Value, RuntimeError> {
-        let ch = self.supply_tap_into_channel(supply)?;
+        let ch = self.supply_tap_into_channel(supply, false)?;
         let mut ll = crate::value::LazyList::new_cat_pull(
             Value::channel(ch),
             crate::value::CatPullMode::ChannelReceive,
@@ -538,14 +538,16 @@ impl Interpreter {
 
     /// Tap `supply` with collector shims that feed a fresh channel: emit
     /// sends, done closes, quit fails it (Rakudo's `Supply.Channel`).
+    /// `received` says that the program gets the channel, not a list.
     // Cost: O(1) plus the synchronous part of the tap.
     pub(crate) fn supply_tap_into_channel(
         &mut self,
         supply: &Value,
+        received: bool,
     ) -> Result<crate::value::SharedChannel, RuntimeError> {
         let ch = crate::value::SharedChannel::new();
         let collector_id =
-            crate::runtime::native_methods::register_supply_channel_collector(ch.clone());
+            crate::runtime::native_methods::register_supply_channel_collector(ch.clone(), received);
         let emit_shim = Self::build_supply_collector_shim(collector_id, "emit");
         let done_shim = Self::build_supply_collector_shim(collector_id, "done");
         let quit_shim = Self::build_supply_collector_shim(collector_id, "quit");

@@ -22,7 +22,10 @@ pub(in crate::runtime) enum CollectorSink {
     /// `Supply.list` / `.Seq`: a lazy list pulling from a channel; emit sends,
     /// done closes and quit fails it, so the consumer sees each value as soon
     /// as it is emitted and the quit only after the values before it.
-    Channel(SharedChannel),
+    /// The flag says that the program receives from that channel
+    /// (`Supply.Channel`): `Channel.send` hands over a value, not the
+    /// container it came in, which a list keeps.
+    Channel(SharedChannel, bool),
 }
 
 type SupplyCollectorMap = std::sync::Mutex<HashMap<u64, CollectorSink>>;
@@ -47,8 +50,11 @@ pub(in crate::runtime) fn register_supply_collector(waker: ReactWaker) -> u64 {
 
 /// Register a collector that feeds `channel` (the lazy `Supply.list`).
 // Cost: O(1) amortized.
-pub(in crate::runtime) fn register_supply_channel_collector(channel: SharedChannel) -> u64 {
-    register_collector_sink(CollectorSink::Channel(channel))
+pub(in crate::runtime) fn register_supply_channel_collector(
+    channel: SharedChannel,
+    received: bool,
+) -> u64 {
+    register_collector_sink(CollectorSink::Channel(channel, received))
 }
 
 // Cost: O(1) amortized.

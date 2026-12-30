@@ -25,5 +25,5 @@ fn emit(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    Some(interp.emit_to_supply(target.clone()))
+    Some(interp.emit_to_supply(target.clone().deitemize_element()))
 }

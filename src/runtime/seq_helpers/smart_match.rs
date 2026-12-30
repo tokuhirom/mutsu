@@ -1013,6 +1013,19 @@ impl Interpreter {
                 let start = self.multi_match_scan_start(a, &text);
                 self.smart_match_every(a, &text, start)
             }
+            // An `is Array` / `is Hash` object is searched as what it holds.
+            (
+                ValueView::Instance { attributes, .. },
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_),
+            ) if crate::runtime::cool_type_object_gate::holds_elements(left) => {
+                let held = {
+                    let map = attributes.as_map();
+                    map.get(crate::symbol::wk::array_storage())
+                        .or_else(|| map.get(crate::symbol::wk::hash_storage()))
+                        .cloned()
+                };
+                held.is_some_and(|held| self.smart_match_into(&held, right, err))
+            }
             // Array/List ~~ Regex: iterate elements, match each individually
             (ValueView::Array(items, ..), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
                 for item in items.iter() {

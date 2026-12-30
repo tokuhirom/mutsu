@@ -1464,7 +1464,7 @@ impl Interpreter {
                 {
                     let supply_val =
                         Value::make_instance(crate::sym!("Supply"), attributes.clone());
-                    return Ok(Value::channel(self.supply_tap_into_channel(&supply_val)?));
+                    return Ok(Value::channel(self.supply_tap_into_channel(&supply_val, true)?));
                 }
                 // A preserving supply hands its un-replayed backlog to the
                 // channel, exactly as it does to a `.tap` (the backlog is what
