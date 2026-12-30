@@ -1668,7 +1668,9 @@ impl Interpreter {
         for sym in &block_declared {
             self.lexicals.unmark_readonly_sym(*sym);
         }
-        self.restore_prior_marks(code, &prior_marks, !suspended);
+        self.restore_prior_marks(code, &prior_marks, !suspended, |_, slot| {
+            !owned_slots.contains(&(slot as usize))
+        });
         if let Some(kind) = topic_mark {
             self.lexicals.restore_topic_readonly(kind);
         }

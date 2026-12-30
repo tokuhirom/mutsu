@@ -5282,7 +5282,7 @@ impl Compiler {
     }
 
     /// `names`, sorted, are the variables of the scopes around the `EVAL` of
-    /// this unit.
+    /// this unit, or those that a block compiled apart from its scopes hides.
     // Cost: O(n), n = the names, which are copied.
     pub fn seed_outside_eval_names(&mut self, names: &[String]) {
         self.outside_eval_names = names.into();

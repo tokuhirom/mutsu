@@ -595,7 +595,21 @@ impl Interpreter {
                 .or_else(crate::unit_source_file::current),
         );
         let mut compiler = crate::compiler::Compiler::new();
-        compiler.set_detached_from_scopes();
+        // The block's own chunk was compiled among its scopes, so it knows
+        // which of its variables hide one of theirs.
+        match data.compiled_code.as_deref() {
+            Some(origin) => {
+                let mut hidden: Vec<String> = origin
+                    .hiding_block_slots
+                    .iter()
+                    .filter_map(|&slot| origin.locals.get(slot as usize).cloned())
+                    .collect();
+                hidden.sort_unstable();
+                hidden.dedup();
+                compiler.seed_outside_eval_names(&hidden);
+            }
+            None => compiler.set_detached_from_scopes(),
+        }
         compiler.lexically_in_routine = lexically_in_routine;
         compiler.seed_prebound_placeholders(&data.params);
         compiler.seed_inline_callback_params(
