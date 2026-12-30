@@ -1,6 +1,6 @@
 use Test;
 
-plan 17;
+plan 22;
 
 # A `take` in a handler or `LEAVE` hands its value out before what follows it
 # in the body runs: the exception the handler ends with, or the code after a
@@ -56,4 +56,60 @@ is-deeply first-of(warning, 2), [1, 7], 'a CONTROL that resumes a body that dies
     sub emitted-to-nobody { LEAVE { Nil }; let $x = 9; emit 5; 1 }
     try emitted-to-nobody;
     is $x, 1, '... and so does an emit outside a supply';
+}
+
+# What the body dies with after the pull is satisfied is not for the CATCH of
+# the code that pulls, which sees it at the next pull.
+{
+    my @log;
+    my $s = gather { take 1; CATCH { default { take 7; die 'n' } }; die 'a' };
+    {
+        @log.push: $s.head(2).List.raku;
+        CATCH { default { @log.push: .message } }
+    }
+    is @log, ['(1, 7)'], 'a satisfied pull does not run the CATCH of its caller';
+}
+{
+    my @log;
+    my $s = gather { take 1; CATCH { default { take 7; die 'n' } }; die 'a' };
+    {
+        for $s<> { @log.push: $_ }
+        CATCH { default { @log.push: .message } }
+    }
+    is @log, [1, 7, 'n'], '... a loop sees every value before the exception';
+}
+{
+    my @log;
+    my $s = gather { take 1; CATCH { default { take 7; take 8; die 'n' } }; die 'a' };
+    {
+        @log.push: $s[1];
+        @log.push: $s[2];
+        @log.push: $s[3];
+        CATCH { default { @log.push: .message } }
+    }
+    is @log, [7, 8, 'n'], '... nor does an element that is there';
+}
+{
+    my @log;
+    my $s = gather { take 1; CONTROL { default { take 7; die 'n' } }; warn 'a' };
+    {
+        @log.push: $s.head(2).List.raku;
+        CATCH { default { @log.push: .message } }
+    }
+    is @log, ['n'], 'a CONTROL that dies ends the pull';
+}
+{
+    my @log;
+    my $s = gather { take 1; CATCH { default { take 7; die 'n' } }; die 'a' };
+    {
+        @log.push: $s[1];
+        CATCH { default { @log.push: 'first ' ~ .message } }
+    }
+    {
+        {
+            @log.push: $s[2];
+            CATCH { default { @log.push: 'second ' ~ .message } }
+        }
+    }
+    is @log, [7, 'second n'], 'the pull that asks for more runs its own CATCH';
 }

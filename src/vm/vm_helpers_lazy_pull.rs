@@ -477,8 +477,11 @@ impl Interpreter {
         // the values out first, as rakudo does, which stops at the `take`.
         let mut dies_with = None;
         if self.async_state.gather_suspend_pending
-            && let Err(e) = run_result
+            && let Err(mut e) = run_result
         {
+            // Which handlers have run says nothing to those of a later pull.
+            e.set_catch_inline_verdict(None);
+            e.set_catch_inline_payload(None);
             dies_with = Some(Arc::new(std::sync::Mutex::new(Some(e))));
             run_result = Ok(());
         }

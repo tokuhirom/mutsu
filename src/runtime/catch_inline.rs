@@ -90,6 +90,10 @@ impl Interpreter {
         let mut idx = self.control.catch_handlers.len();
         let mut exhausted = true;
         while idx > 0 {
+            if self.async_state.gather_suspend_pending && idx <= self.gather_catch_floor() {
+                exhausted = false;
+                break;
+            }
             idx -= 1;
             let entry = &self.control.catch_handlers[idx];
             // What a `CONTROL` block threw is not for the `CATCH` beside it.
@@ -282,6 +286,18 @@ impl Interpreter {
             err.set_catch_inline_verdict(passed);
         }
         Err(err)
+    }
+
+    /// How many of the active `CATCH` handlers are those of the code that pulls
+    /// the running gather. Once a handler took what the pull asked for, rakudo
+    /// stops at that `take` and the body dies in the next pull, so they do not
+    /// see its exception now (`GatherCoroutineState::dies_with`).
+    // Cost: O(1).
+    fn gather_catch_floor(&self) -> usize {
+        self.async_state
+            .gathers
+            .last()
+            .map_or(0, |gather| gather.puller.catch_handlers)
     }
 
     /// Leave a handled or resumed exception in the `$!` of the scope that
