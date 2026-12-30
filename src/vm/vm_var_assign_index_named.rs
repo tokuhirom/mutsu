@@ -7502,7 +7502,8 @@ hash.insert(
         }
         if is_positional
             && Self::is_bind_index_value(&raw_val)
-            && crate::runtime::buf_elements::is_buffer_with_elements(target.descalarize())
+            && (crate::runtime::buf_elements::is_buffer_with_elements(target.descalarize())
+                || is_keyed_container(target.deref_container().descalarize()))
         {
             return Err(RuntimeError::bind_lhs());
         }

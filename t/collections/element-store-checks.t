@@ -3,7 +3,7 @@ use Test;
 # Stores through an element obey the element type and the immutability of the
 # container, also those that ++ and a second subscript make.
 
-plan 19;
+plan 20;
 
 {
     my Array %h;
@@ -51,4 +51,8 @@ plan 19;
     is %h.elems, 2, 'the Map stays';
     %h{"b";"c"} = 3;
     is %h<b><c>, 3, 'a hash in a Map is written';
+}
+{
+    my %h = a => 1;
+    throws-like { $%h[0] := 5 }, X::Bind, 'no bind to index 0 of a hash';
 }

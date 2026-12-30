@@ -10,3 +10,4 @@
 - `my Int @a is default(7)` keeps its element type when a closure uses `@a`.
 - `@a.first = v`, `.head = v` and `.tail = v` on a native array convert the
   value or refuse it, as `@a[0] = v` does.
+- `$%h[0] := 5` is refused; it did nothing.
