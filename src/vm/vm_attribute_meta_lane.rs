@@ -47,7 +47,6 @@ impl Interpreter {
         // `plain_call`: no `.^`/`.?`/`.!` modifier and no quoted name.
         if !lane_method(method)
             || !plain_call
-            || self.accessor_ref().get()
             || self.types.registry().method_sym_ever_wrapped(method_sym)
             || self.types.find_method_on(crate::sym!("Attribute"))
         {
@@ -91,6 +90,9 @@ impl Interpreter {
             || target,
         )?;
         self.stack.truncate(target_idx);
+        // A bind asks for the container, and `get_value` answers with it
+        // anyway (`my $slot := $attr.get_value($o)`).
+        self.accessor_ref().set(false);
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "attribute-lane");

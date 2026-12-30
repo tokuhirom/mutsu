@@ -16,7 +16,7 @@ impl Interpreter {
         // .^get_attribute_for_usage('$!payload')`, #14186).
         let own = match self.types.role_candidate_receiver(receiver, &owner_class) {
             Some(candidate) => self.role_candidate_own_attribute_objects(&owner_class, candidate),
-            None => self.collect_attribute_objects(&owner_class, true),
+            None => self.listed_attribute_objects(Symbol::intern(&owner_class), true),
         };
         for value in own {
             let name = match value.view() {
