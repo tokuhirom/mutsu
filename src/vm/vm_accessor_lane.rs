@@ -142,11 +142,7 @@ impl Interpreter {
             });
         }
         if entry & LANE_RW == 0 {
-            return Some(
-                value
-                    .with_instance_itemized(false)
-                    .with_slip_itemized(false),
-            );
+            return Some(Self::accessor_read_value('$', value));
         }
         Some(value)
     }

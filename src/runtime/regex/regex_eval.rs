@@ -27,21 +27,27 @@ impl Interpreter {
     // Cost: O(d) for a non-local return, d = live routine frames; O(1) otherwise.
     pub(super) fn park_regex_code_error(&self, mut error: RuntimeError) {
         if error.is_return()
-            && error.return_target_callable_id().is_none()
+            && error.return_target().is_none()
             && self
                 .env()
                 .get_sym(Self::regex_routine_context_key())
                 .is_some_and(Value::truthy)
         {
-            let target = self
-                .env()
-                .get_sym(Self::regex_return_target_key())
-                .and_then(|value| match value.view() {
-                    ValueView::Int(id) if id > 0 => Some(id as u64),
+            let id = |key| {
+                let value = self.env().get_sym(key)?;
+                match value.view() {
+                    ValueView::Int(id) => u64::try_from(id).ok(),
                     _ => None,
+                }
+            };
+            let target = id(Self::regex_return_target_key())
+                .filter(|routine| *routine > 0)
+                .map(|routine| crate::routine_frame::ExitTarget {
+                    routine,
+                    invocation: id(Self::regex_return_invocation_key()).unwrap_or(0),
                 });
-            if let Some(target) = target.filter(|id| self.return_target_is_live(*id)) {
-                error.set_return_target_callable_id(Some(target));
+            if let Some(target) = target.filter(|target| self.return_target_is_live(*target)) {
+                error.set_return_target(Some(target));
             } else {
                 error = self.dead_return_error();
             }

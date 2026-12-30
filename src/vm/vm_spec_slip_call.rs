@@ -10,6 +10,7 @@
 use super::vm_spec_body_shape::arg_sources_inert;
 use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_ops::SOp;
+use super::vm_spec_param_code::CodeParams;
 use super::*;
 
 /// Whether `op` calls a private code attribute of `self` (`&!f(...)`), or one
@@ -19,7 +20,7 @@ use super::*;
 pub(super) fn is_attr_code_call(
     body: &CompiledCode,
     op: Option<&OpCode>,
-    params: &[crate::ast::ParamDef],
+    params: &CodeParams,
 ) -> bool {
     let Some(OpCode::CallOnCodeVar {
         name_idx,
@@ -31,7 +32,7 @@ pub(super) fn is_attr_code_call(
         return false;
     };
     if let Some(slot) = local_slot {
-        return super::vm_spec_param_code::is_code_param(body, *slot, params);
+        return params.arg_of(*slot).is_some();
     }
     crate::vm::vm_value_helpers::const_str(body, *name_idx)
         .strip_prefix('!')
@@ -41,11 +42,7 @@ pub(super) fn is_attr_code_call(
 /// The op of the call that takes the Slip the `MakeSlip` at `slip` makes as
 /// its last argument, when that is a call of a private code attribute.
 // Cost: O(1).
-fn call_of_slip(
-    body: &CompiledCode,
-    slip: usize,
-    params: &[crate::ast::ParamDef],
-) -> Option<usize> {
+fn call_of_slip(body: &CompiledCode, slip: usize, params: &CodeParams) -> Option<usize> {
     let mut at = slip + 1;
     for skipped in [
         |op: &OpCode| matches!(op, OpCode::FatalizeCallResult),
@@ -64,7 +61,7 @@ fn call_of_attr_code(
     body: &CompiledCode,
     at: usize,
     name_idx: u32,
-    params: &[crate::ast::ParamDef],
+    params: &CodeParams,
 ) -> Option<usize> {
     let name = body.const_sym(name_idx);
     (at + 1..body.ops.len()).find(|&i| {
@@ -82,7 +79,7 @@ pub(super) fn attr_code_arg(
     body: &CompiledCode,
     at: usize,
     callee: &crate::opcode::RwArgCallee,
-    params: &[crate::ast::ParamDef],
+    params: &CodeParams,
 ) -> Option<SOp> {
     let crate::opcode::RwArgCallee::CodeVar {
         name_idx,
@@ -102,11 +99,7 @@ pub(super) fn attr_code_arg(
 /// the import probe in front of any `&!f(...)`; `f` may be a parameter
 /// (`is_attr_code_call`).
 // Cost: O(1).
-pub(super) fn slip_call_op(
-    body: &CompiledCode,
-    at: usize,
-    params: &[crate::ast::ParamDef],
-) -> Option<SOp> {
+pub(super) fn slip_call_op(body: &CompiledCode, at: usize, params: &CodeParams) -> Option<SOp> {
     match body.ops.get(at)? {
         OpCode::SlipArgCells(slip)
             if slip.depth == 0 && matches!(body.ops.get(at + 1), Some(OpCode::MakeSlip)) =>
@@ -118,7 +111,9 @@ pub(super) fn slip_call_op(
         OpCode::MarkRwArgRefContextCallee(mark) => attr_code_arg(body, at, &mark.callee, params),
         OpCode::MakeSlip => call_of_slip(body, at, params).map(|_| SOp::SlipArg),
         // No import binds a name that starts with `!`.
-        OpCode::LexImportCall { .. } if is_attr_code_call(body, body.ops.get(at + 1), &[]) => {
+        OpCode::LexImportCall { .. }
+            if is_attr_code_call(body, body.ops.get(at + 1), &CodeParams::default()) =>
+        {
             Some(SOp::Nop)
         }
         _ => None,
@@ -143,7 +138,7 @@ impl Interpreter {
             return None;
         };
         let callable = match local_slot {
-            Some(slot) => Self::spec_code_param(run, *slot)?,
+            Some(slot) => Self::spec_code_param(run, run.spec.code_params.arg_of(*slot)?)?,
             None if let Some(v) = Self::spec_attr_code_memo_read(run, at) => v,
             None => {
                 let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx)

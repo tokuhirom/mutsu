@@ -82,6 +82,8 @@ pub(crate) struct SpecBody {
     /// layout id << 16 | (slot + 1)` (0: none): the next read on a receiver
     /// of that layout takes the slot without the by-key search.
     pub(super) attr_code_memo: AtomicU64,
+    /// The routine's `&f` parameters, which the body may call.
+    pub(super) code_params: super::vm_spec_param_code::CodeParams,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
     /// Runs counted toward lowering the body to native code, and its native
@@ -630,6 +632,11 @@ pub(super) enum SOp {
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),
+    /// `e>>.WHICH.join(c)`, by the constant's index: the text alone, without
+    /// the identities it is made of (`vm_spec_hyper`).
+    WhichJoin(u32),
+    /// `|e` as the whole right side of a `my @x =`: the elements of `e`.
+    SlipList,
     /// `[op] |e` (`slip`) or `[op] e` for the built-in `+` or `*`
     /// (`vm_spec_reduce`); `import` is the body op that asks whether an import
     /// binds the operator.

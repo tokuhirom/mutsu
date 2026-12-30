@@ -1793,7 +1793,7 @@ impl Interpreter {
                             // that signal at the callback boundary; consume it
                             // here because this path runs the body inline.
                             if data.compiled_code.as_ref().is_some_and(|cc| cc.is_routine)
-                                && e.return_target_callable_id().is_none_or(|id| id == data.id)
+                                && e.return_target().is_none_or(|target| target.routine == data.id)
                             {
                                 let pred = e.return_value.unwrap_or(Value::NIL);
                                 if vm.first_predicate_verdict(&pred, item)? {
@@ -1808,11 +1808,11 @@ impl Interpreter {
                             // callable id before it leaves this loop; the
                             // ordinary closure-call path does this at its
                             // call boundary.
-                            if e.return_target_callable_id().is_none()
-                                && let Some(id) =
+                            if e.return_target().is_none()
+                                && let Some(target) =
                                     crate::runtime::return_target::return_target_in_env(&data.env)
                             {
-                                e.set_return_target_callable_id(Some(id));
+                                e.set_return_target(Some(target));
                             }
                             return Err(e);
                         }

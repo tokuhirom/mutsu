@@ -125,6 +125,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::SlipRefill(_)
         | SOp::Reduce { .. }
         | SOp::HyperScalar(_)
+        | SOp::WhichJoin(_)
+        | SOp::SlipList
         | SOp::Concat
         | SOp::ListRepeat { .. }
         | SOp::OwnPush { .. }
@@ -287,6 +289,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::SlipRefill(_)
             | SOp::Reduce { .. }
             | SOp::HyperScalar(_)
+            | SOp::WhichJoin(_)
+            | SOp::SlipList
             | SOp::Concat
             | SOp::AttrStep { .. }
             | SOp::AttrMeta(..)

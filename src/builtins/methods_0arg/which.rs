@@ -80,6 +80,29 @@ fn holds_identity_payload(v: &Value) -> bool {
         if crate::value::numeric_payload::identity_payload_of(&attributes).is_some())
 }
 
+/// Appends the identity text of a plain `Int`, `Num`, `Str`, `Bool`, `Rat` or
+/// `FatRat`; `false`, with nothing appended, for any other value.
+// Cost: O(n), n = chars of the text.
+pub(crate) fn push_scalar_which(v: &Value, out: &mut String) -> bool {
+    use std::fmt::Write;
+    // (Writing to a `String` cannot fail.)
+    let wrote = match v.view() {
+        ValueView::Int(n) => write!(out, "Int|{n}"),
+        ValueView::BigInt(n) => write!(out, "Int|{}", *n),
+        ValueView::Num(n) => write!(out, "Num|{}", crate::value::format_num(n)),
+        ValueView::Str(s) => {
+            out.push_str("Str|");
+            out.push_str(&s);
+            Ok(())
+        }
+        ValueView::Bool(b) => write!(out, "Bool|{}", u8::from(b)),
+        ValueView::Rat(n, d) => write!(out, "Rat|{n}/{d}"),
+        ValueView::FatRat(n, d) => write!(out, "FatRat|{n}/{d}"),
+        _ => return false,
+    };
+    wrote.is_ok()
+}
+
 /// The identity of `target`: `ValueObjAt` for a value type (content-keyed),
 /// `ObjAt` for a reference type.
 // Cost: O(1) for a scalar or a container (a per-container id); O(n) for a
@@ -146,6 +169,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         let text = package_which_text(name);
         return objat_instance(text, is_value_type);
     }
+    let mut scalar = String::new();
     let which_str = match target.view() {
         ValueView::CustomType(c) => {
             format!(
@@ -178,15 +202,9 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 crate::value::which_id::shown(Symbol::intern(&rendered).id() as u64)
             )
         }
-        ValueView::Int(n) => format!("Int|{}", n),
-        ValueView::BigInt(n) => format!("Int|{}", *n),
-        ValueView::Num(n) => format!("Num|{}", crate::value::format_num(n)),
-        // A Str subclass/mixin that reaches here (the plain Str took the
-        // shared-payload branch above). Cost: O(n), n = chars.
-        ValueView::Str(s) => format!("Str|{}", *s),
-        ValueView::Bool(b) => format!("Bool|{}", if b { 1 } else { 0 }),
-        ValueView::Rat(n, d) => format!("Rat|{}/{}", n, d),
-        ValueView::FatRat(n, d) => format!("FatRat|{}/{}", n, d),
+        // A Str subclass/mixin that reaches here took no shared-payload branch
+        // above.
+        _ if push_scalar_which(target, &mut scalar) => scalar,
         ValueView::BigRat(n, d) => {
             let flavour = if target.is_bigfatrat() {
                 "FatRat"

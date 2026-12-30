@@ -392,7 +392,7 @@ impl Interpreter {
             return Err(e);
         }
         if e.is_return() {
-            let live = match e.return_target_callable_id() {
+            let live = match e.return_target() {
                 Some(target) => self.return_target_is_live(target),
                 None => !self.routine_stack().is_empty(),
             };

@@ -8757,6 +8757,11 @@ pub struct CompiledTokenDeclPlan {
     /// enclosing routine's `local_map` to resolve slots against) and for a
     /// declaration with no resolvable interpolated name.
     pub regex_captures: Option<std::sync::Arc<Vec<(Symbol, u32)>>>,
+    /// The locals in scope at the declaration whose name occurs in the
+    /// pattern: what the rule may close over. The frame's own table of locals
+    /// also has the same-named ones of other blocks (#25575). Empty for a
+    /// class-body declaration, whose class plan lists them.
+    pub visible_slots: Vec<(Symbol, u32)>,
     /// A class-body declaration's interpolating `"..."` atoms
     /// (`crate::regex_qq_atoms`): (`MetaNs::RegexQq` key, a chunk that
     /// builds the atom's qq thunk). A class body has no local slots to
@@ -8847,6 +8852,7 @@ fn build_token_decl_plan(
         scoped: false,
         is_my,
         regex_captures,
+        visible_slots: Vec::new(),
         qq_thunk_chunks: Vec::new(),
         custom_traits: custom_traits.clone(),
     }
@@ -10257,7 +10263,7 @@ pub struct CompiledCode {
     /// payload-free (the `opcode_size_guard` test pins `size_of::<OpCode>()`).
     /// `OpCode::Return`'s exec arm reads this straight off `code` and stamps
     /// it onto the raised `RuntimeError::return_signal` as
-    /// `return_target_callable_id`, so the signal unwinds past any
+    /// `return_target`, so the signal unwinds past any
     /// intervening routine boundary to the one this id names (mirroring how
     /// a bare block's `return` already inherits its captured
     /// `__mutsu_callable_id`, see `vm_closure_dispatch.rs`). `None` for every
@@ -17951,16 +17957,19 @@ impl CompiledCode {
     /// emits right before it), feeding `Code.line`/`Code.file`. `regex_captures`
     /// is the caller's (`Compiler::compile_stmt`) resolution of the
     /// declaration's own closure captures — see
-    /// [`CompiledTokenDeclPlan::regex_captures`].
+    /// [`CompiledTokenDeclPlan::regex_captures`]. `visible_slots` is
+    /// [`CompiledTokenDeclPlan::visible_slots`].
     pub fn add_token_decl_plan(
         &mut self,
         stmt: &Stmt,
         source_line: Option<i64>,
         regex_captures: Option<std::sync::Arc<Vec<(Symbol, u32)>>>,
+        visible_slots: Vec<(Symbol, u32)>,
     ) -> u32 {
         let plan_idx = self.token_decl_plans.len() as u32;
-        self.token_decl_plans
-            .push(build_token_decl_plan(stmt, source_line, regex_captures));
+        let mut plan = build_token_decl_plan(stmt, source_line, regex_captures);
+        plan.visible_slots = visible_slots;
+        self.token_decl_plans.push(plan);
         let idx = self.decl_plans.len() as u32;
         self.decl_plans.push(CompiledDeclPlanRef::Token(plan_idx));
         idx

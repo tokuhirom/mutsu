@@ -92,6 +92,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Truthy
         | SOp::Reduce { .. }
         | SOp::HyperScalar(_)
+        | SOp::WhichJoin(_)
+        | SOp::SlipList
         | SOp::PosArg
         | SOp::RoCell(_)
         | SOp::Defined
@@ -314,7 +316,7 @@ pub(super) fn guard_op(
     body: &CompiledCode,
     op: &OpCode,
     at: usize,
-    code_params: &[crate::ast::ParamDef],
+    code_params: &super::vm_spec_param_code::CodeParams,
 ) -> Option<SOp> {
     Some(match op {
         OpCode::ReadonlyParamCellTyped(t) => {
