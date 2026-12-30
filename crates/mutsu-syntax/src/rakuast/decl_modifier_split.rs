@@ -13,7 +13,8 @@ pub fn conditional_declaration(
     condition: &Expr,
     is_unless: bool,
 ) -> Result<Option<Stmt>, ParseFailure> {
-    if !is_declaration(stmt) {
+    let constant = crate::ast::decl_tail::constant_and_tail(stmt);
+    if constant.is_none() && !is_declaration(stmt) {
         return Ok(None);
     }
     crate::parser::check_source_body(condition, &[], std::slice::from_ref(stmt))?;
@@ -26,6 +27,20 @@ pub fn conditional_declaration(
     } else {
         condition.clone()
     };
+    if let Some((declaration, tail)) = constant {
+        return Ok(Some(Stmt::SyntheticBlock(vec![
+            declaration.clone(),
+            Stmt::If {
+                cond: effective,
+                then_branch: vec![tail.clone()],
+                else_branch: Vec::new(),
+                binding_var: None,
+                is_statement_modifier: true,
+                is_unless,
+                with_kind: None,
+            },
+        ])));
+    }
     try_split_decl_modifier(stmt, &effective, is_unless)
 }
 
@@ -37,11 +52,16 @@ pub fn topical_declaration(
     topic: &Expr,
     is_without: bool,
 ) -> Result<Option<Stmt>, ParseFailure> {
-    if !is_declaration(stmt) {
+    let constant = crate::ast::decl_tail::constant_and_tail(stmt);
+    if constant.is_none() && !is_declaration(stmt) {
         return Ok(None);
     }
     crate::parser::check_source_body(topic, &[], std::slice::from_ref(stmt))?;
-    let Some((decl, assignment)) = split_decl_for_topic_modifier(stmt)? else {
+    let split = match constant {
+        Some((declaration, tail)) => Some((declaration.clone(), Some(tail.clone()))),
+        None => split_decl_for_topic_modifier(stmt)?,
+    };
+    let Some((decl, assignment)) = split else {
         return Ok(None);
     };
     let defined = Expr::MethodCall {
