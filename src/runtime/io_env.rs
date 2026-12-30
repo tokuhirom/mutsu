@@ -692,6 +692,10 @@ impl Interpreter {
                 &["(Bool:D $:: *%_)".to_string()],
             ));
         }
+        // `Failure.Numeric` and `Failure.Int` are of a value.
+        if type_name == "Failure" {
+            return Err(super::undefined_numeric::wants_defined("Failure", type_name, method));
+        }
         let resumed = self.warn_type_object_numeric_context_resume(type_name, zero)?;
         super::undefined_numeric::refuse_made_number(type_name)?;
         let of_numbers = type_name == "Bool"

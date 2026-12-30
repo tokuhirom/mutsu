@@ -21,6 +21,7 @@ fn stops_the_parse(class: &str) -> bool {
             | "X::Syntax::Missing"
             | "X::Syntax::InfixInTermPosition"
             | "X::Comp::FailGoal"
+            | "X::Comp::BeginTime"
             | "X::Comp::AdHoc"
             | "X::AdHoc"
     )

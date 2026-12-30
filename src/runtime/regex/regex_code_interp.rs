@@ -159,8 +159,16 @@ impl Interpreter {
             pattern.push_str(&under_case(text, case));
         } else {
             // An empty string matches the empty string (`/x $("")/` is `x`),
-            // not a null pattern: spell it as the empty quoted literal.
-            let text = value.to_string_value();
+            // not a null pattern: spell it as the empty quoted literal. A
+            // routine is its name, with a warning.
+            let text = match self.code_str(&value) {
+                Some(Ok(name)) => name.to_string_value(),
+                Some(Err(e)) => {
+                    self.park_regex_code_error(e);
+                    return None;
+                }
+                None => value.to_string_value(),
+            };
             if text.is_empty() {
                 pattern.push_str("''");
             } else {

@@ -279,21 +279,39 @@ pub fn shaped_array_iteration_leaves(value: &Value) -> Option<Vec<Value>> {
     Some(out)
 }
 
+/// The levels that a walk to the leaves of `value` goes down: its dimensions
+/// when it carries a shape, `None` when only the elements can tell.
+// Cost: as `shaped_array_shape`.
+fn leaf_depth(value: &Value) -> Option<usize> {
+    shaped_array_shape(value).map(|shape| shape.len())
+}
+
+/// Whether the elements `items` of a level are rows. `depth` counts the levels
+/// left, this one included: an Array on the last one is an element
+/// (`my @a[2] = [1, 2], [3]`).
+// Cost: O(1) with a depth, else O(n), n = `items`.
+fn holds_rows(items: &[Value], depth: Option<usize>) -> bool {
+    match depth {
+        Some(depth) => depth > 1,
+        None => items
+            .iter()
+            .any(|v| matches!(v.view(), ValueView::Array(..))),
+    }
+}
+
 /// Collect all leaf values from a shaped (multidimensional) array.
+// Cost: O(E), E = leaves.
 pub fn shaped_array_leaves(value: &Value) -> Vec<Value> {
     let mut leaves = Vec::new();
-    collect_leaves(value, &mut leaves);
+    collect_leaves(value, leaf_depth(value), &mut leaves);
     leaves
 }
 
-fn collect_leaves(value: &Value, out: &mut Vec<Value>) {
+fn collect_leaves(value: &Value, depth: Option<usize>, out: &mut Vec<Value>) {
     if let ValueView::Array(items, ..) = value.view() {
-        if items
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Array(..)))
-        {
+        if holds_rows(items.items(), depth) {
             for item in items.iter() {
-                collect_leaves(item, out);
+                collect_leaves(item, depth.map(|d| d - 1), out);
             }
         } else {
             out.extend(items.iter().cloned());
@@ -304,22 +322,25 @@ fn collect_leaves(value: &Value, out: &mut Vec<Value>) {
 }
 
 /// Collect all (index-tuple, leaf-value) pairs from a shaped array.
+// Cost: O(E * d), E = leaves, d = dimensions.
 pub fn shaped_array_indexed_leaves(value: &Value) -> Vec<(Vec<i64>, Value)> {
     let mut result = Vec::new();
     let mut indices = Vec::new();
-    collect_indexed_leaves(value, &mut indices, &mut result);
+    collect_indexed_leaves(value, leaf_depth(value), &mut indices, &mut result);
     result
 }
 
-fn collect_indexed_leaves(value: &Value, indices: &mut Vec<i64>, out: &mut Vec<(Vec<i64>, Value)>) {
+fn collect_indexed_leaves(
+    value: &Value,
+    depth: Option<usize>,
+    indices: &mut Vec<i64>,
+    out: &mut Vec<(Vec<i64>, Value)>,
+) {
     if let ValueView::Array(items, ..) = value.view() {
-        if items
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Array(..)))
-        {
+        if holds_rows(items.items(), depth) {
             for (i, item) in items.iter().enumerate() {
                 indices.push(i as i64);
-                collect_indexed_leaves(item, indices, out);
+                collect_indexed_leaves(item, depth.map(|d| d - 1), indices, out);
                 indices.pop();
             }
         } else {
@@ -340,16 +361,20 @@ fn collect_indexed_leaves(value: &Value, indices: &mut Vec<i64>, out: &mut Vec<(
 /// original leaf.
 pub fn replace_shaped_leaves(original: &Value, new_leaves: &[Value]) -> Value {
     let mut iter = new_leaves.iter();
-    rebuild_with_leaves(original, &mut iter)
+    rebuild_with_leaves(original, leaf_depth(original), &mut iter)
 }
 
-fn rebuild_with_leaves<'a, I: Iterator<Item = &'a Value>>(value: &Value, iter: &mut I) -> Value {
+fn rebuild_with_leaves<'a, I: Iterator<Item = &'a Value>>(
+    value: &Value,
+    depth: Option<usize>,
+    iter: &mut I,
+) -> Value {
     if let ValueView::Array(items, kind) = value.view() {
-        let new_items: Vec<Value> = if items
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Array(..)))
-        {
-            items.iter().map(|c| rebuild_with_leaves(c, iter)).collect()
+        let new_items: Vec<Value> = if holds_rows(items.items(), depth) {
+            items
+                .iter()
+                .map(|c| rebuild_with_leaves(c, depth.map(|d| d - 1), iter))
+                .collect()
         } else {
             items
                 .iter()

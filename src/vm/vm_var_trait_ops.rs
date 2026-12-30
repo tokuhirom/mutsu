@@ -272,7 +272,9 @@ impl Interpreter {
         // Handle `is default(...)` as a built-in variable trait.
         if trait_name == "default" {
             let default_value = if has_arg {
-                self.stack.pop().unwrap_or(Value::NIL)
+                // It is read out of the element's (or the variable's) Scalar.
+                let given = self.stack.pop().unwrap_or(Value::NIL);
+                Self::itemize_value_for_element_store(given)
             } else {
                 Value::TRUE
             };

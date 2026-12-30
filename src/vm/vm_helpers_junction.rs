@@ -604,6 +604,9 @@ impl Interpreter {
                             {
                                 Some(self.type_endpoint_accepts(&item, endpoint)?)
                             }
+                            Some(endpoint) if self.set_endpoint_accepts(&item, endpoint)? => {
+                                Some(true)
+                            }
                             _ => None,
                         };
                         let reached_endpoint = which_reached.unwrap_or_else(|| {

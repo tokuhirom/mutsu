@@ -84,6 +84,12 @@ impl SpecBody {
         }
         let plan = def.frame_plan(target.owner, cc);
         let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+        // The signature whose `&f` parameters the body may call.
+        let code_params: &[crate::ast::ParamDef] = if target.receiver || target.closure {
+            &[]
+        } else {
+            &def.param_defs
+        };
         // An action's `method m($/)`: its one positional is `$/`.
         let match_param = def
             .param_defs
@@ -409,7 +415,14 @@ impl SpecBody {
                     width = w;
                     s
                 }
-                _ if let Some(s) = super::vm_spec_slip_call::slip_call_op(body, i) => s,
+                _ if let Some(s) = super::vm_spec_slip_call::slip_call_op(body, i, code_params) => {
+                    s
+                }
+                _ if let Some(s) =
+                    super::vm_spec_param_code::code_param_op(body, i, code_params) =>
+                {
+                    s
+                }
                 _ if let Some((s, w)) = super::vm_spec_body_hash::hash_op(
                     body,
                     i,
@@ -1115,12 +1128,14 @@ impl SpecBody {
                         tc: scalar_type_of(body, &typed, slot)?.unwrap_or(u32::MAX),
                     }
                 }
-                _ if let Some((check, read)) = super::vm_spec_sub_enter::sub_index_arg(body, i) => {
+                _ if let Some((check, read)) =
+                    super::vm_spec_sub_enter::sub_index_arg(body, i, code_params) =>
+                {
                     ops.push(check);
                     src_ip.push(at);
                     read
                 }
-                _ if let Some(s) = guard_op(body, op, i) => s,
+                _ if let Some(s) = guard_op(body, op, i, code_params) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
                 _ if let Some(s) = super::vm_spec_sub_enter::marked_call(body, i)
                     && !at_target.iter().any(|(t, _)| *t == i + 1) =>

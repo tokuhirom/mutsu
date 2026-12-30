@@ -362,10 +362,16 @@ impl Interpreter {
         // A sub's frame decides whether a returned container reaches the
         // caller or its value does (ADR-20111).
         // A block's always reaches it (`closure_keeps_container`).
+        // So does the Scalar of a parameter that a routine the body called
+        // returned (`sub f(&g, $x) { g($x) }`): a frame hands it on.
         if !target.receiver && matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_))
         {
-            let block = target.closure && !cc.is_routine;
-            return (block && matches!(spec.ret, SpecReturn::Plain)).then_some(v);
+            let kept = if target.closure {
+                !cc.is_routine
+            } else {
+                spec.calls() && v.is_parameter_scalar()
+            };
+            return (kept && matches!(spec.ret, SpecReturn::Plain)).then_some(v);
         }
         match spec.ret {
             SpecReturn::Plain => return Some(v),

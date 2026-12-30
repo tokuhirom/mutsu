@@ -332,6 +332,16 @@ impl Interpreter {
                                 && from.chars().count() == end.chars().count())
             );
 
+        // Numbers count towards a `Duration` as towards its seconds.
+        let counts_to = |end: &Value| {
+            crate::builtins::arith::instance_duration_raw_value(end)
+                .filter(|_| seeds.iter().all(|s| Self::seq_value_to_f64(s).is_some()))
+        };
+        let (endpoint, endpoint_kind) = match endpoint.as_ref().and_then(counts_to) {
+            Some(seconds) => (Some(seconds.clone()), Some(EndpointKind::Value(seconds))),
+            None => (endpoint, endpoint_kind),
+        };
+
         // A lone enum member steps through the members of its enum.
         if generator.is_none()
             && extra_rhs.is_empty()
@@ -691,6 +701,16 @@ impl Interpreter {
         };
         // For closure/regex endpoints, check if any seed already satisfies the predicate
         if !seeds.is_empty() {
+            if let Some(EndpointKind::Value(end)) = &endpoint_kind {
+                for i in 0..seeds.len() {
+                    if self.set_endpoint_accepts(&seeds[i], end)? {
+                        let mut result = seeds;
+                        result.truncate(if exclusive { i } else { i + 1 });
+                        result.extend(extra_rhs);
+                        return Ok(Value::array(result));
+                    }
+                }
+            }
             if let Some(EndpointKind::Closure(ref closure_val)) = endpoint_kind {
                 for i in 0..seeds.len() {
                     if self.sequence_endpoint_matches(

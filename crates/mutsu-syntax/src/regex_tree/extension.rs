@@ -408,7 +408,13 @@ fn join_operands(operands: &[RegexNode], operator: &str) -> String {
             }
             source.push_str(operator);
         }
-        source.push_str(&operand.to_source());
+        let text = operand.to_source();
+        // `a & b`: without the blank it is the code variable `&b`.
+        let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '.' | '*' | '?');
+        if index > 0 && text.starts_with(names) {
+            source.push(' ');
+        }
+        source.push_str(&text);
     }
     source
 }
