@@ -590,6 +590,8 @@ impl Interpreter {
         let _cursor_class_scope = crate::value::regex_caps::CursorClassScope::enter(
             text,
             Symbol::intern(package_name),
+            (!method.reads_file() && !source_text.is_str_value())
+                .then(|| source_text.deref_container().descalarize().clone()),
         );
         let saved_package = self.current_package();
         let saved_topic = self.env.get("_").cloned();

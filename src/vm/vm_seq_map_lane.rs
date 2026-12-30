@@ -25,6 +25,8 @@
 //!   regex `comb`) applies, and its consuming read settles the cursor, takes
 //!   the elements and leaves the body consumed, which the lane does with the
 //!   same call ([`SeqBody::take`](crate::value::seq_body::SeqBody::take));
+//!   the unread elements of an Array are not taken but chained onto, as the
+//!   full path does (`map_grep_receiver_chain`): the callback may add some;
 //! * nothing that can replace the builtin: no user override of `map`
 //!   (`native_lever_a_user_override_sym`), no wrap chain reaching the
 //!   receiver, no user `^find_method`, no pending accessor-ref request;
@@ -42,7 +44,8 @@ impl Interpreter {
     /// Answer `<expr>.map(&f)` on a settled `Seq` at a `CallMethod` site,
     /// popping the receiver and the callback. `None`: the call keeps the
     /// probe chain, and nothing was changed.
-    // Cost: O(1) to decline; O(n) to move the n elements otherwise.
+    // Cost: O(1) to decline or to chain onto an Array's unread elements; O(n)
+    // to move the n elements otherwise.
     pub(super) fn try_seq_map_lane(
         &mut self,
         name: super::vm_call_method_ops::MethodName<'_>,
@@ -70,7 +73,6 @@ impl Interpreter {
         if !matches!(body.view(), crate::value::SeqView::Seq)
             || !(body.holds_eager_elements() || body.has_unread_pure_source() && !body.is_lazy())
             || !body.needs_touch()
-            || body.has_array_values_source()
             || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
             || self.types.wrap_chains_may_reach(&target)
             || self.native_lever_a_user_override_sym(&target, name.sym)
@@ -82,22 +84,28 @@ impl Interpreter {
             return Some(Err(err));
         }
         let bare_values = body.has_bare_values();
-        // Settled and not cached: the read takes the elements and leaves
-        // the body consumed, as the consumption step's does.
-        let items = match body.take(|_, _| Ok(())) {
-            Ok((items, crate::value::SeqTaken::Taken)) => items,
-            Ok(_) => return None,
-            Err(err) => return Some(Err(err)),
+        let items = if let Some(source) = body.take_array_values_source() {
+            crate::value::MapGrepItems::Chain(crate::value::MapGrepChain::new(Vec::new(), source))
+        } else {
+            // Settled and not cached: the read takes the elements and leaves
+            // the body consumed, as the consumption step's does.
+            match body.take(|_, _| Ok(())) {
+                Ok((items, crate::value::SeqTaken::Taken)) => {
+                    crate::value::MapGrepItems::Snapshot(std::sync::Arc::new(items))
+                }
+                Ok(_) => return None,
+                Err(err) => return Some(Err(err)),
+            }
         };
         self.stack.truncate(len - 2);
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "seq-map-lane");
-        if items.is_empty() {
+        if matches!(&items, crate::value::MapGrepItems::Snapshot(items) if items.is_empty()) {
             return Some(Ok(Value::seq(Vec::new())));
         }
         Some(Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
-            items: crate::value::MapGrepItems::Snapshot(std::sync::Arc::new(items)),
+            items,
             pos: 0,
             func: Some(func),
             fatal: self.module.fatal_mode,
