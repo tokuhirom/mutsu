@@ -95,3 +95,69 @@ pub(super) fn fill_attr_site(
             .fill(code.attr_site_words(), idx, layout.id(), slot);
     }
 }
+
+/// Fill the site of local slot `idx` of `body`, a scalar attribute of the
+/// method `def` of `owner` (compiled as `cc`), from the receiver's attributes
+/// `map`: for a body whose own frame, which fills its sites as it reads, has
+/// not run on this layout. `None`: `idx` is no such attribute of `map`.
+// Cost: O(1).
+pub(super) fn warm_attr_site(
+    (def, cc, owner): (
+        &crate::runtime::MethodDef,
+        &CompiledCode,
+        crate::symbol::Symbol,
+    ),
+    body: &CompiledCode,
+    idx: usize,
+    map: &crate::value::AttrMap,
+) -> Option<()> {
+    use crate::vm::vm_method_frame_plan::LocalInit;
+    let (bare, is_private, _) = body.local_attr_key(idx)?;
+    let plan = def.frame_plan(owner, cc);
+    let keys = match plan.locals.get(idx)? {
+        LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
+        // An aggregate stored under another key (its sigil's, or its
+        // owner's) shares its bare name, which `fill_attr_site` refuses.
+        LocalInit::AttrPublic { bare } | LocalInit::AttrAggregate { bare, .. } => [*bare, *bare],
+        _ => return None,
+    };
+    let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
+    fill_attr_site(body, idx, map, key, bare, is_private);
+    Some(())
+}
+
+/// Fill the attribute sites `kernel` reads of `body`, `plan`'s kernel
+/// body, that hold another layout than `receiver`'s or none. Whether any
+/// was filled.
+// Cost: O(n), n = kernel ops.
+pub(super) fn warm_kernel_sites(
+    plan: &super::vm_method_call_plan::MethodCallPlan,
+    kernel: &super::vm_method_kernel::MethodKernel,
+    body: &CompiledCode,
+    receiver: &Value,
+) -> bool {
+    let ValueView::Instance { attributes, .. } = receiver.view() else {
+        return false;
+    };
+    let map = attributes.as_map();
+    let (Some(layout), Some(cc)) = (map.layout().map(|l| l.id()), &plan.def.compiled_code) else {
+        return false;
+    };
+    let held = |idx| {
+        body.attr_sites
+            .cached(body.attr_site_words(), idx)
+            .is_some_and(|(id, _)| id == layout)
+    };
+    let mut filled = false;
+    for op in kernel.ops.iter() {
+        if let super::vm_method_kernel::KOp::Attr(idx)
+        | super::vm_method_kernel::KOp::AttrAccessor(idx, ..) = *op
+            && !held(idx as usize)
+        {
+            let method = (&*plan.def, &**cc, plan.owner);
+            warm_attr_site(method, body, idx as usize, &map);
+            filled |= held(idx as usize);
+        }
+    }
+    filled
+}

@@ -58,7 +58,8 @@
 
 pub(super) use super::vm_method_kernel_op::KOp;
 use super::vm_method_kernel_stack::{
-    attr_elems_call_after, fuse_concats, join_depths, stack_effect, stack_need, zero_arg_call_after,
+    attr_elems_call_after, fuse_concats, join_depths, marked_read, stack_effect, stack_need,
+    zero_arg_call_after,
 };
 use super::vm_method_kernel_value::NumCmp;
 use super::*;
@@ -226,19 +227,9 @@ impl MethodKernel {
                     }
                 }
                 OpCode::GetLocal(idx) => {
-                    // An argument's call may be asked for its container
-                    // (`max($!l.n, ...)`): `max`/`min`, the only call here
-                    // that takes one, reads its value.
-                    let marked = usize::from(
-                        phase_step
-                            && matches!(
-                                body.ops.get(i + 1),
-                                Some(
-                                    OpCode::MarkAccessorRefContext
-                                        | OpCode::MarkRwArgRefContext { .. }
-                                )
-                            ),
-                    );
+                    // A call may be asked for its container (`max($!l.n, ...)`,
+                    // `self.w + self.h` beside a setter): `marked_read`.
+                    let marked = usize::from(marked_read(body, i, phase_step));
                     let next = zero_arg_call_after(body, i + marked, *idx);
                     if marked == 1 {
                         next?;
