@@ -43,6 +43,39 @@ fn slot_container(slot: &Value) -> Option<Cell> {
     }
 }
 
+/// The containers of its own that a clone of an object with the attributes
+/// `attributes` gets where one of those is bound to a container of somebody
+/// else (`$!x := $var`): the value, under the type, `where` clause and default
+/// that the bound container brought.
+// Cost: O(1), two flag reads, while no attribute was bound; else
+// O(a), a = attributes.
+pub(crate) fn cloned_bound_cells(
+    attributes: &crate::value::InstanceAttrs,
+) -> Vec<(crate::symbol::Symbol, Value)> {
+    let bound_somewhere = ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed)
+        || crate::vm::vm_rw_attr_container::attr_bound_to_value_possible();
+    if !bound_somewhere {
+        return Vec::new();
+    }
+    let map = attributes.as_map();
+    map.iter()
+        .filter_map(|(key, slot)| {
+            let cell = slot_container(slot)?;
+            // `$!x := 5` leaves no container, in the clone either.
+            if cell.is_readonly() {
+                return Some((*key, slot.clone()));
+            }
+            let own = key
+                .with_str(|key| cell.is_described_as_attr(key.rsplit('\0').next().unwrap_or(key)));
+            if own {
+                return None;
+            }
+            let copy = crate::gc::Gc::new(cell.with_same_rules(slot.deref_container()));
+            Some((*key, Value::container_ref(copy)))
+        })
+        .collect()
+}
+
 impl Interpreter {
     /// `value` as `cell`, the container of the attribute `attr` of an object
     /// of `class`, takes it; an error where its type or `where` clause refuses
@@ -126,6 +159,39 @@ impl Interpreter {
             is_private,
             '$',
             |_, map, key| map.get(key.as_str()).and_then(slot_container),
+        )
+        .flatten()
+    }
+
+    /// The cell that stands for the container of the `$` attribute `name`
+    /// (`!x` / `.x`) of the current `self`, as the value the slot holds, once
+    /// something asked for that container. The local slot of `$!x` may still
+    /// hold the plain value the method started with (#25626).
+    // Cost: as `with_self_attr`.
+    pub(super) fn self_attr_cell_value(&self, name: &str) -> Option<Value> {
+        if !name.starts_with(['!', '.']) {
+            return None;
+        }
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let self_val = self.get_env_self()?;
+        // A native attribute is no container: what it holds is not itself.
+        if self
+            .scalar_attr_type_constraint(name)
+            .is_some_and(|ty| crate::runtime::native_types::is_native_type_name(&ty))
+        {
+            return None;
+        }
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            '$',
+            |_, map, key| {
+                map.get(key.as_str())
+                    .filter(|slot| slot.is_container_ref())
+                    .cloned()
+            },
         )
         .flatten()
     }

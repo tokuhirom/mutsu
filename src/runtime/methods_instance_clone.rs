@@ -51,6 +51,10 @@ impl Interpreter {
                 attrs.insert(key.resolve(), copy);
             }
         }
+        let mut bound = crate::vm::vm_attr_bound_cell::cloned_bound_cells(&attributes);
+        for (name, container) in &bound {
+            attrs.insert(name.as_str(), container.clone());
+        }
         if args.is_empty() {
             return Some(Ok(Value::make_instance(class_name, attrs)));
         }
@@ -116,6 +120,21 @@ impl Interpreter {
                             || self.may_hide_attributes(class_name)))
             {
                 let sigil = sigil_of(key).unwrap_or('$');
+                // The clone's copy of a container that the attribute is bound
+                // to takes the twiddle by its own rules.
+                if let Some(at) = bound.iter().position(|(name, _)| name.with_str(|name| name == key.as_str())) {
+                    let (_, container) = bound.swap_remove(at);
+                    if matches!(container.view(), ValueView::ContainerRef(cell) if cell.is_readonly()) {
+                        return Some(Err(RuntimeError::assignment_ro_value(
+                            container.deref_container(),
+                        )));
+                    }
+                    let incoming = boxed.deref_container();
+                    match self.store_into_bound_attr_cell(Some(container), &cn, key, &incoming) {
+                        Ok(_) => continue,
+                        Err(err) => return Some(Err(err)),
+                    }
+                }
                 // A container the declaration names (`has @.b is buf8`) takes
                 // the twiddle as it takes an assignment.
                 if matches!(sigil, '@' | '%')

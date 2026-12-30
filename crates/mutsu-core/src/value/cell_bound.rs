@@ -68,6 +68,20 @@ impl ContainerCell {
                 == Some(attr)
         })
     }
+
+    /// A container of its own that holds `value` under the type, `where` clause
+    /// and default of this one.
+    // Cost: O(1); two locks when the cell has a side box.
+    pub fn with_same_rules(&self, value: Value) -> Self {
+        let copy = Self::new(value);
+        if let Some(constraint) = self.constraint_arc() {
+            copy.set_constraint((*constraint).clone());
+        }
+        if let Some(default) = self.default_value() {
+            copy.set_default(default);
+        }
+        copy
+    }
 }
 
 #[cfg(test)]
