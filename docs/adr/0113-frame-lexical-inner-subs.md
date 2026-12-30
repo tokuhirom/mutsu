@@ -154,3 +154,16 @@ Anything outside the proof keeps the registry-based behaviour unchanged.
   `pragma` are still rejected by other clauses of §2. None of the five is on a hot path:
   the gain is that a lexical routine keeps one mechanism whether or not it is used as a
   value.
+- Slice 4 (2026-12-30, #25495): `my multi` families. A family whose every candidate
+  passes the proof of §2, and which is only called by its bare name from the routine's own
+  body, carries one `FrameLexicalRef` for all its declarations (its fingerprint folds the
+  candidates'). A family in an EVAL, or with a parameter typed by a type capture or a role
+  parameter, keeps the registry path: its ranking differs between runs of one text. The first entry of the process registers the candidates once, reads the
+  ranked candidate list back and rolls the registry back; that `LexicalFamily`
+  (`vm/vm_lexical_multi.rs`) is kept for the process and later entries only bind the scope (a family that extends one another running routine may
+  have declared is derived again by each entry).
+  A call picks its winner from the kept list, remembered per argument types unless a
+  candidate looks at the value. Junction and `Proxy` arguments, and families that extend an
+  outer one in a way the list cannot answer, still go by name with the family registered for
+  the duration of the call. Memory: one entry per declaring routine, bounded by the program
+  text, in place of registry entries rebuilt on every activation.

@@ -59,7 +59,7 @@ mod builtins_collection_minmax;
 mod builtins_control_flow;
 mod builtins_fail_site;
 mod redispatch_candidates;
-mod builtins_dispatch_next;
+pub(crate) mod builtins_dispatch_next;
 mod builtins_dispatch_next_core;
 mod builtins_dd;
 mod builtins_eval_misc;
