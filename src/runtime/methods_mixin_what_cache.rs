@@ -236,6 +236,9 @@ impl Interpreter {
         if let Some(pun) = self.ensure_plain_role_pun_class(role_name)? {
             return Ok(Value::package(Symbol::intern(&pun)));
         }
+        if self.role_needs_arguments(role_name) {
+            return Err(self.no_role_candidate(role_name, &[]));
+        }
         // The pun is registered only so the type object can be described;
         // withdraw it again unless the name was already a class, exactly as
         // every construction path does. Left registered, a later `R.new`

@@ -988,8 +988,10 @@ impl Interpreter {
                 if let Some(coerced) = coerced_for_checks {
                     arg_for_checks = Some(coerced);
                 }
-                // Implicit Any constraint: untyped $ parameters reject Junction type objects
-                if pd.type_constraint.is_none()
+                // Implicit Any constraint: untyped $ parameters reject Junction type objects.
+                // An omitted parameter binds its own default, `Mu` in a block.
+                if arg_was_supplied
+                    && pd.type_constraint.is_none()
                     && !pd.name.starts_with('@')
                     && !pd.name.starts_with('%')
                     && !pd.name.starts_with('&')

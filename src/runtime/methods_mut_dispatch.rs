@@ -702,7 +702,7 @@ impl Interpreter {
                     return Err(RuntimeError::new(format!(
                         "No such method '{}' for invocant of type '{}'",
                         target_method,
-                        class_name.resolve()
+                        crate::value::user_facing_type_name(&class_name.resolve())
                     )));
                 }
                 let was_proxy = delegate.clone().deref_container().is_proxy_value();

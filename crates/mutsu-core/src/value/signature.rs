@@ -940,6 +940,13 @@ pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {
     let bare_onearg = p.onearg && p.sigilless && name.is_empty();
     let sigil = if bare_onearg { '$' } else { sigil };
 
+    // A pointy block's bare `&`.
+    let name = if name == "__ANON_CODE__" {
+        String::new()
+    } else {
+        name
+    };
+
     let is_anon_optional = p.name == "__ANON_OPTIONAL__";
     let optional_marker =
         is_anon_optional || p.optional_marker || (!p.required && !p.slurpy && p.named);

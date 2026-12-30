@@ -8,7 +8,7 @@
 //!   `Nil`), as `$topic ~~ $regex` does;
 //! - `Code.ACCEPTS($topic)` is `self.count ?? self($topic) !! self()`, the
 //!   call's own result;
-//! - `WhateverCode.ACCEPTS($topic)` is the predicate's truth;
+//! - `WhateverCode.ACCEPTS($topic)` is the call's own result;
 //! - `Signature.ACCEPTS($capture)` is the bind test of `$capture ~~ $sig`;
 //! - `Mu.ACCEPTS($topic)` on a type object (`Mu:U:`) is the type check,
 //!   smiley included (`(Int:D).ACCEPTS(5)`).
@@ -67,8 +67,8 @@ fn regex(interp: &mut Interpreter, target: &Value, args: &[Value], _named: Named
     Some(interp.dispatch_match_row(args[0].clone(), vec![target.clone()]))
 }
 
-/// `WhateverCode.ACCEPTS`: the predicate called with the topic, as a `Bool`
-/// (paths' `:file(* eq $name)` matcher reads it so).
+/// `WhateverCode.ACCEPTS`: the call's own result (`my $w = * + 1;
+/// $w.ACCEPTS(1)` is 2); only `~~` reads its truth.
 // Cost: O(1) plus the call.
 fn whatever_code(
     interp: &mut Interpreter,
@@ -76,11 +76,7 @@ fn whatever_code(
     args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
-    Some(
-        interp
-            .call_sub_value(target.clone(), vec![args[0].clone()])
-            .map(|value| Value::truth(value.truthy())),
-    )
+    Some(interp.call_sub_value(target.clone(), vec![args[0].clone()]))
 }
 
 /// `Code.ACCEPTS`: `self.count ?? self($topic) !! self()`, answering the call's
