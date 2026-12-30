@@ -435,6 +435,7 @@ pub(crate) fn seed_native_subclass_payloads(
 /// a flattened element that is itself an aggregate, e.g.
 /// `@x.append(([1,2],[3,4]))`, itemizes too, matching raku).
 pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
+    use crate::value::quanthash_weights::unlinked_listing;
     let flattened = if args.len() == 1 {
         match args[0].view() {
             // A shaped array gives its leaves.
@@ -442,7 +443,9 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
                 _,
                 crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
             ) => crate::runtime::utils::value_to_list(&args[0]),
-            ValueView::Array(vals, kind) if !kind.is_itemized() => vals.to_vec(),
+            ValueView::Array(vals, kind) if !kind.is_itemized() => {
+                unlinked_listing(&args[0], &vals).unwrap_or_else(|| vals.to_vec())
+            }
             // A `$`-held Seq (`ItemSeq`/`ItemList` view) is one element, as
             // an itemized Array is (#18193).
             ValueView::Seq(vals)
@@ -451,7 +454,7 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
                     crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
                 ) =>
             {
-                vals.to_vec()
+                unlinked_listing(&args[0], &vals).unwrap_or_else(|| vals.to_vec())
             }
             // `my $s = slip(1,2); @a.append($s)`: one element as well.
             ValueView::Slip(vals) if !args[0].slip_is_itemized() => vals.to_vec(),

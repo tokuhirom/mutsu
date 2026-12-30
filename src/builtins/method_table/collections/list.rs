@@ -556,7 +556,9 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             }
             // .reverse returns a Seq in Raku, not an Array: reverse a copy of
             // the live elements rather than the receiver's element vector.
-            let mut reversed = items.as_slice().to_vec();
+            let mut reversed =
+                crate::value::quanthash_weights::unlinked_listing(target, items.as_slice())
+                    .unwrap_or_else(|| items.as_slice().to_vec());
             reversed.reverse();
             // A List's bare items have no container for a callback's topic.
             Some(Ok(if kind == crate::value::ArrayKind::List {
@@ -647,8 +649,8 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             reversed.reverse();
             Some(Ok(Value::seq(reversed)))
         }
-        ValueView::Seq(items) => {
-            let mut reversed = items.to_vec();
+        ValueView::Seq(_) => {
+            let mut reversed = crate::value::quanthash_weights::value_to_plain_list(target);
             reversed.reverse();
             Some(Ok(Value::seq(reversed)))
         }
