@@ -1,6 +1,6 @@
 use Test;
 
-plan 54;
+plan 61;
 
 # A sub that calls the code object in its `&f` parameter, run often enough
 # for the specializing tier to take its body.
@@ -113,6 +113,20 @@ is again({ apply(&wrapped, 1) }), 20, 'a callee wrapped after the calls became f
 sub scalar-callee($f, $x) { $f($x) }
 is again({ scalar-callee(-> $v { $v + 1 }, 4) }), 5, 'a block in a scalar parameter';
 is again({ scalar-callee(&plus-one, 4) }), 5, 'and a named sub';
+
+# -- An element as the argument
+
+sub el(&f, @a) { f(@a[1]) }
+sub key(&f, %h) { f(%h<k>) }
+sub of-list(&f, $x) { f($x.list[0]) }
+class E { has &.f; method m(@a) { &!f(@a[1]) } }
+is again({ my @x = 1, 2; el({ $_ = 5 }, @x); @x.join(',') }), '1,5', 'a block that assigns $_ stores the element';
+is again({ my @x = 1, 2; el({ $_++ }, @x); @x.join(',') }), '1,3', 'so does one that increments it';
+is again({ my @x = 1, 'ab'; el({ s/a/c/ }, @x); @x.join(',') }), '1,cb', 'and a substitution';
+is again({ my %h = k => 1; key({ $_ = 5 }, %h); %h<k> }), 5, 'the same for a hash';
+is again({ my @x = 1, 2; of-list({ $_ = 5 }, @x); @x.join(',') }), '5,2', 'and for an element of a method call';
+is again({ my @x = 1, 2; E.new(f => { $_ = 5 }).m(@x); @x.join(',') }), '1,5', 'and through a code attribute';
+is again({ my @x = 1, 2; el({ $_ + 1 }, @x) }), 3, 'a block that reads the element';
 
 # -- Control exceptions that pass through
 

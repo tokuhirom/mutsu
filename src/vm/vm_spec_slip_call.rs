@@ -183,7 +183,11 @@ impl Interpreter {
             _ => return None,
         };
         let callee = self.spec_attr_code_callee(run, call)?;
-        if !matches!(callee.view(), ValueView::Sub(_)) {
+        // A block that writes `$_` stores into the element, which has no name
+        // for `spec_attr_code_callee` to see.
+        if !matches!(callee.view(), ValueView::Sub(_))
+            || crate::runtime::callback_containers::hyper_callback_takes_containers(&callee)
+        {
             return None;
         }
         let positional = crate::runtime::rw_arg_container::accessor_positional(mark.positional);

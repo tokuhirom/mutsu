@@ -802,7 +802,6 @@ impl Interpreter {
                 }
                 *locals.get_mut(usize::from(k))? = stack.pop()?;
             }
-            SOp::DecontResult if stack.peek(0)?.is_parameter_scalar() => {}
             // As the frame's `DerefResult`: a returned parameter's Scalar stays.
             SOp::DecontResult if stack.peek(0)?.is_parameter_scalar() => {}
             SOp::Decont | SOp::DecontResult => {
