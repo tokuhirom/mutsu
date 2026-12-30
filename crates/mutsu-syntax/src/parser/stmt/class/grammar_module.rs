@@ -50,7 +50,6 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     token_decl_scoped(input, false)
 }
 
-/// [`token_decl`], after a `my` or `our` when `scoped`.
 /// A `token`, `rule` or `regex` declaration as a statement. One with a postfix
 /// (`token t { a }.name`) is a term, which the expression parser reads.
 // Cost: O(n), n = its length.
@@ -62,6 +61,7 @@ pub fn token_stmt(input: &str) -> PResult<'_, Stmt> {
     Ok((rest, stmt))
 }
 
+/// [`token_decl`], after a `my` or `our` when `scoped`.
 pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let (input, is_multi) = match keyword("multi", input).and_then(|r| ws1(r).ok()) {
         // Only treat `multi` as a marker when a rule-ish keyword follows

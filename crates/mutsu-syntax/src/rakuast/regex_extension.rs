@@ -550,6 +550,13 @@ fn lower_twigil_variable(
     let assertion = node.class == RakuAstClass::RegexAssertionInterpolatedVar;
     let code = match var.class {
         RakuAstClass::VarAttributePublic => super::lower::leaf_str(var, "name").ok()?,
+        RakuAstClass::VarLexical | RakuAstClass::VarDynamic if !assertion => {
+            let name = super::lower::positional_leaf(var).ok()?;
+            match name.view() {
+                ItemView::Str(name) if name.starts_with('&') => name.to_string(),
+                _ => return None,
+            }
+        }
         RakuAstClass::VarDeclarationPlaceholderPositional => {
             match super::placeholder::spelling(var).ok()? {
                 ('$', _) if !assertion => return None,
@@ -558,7 +565,11 @@ fn lower_twigil_variable(
         }
         _ => return None,
     };
-    let sigil = code.chars().next().filter(|c| matches!(c, '$' | '@'))?;
+    let sigil = match code.chars().next()? {
+        '&' => '$',
+        sigil @ ('$' | '@') => sigil,
+        _ => return None,
+    };
     Some((|| {
         let expr = super::lower::lower_expr(names, var)?;
         Ok(RegexNode::Extension(

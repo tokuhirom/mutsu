@@ -43,6 +43,9 @@ pub(super) enum CodeVarBinding {
     /// Already resolved by the caller: a lexical import's code object
     /// (`OpCode::LexImportCall`, ADR-8751 stage 1).
     Bound(Value),
+    /// The value of the running routine's `&name` parameter, where that
+    /// routine has no frame of its own (`vm_spec_param_code`).
+    Held(Value),
     /// A lexical import's routine definition, called as the registry alias
     /// it was found through would be (`OpCode::LexImportCall`).
     Routine(std::sync::Arc<crate::ast::FunctionDef>),
@@ -2403,7 +2406,7 @@ impl Interpreter {
                 .map(|v| v.clone().into_deref())
                 .filter(|v| !v.is_nil()),
             CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, index, name_idx),
-            CodeVarBinding::Bound(value) => Some(value),
+            CodeVarBinding::Bound(value) | CodeVarBinding::Held(value) => Some(value),
         };
         // Only asked when nothing above answered: a `&!f` already read from
         // its attribute cell arrives as `Bound`.

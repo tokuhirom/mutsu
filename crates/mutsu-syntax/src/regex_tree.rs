@@ -1298,7 +1298,10 @@ impl Parser {
             };
             // `)>` ends the match, even inside a capturing group.
             let match_to = ch == ')' && self.chars.get(self.pos + 1) == Some(&'>');
-            if (stops.contains(&ch) && !match_to) || ch == '|' || ch == '&' {
+            if (stops.contains(&ch) && !match_to)
+                || ch == '|'
+                || (ch == '&' && !self.at_code_variable())
+            {
                 if saw_whitespace {
                     wrap_last_with_whitespace(&mut nodes);
                 }
@@ -2188,6 +2191,34 @@ impl Parser {
                 assertion: false,
                 code: Box::new(RegexCode { code, body }),
                 bare: false,
+            },
+        ))
+    }
+
+    /// Whether the text here is a code variable (`&b`).
+    // Cost: as [`crate::regex_source_scan::code_variable_end`].
+    fn at_code_variable(&self) -> bool {
+        crate::regex_source_scan::code_variable_end(&self.chars, self.pos).is_some()
+    }
+
+    /// `&b`: a code variable, whose value is matched as that of `$(&b)`.
+    /// `&&b` is the variable in item context.
+    // Cost: O(n), n = length of the name.
+    fn parse_code_variable(&mut self, sequential: bool) -> Option<RegexNode> {
+        let start = self.pos;
+        let end = crate::regex_source_scan::code_variable_end(&self.chars, start)?;
+        let bare = self.chars.get(start + 1) != Some(&'&');
+        let start = if bare { start } else { start + 1 };
+        let code: String = self.chars[start..end].iter().collect();
+        let body = self.parse_code_at(start, &code)?;
+        self.pos = end;
+        Some(RegexNode::Extension(
+            RegexExtension::ContextualizedInterpolation {
+                sigil: '$',
+                sequential,
+                assertion: false,
+                code: Box::new(RegexCode { code, body }),
+                bare,
             },
         ))
     }
