@@ -32,6 +32,12 @@ impl Interpreter {
         }
         let slot_hint = args[1].varref_slot();
         let ValueView::VarRef { name, value, .. } = args[1].view() else {
+            if !args[1].is_container_ref()
+                && let Some(cell) = self.raw_term_argument_cell(code, 1)
+                && self.attribute_meta_row_will_handle(target, method_sym)
+            {
+                args[1] = cell;
+            }
             return;
         };
         let name = name.resolve();
@@ -43,6 +49,32 @@ impl Interpreter {
         } else {
             inner
         };
+    }
+
+    /// The container behind argument `index` when the call names a sigilless
+    /// term of this frame (`$attr.set_value($o, v)` in `sub (\v)`), whose read
+    /// passes the value alone.
+    // Cost: O(l), l = locals of the frame.
+    fn raw_term_argument_cell(&self, code: &CompiledCode, index: usize) -> Option<Value> {
+        let name = self
+            .dispatch
+            .pending_call_arg_sources()?
+            .get(index)?
+            .as_ref()?;
+        let slot = code.locals.iter().position(|local| {
+            local == name || local.strip_prefix('\\').is_some_and(|term| term == name)
+        })?;
+        let term = &code.locals[slot];
+        if !term.starts_with('\\') || self.scalar_name_has_no_container(term) {
+            return None;
+        }
+        let held = self.locals.get(slot)?;
+        match held.view() {
+            ValueView::ContainerRef(cell) if !Interpreter::cell_binds_a_non_scalar(&cell) => {
+                Some(held.clone())
+            }
+            _ => None,
+        }
     }
 
     /// Whether this call will reach the built-in Attribute method row.
