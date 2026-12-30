@@ -66,7 +66,11 @@ impl Interpreter {
     /// into nothing, and only an object takes the value of an attribute.
     /// `right` is the operand as written, an enum still an enum.
     // Cost: O(1) for an operand that is no `R(v)` or an object on the left.
-    pub(super) fn refuse_but_initializer(&mut self, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+    pub(super) fn refuse_but_initializer(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
         let ValueView::Pair(name, boxed) = right.view() else {
             return Ok(());
         };

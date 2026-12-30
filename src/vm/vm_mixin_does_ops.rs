@@ -308,7 +308,9 @@ impl Interpreter {
         // If so, delegate to the interpreter which manages role state.
         if self.is_role_application(&right) {
             if let Some(tn) = &left_type_object {
-                return Err(super::vm_but_refusals::does_type_object_role_error(tn, &right));
+                return Err(super::vm_but_refusals::does_type_object_role_error(
+                    tn, &right,
+                ));
             }
             return loan_env!(self, eval_does_values_mutating(left, right));
         }

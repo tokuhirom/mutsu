@@ -40,9 +40,32 @@ impl crate::runtime::type_state::TypeState {
         let base = class.split_once('[').map_or(class, |(base, _)| base);
         (crate::sym_in!(
             Symbol::intern(base),
-            "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Hash" | "Map" | "Array" | "List" | "Set"
-                | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash" | "Range" | "Pair" | "Seq" | "Slip"
-                | "Version" | "Signature" | "Attribute" | "IntStr" | "NumStr" | "RatStr" | "ComplexStr"
+            "Int"
+                | "Num"
+                | "Rat"
+                | "FatRat"
+                | "Complex"
+                | "Hash"
+                | "Map"
+                | "Array"
+                | "List"
+                | "Set"
+                | "Bag"
+                | "Mix"
+                | "SetHash"
+                | "BagHash"
+                | "MixHash"
+                | "Range"
+                | "Pair"
+                | "Seq"
+                | "Slip"
+                | "Version"
+                | "Signature"
+                | "Attribute"
+                | "IntStr"
+                | "NumStr"
+                | "RatStr"
+                | "ComplexStr"
         ) && !self.user_declared_classes.contains(base))
             || self.boxing_base(class).is_some()
     }
