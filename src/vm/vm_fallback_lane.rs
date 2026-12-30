@@ -80,12 +80,20 @@ impl Interpreter {
         }
         let mut args = Vec::with_capacity(arity as usize + 1);
         args.push(Value::str(method.resolve()));
-        args.extend(self.stack.drain(base + 1..));
-        let target = self.stack.pop()?;
+        args.extend_from_slice(self.stack.get(base + 1..)?);
+        let target = self.stack.get(base)?.clone();
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = false;
+        // `None`: no candidate takes the call, which the generic path reports.
+        let result = self.try_dispatch_compiled_method_direct_as_sym(
+            class,
+            &target,
+            crate::sym!("FALLBACK"),
+            &args,
+        )?;
+        self.stack.truncate(base);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "fallback-lane");
-        Some(self.call_method_with_values(target, "FALLBACK", args))
+        Some(result)
     }
 }
