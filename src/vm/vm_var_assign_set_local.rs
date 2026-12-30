@@ -2811,9 +2811,7 @@ impl Interpreter {
                     .then(|| self.self_attr_bound_cell_constraint(name))
                     .flatten()
             })
-            .filter(|tc| {
-                is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
-            }),
+            .filter(|tc| is_bind || scalar_bind || !val.is_nil() || self.constraint_checks_nil(tc)),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
