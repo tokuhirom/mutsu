@@ -53,6 +53,7 @@ impl Clone for LazyList {
             generator_origin: self.generator_origin.clone(),
             exhausted: std::sync::atomic::AtomicBool::new(self.is_exhausted()),
             iterator_use: self.iterator_use.clone(),
+            producer: Default::default(),
             itemized: self.itemized,
         }
     }
@@ -75,6 +76,19 @@ impl LazyList {
             return Vec::new();
         }
         cached[from..to].to_vec()
+    }
+
+    /// Elements `from..to` when all of them are reified already.
+    // Cost: O(k), k = to - from.
+    pub fn cached_window(&self, from: usize, to: usize) -> Option<Vec<Value>> {
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cached = cache.as_ref().filter(|cached| cached.len() >= to)?;
+        Some(
+            cached
+                .get(from..to)
+                .map(<[Value]>::to_vec)
+                .unwrap_or_default(),
+        )
     }
 
     /// True when this list is genuinely lazy (`.is-lazy`), so gist/Str/raku
