@@ -294,6 +294,70 @@ pub(super) fn split_saves(targets: &[Expr]) -> Option<(Vec<Stmt>, Vec<Expr>)> {
     (!saves.is_empty()).then_some((saves, targets))
 }
 
+/// The innermost container of the target `target` that an earlier target of the
+/// same list assignment writes: `$r` in `($r, $r[0]) = LIST`.
+// Cost: O(d * n), d = subscripts of `target`, n = `earlier`.
+fn holder_written_before<'e>(target: &'e mut Expr, earlier: &[FlatTarget]) -> Option<&'e mut Expr> {
+    if earlier.is_empty() {
+        return None;
+    }
+    let mut holder = target;
+    loop {
+        holder = match holder {
+            Expr::Index { target, .. } | Expr::MethodCall { target, .. } => target.as_mut(),
+            _ => return None,
+        };
+        if earlier
+            .iter()
+            .any(|(written, _)| same_item(written, holder))
+        {
+            return Some(holder);
+        }
+    }
+}
+
+/// Whether both are the same scalar variable, or the same element by a literal
+/// or a scalar.
+// Cost: O(d), d = subscripts.
+fn same_item(mut a: &Expr, mut b: &Expr) -> bool {
+    let mut subscripted = false;
+    while let (
+        Expr::Index {
+            target: a_holder,
+            index: a_index,
+            ..
+        },
+        Expr::Index {
+            target: b_holder,
+            index: b_index,
+            ..
+        },
+    ) = (a, b)
+    {
+        let same = match (a_index.as_ref(), b_index.as_ref()) {
+            (Expr::Literal(a), Expr::Literal(b)) => match (a.view(), b.view()) {
+                (LitView::Int(a), LitView::Int(b)) => a == b,
+                (LitView::Str(a), LitView::Str(b)) => a == b,
+                _ => false,
+            },
+            (Expr::Var(a), Expr::Var(b)) => a == b,
+            _ => false,
+        };
+        if !same {
+            return false;
+        }
+        subscripted = true;
+        (a, b) = (a_holder, b_holder);
+    }
+    match (a, b) {
+        (Expr::Var(a), Expr::Var(b)) => a == b,
+        (Expr::ArrayVar(a), Expr::ArrayVar(b)) | (Expr::HashVar(a), Expr::HashVar(b)) => {
+            subscripted && a == b
+        }
+        _ => false,
+    }
+}
+
 /// Whether `dimensions` hold a `*`, a list or a Range, which select several
 /// elements.
 fn selects_along_a_dimension(dimensions: &[Expr]) -> bool {
@@ -331,6 +395,12 @@ impl Compiler {
         for (at, (target, one_value)) in targets.iter().enumerate() {
             // `@a[f][g]`: the inner subscripts run here as well, once.
             let mut target = target.clone();
+            // `($r, $r[0]) = LIST` writes an element of what `$r` holds now.
+            if let Some(holder) = holder_written_before(&mut target, &targets[..at]) {
+                self.compile_expr(holder);
+                let (_, held) = self.store_list_assign_temp("", "holder");
+                *holder = Expr::Var(held);
+            }
             if let Expr::Index {
                 target: container,
                 index,
