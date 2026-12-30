@@ -319,7 +319,7 @@ mod vm_closure_capture_install;
 mod vm_closure_dispatch;
 mod vm_fallback_lane;
 mod vm_type_question_lane;
-pub(crate) use vm_closure_dispatch::TopicArgSite;
+pub(crate) use vm_closure_dispatch::{TopicArgSite, refuse_named_for_topic_block};
 mod vm_call_spread_light;
 mod vm_closure_entry_bind;
 mod vm_closure_light_bind;

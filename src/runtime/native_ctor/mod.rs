@@ -114,6 +114,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Pair", Interpreter::ctor_pair, false, true),
     ("Parameter", Interpreter::ctor_parameter, false, false),
     ("Positional", Interpreter::ctor_array, false, false),
+    ("Proc", Interpreter::ctor_proc, false, false),
     ("Proc::Async", Interpreter::ctor_proc_async, false, true),
     ("Promise", Interpreter::ctor_promise, false, true),
     ("Proxy", Interpreter::ctor_proxy, false, true),

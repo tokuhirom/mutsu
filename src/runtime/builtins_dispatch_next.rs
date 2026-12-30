@@ -2176,6 +2176,8 @@ impl Interpreter {
         // An `is raw` candidate hands back its container through the callee
         // too (`my \r := nextcallee()(self, |c)`), as through a direct call.
         data.is_raw = def.is_raw;
+        // It is a Method, of the class that declares it.
+        data.env.insert_sym(crate::symbol::wk::callable_type(), Value::str_from("Method"));
         Value::sub_value(crate::gc::Gc::new(data))
     }
 

@@ -3,34 +3,48 @@ use super::*;
 
 impl Interpreter {
 
-    /// `run`'s object arguments as their `.Str` (rakudo stringifies every
-    /// argument): an `IO::Path` with a role mixed in (`$p does R`, Temp::Path's
-    /// `make-temp-path`) or a user class names its file, not its type. A plain
-    /// `IO::Path` program stays as it is, so `builtin_run` still sees it.
-    // Cost: O(a) for a = the arguments, plus one `.Str` call per object.
-    pub(super) fn stringify_run_object_args(
-        &mut self,
-        args: Vec<Value>,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        let mut out = Vec::with_capacity(args.len());
-        for (idx, arg) in args.into_iter().enumerate() {
-            let plain = arg.unwrap_varref();
-            let stringify = match plain.view() {
-                ValueView::Instance { class_name, .. } => idx > 0 || class_name != crate::sym!("IO::Path"),
-                _ => false,
-            };
-            if stringify {
-                out.push(Value::str(self.stringify_value(plain.clone())?));
-            } else {
-                out.push(arg);
+    /// The arguments of `run` in the order that [`Self::run_proc`] reads: the
+    /// words of the slurpy `*@args` as strings, then the named arguments. A
+    /// type object warns and is the empty string. A plain `IO::Path` program
+    /// stays as it is, for `run_proc`. No word at all has no candidate.
+    // Cost: O(a) for a = the flattened arguments, plus one `.Str` call per object.
+    fn run_arguments(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+        let (named, positional): (Vec<Value>, Vec<Value>) = args
+            .iter()
+            .map(|arg| arg.unwrap_varref().clone())
+            .partition(|arg| matches!(arg.view(), ValueView::Pair(..)));
+        let mut words = Vec::with_capacity(args.len());
+        crate::runtime::types::flatten_into_slurpy(&positional, &mut words);
+        if words.is_empty() {
+            return Err(Self::core_sub_no_match("run", args));
+        }
+        for (at, word) in words.iter_mut().enumerate() {
+            let is_plain_path = at == 0
+                && matches!(word.view(), ValueView::Instance { class_name, .. }
+                    if class_name == crate::sym!("IO::Path"));
+            if !is_plain_path {
+                *word = self.command_word(word)?;
             }
         }
-        Ok(out)
+        words.extend(named);
+        Ok(words)
+    }
+
+    /// `word` of a command as a `Str`.
+    // Cost: O(n) for n = its characters, plus one `.Str` call for an object.
+    fn command_word(&mut self, word: &Value) -> Result<Value, RuntimeError> {
+        let word = word.deref_container();
+        let word = if word.is_nil() { Value::package(crate::sym!("Any")) } else { word };
+        if let Some(text) = self.undefined_element_str(&word)? {
+            return Ok(text);
+        }
+        self.stringify_value(word).map(Value::str)
     }
 
     /// `run(...)`: [`Self::run_proc`], then the `:nl` separator onto the Proc
     /// and its captured pipes.
-    pub(super) fn builtin_run(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_run(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &self.run_arguments(args)?;
         let proc = self.run_proc(args)?;
         let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
         Ok(tag_proc_nl(proc, opts))
@@ -38,24 +52,13 @@ impl Interpreter {
 
 
     fn run_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.is_empty() {
-            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
-                -1,
-                0,
-                0,
-                Value::str(String::new()),
-                None,
-                None,
-            ));
-        }
-
         // Collect positional string args and named options
         let mut positional: Vec<String> = Vec::new();
         let mut first_arg_io_path = false;
         for (idx, arg) in args.iter().enumerate() {
             let arg = arg.unwrap_varref();
             match arg.view() {
-                ValueView::Hash(_) | ValueView::Pair(_, _) => {}
+                ValueView::Pair(_, _) => {}
                 ValueView::Instance {
                     class_name,
                     attributes,
@@ -67,24 +70,6 @@ impl Interpreter {
                         positional.push(path);
                     } else {
                         positional.push(arg.to_string_value());
-                    }
-                }
-                ValueView::Array(elems, _) => {
-                    for elem in elems.iter() {
-                        positional.push(Value::to_string_value(elem));
-                    }
-                }
-                // A Seq/Slip (e.g. from `run (|@cmd).grep(...)`) is an iterable and
-                // flattens into the argument list just like an Array, matching Raku's
-                // slurpy `*@args` behavior for `run`.
-                ValueView::Seq(elems) | ValueView::HyperSeq(elems) | ValueView::RaceSeq(elems) => {
-                    for elem in elems.iter() {
-                        positional.push(Value::to_string_value(elem));
-                    }
-                }
-                ValueView::Slip(elems) => {
-                    for elem in elems.iter() {
-                        positional.push(Value::to_string_value(elem));
                     }
                 }
                 _ => {
@@ -100,17 +85,6 @@ impl Interpreter {
         // .out and leaves .err undefined.
         if opts.merge && !opts.out_explicit {
             opts.capture_out = true;
-        }
-
-        if positional.is_empty() {
-            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
-                -1,
-                0,
-                0,
-                Value::str(String::new()),
-                opts.capture_err.then(Vec::new),
-                opts.capture_out.then(Vec::new),
-            ));
         }
 
         // Build the command tuple for .command attribute
@@ -481,7 +455,18 @@ impl Interpreter {
 
 
 
-    pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    /// `shell($cmd, ...)`: the command may come after the named arguments.
+    // Cost: as `shell_proc`.
+    pub(super) fn builtin_shell(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let (mut named, command): (Vec<Value>, Vec<Value>) = args
+            .iter()
+            .map(|arg| arg.unwrap_varref().clone())
+            .partition(|arg| matches!(arg.view(), ValueView::Pair(..)));
+        let Some(command) = command.first() else {
+            return Err(Self::core_sub_no_match("shell", args));
+        };
+        named.insert(0, self.command_word(command)?);
+        let args = &named;
         let proc = self.shell_proc(args)?;
         let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
         Ok(tag_proc_nl(proc, opts))
@@ -492,17 +477,6 @@ impl Interpreter {
             .first()
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        if command_str.is_empty() {
-            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
-                -1,
-                0,
-                0,
-                Value::str(String::new()),
-                None,
-                None,
-            ));
-        }
-
         let mut opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
         // As for `run`: `:merge` captures the combined stream in `.out`.
         if opts.merge && !opts.out_explicit {

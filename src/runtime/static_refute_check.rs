@@ -520,6 +520,10 @@ impl Interpreter {
                         core = (Rules::Core, Vec::new(), Vec::new());
                         (&core.0, &core.1, &core.2)
                     }
+                    None if self.core_only_refused(&survey, site) => {
+                        core = (Rules::CoreOnly, Vec::new(), Vec::new());
+                        (&core.0, &core.1, &core.2)
+                    }
                     None if self.core_array_routine(&survey, site) => {
                         core = (Rules::CoreArray, Vec::new(), Vec::new());
                         (&core.0, &core.1, &core.2)
@@ -532,9 +536,9 @@ impl Interpreter {
                 },
             };
             let spelled = survey.spell_subsets(*rules, candidates);
-            // `Rules::Core` has no candidates here: its arity was judged.
+            // `Core` and `CoreOnly` have no candidates here: the arity was judged.
             let refuted = match rules {
-                Rules::Core => true,
+                Rules::Core | Rules::CoreOnly => true,
                 Rules::Proto => candidates
                     .iter()
                     .all(|declared| {
