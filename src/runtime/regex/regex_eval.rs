@@ -481,6 +481,7 @@ impl Interpreter {
         for (k, v) in env {
             self.env.insert_sym_noting(k, v);
         }
+        let writable = self.enter_regex_variables(caps.regex_vars().keys());
         // `make` writes `env["made"]`. Running the block inline means that slot
         // is shared with every other rule being matched right now, so it is
         // cleared for the body and restored afterwards; what the body left in it
@@ -537,6 +538,7 @@ impl Interpreter {
             }
             r
         };
+        self.lexicals.exit_readonly_frame(writable);
         // Harvest writes to the in-regex lexicals *before* restoring them: the
         // value has to survive as a `regex_vars` delta so a later `$name`
         // interpolation or `<?{ … }>` assertion in the same match reads it, while
@@ -601,6 +603,24 @@ impl Interpreter {
         }
     }
 
+
+    /// Open a scope in which the variables `names`, which a pattern declares,
+    /// can be written, whatever a read-only variable of the same name around
+    /// the pattern says (`sub f($n) { token t { :my $n = 0; [ . { $n++ } ]+ } }`).
+    /// The answer goes to `exit_readonly_frame`.
+    // Cost: O(v), v = the names; O(1) while nothing is read-only.
+    pub(super) fn enter_regex_variables<'a>(
+        &mut self,
+        names: impl Iterator<Item = &'a String>,
+    ) -> usize {
+        let mark = self.lexicals.enter_readonly_frame();
+        if !self.lexicals.no_readonly_vars() {
+            for name in names {
+                self.lexicals.unmark_readonly(name);
+            }
+        }
+        mark
+    }
 
     /// Carry an assertion body's assignments to *outer* lexicals through to the
     /// caller's compiled local slots.

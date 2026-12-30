@@ -63,7 +63,7 @@ fn row(routine: &str, args: &[Value]) -> Option<Row> {
 
 /// Whether `arg` is a routine or a block, one with a role mixed in included.
 // Cost: O(d), d = nested mixins.
-fn is_code(arg: &Value) -> bool {
+pub(crate) fn is_code(arg: &Value) -> bool {
     if arg.is_lazy_match_value() {
         return false;
     }
@@ -104,6 +104,9 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
         .skip(row.lead);
     let (at, first) = values.next()?;
     let list = match values.next() {
+        // Whether an object is the list depends on the roles of its class
+        // (`Interpreter::list_subclass_args`).
+        None if matches!(name, "sort" | "reverse") && first.is_instance_value() => return None,
         None => lone_value(first, row)?,
         Some(_) if !row.several => return None,
         Some(second) => {

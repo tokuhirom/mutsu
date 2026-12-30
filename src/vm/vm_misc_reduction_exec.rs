@@ -625,6 +625,22 @@ impl Interpreter {
                 self.stack.push(Value::seq(vec![val]));
                 return Ok(());
             }
+            // Each prefix is one call of an operator declared `is assoc<list>`.
+            if matches!(assoc, ReductionAssoc::List)
+                && let Some(c) = &callable
+            {
+                let mut out = Vec::with_capacity(list.len());
+                for n in 1..=list.len() {
+                    let v = self.reduction_step_with_args(
+                        op_shape.as_ref(),
+                        Some(c),
+                        list[..n].to_vec(),
+                    )?;
+                    out.push(if negate { Value::truth(!v.truthy()) } else { v });
+                }
+                self.stack.push(Value::seq(out));
+                return Ok(());
+            }
             if matches!(base_op, "min" | "max") && callable.is_none() && !negate {
                 let out = self.extreme_prefixes(base_op == "min", &list)?;
                 self.stack.push(Value::seq(out));
@@ -953,6 +969,22 @@ impl Interpreter {
                     // `infix:<+>(\a)` is `a.Numeric`: an undefined one warns.
                     if is_undefined_operand(&list[0]) {
                         let v = self.numify_lone_operand(base_op, list[0].clone())?;
+                        let result = if negate { Value::truth(!v.truthy()) } else { v };
+                        self.stack.push(result);
+                        return Ok(());
+                    }
+                    // An object that does `Real` is its own `.Numeric`; `gcd`
+                    // and `lcm` take Ints.
+                    if self.is_real_role_object(&list[0]) {
+                        let coercion = match base_op {
+                            "gcd" | "lcm" => "Int",
+                            _ => "Numeric",
+                        };
+                        let v = self.try_compiled_method_or_interpret(
+                            list[0].clone(),
+                            coercion,
+                            Vec::new(),
+                        )?;
                         let result = if negate { Value::truth(!v.truthy()) } else { v };
                         self.stack.push(result);
                         return Ok(());
