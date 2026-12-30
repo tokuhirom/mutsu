@@ -88,7 +88,7 @@ impl Interpreter {
     /// variable's container (`($s, 2)[0] = Nil`), which resets to `Any`; see
     /// also `Self::list_element_nil`.
     // Cost: O(1).
-    fn element_store_default(&mut self, container: &Value) -> Value {
+    pub(crate) fn element_store_default(&mut self, container: &Value) -> Value {
         if matches!(
             container.view(),
             ValueView::Array(
