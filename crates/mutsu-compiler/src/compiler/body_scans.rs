@@ -398,6 +398,44 @@ pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Collects the names of the `state` variables and the constants of the scanned
+/// body's own scope.
+#[derive(Default)]
+struct OwnLastingNames<'ast>(Vec<&'ast str>);
+
+impl<'ast> Visit<'ast> for OwnLastingNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::VarDecl {
+            name,
+            is_state,
+            constant,
+            ..
+        } = stmt
+            && (*is_state || constant.is_some())
+        {
+            self.0.push(name);
+        }
+        walk_stmt_own_scope(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !opens_own_scope(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// The names of the `state` variables and the constants of `stmts`' own scope.
+// Cost: O(n), n = size of the part of `stmts` in the body's own scope.
+pub(super) fn own_lasting_names(stmts: &[Stmt]) -> Vec<&str> {
+    let mut names = OwnLastingNames::default();
+    walk_stmts(&mut names, stmts);
+    names.0
+}
+
 /// Collects the names of the `our` variables declared in the scanned package
 /// body, at any block depth. A nested routine or type is a scope whose own
 /// compilation decides.

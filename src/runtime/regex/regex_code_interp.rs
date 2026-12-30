@@ -117,9 +117,9 @@ impl Interpreter {
         // value would see as the empty seed. `do { }` keeps a multi-statement
         // `code` one value (`@( a; b )` would be the list of both).
         let (stmts, id) = if list {
-            self.parse_regex_code_cached_with_id(&format!("(do {{ {code} }}).list"))?
+            self.parse_regex_code_cached_among(&format!("(do {{ {code} }}).list"), Some(caps))?
         } else {
-            self.parse_regex_code_cached_with_id(code)?
+            self.parse_regex_code_cached_among(code, Some(caps))?
         };
         let value = match self.run_regex_sub_eval(env, None, |interp| {
             interp.eval_block_value_cached(&stmts, id)

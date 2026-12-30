@@ -35,7 +35,7 @@ impl super::Compiler {
         if element_tagged {
             self.code.emit(OpCode::ClearElementSource);
         }
-        let block_local = Self::branch_declares_block_local(body).then(|| {
+        let block_local = self.branch_takes_names_back(body).then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,
                 succeed_boundary: false,
