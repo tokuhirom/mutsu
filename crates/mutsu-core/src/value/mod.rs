@@ -3048,6 +3048,9 @@ pub struct ArrayData {
     /// what `.WHAT` and `.^name` report. Reads and writes go through the
     /// shared row node either way. A copy is a new array, never a view.
     pub row_view: bool,
+    /// This `List` is the listing of a whole `BagHash` or `MixHash`, whose
+    /// pairs write its weights ([`quanthash_weights`]).
+    pub quanthash_listing: bool,
     /// The type a `$!reified` read of this node answers (ADR-12700 §3.2).
     /// It is a property of the storage, not of the wrapper: an `Array` bound
     /// with an `nqp::list` reads raw.

@@ -42,14 +42,32 @@ pub fn live_weight(pair: &Value) -> Option<Value> {
     }
 }
 
-/// Whether `list` can be a listing as the QuantHash made it. The Seq of
-/// `.map` or `.grep` read the items one at a time, so its pairs stay linked.
-// Cost: O(1).
-fn may_be_listing(list: &Value) -> bool {
+/// The `List` of `items`, the elements of `source`: marked as a listing for
+/// [`unlinked_listing`] when `source` is one.
+// Cost: as [`is_listing`].
+pub fn list_of_items(source: &Value, items: Vec<Value>) -> Value {
+    let quanthash_listing = is_listing(source, &items);
+    let mut data = crate::value::ArrayData::new(items);
+    data.quanthash_listing = quanthash_listing;
+    Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::List)
+}
+
+/// The `List` of the pairs of a QuantHash.
+// Cost: O(e), e = elements.
+pub fn listing_of(quanthash: &Value) -> Value {
+    list_of_items(quanthash, crate::value::to_list::value_to_list(quanthash))
+}
+
+/// Whether `items`, the elements of `list`, are a listing as the QuantHash made
+/// it. The Seq of `.map` or `.grep` read the items one at a time, so its pairs
+/// stay linked.
+// Cost: O(1) for a List; else as [`is_whole_listing`].
+fn is_listing(list: &Value, items: &[Value]) -> bool {
     match list.view() {
-        ValueView::Array(_, kind) => kind.is_immutable_list(),
-        ValueView::Seq(body) => body.has_bare_values(),
-        ValueView::Slip(_) | ValueView::Bag(_, true) | ValueView::Mix(_, true) => true,
+        ValueView::Array(data, kind) => kind.is_immutable_list() && data.quanthash_listing,
+        ValueView::Seq(body) => body.has_bare_values() && is_whole_listing(items),
+        ValueView::Slip(_) => is_whole_listing(items),
+        ValueView::Bag(_, true) | ValueView::Mix(_, true) => true,
         _ => false,
     }
 }
@@ -80,7 +98,7 @@ fn is_whole_listing(items: &[Value]) -> bool {
 /// listing of a `BagHash` or `MixHash`; `None` when the items are to be kept.
 // Cost: O(1) unless the first item is a linked pair; then O(e), e = items.
 pub fn unlinked_listing(list: &Value, items: &[Value]) -> Option<Vec<Value>> {
-    if !may_be_listing(list) || !is_whole_listing(items) {
+    if !is_listing(list, items) {
         return None;
     }
     let plain = |pair: &Value| match (pair.view(), live_weight(pair)) {

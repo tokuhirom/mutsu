@@ -138,7 +138,7 @@ impl Interpreter {
                         base,
                         &got,
                         crate::qualified::last_segment(Symbol::intern(routine)).as_str(),
-                        &pd.name,
+                        &crate::runtime::types::named_param(pd),
                         smiley == crate::opcode::TypeSmiley::Definite,
                         pd.is_invocant,
                     );

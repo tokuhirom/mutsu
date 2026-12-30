@@ -324,9 +324,9 @@ pub(crate) fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(e), e = elements.
 pub(crate) fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Some(Ok(Value::array(
-            crate::runtime::utils::value_to_list(target),
-        ))),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            Some(Ok(crate::value::quanthash_weights::listing_of(target)))
+        }
         _ => None,
     }
 }
