@@ -14,7 +14,7 @@ use super::methods_mixin_dispatch::MixinRoles;
 /// forwarded to the next candidate, and the chain's final value is written back
 /// into the first candidate's VM local slot so its exit flush propagates it
 /// rather than clobbering it with its own pre-nextsame value.
-pub(super) fn rw_scalar_positional_params(
+pub(crate) fn rw_scalar_positional_params(
     param_defs: &[crate::ast::ParamDef],
 ) -> Vec<(usize, String)> {
     let mut out = Vec::new();

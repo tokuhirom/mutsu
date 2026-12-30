@@ -925,12 +925,23 @@ impl Compiler {
             body(self);
             return;
         }
+        // The code after the `if` can read the variable that a declaration of
+        // the branch hides (`{ try { if 1 { my $e = 7 } }; $e }`).
+        let scope = self.body_hides_enclosing_variable(stmts).then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
         self.with_branch_routine_scope(stmts, |c| {
             c.with_value_let_frame(stmts, |c| {
                 c.with_succeed_barrier(stmts, true, body);
                 c.emit_block_return_check(crate::ast::block_return::of_branch(stmts));
             })
         });
+        if let Some(idx) = scope {
+            self.code.patch_block_local_body_end(idx);
+        }
     }
 
     /// Hold the value on the stack, that of a block compiled in line, to the

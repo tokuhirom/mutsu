@@ -1950,7 +1950,14 @@ impl Interpreter {
                 // building its key or probing the env (the per-name bitsets of
                 // `env::sigilless_readonly_key_possible_for` and
                 // `sigilless_alias_index`, #21149).
-                if crate::env::sigilless_readonly_key_possible_for(*captured_sym) {
+                //
+                // A term is bound once, by its declaration: a marker the body
+                // wrote is that of a term of its own (#25651).
+                if crate::env::sigilless_readonly_key_possible_for(*captured_sym)
+                    && !captured_sym
+                        .as_str()
+                        .starts_with(crate::term_names::TERM_PREFIX)
+                {
                     let readonly_key =
                         crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
                             *captured_sym,

@@ -766,6 +766,10 @@ pub(crate) struct ResolutionCaches {
     >,
     /// The plans imported families' dispatcher calls settled on (ADR-18580
     /// Amendment 2).
+    /// The winner of a `my multi` family's call by the types of its arguments
+    /// (`vm/vm_lexical_multi.rs`).
+    pub(crate) lexical_family_winners:
+        FamilyGenCache<(crate::opcode::FrameLexicalRef, Vec<Symbol>), usize>,
     pub(crate) imported_multi: crate::runtime::imported_multi_cache::ImportedMultiCache,
     /// `(operator, candidate, argument type keys) -> does the core candidate
     /// set out-rank this user infix candidate` (#10111,

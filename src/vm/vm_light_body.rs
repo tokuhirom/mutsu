@@ -52,6 +52,9 @@ impl Interpreter {
             entry_given_depth,
             routine_frame_index,
         } = frame;
+        // A body that declares routines names them by the keys of its own table;
+        // the caller's can hold a same-named routine's, renamed.
+        let compiled_fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;
         let mut fail_bypass = false;

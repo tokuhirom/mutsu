@@ -352,7 +352,20 @@ impl Compiler {
             .count();
         let fingerprint =
             crate::ast::function_body_fingerprint(&effective_params, &effective_param_defs, body);
-        let key_str = format!("{package_name}::{method_name}!m/{arity}#{fingerprint:x}");
+        let mut key_str = format!("{package_name}::{method_name}!m/{arity}#{fingerprint:x}");
+        // The package of a role's method does not tell two lexical roles of
+        // one name apart, and neither does the source text of the method when
+        // each role declares its own `G` that the text names. Registration
+        // finds a method by its position in the plan.
+        if self.in_role_body && self.body_types_hold_symbols() {
+            let taken = |key: &str| self.compiled_functions.contains_key(&Symbol::intern(key));
+            let plain = key_str.clone();
+            let mut n = 1;
+            while taken(&key_str) {
+                n += 1;
+                key_str = format!("{plain}~{n}");
+            }
+        }
 
         // Merge any nested subs the method body declares into THIS (the
         // real, program-wide) compiler's table, applying the same
