@@ -1502,10 +1502,10 @@ impl Compiler {
                     _ if nothing && is_aggregate(target) => {
                         self.assign_list_rest(target, None);
                     }
-                    _ if rest_is_late && is_aggregate(target) => {
+                    _ if rest_is_late && (is_aggregate(target) || takes == Takes::Rest) => {
                         late_rest = Some(target.clone());
                     }
-                    _ if is_aggregate(target) => {
+                    _ if is_aggregate(target) || takes == Takes::Rest => {
                         self.assign_list_rest(target, Some((&tmp_name, offset)));
                     }
                     Expr::Index {
