@@ -386,6 +386,52 @@ impl LazyList {
         }
     }
 
+    /// Whether some source below this list is a gather or a closure sequence
+    /// that has not finished, so that reading it all may never end. Unlike
+    /// [`Self::draws_on_open_source`], this looks through every one-source
+    /// adaptor and the unread rest of a lazy array; a zip, a cross product
+    /// or a roundrobin answers `true`.
+    // Cost: O(p), p = pipe stages walked, one lock read each.
+    pub fn may_never_end(&self) -> bool {
+        let Some(spec) = self.lazy_pipe.as_ref() else {
+            return self.draws_on_open_source();
+        };
+        let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
+        match spec.adaptor.as_deref() {
+            Some(
+                crate::value::PipeAdaptor::Zip { .. }
+                | crate::value::PipeAdaptor::Cross { .. }
+                | crate::value::PipeAdaptor::Roundrobin { .. },
+            ) => return true,
+            // The read elements of a lazy array and the source of the others.
+            Some(crate::value::PipeAdaptor::Concat { parts, .. }) => {
+                let parts = parts.clone();
+                drop(spec);
+                return parts.iter().any(Self::source_may_never_end);
+            }
+            _ => {}
+        }
+        let source = spec.source.clone();
+        drop(spec);
+        Self::source_may_never_end(&source)
+    }
+
+    // Cost: as `may_never_end`.
+    fn source_may_never_end(source: &Value) -> bool {
+        match source.view() {
+            ValueView::LazyList(ll) => ll.may_never_end(),
+            ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
+            ValueView::Array(..) => source
+                .with_array_inplace(|data, _| {
+                    let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
+                    Some(tail.source.clone())
+                })
+                .flatten()
+                .is_some_and(|rest| Self::source_may_never_end(&rest)),
+            _ => false,
+        }
+    }
+
     /// A `PullOperand::Segments` element: a plain element counts once, a
     /// slipped lazy child is finite only if its own source is.
     fn value_source_is_finite_item(item: &Value) -> bool {
