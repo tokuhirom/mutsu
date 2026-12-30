@@ -399,21 +399,23 @@ impl Interpreter {
         self.materialize_entry_in_cell(&cell, terminal, val)
     }
 
-    /// Makes `cell`, which holds the token of the element `terminal` stands
-    /// for, the container of that element. `false`, with nothing done, when it
-    /// holds something else or the element exists by now.
-    // Cost: O(1) plus the type check of `val`.
+    /// Makes `cell` (the one at the end of the chain, when it is a binding
+    /// cell), which holds the token of the element `terminal` stands for, the
+    /// container of that element. `false`, with nothing done, when it holds
+    /// something else or the element exists by now.
+    // Cost: O(c) plus the type check of `val`, c = cells on the chain.
     pub(super) fn materialize_entry_in_cell(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         terminal: &crate::value::EntryTerminal,
         val: Value,
     ) -> Result<bool, RuntimeError> {
+        let cell = Self::value_cell_of(cell);
         if !cell.load().is_hash_entry_ref_value() || terminal.peek().is_some() {
             return Ok(false);
         }
         // The store through the cell puts it at the element's place.
-        self.store_first_element_value(cell, terminal, val)?;
+        self.store_first_element_value(&cell, terminal, val)?;
         Ok(true)
     }
 
