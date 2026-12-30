@@ -9379,6 +9379,11 @@ impl Interpreter {
                 slot,
             } => {
                 let name_sym = code.const_sym(*name_idx);
+                self.note_shadowed_term_mark(
+                    code,
+                    crate::meta_ns::MetaNs::SigillessReadonly.key(name_sym),
+                    *slot,
+                );
                 // The verdict `MarkSigillessBindSource` took from the bind
                 // source, if this declaration emitted one.
                 let recorded = from_stack.then(|| self.stack.pop().is_some_and(|v| v.truthy()));
