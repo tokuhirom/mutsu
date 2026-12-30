@@ -317,6 +317,8 @@ pub(super) enum SOp {
     Negate,
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
+    /// `cmp`, `<=>` or `leg` of two plain values (`vm_spec_order`).
+    Order(super::vm_spec_order::OrderOp),
     /// `eq`, `ne`, `lt`, `gt`, `le` or `ge` of two plain strings.
     StrCmp(StrCmp),
     /// The same on operands read in place (`vm_spec_str_cmp`).

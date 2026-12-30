@@ -350,6 +350,7 @@ mod vm_lazy_named_args;
 mod vm_light_first_front;
 mod vm_light_list_item;
 mod vm_light_map_front;
+mod vm_light_map_pull;
 mod vm_light_mapper;
 mod vm_list_assign_step;
 mod vm_list_row_front;
@@ -1035,6 +1036,7 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+mod vm_spec_order;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;
