@@ -21,9 +21,11 @@ struct PlainExpr(bool);
 
 /// Whether reading the variable `name` (without its sigil) says nothing about
 /// the block the read is in: no placeholder (`$^a`, `$:a`), no compile-time
-/// variable (`$?LINE`) and no pseudo-package (`$OUTER::x`).
+/// variable (`$?LINE`), no pseudo-package (`$OUTER::x`), and no dynamic
+/// variable, whose later declaration is an error only in the block that has
+/// read it (`"{$*t}"; my $*t = 3`).
 fn plain_variable(name: &str) -> bool {
-    !name.starts_with(['^', ':', '?']) && !name.contains("::")
+    !name.starts_with(['^', ':', '?', '*']) && !name.contains("::")
 }
 
 impl<'ast> Visit<'ast> for PlainExpr {
