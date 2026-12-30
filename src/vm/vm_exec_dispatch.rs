@@ -9416,8 +9416,11 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::SetTermMark { key_idx, on, slot } => {
                 if !code.lean_readonly_term_slot(*slot as usize) {
-                    self.env_mut()
-                        .insert_sym_noting(code.const_sym(*key_idx), Value::truth(*on));
+                    let key = code.const_sym(*key_idx);
+                    if !*on {
+                        self.note_shadowed_term_mark(code, key, *slot);
+                    }
+                    self.env_mut().insert_sym_noting(key, Value::truth(*on));
                 }
                 *ip += 1;
             }

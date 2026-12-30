@@ -141,6 +141,13 @@ impl Interpreter {
         }
         let (bare, is_private) = Self::attr_twigil_base(name)?;
         let self_val = self.get_env_self()?;
+        // A native attribute is no container: what it holds is not itself.
+        if self
+            .scalar_attr_type_constraint(name)
+            .is_some_and(|ty| crate::runtime::native_types::is_native_type_name(&ty))
+        {
+            return None;
+        }
         self.with_self_attr(
             &self_val,
             None,
