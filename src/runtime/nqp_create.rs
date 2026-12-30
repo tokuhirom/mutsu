@@ -41,6 +41,9 @@ pub(crate) enum CreateKind {
     /// `nqp::push` or to install a separately built store into it, which an
     /// attribute-less `Mu.CREATE` instance would not allow.
     New,
+    /// The setting's own `Hash`, `Array`, `List` or `Map`: [`Self::New`]'s
+    /// answer, built directly.
+    CoreCollection,
     /// An `is repr('ConcBlockingQueue')` / `is repr('AsyncTask')` class: an
     /// instance carrying its queue or task storage (#11502).
     AsyncRepr(&'static str),
@@ -241,6 +244,15 @@ impl Interpreter {
                 Ok(self.create_async_repr_instance(Symbol::intern(name), repr))
             }
             CreateKind::New => self.call_method_with_values(ty, "new", vec![]),
+            // The setting's own collections start as what their `new` with no
+            // arguments builds, with no method to look for.
+            CreateKind::CoreCollection => {
+                let class = Symbol::intern(name);
+                match self.try_native_aggregate_construct_for_package(class, &[]) {
+                    Some(made) => made,
+                    None => self.call_method_with_values(ty, "new", vec![]),
+                }
+            }
             // Allocate directly rather than through `call_method_with_values`,
             // whose resolution walk before its own `CREATE` arm cost ~20K
             // instructions a call (#9122).
@@ -524,6 +536,12 @@ impl crate::runtime::type_state::TypeState {
         }
         if kind == CreateKind::Create && self.is_carray_repr_class(name) {
             return CreateKind::CArray;
+        }
+        if kind == CreateKind::New
+            && matches!(name, "Hash" | "Array" | "List" | "Map")
+            && !self.user_declared_classes.contains(name)
+        {
+            return CreateKind::CoreCollection;
         }
         kind
     }
