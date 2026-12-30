@@ -62,6 +62,54 @@ impl<'ast> Visit<'ast> for PureScan {
     }
 }
 
+/// True when every statement of `stmts` is a line marker or an expression
+/// that at most reads variables and calls routines and methods on what it
+/// reads (`$x + 1`, `[1, 2, $n].sum`, `f(@a[0])`). Like a pure expression it
+/// declares nothing and holds no block, type name or bareword; it may name a
+/// variable or placeholder that is not there.
+// Cost: O(n), n = nodes of `stmts`; stops at the first other node.
+pub(crate) fn declares_nothing(stmts: &[Stmt]) -> bool {
+    let mut scan = ReadScan(true);
+    scan.visit_stmts(stmts);
+    scan.0
+}
+
+/// Stays true while every node seen is one [`declares_nothing`] allows.
+struct ReadScan(bool);
+
+impl<'ast> Visit<'ast> for ReadScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        self.0 = self.0 && matches!(stmt, Stmt::SetLine(..) | Stmt::Expr(_));
+        if self.0 {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.0 = self.0
+            && match expr {
+                Expr::Literal(_)
+                | Expr::Binary { .. }
+                | Expr::Unary { .. }
+                | Expr::Grouped(_)
+                | Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::Index { .. }
+                | Expr::MethodCall { .. }
+                | Expr::ArrayLiteral(_)
+                | Expr::BracketArray(..)
+                | Expr::StringInterpolation(_) => true,
+                // (As in a pure expression.)
+                Expr::Call { name, .. } => name.as_str() != "require",
+                _ => false,
+            };
+        if self.0 {
+            walk_expr(self, expr);
+        }
+    }
+}
+
 /// True when every call of `stmts` is an operator routine (`postfix:<!>`).
 /// The parser reads an operator only where the calling scope declares it,
 /// so the name checks have no name of such a unit to judge (#22586).
@@ -117,7 +165,7 @@ impl<'ast> Visit<'ast> for OperatorCalls {
 
 #[cfg(test)]
 mod tests {
-    use super::{calls_a_routine, calls_only_operators, is_pure_expression_unit};
+    use super::{calls_a_routine, calls_only_operators, declares_nothing, is_pure_expression_unit};
 
     fn pure(src: &str) -> bool {
         let (stmts, _) = crate::parser::parse_program(src).expect("parses");
@@ -140,6 +188,21 @@ mod tests {
         assert!(!pure("BEGIN { 1 }; 2"));
         assert!(!pure("use Test; 1"));
         assert!(!pure("1 + { my $y = 2 }()"));
+    }
+
+    #[test]
+    fn an_expression_over_variables_declares_nothing() {
+        let plain =
+            |src: &str| declares_nothing(&crate::parser::parse_program(src).expect("parses").0);
+        assert!(plain("$x + 1"));
+        assert!(plain("[1, 2, @a[0]].sum; \"a$x\" ~ %h<k>"));
+        assert!(plain("abs(-3).Str"));
+        assert!(!plain("my $x = 1; $x"));
+        assert!(!plain("@a.map({ $_ + 1 })"));
+        assert!(!plain("$x = 1"));
+        assert!(!plain("(my $y) + 1"));
+        assert!(!plain("Int.new(3)"));
+        assert!(!plain("$x if 1"));
     }
 
     #[test]
