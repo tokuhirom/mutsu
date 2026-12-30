@@ -143,6 +143,7 @@ impl Interpreter {
         };
         args.swap_with_slice(self.locals.get_mut(..params)?);
         let run = SpecRun {
+            held_back: false,
             spec,
             target: entry.target(),
             cc,

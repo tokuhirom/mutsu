@@ -311,6 +311,7 @@ impl Interpreter {
             let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), raw_val);
             let new = self.incdec_step(k, &old)?;
             let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);
+            let new = self.checked_attr_step(name, Some(name_sym), new)?;
             self.locals[slot] = new.clone();
             self.flush_local_to_env(code, slot);
             // Propagate the new value along the sigilless alias chain and into

@@ -37,9 +37,35 @@ impl Interpreter {
     ) -> Option<FreeVarBinding> {
         let binding = self.free_scalar_binding(name, sym)?;
         if crate::runtime::term_names::term_spelling(name).is_some() {
-            return Some(term_binding_decision(binding));
+            return Some(match term_binding_decision(binding) {
+                FreeVarBinding::Readonly(..) if self.term_names_writable(name) => {
+                    FreeVarBinding::Writable
+                }
+                decision => decision,
+            });
         }
         binding_chain_decision(binding)
+    }
+
+    /// Whether the term `name`, which holds a plain value, stands for a
+    /// writable variable that it is linked to by name: the `nn` of a
+    /// pattern's `:my \nn = $p` (#25706).
+    // Cost: O(1), plus the read-only lookup of the variable.
+    fn term_names_writable(&self, name: &str) -> bool {
+        // Anywhere else the link can be that of a caller's term of the name.
+        if !self.regex_state.in_regex_code_block || !self.lexicals.sigilless_alias_seen {
+            return false;
+        }
+        match self
+            .env()
+            .get_sym(crate::runtime::sigilless_alias_key(name))
+            .map(Value::view)
+        {
+            Some(ValueView::Str(source)) => {
+                !source.starts_with('\\') && !self.name_is_readonly_binding(&source)
+            }
+            _ => false,
+        }
     }
 
     /// What the sigilless term `name` of an enclosing scope says about a store

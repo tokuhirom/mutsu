@@ -275,7 +275,7 @@ impl Interpreter {
             } else {
                 self.decrement_value_smart(&val)?
             };
-            let new_val = self.wrap_native_int_arithmetic_result(name, new_val);
+            let mut new_val = self.wrap_native_int_arithmetic_result(name, new_val);
             self.check_incdec_type_constraint(name, &new_val)?;
             // `$.x++` is a read-modify-write through the PUBLIC accessor, and
             // `$.` is `self.x` itemized: for a non-`rw` scalar accessor the
@@ -285,6 +285,7 @@ impl Interpreter {
             // against raku v2026.07 (`$.x++; $.x++` leaves a `has $.x = 5` at 5).
             // The private `$!x++` form never reaches this branch with a `.` name.
             if !self.check_dot_twigil_accessor_writable(name, true, None)? {
+                new_val = self.checked_attr_step(name, None, new_val)?;
                 self.write_self_attr_cell(name, new_val.clone());
                 // Keep env coherent for a later same-frame read of the accessor name.
                 self.set_env_with_main_alias(name, new_val.clone());

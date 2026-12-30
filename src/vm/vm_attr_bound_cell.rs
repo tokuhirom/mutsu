@@ -216,6 +216,35 @@ impl Interpreter {
         }
     }
 
+    /// What a `++` or `--` of the scalar attribute `name` stores: `new`, which
+    /// its declared type has to accept (and may coerce), and its `where`
+    /// clause too, as for an assignment.
+    // Cost: O(1) on a memo hit, plus `self_attr_container`, the type check
+    // and the clause.
+    pub(super) fn checked_attr_step(
+        &mut self,
+        name: &str,
+        name_sym: Option<crate::symbol::Symbol>,
+        new: Value,
+    ) -> Result<Value, crate::value::RuntimeError> {
+        let mut new = new;
+        if let Some(constraint) = self.scalar_attr_store_constraint(name, name_sym)
+            // The step has already brought the value into a native type's range.
+            && !crate::runtime::native_types::is_native_int_type(&constraint)
+            && !matches!(constraint.as_str(), "num" | "num32" | "num64" | "str")
+            && !(constraint == "Int" && new.as_int().is_some())
+        {
+            if !self.declared_type_accepts(&constraint, &new)? {
+                return Err(self.type_check_assignment_failure(name, &constraint, &new));
+            }
+            new = loan_env!(self, try_coerce_value_for_constraint(&constraint, new))?;
+        }
+        if Self::attr_where_constraint_seen() {
+            self.check_scalar_attr_where_on_assign(name, &new)?;
+        }
+        Ok(new)
+    }
+
     /// What `$!x = Nil` leaves in the container that the attribute `name`
     /// holds. `None` where the attribute holds none, or one whose type has no
     /// type object to reset to (the store refuses the `Nil`).
