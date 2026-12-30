@@ -75,6 +75,8 @@ impl Interpreter {
             ValueView::Array(arr, kind) if !is_push && !kind.is_real_array() => {
                 Some(arr.iter().cloned().chain(added).collect::<Vec<_>>())
             }
+            // `%h<a> = |@b`: the elements of the Slip start the stack.
+            ValueView::Slip(items) => Some(items.iter().cloned().chain(added).collect()),
             // First duplicate: create array [existing, new]
             _ => Some(std::iter::once(existing.clone()).chain(added).collect()),
         });

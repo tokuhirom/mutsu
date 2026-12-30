@@ -80,7 +80,24 @@ impl Interpreter {
             let base = crate::runtime::types::strip_type_smiley(&constraint).0;
             return Ok(Value::package(Symbol::intern(base)));
         }
-        Ok(self.typed_container_default(container))
+        Ok(self.element_store_default(container))
+    }
+
+    /// The value a `Nil` stored into an element of `container` becomes when
+    /// nothing declares another. An element of a List that takes a store is a
+    /// variable's container (`($s, 2)[0] = Nil`), which resets to `Any`.
+    // Cost: O(1).
+    fn element_store_default(&mut self, container: &Value) -> Value {
+        if matches!(
+            container.view(),
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+            )
+        ) {
+            return Value::package(crate::symbol::wk::any());
+        }
+        self.typed_container_default(container)
     }
 
     /// ADR-0049 at a **chained** subscript store (`@d[0][0] = Nil`,
@@ -116,7 +133,7 @@ impl Interpreter {
                     Value::hash(ValueMap::default())
                 }
             });
-        self.typed_container_default(&row)
+        self.element_store_default(&row)
     }
 
     /// `@a = Nil` is a one-element *list* assignment whose single `Nil`

@@ -21,10 +21,25 @@ pub(super) struct ModifiedCall<'a> {
 // Cost: O(1).
 pub(super) fn is_nested_iterable(item: &Value) -> bool {
     !item.is_lazy_match_value()
-        && matches!(
+        && (matches!(
             item.view(),
             ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) | ValueView::Hash(..)
-        )
+        ) || is_nested_range(item))
+}
+
+/// Whether `item` is a Range a hyper goes into: an infinite one stays one
+/// element.
+// Cost: O(1).
+pub(super) fn is_nested_range(item: &Value) -> bool {
+    let item = item.descalarize();
+    item.is_range() && !crate::value::flat::is_infinite_range(item)
+}
+
+/// The List of the elements of a Range a hyper goes into, `None` for any other
+/// value.
+// Cost: O(1), O(n) for such a Range, n = its elements.
+pub(crate) fn nested_range_list(item: &Value) -> Option<Value> {
+    is_nested_range(item).then(|| Value::array(crate::runtime::value_to_list(item.descalarize())))
 }
 
 impl Interpreter {

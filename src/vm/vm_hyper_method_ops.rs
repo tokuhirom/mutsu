@@ -1,5 +1,5 @@
 use super::vm_call_method_ops::MethodName;
-use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable};
+use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable, is_nested_range, nested_range_list};
 use super::vm_hyper_source::hyper_source_items;
 use super::*;
 use crate::runtime::quanthash_map::{
@@ -298,7 +298,7 @@ fn itemize_if_descended(source: &Value, result: Value) -> Value {
         matches!(
             source.view(),
             ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
-        )
+        ) || is_nested_range(source)
     });
     if !descended {
         return result;
@@ -1460,6 +1460,11 @@ impl Interpreter {
             }
             return Ok((result, item.clone()));
         }
+        if let Some(list) = nested_range_list(item) {
+            let (result, _) =
+                self.hyper_method_apply_recursive(&list, method, method_sym, args, skip_native)?;
+            return Ok((result, item.clone()));
+        }
         match item.view() {
             ValueView::Array(elems, kind) => {
                 let mut results = Vec::with_capacity(elems.len());
@@ -1820,6 +1825,9 @@ impl Interpreter {
         let held = item.deref_container();
         if writes {
             Self::give_elements_containers(&held);
+        }
+        if let Some(list) = nested_range_list(&held) {
+            return self.hyper_apply_leaves(&list, false, leaf);
         }
         let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
             ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
@@ -2354,7 +2362,8 @@ fn steps_in_place(item: &Value) -> bool {
         | ValueView::Hash(_) => true,
         ValueView::Instance { .. } => Interpreter::hyper_container_object(item).is_some(),
         ValueView::Array(..) => Interpreter::promotable_array_len(item).is_some(),
-        _ => false,
+        // Its elements are values, which the step refuses.
+        _ => is_nested_range(item),
     }
 }
 

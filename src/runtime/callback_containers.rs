@@ -33,17 +33,21 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
 }
 
 /// Whether `func`, the callback of a `.map` or `.grep` over the Array
-/// `source`, may write elements that have a declared type. It is handed their
+/// `source`, may write elements that have a declared type or default. It is handed their
 /// containers, which check and convert what is stored; the values an untyped
 /// array's callback leaves in `$_` are put back as they are.
 // Cost: O(p), p = parameters; O(n) more for a callback without compiled code,
 // n = AST nodes of the body.
 pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bool {
     let typed = match source.view() {
-        ValueView::Array(data, _) => data
-            .value_type
-            .as_deref()
-            .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu")),
+        ValueView::Array(data, _) => {
+            // A `Nil` stored into an element resets it to the default.
+            data.default.is_some()
+                || data
+                    .value_type
+                    .as_deref()
+                    .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu"))
+        }
         _ => false,
     };
     if !typed {
