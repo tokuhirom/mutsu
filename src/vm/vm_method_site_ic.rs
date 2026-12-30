@@ -320,7 +320,7 @@ impl Interpreter {
         // arm is not reached either: the exception is the method's own.
         let optional_receiver =
             site_is_optional_call(code, ip).then(|| self.stack[target_idx].clone());
-        let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
+        let hit = self.method_site_ic_marked_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
         } else if let Some(container) = held {
@@ -389,7 +389,7 @@ impl Interpreter {
         self.install_method_site_ic(class_name, method, args.len(), action);
     }
 
-    fn method_site_ic_hit(
+    pub(super) fn method_site_ic_hit(
         &mut self,
         code: &CompiledCode,
         ip: usize,

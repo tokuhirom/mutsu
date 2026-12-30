@@ -4,7 +4,7 @@ use Test;
 # more than name an attribute, and typed attributes of a role mixed into a
 # value (#25630).
 
-plan 32;
+plan 39;
 
 my class Bound {
     has Int $.x is rw = 1;
@@ -94,4 +94,24 @@ my class Bound {
     my role Undefined { has Int:U $.x is rw = Int }
     my $u = 5 but Undefined;
     throws-like { $u.x = 3 }, X::TypeCheck::Assignment, 'a value for a :U type';
+}
+
+# An attribute bound to a value has no container to assign to, whatever the
+# `is rw` method that names it takes.
+{
+    my class Bound {
+        has $.x = 1;
+        has @.seen;
+        method k($k) is rw { @!seen.push($k); $!x }
+        method bv { $!x := 5; self }
+    }
+    my $o = Bound.new.bv;
+    my $c = $o.clone;
+    throws-like { $c.k(1) = 17 }, X::Assignment::RO, 'assigning through a clone';
+    is "$c.x() $o.x()", '5 5', '... changes neither object';
+    throws-like { $o.k(2) = 17 }, X::Assignment::RO, 'assigning through the original';
+    is-deeply $o.seen, [2], 'the method runs once for each assignment';
+    throws-like { $o.k(3) += 1 }, X::Assignment::RO, 'an assignment with an operator';
+    is-deeply $o.seen, [2, 3], '... runs it once as well';
+    is $o.x, 5, 'the value stays';
 }

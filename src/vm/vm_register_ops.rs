@@ -2450,6 +2450,15 @@ impl Interpreter {
                     let binding = wrap_in_binding_cell(self.locals[idx].clone());
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
+                } else if !rebound
+                    && Self::binding_chain_readonly_kind(&self.locals[idx]).is_none()
+                    && let Some(kind) = self.source_readonly_kind(&s)
+                {
+                    // `my $z := $parameter`: the cell can be the container of
+                    // another, writable variable, so the binding says it.
+                    let binding = readonly_binding_of(self.locals[idx].clone(), kind);
+                    self.locals[idx] = binding.clone();
+                    self.env_mut().insert(s.clone(), binding);
                 }
                 continue;
             }
@@ -2499,6 +2508,14 @@ impl Interpreter {
             let container = self.cell_of_captured_local(Some(code), idx, &s, container);
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
+            // The closure can hand a read-only variable (a parameter, `my $z :=
+            // $parameter`) to a `:=`: what is bound to it asks the cell
+            // (#25641).
+            if let Some(kind) = self.source_readonly_kind(&s)
+                && let ValueView::ContainerRef(cell) = container.view()
+            {
+                cell.set_binding_decision(Some(kind));
+            }
             let container = if rebound {
                 wrap_in_binding_cell(container)
             } else {
@@ -2598,6 +2615,16 @@ pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
         container,
     )))
+}
+
+/// A binding cell around `container` that refuses assignment for `kind`.
+// Cost: O(1).
+pub(super) fn readonly_binding_of(container: Value, kind: crate::ast::ReadonlyKind) -> Value {
+    let binding = wrap_in_binding_cell(container);
+    if let ValueView::ContainerRef(cell) = binding.view() {
+        cell.set_binding_decision(Some(kind));
+    }
+    binding
 }
 
 /// The key filter of a filtered (non-reflective) capture: whether the entry

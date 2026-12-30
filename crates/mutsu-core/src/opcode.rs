@@ -9697,8 +9697,8 @@ pub struct CompiledCode {
     /// boxing.
     pub free_var_container_writes: Vec<Symbol>,
     /// Free plain-scalar names (`$`-sigil, a user lexical) that reach a call as a
-    /// positional argument anywhere in this code or a closure nested at any
-    /// depth. The call's parameter may be `is rw` / `is raw`, and then the
+    /// positional argument, or to a `:=` as its source, anywhere in this code or
+    /// a closure nested at any depth. The call's parameter may be `is rw` / `is raw`, and then the
     /// callee writes straight into the caller's variable: a write that no
     /// name-write op shows, so `free_var_writes` never lists it.
     ///
@@ -10922,6 +10922,8 @@ pub type JitRangeTable = Vec<((u32, u32), std::sync::Arc<JitRangeState>)>;
 #[derive(Debug, Default)]
 pub struct JitRangeState {
     pub calls: std::sync::atomic::AtomicU32,
+    /// The `calls` at which fast-tier code moves up; stored before `entry`.
+    pub moves_up_at: std::sync::atomic::AtomicU32,
     pub entry: std::sync::atomic::AtomicU64,
 }
 
@@ -14697,6 +14699,22 @@ impl CompiledCode {
             .then(|| name.clone())
     }
 
+    /// The variable whose container `op`, the op at `pos`, hands to a `:=`
+    /// (`my $w := $x`, `@a[0] := $x`).
+    // Cost: O(1).
+    fn bind_source_name(&self, pos: usize, op: &OpCode) -> Option<&str> {
+        let name_idx = match op {
+            OpCode::WrapVarRef { name_idx, .. }
+                if pos > 0 && matches!(self.ops[pos - 1], OpCode::ContainerizePair) =>
+            {
+                *name_idx
+            }
+            OpCode::BindLocalScalar { name_idx, .. } => *name_idx,
+            _ => return None,
+        };
+        self.constants.get(name_idx as usize)?.as_str()
+    }
+
     fn op_name_write_const_idx(&self, op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
@@ -15444,6 +15462,15 @@ impl CompiledCode {
                         }
                     }
                 }
+            }
+            // `my $w := $x` hands the container of a captured scalar to another
+            // name, whose stores no name-write op of `$x` shows (#25641).
+            if let Some(name) = self.bind_source_name(pos, op)
+                && !own.contains(name)
+                && crate::env::is_plain_user_lexical(name)
+                && !name.starts_with(['@', '%', '&'])
+            {
+                free_call_arg_syms.insert(Symbol::intern(name));
             }
             // A method called on a captured plain scalar (`$x.m`) may write
             // straight into the variable's container (`method m(\\SELF:) {
