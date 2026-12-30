@@ -272,6 +272,13 @@ pub(super) static ROWS: &[MethodRow] = &[
                     Ok(count) => super::list::head(&target, &[count])?,
                     Err(error) => Err(error),
                 }),
+                // `(1..*).head(Inf)`: everything, which `*` says too.
+                [count]
+                    if matches!(count.view(), ValueView::Num(n) if n == f64::INFINITY)
+                        && crate::builtins::is_infinite_range(&target) =>
+                {
+                    Some(interp.call_method_with_values(target, "head", vec![Value::WHATEVER]))
+                }
                 // `Any.head(&callable)` is `self.list.head(&callable)` too: an
                 // instance counts from the end of its own list, not of itself
                 // (`class C { multi method head(Int $n) }; C.new.head(*-1)`).

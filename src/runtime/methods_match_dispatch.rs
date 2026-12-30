@@ -40,9 +40,9 @@ impl Interpreter {
                 } else if (key == "ex" || key == "exhaustive") && value.truthy() {
                     exhaustive = true;
                 } else if key == "p" || key == "pos" {
-                    anchored_pos = Some(crate::builtins::grapheme_index::char_position(&text, value.to_f64() as usize));
+                    anchored_pos = Some(crate::builtins::grapheme_index::char_position(&text, crate::builtins::grapheme_index::search_start(value)));
                 } else if key == "c" || key == "continue" {
-                    continue_pos = Some(crate::builtins::grapheme_index::char_position(&text, value.to_f64() as usize));
+                    continue_pos = Some(crate::builtins::grapheme_index::char_position(&text, crate::builtins::grapheme_index::search_start(value)));
                 } else if (key == "g" || key == "global") && value.truthy() {
                     global = true;
                 } else if key == "x" {
@@ -612,10 +612,8 @@ fn value_to_nth_int(val: &Value) -> Result<i64, RuntimeError> {
         ValueView::Int(n) => Ok(n),
         ValueView::Num(n) => Ok(n as i64),
         _ => {
-            let s = val.to_string_value();
-            s.parse::<i64>().map_err(|_| {
-                RuntimeError::new(format!("Cannot convert '{}' to integer for :nth", s))
-            })
+            crate::runtime::utils::check_str_numeric(val)?;
+            Ok(crate::runtime::to_int(&crate::runtime::coerce_to_numeric(val.clone())))
         }
     }
 }

@@ -207,7 +207,7 @@ impl Interpreter {
                 Vec::new()
             };
             let result = self.call_sub_value(replacement.clone(), args)?;
-            return Ok(cased(self.stringify_value(result.into_deref())?));
+            return Ok(cased(self.subst_answer_text(result.into_deref())?));
         }
         let Some(replacement) = replacement_val.as_ref() else {
             return Ok(cased(replacement_str.to_string()));
@@ -245,7 +245,7 @@ impl Interpreter {
                 result
             }
         }?;
-        Ok(cased(self.stringify_value(result.into_deref())?))
+        Ok(cased(self.subst_answer_text(result.into_deref())?))
     }
 
     /// Whether a replacement callable is called with the match: Rakudo's

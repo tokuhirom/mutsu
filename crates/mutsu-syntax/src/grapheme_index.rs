@@ -74,7 +74,7 @@ pub fn grapheme_to_cp_index(text: &str, g: usize) -> usize {
     for i in 0..g {
         match graphemes.next() {
             Some(gr) => cp += gr.chars().count(),
-            None => return cp + (g - i),
+            None => return cp.saturating_add(g - i),
         }
     }
     cp
