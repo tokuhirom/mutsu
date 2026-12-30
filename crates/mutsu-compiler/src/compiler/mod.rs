@@ -7522,8 +7522,10 @@ impl Compiler {
         }
         // A block body compiled as its own chunk (a `.map`/`.grep` callback)
         // runs its `FIRST` phasers at entry, as a closure body does.
+        let mut succeed_taker = None;
         if self.top_level_is_block_body {
             self.emit_first_phasers(stmts, true);
+            succeed_taker = self.emit_succeed_taker_of_body(stmts);
         }
         // If the top-level body contains a CATCH or CONTROL block, wrap in
         // an implicit try so the phaser can observe exceptions / control
@@ -7789,6 +7791,7 @@ impl Compiler {
                 self.compile_routine_stmt(stmt, is_last);
             }
         }
+        self.close_succeed_taker(succeed_taker);
         self.record_unit_hidden_lexicals();
         // A routine of this unit that names lexicals by string (`sub e($c) { EVAL $c }`)
         // reads this unit's lexicals by name.

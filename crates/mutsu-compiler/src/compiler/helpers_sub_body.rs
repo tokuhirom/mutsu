@@ -465,6 +465,7 @@ impl Compiler {
         sub_compiler.note_decont_scalar_params(param_defs);
         sub_compiler.record_param_local_slots(params, param_defs);
         let import_scope_idx = sub_compiler.emit_import_scope_region(body);
+        let succeed_taker = sub_compiler.emit_succeed_taker_of_body(body);
         // The body's own `use`s bind lexically in it (ADR-8751).
         sub_compiler.enter_lexical_use_block(body);
         // Hoist sub declarations within the sub body
@@ -611,6 +612,7 @@ impl Compiler {
         } else {
             Self::compile_routine_body_stmts(&mut sub_compiler, body, false);
         }
+        sub_compiler.close_succeed_taker(succeed_taker);
         if let Some(idx) = import_scope_idx {
             sub_compiler.code.patch_import_scope_end(idx);
         }
@@ -1841,6 +1843,7 @@ impl Compiler {
         // enclosing lexical family only for this invocation and is restored on
         // return or exception.
         let import_scope_idx = sub_compiler.emit_import_scope_region(body);
+        let succeed_taker = sub_compiler.emit_succeed_taker_of_body(body);
         // The body's own `use`s bind lexically in it (ADR-8751).
         sub_compiler.enter_lexical_use_block(body);
         // Hoist sub declarations within the closure body
@@ -2204,6 +2207,7 @@ impl Compiler {
         if let Some(idx) = routine_scope_idx {
             sub_compiler.code.patch_routine_scope_end(idx);
         }
+        sub_compiler.close_succeed_taker(succeed_taker);
         if let Some(idx) = import_scope_idx {
             sub_compiler.code.patch_import_scope_end(idx);
         }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::CallArg;
+use crate::opcode::SucceedReach;
 use std::sync::Arc;
 
 impl Compiler {
@@ -1343,8 +1344,9 @@ impl Compiler {
         let idx = self.code.emit(OpCode::SucceedBarrier {
             body_end: 0,
             has_value,
+            reach: Self::succeed_reach(stmts),
         });
-        let outer_when = self.enter_when_block(stmts, true);
+        let outer_when = self.enter_barrier_block(stmts);
         f(self);
         self.in_when_block = outer_when;
         self.code.patch_succeed_barrier_body_end(idx);
@@ -1363,7 +1365,14 @@ impl Compiler {
     pub(super) fn enter_when_block(&mut self, stmts: &[Stmt], takes_signal: bool) -> bool {
         let outer = self.in_when_block;
         self.in_when_block &= !takes_signal;
-        self.in_when_block |= stmts.iter().any(|stmt| {
+        self.in_when_block |= Self::has_clause(stmts);
+        outer
+    }
+
+    /// Whether a `when` or `default` block is among `stmts`.
+    // Cost: O(s), s = statements.
+    fn has_clause(stmts: &[Stmt]) -> bool {
+        stmts.iter().any(|stmt| {
             matches!(
                 stmt,
                 Stmt::Default(_)
@@ -1372,8 +1381,70 @@ impl Compiler {
                         ..
                     }
             )
-        });
+        })
+    }
+
+    /// Whether the block of `stmts` has to take a `succeed` that code it runs
+    /// raises: it has a clause, and some unit read so far mentions `succeed`.
+    // Cost: O(s), s = statements.
+    pub fn takes_succeed_calls(stmts: &[Stmt]) -> bool {
+        Self::has_clause(stmts) && super::compile_inputs::succeed_observed()
+    }
+
+    /// Open the barrier of a body that leaves a value and
+    /// [`Self::takes_succeed_calls`]; the caller patches its end.
+    // Cost: O(s), s = statements.
+    pub(super) fn emit_succeed_taker(&mut self, stmts: &[Stmt]) -> Option<usize> {
+        Self::takes_succeed_calls(stmts).then(|| {
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: true,
+                reach: SucceedReach::Calls,
+            })
+        })
+    }
+
+    /// What the barrier of the block of `stmts` stops.
+    // Cost: O(s), s = statements.
+    pub(super) fn succeed_reach(stmts: &[Stmt]) -> SucceedReach {
+        if Self::takes_succeed_calls(stmts) {
+            SucceedReach::Calls
+        } else {
+            SucceedReach::Clause
+        }
+    }
+
+    /// [`Self::enter_when_block`] for a block whose own op or barrier takes the
+    /// signal. Where that barrier takes a `succeed` of any code, one written in
+    /// the block needs no other way to it.
+    // Cost: O(s), s = statements.
+    pub(super) fn enter_barrier_block(&mut self, stmts: &[Stmt]) -> bool {
+        let outer = self.enter_when_block(stmts, true);
+        self.in_when_block &= !Self::takes_succeed_calls(stmts);
         outer
+    }
+
+    /// Open the barrier of a routine or loop body that
+    /// [`Self::takes_succeed_calls`] and whose caller or loop ends it with the
+    /// value of a clause; the caller patches its end.
+    // Cost: O(s), s = statements.
+    pub(super) fn emit_succeed_taker_of_body(&mut self, stmts: &[Stmt]) -> Option<usize> {
+        Self::takes_succeed_calls(stmts).then(|| {
+            self.in_when_block = false;
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: true,
+                reach: SucceedReach::CallsOfBody,
+            })
+        })
+    }
+
+    /// End the barrier that `idx` opened, if one was.
+    // Cost: O(1).
+    pub(super) fn close_succeed_taker(&mut self, idx: Option<usize>) {
+        if let Some(idx) = idx {
+            self.code.patch_succeed_barrier_body_end(idx);
+        }
     }
 
     /// Whether the signal of [`Self::succeed_of_when_block`] would end in

@@ -1054,7 +1054,11 @@ impl Interpreter {
         // frame env too (ADR-0084 §2 group 1, #7817).
         let outer_unstarted =
             std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
-        let body_result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        let body_result = {
+            let _taker = crate::compiler::Compiler::takes_succeed_calls(&body_main)
+                .then(crate::runtime::when_clause_depth::SucceedTakerGuard::new);
+            self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
+        };
         if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
             self.control.drop_main_end_phasers();
         }
@@ -1109,7 +1113,7 @@ impl Interpreter {
             // called in; at the mainline that ends the unit silently, with
             // status 0 and the END phasers still to run.
             Err(e) if e.is_leave && e.leave_callable_id().is_none() => Ok(e.return_value),
-            Err(e) if e.is_succeed() => {
+            Err(e) if e.is_succeed() || e.is_succeed_call() => {
                 if crate::compiler::Compiler::body_has_toplevel_when(&body_main) {
                     Ok(e.return_value)
                 } else {

@@ -382,7 +382,9 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
+                let takes_succeed = Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
+                    && !takes_succeed
                     && !self.branch_takes_names_back(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
@@ -409,7 +411,8 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let outer_when = self.enter_when_block(body, true);
+                let outer_when = self.enter_barrier_block(body);
+                let succeed_taker = self.emit_succeed_taker(body);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -422,6 +425,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.close_succeed_taker(succeed_taker);
                 self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);

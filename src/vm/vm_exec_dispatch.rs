@@ -8343,9 +8343,17 @@ impl Interpreter {
             OpCode::SucceedBarrier {
                 body_end,
                 has_value,
+                reach,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(
+                    code,
+                    *body_end,
+                    *has_value,
+                    *reach,
+                    ip,
+                    compiled_fns,
+                )?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {

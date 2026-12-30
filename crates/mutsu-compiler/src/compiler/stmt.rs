@@ -3979,7 +3979,9 @@ impl Compiler {
                     // `$_` argument in a slot of its own would miss.
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
+                let takes_succeed = !ladder && Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
+                    && !takes_succeed
                     && (*is_statement_modifier || !self.branch_takes_names_back(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
                     && !Self::given_body_needs_phaser_scope(body)
@@ -4012,7 +4014,14 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let outer_when = self.enter_when_block(body, true);
+                let (outer_when, succeed_taker) = if takes_succeed {
+                    (
+                        self.enter_barrier_block(body),
+                        self.emit_succeed_taker(body),
+                    )
+                } else {
+                    (self.enter_when_block(body, true), None)
+                };
                 let block_local_idx =
                     (!*is_statement_modifier && self.branch_takes_names_back(body)).then(|| {
                         self.code.emit(OpCode::BlockLocalScope {
@@ -4128,6 +4137,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.close_succeed_taker(succeed_taker);
                 self.in_when_block = outer_when;
                 self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
