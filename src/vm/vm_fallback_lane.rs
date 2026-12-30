@@ -21,6 +21,10 @@
 
 use super::*;
 
+/// The most pairs recorded: a program that computes method names without end
+/// keeps the generic path for the later ones.
+const MAX_FALLBACK_SITES: usize = 4096;
+
 /// Whether the generic path hands `arg` to the callee unchanged: no variable
 /// wrapper, spread (`|@a`), Junction, `Proxy` or lazy sequence.
 // Cost: O(1).
@@ -38,7 +42,8 @@ impl Interpreter {
     /// went to the class's `FALLBACK`.
     // Cost: O(m) once per (class, method), m = classes in the MRO.
     pub(crate) fn note_fallback_reached(&mut self, target: &Value, class: Symbol, method: &str) {
-        if !matches!(target.view(), ValueView::Instance { .. })
+        if self.caches.fallback_sites.len() >= MAX_FALLBACK_SITES
+            || !matches!(target.view(), ValueView::Instance { .. })
             || self.types.find_method_for(target)
             || crate::builtins::native_base::has_collection_payload(target)
             || crate::builtins::native_base::redirect(target, method).is_some()
