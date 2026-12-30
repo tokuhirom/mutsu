@@ -524,35 +524,55 @@ fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {
     }
 }
 
-pub(super) fn quant_hash_subset(left: &Value, right: &Value) -> bool {
-    let left_map = quant_hash_weights(left);
-    let right_map = quant_hash_weights(right);
-    let keys: std::collections::HashSet<String> =
-        left_map.keys().chain(right_map.keys()).cloned().collect();
-    keys.into_iter().all(|key| {
-        let lv = left_map.get(&key).copied().unwrap_or(0.0);
-        let rv = right_map.get(&key).copied().unwrap_or(0.0);
-        lv <= rv
-    })
+/// The weights two operands of a set relation are compared by. Beside a Bag or
+/// a Mix the other operand is read as one too, so a hash gives its values:
+/// `%(a => 2) (<=) bag(<a>)` is False.
+// Cost: O(e1 + e2), e = elements of each operand.
+fn compared_weights(
+    left: &Value,
+    right: &Value,
+) -> Result<(HashMap<String, f64>, HashMap<String, f64>), RuntimeError> {
+    use runtime::utils::{SetLevel, operand_bag_counts, operand_mix_weights, set_level};
+    let mut originals = ValueMap::default();
+    let level = set_level(left).max(set_level(right));
+    let mut weights = |operand: &Value| -> Result<HashMap<String, f64>, RuntimeError> {
+        match level {
+            SetLevel::Mix => Ok(operand_mix_weights(operand, &mut originals)?
+                .into_iter()
+                .map(|(k, v)| (k, v.to_f64()))
+                .collect()),
+            SetLevel::Bag => Ok(operand_bag_counts(operand, &mut originals)?
+                .into_iter()
+                .map(|(k, v)| (k, runtime::utils::bigint_to_f64_sat(&v)))
+                .collect()),
+            SetLevel::Set => Ok(quant_hash_weights(operand)),
+        }
+    };
+    Ok((weights(left)?, weights(right)?))
 }
 
-pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
-    let left_map = quant_hash_weights(left);
-    let right_map = quant_hash_weights(right);
-    let keys: std::collections::HashSet<String> =
-        left_map.keys().chain(right_map.keys()).cloned().collect();
+// Cost: O(e1 + e2), e = elements of each operand.
+pub(super) fn quant_hash_subset(left: &Value, right: &Value) -> Result<bool, RuntimeError> {
+    let (left, right) = compared_weights(left, right)?;
+    Ok(left.keys().chain(right.keys()).all(|key| {
+        let lv = left.get(key).copied().unwrap_or(0.0);
+        lv <= right.get(key).copied().unwrap_or(0.0)
+    }))
+}
+
+// Cost: O(e1 + e2), e = elements of each operand.
+pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> Result<bool, RuntimeError> {
+    let (left, right) = compared_weights(left, right)?;
     let mut strictly_less = false;
-    for key in keys {
-        let lv = left_map.get(&key).copied().unwrap_or(0.0);
-        let rv = right_map.get(&key).copied().unwrap_or(0.0);
+    for key in left.keys().chain(right.keys()) {
+        let lv = left.get(key).copied().unwrap_or(0.0);
+        let rv = right.get(key).copied().unwrap_or(0.0);
         if lv > rv {
-            return false;
+            return Ok(false);
         }
-        if lv < rv {
-            strictly_less = true;
-        }
+        strictly_less |= lv < rv;
     }
-    strictly_less
+    Ok(strictly_less)
 }
 
 /// `Err` for a type object that has no `.Set`: `Failure` declares it for a

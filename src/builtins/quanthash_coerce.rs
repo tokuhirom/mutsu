@@ -109,6 +109,12 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
                     add_item(elems, original_keys, inner_item, true);
                 }
             }
+            // An endless one is one element.
+            _ if flatten && item.is_range() && !crate::value::flat::is_infinite_range(item) => {
+                for inner_item in value_to_list(item) {
+                    add_item(elems, original_keys, &inner_item, true);
+                }
+            }
             // A Capture passed with the `\(...)` slurpy syntax contributes
             // its positional arguments to the surrounding list context. Its
             // named arguments are call metadata, not Set elements.
@@ -242,7 +248,7 @@ fn pair_as_weight(method: &str) -> RuntimeError {
 /// Bag weight of a pair value: a non-positive weight drops the key, a fractional
 /// or string weight is coerced to an `Int`. `what` only affects which lazy error
 /// is raised by the caller.
-fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
+pub(crate) fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
     // ADR-0036 slice 3: a Pair's value can be the source element's own
     // `Scalar` container (`%h.pairs`, `key => $x`, `@a[0]:p`). A weight is
     // read as DATA, so read through the container first -- otherwise every
@@ -382,6 +388,12 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
                         };
                         *counts.entry(key).or_default() += weight;
                     }
+                }
+            }
+            // An endless one is one element.
+            _ if flatten && value.is_range() && !crate::value::flat::is_infinite_range(value) => {
+                for item in value_to_list(value) {
+                    add_item(counts, original_keys, &item)?;
                 }
             }
             _ => {
@@ -645,6 +657,12 @@ fn mix_add_item_with_keys(
         ValueView::Slip(items) if flatten => {
             for sub_item in items.iter() {
                 mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
+            }
+        }
+        // An endless one is one element.
+        _ if flatten && item.is_range() && !crate::value::flat::is_infinite_range(item) => {
+            for sub_item in value_to_list(item) {
+                mix_add_item_with_keys(weights, original_keys, &sub_item, false)?;
             }
         }
         ValueView::Set(s, _) if flatten => {

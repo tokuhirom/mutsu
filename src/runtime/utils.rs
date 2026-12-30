@@ -205,22 +205,6 @@ pub(crate) fn value_is_itemized_container(v: &Value) -> bool {
     }
 }
 
-/// A Bag weight read out of a `Value`, at full precision.
-///
-/// Bag weights are `Int` in raku -- `(a => 2.7).Bag` is `("a"=>2).Bag` -- so a
-/// fractional operand truncates toward zero, exactly as `Rat.Int` does, and a
-/// `Bool` weighs 1/0. The point of going through `to_bigint` rather than
-/// `to_f64() as i64` is that `(a => 10**30)` keeps all thirty digits:
-/// `BagData.counts` is a `BigInt` map, so nothing downstream needs to
-/// saturate.
-pub(crate) fn bag_weight(v: &Value) -> BigInt {
-    let v = v.deref_container().deitemize_element();
-    match v.view() {
-        ValueView::Bool(b) => BigInt::from(i64::from(b)),
-        _ => v.to_bigint(),
-    }
-}
-
 /// Strip a leading UTF-8 BOM (U+FEFF) from a string, as Raku does when reading files.
 pub(crate) fn strip_utf8_bom(s: String) -> String {
     if let Some(stripped) = s.strip_prefix('\u{FEFF}') {

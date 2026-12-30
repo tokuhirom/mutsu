@@ -233,13 +233,13 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
             Value::set_typed(combine_sets(op, a, b), originals)
         }
         SetLevel::Bag => {
-            let a = operand_bag_counts(&l, &mut originals);
-            let b = operand_bag_counts(&r, &mut originals);
+            let a = operand_bag_counts(&l, &mut originals)?;
+            let b = operand_bag_counts(&r, &mut originals)?;
             Value::bag_typed_big(combine_bags(op, a, b), originals)
         }
         SetLevel::Mix => {
-            let a = operand_mix_weights(&l, &mut originals);
-            let b = operand_mix_weights(&r, &mut originals);
+            let a = operand_mix_weights(&l, &mut originals)?;
+            let b = operand_mix_weights(&r, &mut originals)?;
             Value::mix_with_original_keys(combine_mixes(op, a, b), originals)
         }
     };
@@ -265,7 +265,7 @@ pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeEr
         return Err(op.lazy_error(false, false));
     }
     let result = if op == SetOp::SymDiff {
-        set_sym_diff_multi(&operands)
+        set_sym_diff_multi(&operands)?
     } else {
         let levels = operands.iter().map(|v| op.operand_level(v));
         let level = levels.max().unwrap_or(op.floor()).max(op.floor());
@@ -277,13 +277,19 @@ pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeEr
                 Value::set_typed(set.unwrap_or_default(), originals)
             }
             SetLevel::Bag => {
-                let bags = operands.iter().map(|v| operand_bag_counts(v, &mut originals));
-                let bag = bags.reduce(|a, b| combine_bags(op, a, b));
+                let bags: Vec<_> = operands
+                    .iter()
+                    .map(|v| operand_bag_counts(v, &mut originals))
+                    .collect::<Result<_, _>>()?;
+                let bag = bags.into_iter().reduce(|a, b| combine_bags(op, a, b));
                 Value::bag_typed_big(bag.unwrap_or_default(), originals)
             }
             SetLevel::Mix => {
-                let mixes = operands.iter().map(|v| operand_mix_weights(v, &mut originals));
-                let mix = mixes.reduce(|a, b| combine_mixes(op, a, b));
+                let mixes: Vec<_> = operands
+                    .iter()
+                    .map(|v| operand_mix_weights(v, &mut originals))
+                    .collect::<Result<_, _>>()?;
+                let mix = mixes.into_iter().reduce(|a, b| combine_mixes(op, a, b));
                 Value::mix_with_original_keys(mix.unwrap_or_default(), originals)
             }
         }

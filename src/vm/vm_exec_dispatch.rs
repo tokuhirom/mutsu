@@ -1684,6 +1684,9 @@ impl Interpreter {
                     val = self.decay_nil_elements_for_store_into(&name, old.as_ref(), val)?;
                     let old = old.unwrap_or(Value::NIL);
                     val = self.array_container_writethrough_value(None, &name, val, &old)?;
+                } else if name == "@__ANON_ARRAY__" && !raw_mode && !is_bind_ctx && !is_rebind {
+                    // `(my @ = Nil, 1)` is a new array.
+                    val = self.decay_nil_elements_for_store_into(&name, None, val)?;
                 }
                 // `@!a = @e` / `%!h = %e` has copy semantics: the attribute gets
                 // its own container. The name-keyed `@` path above copies through

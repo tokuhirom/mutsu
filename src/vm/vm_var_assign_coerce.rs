@@ -735,6 +735,12 @@ impl Interpreter {
             {
                 build_items(self, vec![value], nil_value)?
             }
+            // The pairs of a `Set`, `Bag` or `Mix`, whose elements become the
+            // string keys of a plain hash.
+            _ if value.descalarize().is_quanthash() => {
+                let pairs = runtime::utils::value_to_list(value.descalarize());
+                build_items(self, pairs, nil_value)?
+            }
             // An instance of a Hash/Array subclass stores its pairs or
             // elements, a `$` or not (#23220).
             _ if value.is_iterable_instance() => {
