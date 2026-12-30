@@ -3859,6 +3859,20 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // `my $q := do { $x }`, `($x if 1).push(3)` in a closure: the
+                // name may find no variable, or another one.
+                if *slot == u32::MAX
+                    && *upvalue != u32::MAX
+                    && matches!(code.ops.get(next), Some(OpCode::CaptureVarCell))
+                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                    && !cell.is_readonly_cell()
+                    && !cell.with_deref(Value::is_proxy_value)
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                    *ip += 1;
+                    return Ok(());
+                }
                 let scalar_bind_source = declares_scalar_bind
                     || matches!(
                         code.ops.get(next),
