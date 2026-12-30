@@ -324,13 +324,23 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
+            let token_sym = Symbol::intern(token_name);
+            let mut before = 0;
             for ancestor in self.types.mro_readonly(qual_pkg) {
-                if ancestor == qual_pkg {
-                    continue;
+                if ancestor != qual_pkg {
+                    before = out.len();
+                    self.collect_token_patterns_for_scope_dedup(
+                        &ancestor, token_name, &mut out, &mut seen,
+                    );
                 }
-                self.collect_token_patterns_for_scope_dedup(
-                    &ancestor, token_name, &mut out, &mut seen,
-                );
+                // A method overrides the rules of the scopes behind it (#25591).
+                if out.len() == before
+                    && self
+                        .types
+                        .scope_has_public_method(Symbol::intern(&ancestor), token_sym)
+                {
+                    break;
+                }
             }
             // Ancestors dispatch nested calls through the receiver's MRO;
             // their declaration package remains unchanged for embedded code.

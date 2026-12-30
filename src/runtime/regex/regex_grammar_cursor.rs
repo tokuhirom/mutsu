@@ -207,6 +207,8 @@ pub(crate) struct StartRule {
     pub(crate) name: Symbol,
     /// The package its code runs in (`rule_code_package`).
     pub(crate) code_package: Symbol,
+    /// The arguments it was called with.
+    pub(crate) args: Vec<Value>,
 }
 
 /// The `self` of the code in a rule's body.

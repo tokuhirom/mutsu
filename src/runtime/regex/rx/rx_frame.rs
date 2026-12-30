@@ -32,6 +32,7 @@ pub(super) type FrameId = u32;
 
 use super::super::regex_token_candidates::TokenCandidates;
 use super::RxProgram;
+use super::super::regex_rule_dispatch::RuleDispatch;
 use crate::runtime::regex_types::RegexCaptures;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -76,6 +77,8 @@ pub(super) struct Frame {
     /// a call in the callee first runs a grammar method (#9803). The return files
     /// it on the callee's Match.
     pub(super) cursor: RefCell<Option<Value>>,
+    /// The invocation's dispatcher, for a program whose code may redispatch.
+    pub(super) dispatch: Option<Box<RefCell<RuleDispatch>>>,
     /// The call's binding window (`rx_scope`'s handle), installed while the
     /// callee runs and uninstalled by its return.
     pub(super) window: Option<usize>,
@@ -137,6 +140,8 @@ pub(super) struct ProtoChoice {
     pub(super) window: Option<usize>,
     /// The call site is ratcheted: a candidate keeps only its first end.
     pub(super) commit: bool,
+    /// The arguments of the call, for a candidate that redispatches.
+    pub(super) args: Option<Rc<[Value]>>,
 }
 
 /// A point to resume from on failure.

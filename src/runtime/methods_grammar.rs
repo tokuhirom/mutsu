@@ -715,6 +715,7 @@ impl Interpreter {
         // in. They must be in the dynamic scope before the rule's own pattern is
         // built, because that pattern may interpolate them — and they stay there
         // for the whole parse, so every subrule sees them.
+        let given_args = rule_args.clone();
         if !is_method_start_rule
             && let Some(completed) = self.named_rule_args_with_defaults(
                 &start_rule,
@@ -766,6 +767,7 @@ impl Interpreter {
                     invocant: invocant.clone(),
                     name: Symbol::intern(&start_rule),
                     code_package: Symbol::intern(package_name),
+                    args: given_args,
                 }));
             }
             if is_method_start_rule {

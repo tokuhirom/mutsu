@@ -24,6 +24,7 @@ use super::super::regex_atom_leaf::VarInterpTarget;
 use super::super::regex_grammar_cursor::RuleSelf;
 use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pattern};
 use super::super::regex_match_delta::group_merge_delta;
+use super::super::regex_rule_dispatch::{RuleDispatch, RunningRule};
 use super::super::regex_zero_width_iter::zero_width_iter_counts;
 use super::rx_call::{CallTarget, ResolvedCall, subject_has_no_marks};
 use super::rx_entry::{
@@ -116,6 +117,12 @@ impl Interpreter {
         // The built invocant of `.parse`'s start rule, when this run is the
         // start rule's own (#10848): its root frame's code blocks run on it.
         let root_rule = self.regex_state.take_rx_start_rule();
+        let root_dispatch = match &root_rule {
+            Some(rule) if root.redispatches => {
+                Some(RefCell::new(RuleDispatch::Called(rule.args.clone())))
+            }
+            _ => None,
+        };
         // The register window and package of the frame being run.
         let mut base = 0usize;
         let mut pkg = root_pkg;
@@ -292,6 +299,7 @@ impl Interpreter {
                     proto: $proto,
                     depth,
                     cursor: RefCell::new(None),
+                    dispatch: None,
                     window: $window,
                     cand_window: $cand_window,
                     interp: $interp,
@@ -325,6 +333,51 @@ impl Interpreter {
                             None => RuleSelf::EnteredAt { from: start, pos: start },
                         },
                     })
+            };
+        }
+        // Run `$op`, which runs code of the running rule, with the dispatcher of
+        // the rule's invocation lent to it.
+        macro_rules! with_rule_dispatch {
+            ($program:expr, $op:expr) => {{
+                let called = if FRAMES { frame } else { None }.map(|f| &frames[f as usize]);
+                let slot = if !$program.redispatches {
+                    None
+                } else {
+                    match called {
+                        Some(f) => f.dispatch.as_deref(),
+                        None => root_dispatch.as_ref(),
+                    }
+                };
+                match slot {
+                    None => $op,
+                    Some(slot) => {
+                        let rule = RunningRule {
+                            name: running_rule!(),
+                            sym: called
+                                .and_then(|f| f.proto.as_ref())
+                                .and_then(|(cands, idx)| cands[*idx].3.as_deref()),
+                            owner: code_package!(),
+                            grammar: pkg,
+                            entry: called.map_or(start, |f| f.entry_pos),
+                        };
+                        self.lend_rule_dispatch(&mut slot.borrow_mut(), rule, chars);
+                        let result = $op;
+                        self.reclaim_rule_dispatch(&mut slot.borrow_mut());
+                        result
+                    }
+                }
+            }};
+        }
+        // Keep the arguments of the call that has just entered a frame, when its
+        // code may redispatch.
+        macro_rules! keep_call_args {
+            ($args:expr) => {
+                if let Some(entered) = frames.last_mut()
+                    && entered.program.redispatches
+                {
+                    let args: Vec<crate::value::Value> = $args;
+                    entered.dispatch = Some(Box::new(RefCell::new(RuleDispatch::Called(args))));
+                }
             };
         }
         // A proto candidate's own `:my $*x` window (#20742), installed once the
@@ -503,7 +556,7 @@ impl Interpreter {
                             } => {
                                 publish_rule_self!();
                                 let rule = running_rule!();
-                                self.with_rule_self(code, chars, pos, pkg, |interp| {
+                                with_rule_dispatch!(program, self.with_rule_self(code, chars, pos, pkg, |interp| {
                                 interp.with_rule_lexicals(levels.top().caps(), rule, pkg, |interp| interp.regex_code_interp_parsed(
                                     code,
                                     *list,
@@ -518,12 +571,12 @@ impl Interpreter {
                                         code_package!(),
                                     ),
                                 ))
-                            })
+                            }))
                             }
                             RegexAtom::ClosureInterpolation { code, body, markless } => {
                                 let (package, rule) = (code_package!(), running_rule!());
                                 let caps = levels.top().caps();
-                                self.with_rule_lexicals(caps, rule, pkg, |interp| {
+                                with_rule_dispatch!(program, self.with_rule_lexicals(caps, rule, pkg, |interp| {
                                     interp.in_rule_package(package, pkg, |interp| {
                                         interp.regex_closure_interp_parsed(
                                             code,
@@ -537,7 +590,7 @@ impl Interpreter {
                                             },
                                         )
                                     })
-                                })
+                                }))
                             }
                             RegexAtom::Named(name) if name.spec().alias_case.is_some() => {
                                 let (package, rule) = (code_package!(), running_rule!());
@@ -779,11 +832,12 @@ impl Interpreter {
                         if !name.spec().arg_exprs.is_empty() {
                             publish_rule_self!();
                         }
-                        match self.rx_call_resolve(name, site, pkg, levels.top().caps(), chars, pos) {
+                        match with_rule_dispatch!(program, self.rx_call_resolve(name, site, pkg, levels.top().caps(), chars, pos)) {
                             None => false,
                             Some(ResolvedCall {
                                 verdict,
                                 args: call_args,
+                                given,
                                 window,
                             }) => {
                                 // A frame's binding window: rewinding past the
@@ -857,10 +911,13 @@ impl Interpreter {
                                                 false,
                                                 called.clone()
                                             );
+                                            keep_call_args!(given.or(call_args).unwrap_or_default());
                                             continue 'run;
                                         }
                                     }
                                     CallTarget::Proto(cands) => {
+                                        let given: Option<Rc<[crate::value::Value]>> =
+                                            given.or(call_args).map(Rc::from);
                                         self.ltm_rank_proto(
                                             &cands, chars, pos, ltm_order, proto_rank,
                                             Some(&mut *ltm_memo),
@@ -898,6 +955,7 @@ impl Interpreter {
                                                             mark: mark!(),
                                                             window,
                                                             commit,
+                                                            args: given.clone(),
                                                         }
                                                     )));
                                                 }
@@ -924,6 +982,7 @@ impl Interpreter {
                                                     false,
                                                     called.clone()
                                                 );
+                                                keep_call_args!(given.as_deref().unwrap_or_default().to_vec());
                                                 continue 'run;
                                             }
                                         }
@@ -1219,7 +1278,7 @@ impl Interpreter {
                         if matches!(op, RxOp::Code(_) | RxOp::VarDecl(_)) {
                             publish_rule_self!();
                         }
-                        match self.rx_capture_op(
+                        match with_rule_dispatch!(program, self.rx_capture_op(
                             program,
                             op,
                             &regs[base..],
@@ -1228,7 +1287,7 @@ impl Interpreter {
                             pos,
                             pkg,
                             code_package!(),
-                        ) {
+                        )) {
                             Some(next) => {
                                 pos = next;
                                 true
@@ -1459,6 +1518,7 @@ impl Interpreter {
                                 mark,
                                 window,
                                 commit,
+                                args,
                             } = *proto;
                             // The call's own height: its entry is popped.
                             let stack_base = stack.len();
@@ -1475,10 +1535,11 @@ impl Interpreter {
                                     mark,
                                     window,
                                     commit,
+                                    args: args.clone(),
                                 })));
                             }
                             enter_proto = Some((
-                                atom, pos, pc, cands, idx, stack_base, window, commit, called,
+                                atom, pos, pc, cands, idx, stack_base, window, commit, called, args,
                             ));
                             (pc, pos, mark)
                         }
@@ -1571,7 +1632,7 @@ impl Interpreter {
                         }
                         frame = target_frame;
                         match enter_proto {
-                            Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
+                            Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called, args)) => {
                                 let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
                                 let site_atom = &cur.get().atoms[atom as usize];
                                 let cand_window = match (called.as_deref(), site_atom) {
@@ -1598,6 +1659,7 @@ impl Interpreter {
                                     false,
                                     called
                                 );
+                                keep_call_args!(args.as_deref().unwrap_or_default().to_vec());
                             }
                             None => {
                                 pc = to_pc;
@@ -1607,7 +1669,7 @@ impl Interpreter {
                         continue 'run;
                     }
                     match enter_proto {
-                        Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called)) => {
+                        Some((atom, entry, ret_pc, cands, idx, stack_base, window, commit, called, args)) => {
                             let (parsed, sub_pkg, owner_pkg, _) = &cands[idx];
                             let site_atom = &cur.get().atoms[atom as usize];
                             let cand_window = match (called.as_deref(), site_atom) {
@@ -1634,6 +1696,7 @@ impl Interpreter {
                                 false,
                                 called
                             );
+                            keep_call_args!(args.as_deref().unwrap_or_default().to_vec());
                             continue 'run;
                         }
                         None => {

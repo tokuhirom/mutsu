@@ -1378,6 +1378,14 @@ impl Interpreter {
                                 &args,
                             )
                             .transpose(),
+                        NativeBase::InheritedMethod(scope) => {
+                            let method = crate::qualified::qualified(scope, Symbol::intern(&name));
+                            Some(self.call_method_with_values(
+                                invocant.clone(),
+                                method.as_str(),
+                                args.clone(),
+                            ))
+                        }
                         NativeBase::Storage => {
                             self.native_storage_base_entry(&invocant, &name, &args)
                         }

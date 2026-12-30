@@ -935,11 +935,16 @@ impl crate::runtime::type_state::TypeState {
             Some(owner) => scope == owner,
             None => self.scope_has_public_method(scope, name),
         })?;
-        mro[at + 1..].iter().copied().find(|&scope| {
-            let key = crate::qualified::qualified(scope, name);
-            self.routines().token_defs.contains_key(&key)
-                || !self.proto_variant_keys_sorted(key.as_str()).is_empty()
-        })
+        mro[at + 1..].iter().copied().find(|&scope| self.scope_has_rule(scope, name))
+    }
+
+    /// Whether the grammar or role `scope` itself declares a rule `name`, a
+    /// proto's candidates included.
+    // Cost: O(1) expected, plus the proto candidates' memoized listing.
+    pub(crate) fn scope_has_rule(&self, scope: Symbol, name: Symbol) -> bool {
+        let key = crate::qualified::qualified(scope, name);
+        self.routines().token_defs.contains_key(&key)
+            || !self.proto_variant_keys_sorted(key.as_str()).is_empty()
     }
 
     /// Whether the class or role `scope` itself declares a public method
