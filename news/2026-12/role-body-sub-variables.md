@@ -18,4 +18,4 @@ without an error:
   the first call on, when the method's variables were visible by name (an `EVAL`
   in it).
 
-mutsu 2.1.0 has both; 2.0.0 does not have the first.
+mutsu 2.1.0 has both; 2.0.0 has neither.

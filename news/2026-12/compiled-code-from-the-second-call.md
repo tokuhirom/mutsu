@@ -18,4 +18,4 @@ had run often enough:
   answered a list to spread instead of one item, and a method `{ self }` called on
   a variable answered one item instead of the object.
 
-mutsu 2.1.0 has the first three.
+mutsu 2.1.0 has the first three, 2.0.0 the first one.
