@@ -148,6 +148,12 @@ impl crate::runtime::type_state::TypeState {
         has_roles.then(|| name.to_string())
     }
 
+    /// Whether the enum `member` belongs to composes a role of its own.
+    // Cost: O(1), two registry lookups.
+    pub(crate) fn enum_composes_roles(&self, member: &Value) -> bool {
+        self.enum_receiver_with_roles(member).is_some()
+    }
+
     /// Does the enum this receiver belongs to compose a role supplying
     /// `method`? Cheap registry lookup, no dispatch — used to decide whether
     /// the smartmatch `ACCEPTS` protocol applies to an enum matcher.
