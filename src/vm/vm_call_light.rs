@@ -636,7 +636,7 @@ impl Interpreter {
         // A closure the body creates may `return` from this routine: like the
         // full call path, the frame names the routine it belongs to, which is
         // what the closure's `return` targets (#17497).
-        self.name_light_closure_frame(cf, func_name_sym);
+        let names_frame = self.name_light_closure_frame(cf, func_name_sym);
 
         // Read-through to the caller (parent tier) for the initial value of a
         // local that shadows a same-named caller variable, matching the prior
@@ -1277,6 +1277,9 @@ impl Interpreter {
             cf.code.outer_is_unit,
         );
         self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, func_name_sym, None);
+        if names_frame {
+            self.bind_top_invocation();
+        }
         if value_only_result {
             self.mark_top_frame_value_only_result();
         }

@@ -7,8 +7,8 @@ use super::vm_call_func_ops::CodeVarBinding;
 use super::*;
 
 impl Interpreter {
-    /// Answer a `CallOnCodeVar` whose binding is a local slot, an upvalue or
-    /// `self`'s own `&!name` attribute (`own_attribute`),
+    /// Answer a `CallOnCodeVar` whose binding is a local slot, a parameter's
+    /// value, an upvalue or `self`'s own `&!name` attribute (`own_attribute`),
     /// holding a plain program-scope routine that the value-call chain would
     /// bind on the positional light path (`value_call_light_admits`). It skips
     /// what that chain does first for every target: draining the arguments
@@ -35,7 +35,7 @@ impl Interpreter {
         let target = match *binding {
             CodeVarBinding::Local(slot) => self.locals.get(slot as usize)?.clone().into_deref(),
             CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, index, name_idx)?,
-            CodeVarBinding::Bound(ref value) => value.clone(),
+            CodeVarBinding::Bound(ref value) | CodeVarBinding::Held(ref value) => value.clone(),
             _ => return None,
         };
         let ValueView::Sub(data) = target.view() else {

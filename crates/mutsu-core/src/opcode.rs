@@ -10257,7 +10257,7 @@ pub struct CompiledCode {
     /// payload-free (the `opcode_size_guard` test pins `size_of::<OpCode>()`).
     /// `OpCode::Return`'s exec arm reads this straight off `code` and stamps
     /// it onto the raised `RuntimeError::return_signal` as
-    /// `return_target_callable_id`, so the signal unwinds past any
+    /// `return_target`, so the signal unwinds past any
     /// intervening routine boundary to the one this id names (mirroring how
     /// a bare block's `return` already inherits its captured
     /// `__mutsu_callable_id`, see `vm_closure_dispatch.rs`). `None` for every
@@ -14819,6 +14819,19 @@ impl CompiledCode {
                         pattern[i..j].to_string()
                     };
                     names.push(name);
+                    // `&b-c`, `&P::b`: a code variable goes by its full name.
+                    if c == b'&' {
+                        let rest: Vec<char> = pattern[i..].chars().collect();
+                        let text = [&['.'][..], &rest].concat();
+                        if let Some(end) =
+                            mutsu_syntax::regex_source_scan::code_variable_end(&text, 1)
+                        {
+                            let full: String = text[1..end].iter().collect();
+                            if full.len() > j - i {
+                                names.push(full);
+                            }
+                        }
+                    }
                     i = j;
                     continue;
                 }

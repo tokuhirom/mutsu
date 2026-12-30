@@ -82,6 +82,8 @@ pub(crate) struct SpecBody {
     /// layout id << 16 | (slot + 1)` (0: none): the next read on a receiver
     /// of that layout takes the slot without the by-key search.
     pub(super) attr_code_memo: AtomicU64,
+    /// The routine's `&f` parameters, which the body may call.
+    pub(super) code_params: super::vm_spec_param_code::CodeParams,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
     /// Runs counted toward lowering the body to native code, and its native
@@ -463,9 +465,13 @@ pub(super) enum SOp {
     IndexKey,
     /// `%h{$k}:exists` (`:!exists` when negated) of a plain Hash.
     ExistsKey(bool),
-    /// `&!f(args)`: the private code attribute of `self`, called with the
+    /// `&!f(args)`: the private code attribute of `self`, or `f(args)` of a
+    /// `&f` parameter (`vm_spec_param_code`), called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// `&f` as a value: the code object of the `&f` parameter at this index
+    /// (`vm_spec_param_code`).
+    CodeParam(u16),
     /// Before `|@args` of the `CallAttrCode` at body op `at`: a failure when
     /// that callee binds the elements' containers (`vm_spec_slip_call`).
     SlipCallee(u16),

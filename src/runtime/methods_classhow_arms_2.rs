@@ -473,10 +473,10 @@ impl Interpreter {
     /// instance receiver's answer is a function of (class, method) and the
     /// registry, so it is kept under the method generation, exactly like
     /// `.^lookup`'s (`classhow_lookup`). A mixin, an enum value or any other
-    /// value derives its owner from the value and is not memoized, and
+    /// value but a plain scalar derives its owner from the value and is not memoized, and
     /// neither is a call while a multi of that name is still being declared.
     // Cost: O(1) amortized on a hit; `collect_can_methods`' cost on a miss.
-    pub(super) fn collect_can_methods_memo(&mut self, invocant: &Value, method_name: &str) -> Vec<Value> {
+    pub(crate) fn collect_can_methods_memo(&mut self, invocant: &Value, method_name: &str) -> Vec<Value> {
         let class_sym = match invocant.view() {
             ValueView::Package(name) => name,
             // An `Attribute` answers `DEPRECATED` from its own trait state.
@@ -485,7 +485,12 @@ impl Interpreter {
             {
                 class_name
             }
-            _ => return self.collect_can_methods(invocant, method_name),
+            // Every value of a built-in scalar type has the methods of its
+            // type, declared or not.
+            _ => match invocant.builtin_scalar_type() {
+                Some(class) => class,
+                None => return self.collect_can_methods(invocant, method_name),
+            },
         };
         // A built-in opaque value (an iterator) answers by its own shape: an
         // array-backed iterator is a `PredictiveIterator`, an unending one is

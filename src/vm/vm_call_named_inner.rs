@@ -167,11 +167,12 @@ impl Interpreter {
                 fn_package_sym,
                 fn_name_sym,
             );
-            let resolved_callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
+            let resolved_callable_id = self.frame_callable_id(cf, callable_key);
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
             if resolved_callable_id != 0 {
                 self.env_mut().set_callable_id(resolved_callable_id);
+                self.bind_top_invocation();
             }
         }
         let is_test_assertion = if fn_name.is_empty() {
@@ -496,8 +497,9 @@ impl Interpreter {
                     // only catch it if this routine is the target.
                     if e.catch_return_passes_frame(routine_frame_index)
                         .unwrap_or_else(|| {
-                            e.return_target_callable_id().is_some()
-                                && e.return_target_callable_id() != callable_id
+                            e.return_target().is_some_and(|target| {
+                                !target.names(callable_id, self.invocation_at(routine_frame_index))
+                            })
                         })
                     {
                         loan_env!(self, restore_let_saves(let_mark));
@@ -514,7 +516,7 @@ impl Interpreter {
                     break;
                 }
                 Err(e) if e.is_fail() => {
-                    if e.fail_passes_frame(callable_id) {
+                    if e.fail_passes_frame(callable_id, self.invocation_at(routine_frame_index)) {
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
                         break;

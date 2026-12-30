@@ -290,6 +290,19 @@ impl Interpreter {
                 // collide (they are stored together but dispatch filters
                 // on `is_private`).
                 let new_is_private = def.is_private;
+                // The accessor of a `my $.x` or an `our $.x` is a method too.
+                if !new_is_private
+                    && cx.attr_decls.iter().any(|(_, attr)| {
+                        (attr.is_my || attr.is_our)
+                            && attr.is_public
+                            && attr.name == resolved_method_name
+                    })
+                {
+                    return Err(super::registration_class::already_has_method(
+                        cx.name,
+                        &resolved_method_name,
+                    ));
+                }
                 if let Some(existing) = self
                     .types
                     .registry()
