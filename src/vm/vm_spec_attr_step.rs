@@ -51,6 +51,13 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: bool,
     ) -> Option<()> {
+        let reset;
+        let v = if v.is_nil() {
+            reset = self.spec_attr_nil_reset(run.body, run.receiver, idx)?;
+            &reset
+        } else {
+            v
+        };
         // (The store asks the attribute's declared type.)
         if !super::vm_spec_attr_typed_store::attr_store_payload(v) {
             return None;

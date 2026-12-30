@@ -6080,6 +6080,7 @@ impl Interpreter {
             // answers it. See `runtime/loop_handler_depth.rs`.
             // Cost: O(1) (raises a control signal; the unwind is paid by the loop).
             OpCode::Last(label) => {
+                self.drop_pending_marks();
                 return Err(crate::runtime::loop_handler_depth::loop_control_signal(
                     crate::value::Control::Last,
                     label.clone(),
@@ -6087,6 +6088,7 @@ impl Interpreter {
             }
             // Cost: O(1) (raises a control signal).
             OpCode::Next(label) => {
+                self.drop_pending_marks();
                 return Err(crate::runtime::loop_handler_depth::loop_control_signal(
                     crate::value::Control::Next,
                     label.clone(),
@@ -6126,6 +6128,7 @@ impl Interpreter {
             }
             // Cost: O(1) (raises a control signal).
             OpCode::Redo(label) => {
+                self.drop_pending_marks();
                 return Err(crate::runtime::loop_handler_depth::loop_control_signal(
                     crate::value::Control::Redo,
                     label.clone(),
