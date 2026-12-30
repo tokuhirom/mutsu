@@ -13,7 +13,8 @@
 //! - a **template** attribute map holding every attribute no argument
 //!   provides, already seeded (type objects, literal defaults, memoized seed
 //!   defaults), so a construction clones it instead of filling it;
-//! - the attributes each instance gets a **fresh** empty `Array`/`Hash` for;
+//! - the attributes each instance gets a **fresh** `Array`/`Hash` for, empty
+//!   or a copy of what a constant default (`has @.l = 1, 2`) builds;
 //! - one **step per argument**: the slot its value goes to and how it is
 //!   coerced, or nothing for a name that is not a buildable attribute.
 //!
@@ -36,9 +37,9 @@
 //!   the general path runs on untouched arguments.
 //! - **What the kernel cannot express** is refused when it is built
 //!   ([`Interpreter::ctor_kernel_class_ok`] and the per-shape checks): a
-//!   BUILD, a build override, an initializer that is not a literal or a
-//!   memoized seed, a `where`/subset/smiley/`is Type`/`is default`/binding
-//!   attribute, a typed aggregate, a required attribute the keys do not
+//!   BUILD, a build override, an initializer that is not a literal, a
+//!   container of literals or a memoized seed, a `where`/subset/smiley/`is Type`/`is default`/binding
+//!   attribute, an aggregate of a type that is not a plain name, a required attribute the keys do not
 //!   provide, a builtin base, a REPR, a user BUILDALL, alias attributes,
 //!   attribute `does` mixins, a repeated key.
 
@@ -49,6 +50,7 @@ pub(crate) use super::ctor_kernel_args::KernelArgs;
 use crate::value::AttrMap;
 
 mod build;
+mod fresh;
 mod typed_stores;
 use typed_stores::NativeKind;
 
@@ -86,16 +88,24 @@ struct StoreCheck {
     /// the matching kind is stored here (as it is); any other value is the
     /// general path's to coerce or refuse.
     native: Option<NativeKind>,
-    /// A `%` attribute with a nominal element type: the provided hash is
-    /// copied, checked and tagged as the general path does
+    /// An `@`/`%` attribute with a nominal element type: the provided
+    /// container is copied, checked and tagged as the general path does
     /// (`finalize_typed_container_attr`).
     elem_typed: bool,
 }
 
-/// An attribute no argument provides that each instance gets its own empty
-/// container for: attribute index, key, sigil, and slot in the template's
-/// layout.
-type FreshAttr = (u32, Symbol, char, Option<u32>);
+/// An attribute no argument provides that each instance gets its own
+/// container for.
+struct FreshAttr {
+    attr_idx: u32,
+    sym: Symbol,
+    sigil: char,
+    /// `sym`'s slot in the template's layout.
+    slot: Option<u32>,
+    /// What the attribute's constant default builds, for each instance to
+    /// copy; `None` for an attribute without a default (an empty container).
+    contents: Option<Value>,
+}
 
 /// Whether `name` is a named argument `Match.new` builds the match from.
 // Cost: O(1).
@@ -111,13 +121,12 @@ pub(crate) struct CtorKernel {
     steps: Box<[ArgStep]>,
     /// Every attribute no argument provides, seeded.
     template: AttrMap,
-    /// Attributes each instance gets its own empty container for.
+    /// Attributes each instance gets its own container for.
     fresh: Box<[FreshAttr]>,
-    /// `%` attributes with a nominal element type no argument provides: each
-    /// instance gets its own empty hash, finalized as the general path
-    /// finalizes it (`finalize_typed_container_attr`): attribute index and
-    /// slot in the template's layout.
-    fresh_typed: Box<[(u32, Option<u32>)]>,
+    /// `@`/`%` attributes with a nominal element type no argument provides:
+    /// each instance's own container is finalized as the general path
+    /// finalizes it (`finalize_typed_container_attr`).
+    fresh_typed: Box<[FreshAttr]>,
 }
 
 impl CtorKernel {
@@ -287,7 +296,7 @@ impl Interpreter {
             };
         }
         seed_fresh_attrs(plan, kernel, &mut attrs);
-        self.seed_fresh_typed_hashes(plan, kernel, &mut attrs)?;
+        self.seed_fresh_typed_attrs(plan, kernel, &mut attrs)?;
         let inv = Value::make_instance(class_name, attrs);
         if plan.has_tweak
             && let KernelArgs::Pairs(pairs) = args
@@ -415,6 +424,12 @@ impl Interpreter {
         if check.elem_typed {
             let tc = plan.attr_constraints[attr_idx as usize].as_deref()?;
             let name = &plan.class_attrs[attr_idx as usize].name;
+            // An array is copied here, a hash by the finalization.
+            let value = if sigil == '@' {
+                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, '@')
+            } else {
+                value
+            };
             // A failing element is the general path's error to raise.
             return self
                 .finalize_typed_container_attr(
@@ -500,22 +515,15 @@ impl Interpreter {
 
 }
 
-/// Give a new instance's attribute map its own empty container for every
-/// `@`/`%` attribute no argument provides.
-// Cost: O(f), f = such attributes.
+/// Give a new instance's attribute map its own container for every attribute
+/// no argument provides that starts with an untyped one.
+// Cost: O(f + e), f = such attributes, e = elements of their defaults.
 fn seed_fresh_attrs(plan: &NativeCtorPlan, kernel: &CtorKernel, attrs: &mut AttrMap) {
-    for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
-        let mut empty = if sigil == '@' {
-            Value::real_array(Vec::new())
-        } else {
-            Value::hash(crate::value::ValueMap::default())
-        };
-        if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
-            empty.stamp_descriptor_name(name);
+    for fresh in kernel.fresh.iter() {
+        let mut own = fresh.container();
+        if let Some(name) = plan.attr_descriptor_names[fresh.attr_idx as usize].as_deref() {
+            own.stamp_descriptor_name(name);
         }
-        match slot {
-            Some(slot) => attrs.insert_seed_at_slot(slot as usize, empty),
-            None => attrs.insert_seed(sym, empty),
-        }
+        fresh.store(attrs, own);
     }
 }

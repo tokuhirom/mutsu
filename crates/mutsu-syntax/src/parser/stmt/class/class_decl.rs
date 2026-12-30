@@ -210,38 +210,39 @@ pub fn note_parent(
 /// What follows `is NAME` in a header, read the way it was written: `(EXPR)`
 /// is a parenthesised argument, a comma list `(a, b)` its grouped array
 /// literal (as a routine's `is native("libc", v1)` reads). A spelling the
-/// expression parser cannot read skips its balanced parentheses and is `Err`.
+/// expression parser cannot read skips its balanced parentheses and is `Err`,
+/// one that breaks off (`(1 +)`) is refused.
 // Cost: O(n), n = length of the argument.
-pub fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>, ()>) {
-    if !input.starts_with('(') {
-        return (input, Ok(None));
-    }
+pub fn trait_argument(input: &str) -> PResult<'_, Result<Option<TraitArgument>, ()>> {
+    let Some(inner) = input.strip_prefix('(') else {
+        return Ok((input, Ok(None)));
+    };
+    let unreadable = |after| {
+        crate::parser::stmt::sub::refuse_broken_argument(inner)?;
+        Ok((after, Err(())))
+    };
     let Some((content, after)) = crate::parser::heredoc_timing::parenthesized(input) else {
-        return (input, Err(()));
+        return unreadable(input);
     };
     let content = content.trim();
     if content.is_empty() {
-        return (
-            after,
-            Ok(Some(TraitArgument::Parentheses(Expr::ArrayLiteral(
-                Vec::new(),
-            )))),
-        );
+        let empty = Expr::ArrayLiteral(Vec::new());
+        return Ok((after, Ok(Some(TraitArgument::Parentheses(empty)))));
     }
     let Ok((rest, expr)) = expression(content) else {
-        return (after, Err(()));
+        return unreadable(after);
     };
     let expr = if rest.trim_start().starts_with(',') {
         match expression(&format!("({content})")) {
             Ok((_, list)) => list,
-            Err(_) => return (after, Err(())),
+            Err(_) => return unreadable(after),
         }
     } else if rest.trim().is_empty() {
         expr
     } else {
-        return (after, Err(()));
+        return unreadable(after);
     };
-    (after, Ok(Some(TraitArgument::Parentheses(expr))))
+    Ok((after, Ok(Some(TraitArgument::Parentheses(expr)))))
 }
 
 /// The argument of `is NAME[ITEMS]` or `is NAME{PAIRS}` at `input`, right after
@@ -301,7 +302,7 @@ pub(super) fn parse_custom_is_trait<'a>(
         custom_traits.push((name.to_string(), Some(value)));
         return Ok((rest, ()));
     }
-    let (rest, argument) = trait_argument(input);
+    let (rest, argument) = trait_argument(input)?;
     let value = match argument {
         Ok(argument) => {
             // `is name()` passes the trait no argument.
@@ -524,27 +525,41 @@ fn require_monkey_typing(rest: &str) -> Result<(), PError> {
     Err(PError::fatal_with_exception_at(msg, Box::new(ex), rest))
 }
 
+/// The error of an `augment` of something that is no package (`augment enum E`,
+/// `augment Int { }`), which starts at `rest`. A word that no name follows is
+/// left to the other readings (`augment = 3`).
+// Cost: O(w), w = length of the declarator.
+fn refuse_augmented<'a>(after_augment: &'a str, rest: &'a str) -> PError {
+    if let Some(error) = crate::parser::stmt::decl::has_decl::augment_declaration_error(rest) {
+        return error;
+    }
+    if rest.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !crate::parser::helpers::ws(rest.trim_start_matches(|c: char| {
+            c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':')
+        }))
+        .is_ok_and(|(after, _)| after.starts_with("=>"))
+    {
+        return PError::malformed("augment", after_augment);
+    }
+    PError::expected("'class', 'grammar' or 'role' after 'augment'")
+}
+
 /// Parse `augment class ClassName { ... }` declaration (monkey-patching).
 /// Also handles `augment role RoleName { ... }` (always illegal — roles are
 /// closed) and the anonymous form `augment class { ... }` (X::Anon::Augment).
 pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
-    let rest =
+    let after_augment =
         keyword("augment", input).ok_or_else(|| PError::expected("augment class declaration"))?;
-    let (rest, _) = ws1(rest)?;
+    let (rest, _) = ws1(after_augment)?;
     // A grammar is a class: `augment grammar G { token t { ... } }` adds its
     // tokens the way `augment class` adds methods.
-    let (rest, package_kind) = if let Some(r) = keyword("class", rest) {
-        (r, "class")
-    } else if let Some(r) = keyword("grammar", rest) {
-        (r, "grammar")
-    } else if let Some(r) = keyword("role", rest) {
-        (r, "role")
-    } else {
-        return Err(PError::expected(
-            "'class', 'grammar' or 'role' after 'augment'",
-        ));
+    let declarator = crate::ast::AugmentKind::ALL
+        .into_iter()
+        .find_map(|kind| keyword(kind.word(), rest).map(|after| (after, kind)));
+    let Some((rest, kind)) = declarator else {
+        return Err(refuse_augmented(after_augment, rest));
     };
-    let is_role = package_kind == "role";
+    let package_kind = kind.word();
     let after_kind = rest;
     let (rest, _) = ws1(rest)?;
     if rest.starts_with('{') {
@@ -593,6 +608,12 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }
+    // The parameters of a role, which is refused by its name.
+    let (rest, _) = if kind == crate::ast::AugmentKind::Role {
+        parse_optional_bracket_suffix(rest)?
+    } else {
+        (rest, "")
+    };
     require_monkey_typing(rest)?;
     let (rest, _) = ws(rest)?;
     // Parent/role clauses on the augment itself: `augment class Str does Rotate { }`
@@ -636,7 +657,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
             name: Symbol::intern(&name),
             body,
             does_roles,
-            is_role,
+            kind,
         },
     ))
 }

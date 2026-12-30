@@ -1,3 +1,4 @@
+use super::vm_type_object_attributes::{attribute_refusal, is_mixed_in_type_object};
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::runtime::shared_store::atomic_lane_str_key;
@@ -804,7 +805,7 @@ impl Interpreter {
             return Ok(());
         }
         if matches!(name.as_bytes(), [b'@' | b'%', b'!', _, ..]) {
-            self.refuse_private_attr_of_type_object(name)?;
+            self.refuse_private_attr_of_type_object(name, false)?;
         }
         // Method frames seed attribute locals from their declarations. On a
         // type-object invocant those defaults are metadata, not instance
@@ -823,16 +824,17 @@ impl Interpreter {
                             subclass: Some(_),
                             ..
                         }
-                )
+                ) && !is_mixed_in_type_object(value)
             })
         {
+            if let Some(refusal) = attribute_refusal(&self_val, false) {
+                return Err(refusal);
+            }
             let class_name = match self_val.view() {
                 ValueView::Package(name) => name.resolve(),
                 _ => crate::value::what_type_name(&self_val),
             };
-            return Err(RuntimeError::new(format!(
-                "Cannot look up attributes in a {class_name} type object. Did you forget a '.new'?"
-            )));
+            return Err(RuntimeError::attributes_of_type_object(&class_name));
         }
         let val = self.locals[idx].clone();
         // Resolve a deferred bind token to its current value (Any if the path

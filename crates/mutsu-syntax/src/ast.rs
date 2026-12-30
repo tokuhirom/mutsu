@@ -2577,6 +2577,51 @@ pub enum PackageRuntimeDecl {
     Package,
 }
 
+/// The package declarator of an `augment`. Only a class can be augmented (a
+/// grammar is one, and so is an enum); the word names what is not one in the
+/// error.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    bincode::Encode,
+    bincode::Decode,
+)]
+pub enum AugmentKind {
+    Class,
+    Grammar,
+    Role,
+    Module,
+    Package,
+}
+
+impl AugmentKind {
+    pub const ALL: [AugmentKind; 5] = [
+        AugmentKind::Class,
+        AugmentKind::Grammar,
+        AugmentKind::Role,
+        AugmentKind::Module,
+        AugmentKind::Package,
+    ];
+
+    /// The declarator as the source spells it.
+    // Cost: O(1).
+    pub fn word(self) -> &'static str {
+        match self {
+            AugmentKind::Class => "class",
+            AugmentKind::Grammar => "grammar",
+            AugmentKind::Role => "role",
+            AugmentKind::Module => "module",
+            AugmentKind::Package => "package",
+        }
+    }
+}
+
 /// The declarator keyword used for a `Stmt::Package`. Determines the
 /// `package-kind` reported by X::Attribute::Package.
 #[derive(
@@ -3805,9 +3850,8 @@ pub enum Stmt {
         /// declaration itself (`augment class Str does Rotate { }`). Their methods
         /// are mixed into the existing (builtin or user) class.
         does_roles: Vec<Symbol>,
-        /// True when declared with `augment role ...` (roles are always closed,
-        /// so augmenting one is illegal); false for `augment class ...`.
-        is_role: bool,
+        /// The package declarator the source wrote (`augment class ...`).
+        kind: AugmentKind,
     },
     SubsetDecl {
         name: Symbol,

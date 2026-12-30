@@ -125,12 +125,13 @@ impl Compiler {
                 stmt.as_ref(),
                 Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_)
             ),
-            _ => Self::quiet_operand(arg).is_some(),
+            _ => Self::quiet_operand(arg).is_some() || Self::quiet_block(arg).is_some(),
         }
     }
 
     /// The operand of `quietly EXPR`, which runs in place and answers what
-    /// `EXPR` does. `quietly { ... }` is not one.
+    /// `EXPR` does. `quietly { ... }` is not one, but see
+    /// [`Self::quiet_block`].
     // Cost: O(1).
     pub(super) fn quiet_operand(expr: &Expr) -> Option<&Expr> {
         match expr {
@@ -138,6 +139,20 @@ impl Compiler {
                 match args.as_slice() {
                     [Expr::AnonSub { .. } | Expr::AnonSubParams { .. }] => None,
                     [operand] => Some(operand),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The body of `quietly { ... }`, which runs in place as a `do` block.
+    // Cost: O(1).
+    pub(super) fn quiet_block(expr: &Expr) -> Option<&[Stmt]> {
+        match expr {
+            Expr::Call { name, args, .. } if *name == crate::sym!("quietly") => {
+                match args.as_slice() {
+                    [Expr::AnonSub { body, .. } | Expr::AnonSubParams { body, .. }] => Some(body),
                     _ => None,
                 }
             }
@@ -155,7 +170,7 @@ impl Compiler {
                 stmt.as_ref(),
                 Stmt::Expr(_) | Stmt::If { .. } | Stmt::Given { .. }
             ),
-            _ => Self::quiet_operand(expr).is_some(),
+            _ => Self::quiet_operand(expr).is_some() || Self::quiet_block(expr).is_some(),
         }
     }
 
@@ -203,6 +218,19 @@ impl Compiler {
         if let Some(operand) = Self::quiet_operand(arg) {
             self.code.emit(OpCode::WarnSuppressPush);
             self.compile_return_rw_arg(operand);
+            self.code.emit(OpCode::WarnSuppressPop);
+            return true;
+        }
+        if let Some(body) = Self::quiet_block(arg) {
+            self.code.emit(OpCode::WarnSuppressPush);
+            let block = Expr::DoBlock {
+                body: body.to_vec(),
+                label: None,
+                origin: crate::ast::DoBlockOrigin::SourceBlock,
+            };
+            let saved = std::mem::replace(&mut self.rw_tail_branch, true);
+            self.compile_expr(&block);
+            self.rw_tail_branch = saved;
             self.code.emit(OpCode::WarnSuppressPop);
             return true;
         }

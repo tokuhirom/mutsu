@@ -433,7 +433,17 @@ impl Interpreter {
                     ),
                     _ => true,
                 });
-        if method == "new"
+        // `.new` on an object of a built-in class constructs from its type
+        // object (`new_on_builtin_instance_target`).
+        let builtin_new = method_sym == crate::sym!("new")
+            && match target.view() {
+                ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => !self
+                    .types
+                    .user_declared_classes
+                    .contains(class_name.as_str()),
+                _ => true,
+            };
+        if builtin_new
             || (private && def.is_multi)
             || crate::builtins::method_table::native_array_result::retypes(method)
             || multi_unplannable

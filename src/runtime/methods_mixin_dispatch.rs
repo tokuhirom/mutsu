@@ -1,4 +1,5 @@
 use super::*;
+use crate::vm::vm_type_object_attributes::{is_mixed_in_type_object, mixed_in_accessor_refusal};
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
@@ -364,6 +365,9 @@ impl Interpreter {
                                 .unwrap_or(false)
                         });
                 if is_public {
+                    if is_mixed_in_type_object(target) {
+                        return Some(Err(mixed_in_accessor_refusal(target, method)));
+                    }
                     // Role attributes live in the Mixin-owned cell. The
                     // wrapped instance is only the fallback for an attribute
                     // belonging to the wrapped class with the same public

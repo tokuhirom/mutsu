@@ -441,6 +441,16 @@ impl Interpreter {
         // no constructor runs for them: give each declared attribute its default
         // (or the sigil-appropriate empty container) unless the object carries it
         // already.
+        for name in &role_names {
+            let registry = self.types.registry();
+            if let Some(role) = registry.roles.get(name)
+                && let Some(refused) = role.missing_required_attribute(|attr| {
+                    initializers.iter().any(|(given, _)| *given == attr.name)
+                })
+            {
+                return Err(refused);
+            }
+        }
         self.seed_mixin_role_attributes(&attributes, &role_names, &reblessed, &mixin_class)?;
         for (attr, value) in initializers {
             attributes.insert(attr.as_str(), value);
@@ -667,6 +677,7 @@ impl Interpreter {
                             break;
                         }
                     };
+                    let value = self.with_role_element_default(role_name, attr, value);
                     if !shadowing.is_empty() {
                         let key = format!("{mixin_class}\0{attr_name}");
                         attributes.insert(key.as_str(), value.clone());

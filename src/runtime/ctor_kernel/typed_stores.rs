@@ -1,5 +1,5 @@
 //! What a construction kernel stores itself beyond plain values: native
-//! scalars and `%` attributes with a nominal element type.
+//! scalars and `@`/`%` attributes with a nominal element type.
 
 use super::CtorKernel;
 use crate::runtime::{Interpreter, NativeCtorPlan};
@@ -39,33 +39,33 @@ impl NativeKind {
 
 
 impl Interpreter {
-    /// Seeds each `%` attribute with a nominal element type that no argument
-    /// provides with its own empty hash, finalized as the general path
+    /// Seeds each `@`/`%` attribute with a nominal element type that no
+    /// argument provides with its own container, finalized as the general path
     /// finalizes it. `None` hands the construction back to the general path.
-    // Cost: O(fresh typed attributes).
-    pub(super) fn seed_fresh_typed_hashes(
+    // Cost: O(f + e), f = such attributes, e = elements of their defaults.
+    pub(super) fn seed_fresh_typed_attrs(
         &mut self,
         plan: &NativeCtorPlan,
         kernel: &CtorKernel,
         attrs: &mut AttrMap,
     ) -> Option<()> {
-        for &(attr_idx, slot) in kernel.fresh_typed.iter() {
+        for fresh in kernel.fresh_typed.iter() {
+            let attr_idx = fresh.attr_idx;
             let tc = plan.attr_constraints[attr_idx as usize].as_deref()?;
             let name = &plan.class_attrs[attr_idx as usize].name;
-            let empty = Value::hash(crate::value::ValueMap::default());
-            let seeded = self
+            let mut own = self
                 .finalize_typed_container_attr(
                     plan.class_attrs[attr_idx as usize].declaring_package,
                     name,
-                    '%',
+                    fresh.sigil,
                     tc,
-                    empty,
+                    fresh.container(),
                 )
                 .ok()?;
-            match slot {
-                Some(slot) => attrs.insert_seed_at_slot(slot as usize, seeded),
-                None => attrs.insert_seed(plan.attr_syms[attr_idx as usize], seeded),
+            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
+                own.stamp_descriptor_name(name);
             }
+            fresh.store(attrs, own);
         }
         Some(())
     }

@@ -118,6 +118,25 @@ impl Interpreter {
         }
     }
 
+    /// `container`, which the `@` or `%` attribute `attr` of the role
+    /// `role_name` is to hold, with the attribute's `is default(...)` for the
+    /// elements it lacks. Any other value stays as it is.
+    // Cost: O(1), plus the evaluation of a default that names a parameter.
+    pub(super) fn with_role_element_default(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        container: Value,
+    ) -> Value {
+        if !matches!(attr.sigil, '@' | '%') {
+            return container;
+        }
+        match self.role_attr_cell_default(role_name, &attr.name) {
+            Some(default) => self.tag_container_default(container, default),
+            None => container,
+        }
+    }
+
     /// `value` as an assignment to the accessor of the attribute `attr`, which
     /// the role `role_name` mixed in, stores it (`$n.x = value`).
     // Cost: as [`Self::role_supplied_attr_value`]; O(e) for an `@` attribute
@@ -135,7 +154,7 @@ impl Interpreter {
             // `Nil` resets the attribute.
             if value.is_nil() {
                 if let Some(default) =
-                    self.class_attribute_default_with_role_fallback(role_name, &attr.name)
+                    self.role_attr_cell_default(role_name, &attr.name)
                 {
                     return Ok(default);
                 }
@@ -149,16 +168,40 @@ impl Interpreter {
         let source = self.class_attr_assignment_source(constraint.as_deref(), sigil, value)?;
         let contents =
             crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(source, sigil);
-        match constraint {
+        let contents = match constraint {
             Some(constraint) => self.finalize_typed_container_attr(
                 Some(Symbol::intern(role_name)),
                 &attr.name,
                 sigil,
                 &constraint,
                 contents,
-            ),
-            None => Ok(contents),
+            )?,
+            None => contents,
+        };
+        Ok(self.with_role_element_default(role_name, attr, contents))
+    }
+}
+
+impl RoleDef {
+    /// The refusal to mix this role into an object without a value for an
+    /// `is required` attribute that `supplied` does not name. An initializer
+    /// does not count (#25505). A `BUILD` of the role may set the attribute.
+    // Cost: O(a), a = attributes, plus `supplied` per required one.
+    pub(super) fn missing_required_attribute(
+        &self,
+        supplied: impl Fn(&ClassAttributeDef) -> bool,
+    ) -> Option<RuntimeError> {
+        if self.methods.get("BUILD").is_some() {
+            return None;
         }
+        let missing = self
+            .attributes
+            .iter()
+            .find(|attr| attr.is_required.is_some() && !supplied(attr))?;
+        Some(RuntimeError::attribute_required(
+            &format!("{}!{}", missing.sigil, missing.name),
+            missing.is_required.as_ref()?.as_deref(),
+        ))
     }
 }
 

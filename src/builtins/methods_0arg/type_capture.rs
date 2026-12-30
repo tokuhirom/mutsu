@@ -49,6 +49,10 @@ fn table() -> &'static FxHashMap<&'static str, TypeCapture> {
 /// class the table does not list.
 // Cost: O(1), one hash probe.
 pub(crate) fn builtin_kind(name: &str) -> Option<TypeCapture> {
+    // `Blob` is a role in rakudo, so the script does not see it.
+    if crate::runtime::utils::is_buf_or_blob_class(name) {
+        return Some(TypeCapture::Instance);
+    }
     table().get(name).copied()
 }
 
@@ -63,11 +67,18 @@ pub(crate) fn answer(
 ) -> Result<Value, RuntimeError> {
     match kind {
         TypeCapture::Empty => Ok(Value::capture(Vec::new(), ValueMap::default())),
-        TypeCapture::Attributes => Err(RuntimeError::new(format!(
-            "Cannot look up attributes in a {got} type object. Did you forget a '.new'?"
-        ))),
+        TypeCapture::Attributes => Err(RuntimeError::attributes_of_type_object(got)),
         TypeCapture::Instance => Err(RuntimeError::parameter_invalid_concreteness(
-            decided_by, got, "Capture", "self", true, true,
+            if crate::runtime::utils::is_buf_or_blob_class(decided_by) {
+                "Blob"
+            } else {
+                decided_by
+            },
+            got,
+            "Capture",
+            "self",
+            true,
+            true,
         )),
     }
 }

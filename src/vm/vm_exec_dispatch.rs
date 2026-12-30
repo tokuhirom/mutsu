@@ -707,11 +707,9 @@ impl Interpreter {
                 // into env and a caller's `my $*x` propagates into the callee env,
                 // so this only fires for a never-declared dynamic variable.
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                // `store_process_dynamic` also marks the name dynamic via
-                // `set_var_dynamic`, so `is_var_dynamic` alone already covers
-                // a `PROCESS::`-installed name; `process_dynamics` is probed
-                // too as a direct, defensive check of the durable store
-                // itself (#8682).
+                // The mark `is_var_dynamic` reads outlives the scope of the
+                // declaration, so it says nothing here: ask the stores a read
+                // asks (`get_global_chain_value`).
                 //
                 // A LAZY builtin dynamic (`$*TOLERANCE`, `$*RAT-OVERFLOW`, ...) is
                 // "declared" by the setting exactly like an eagerly-seeded one, but
@@ -722,10 +720,17 @@ impl Interpreter {
                 // being exactly the documented usage. `is_builtin_dynamic_var` is
                 // the same whitelist the read-side `GetGlobal` fallback and the
                 // compiler's `X::Dynamic::Postdeclaration` check already exempt.
+                self.bring_in_global_dynamic(name);
                 if !self.env().contains_key(name)
-                    && !self.is_var_dynamic(name)
                     && !self.lexicals.process_dynamics_contains(name)
                     && !runtime::utils::is_builtin_dynamic_var(name)
+                    && self
+                        .get_env_with_main_alias_sym(name, code.const_sym(*name_idx))
+                        .is_none()
+                    && self
+                        .package_chain_var_fallback(code.const_sym(*name_idx))
+                        .is_none()
+                    && self.module_scope_lexical(name).is_none()
                 {
                     let display = if name.starts_with(['@', '%', '&']) {
                         name.to_string()
@@ -832,7 +837,7 @@ impl Interpreter {
                     None => unreachable!("SetGlobal name must be a string constant"),
                 };
                 if matches!(name_str.as_bytes(), [b'@' | b'%' | b'&', b'!', _, ..]) {
-                    self.refuse_private_attr_of_type_object(name_str)?;
+                    self.refuse_private_attr_of_type_object(name_str, is_bind_ctx || is_rebind)?;
                 }
                 // `&!f = ...`: the private code attribute of `self`, stored in
                 // its own slot so a same-named `$!f` is not overwritten

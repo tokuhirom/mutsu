@@ -259,7 +259,11 @@ impl Interpreter {
         // A private method an `augment` composed onto a built-in type
         // (`augment class Str { also does R }`, whose `R` method calls
         // `self!priv`): found on the receiver's type like an instance's.
-        let type_name = crate::runtime::utils::value_type_name(target).to_string();
+        // An enum's member is of the enum.
+        let type_name = match target.view() {
+            ValueView::Enum { enum_type, .. } => enum_type.resolve(),
+            _ => crate::runtime::utils::value_type_name(target).to_string(),
+        };
         if self.types.registry().classes.contains_key(type_name.as_str()) {
             match self.resolve_private_method_any_owner(&type_name, private_rest, args) {
                 Ok(Some((owner, method_def))) => {
@@ -450,6 +454,10 @@ impl Interpreter {
                 target.clone(),
                 &inst_cn_str,
             )));
+        }
+        // `self.Mu::new(...)` on an object builds one of its class.
+        if qualifier == "Mu" && actual_method == "new" {
+            return self.mu_new_base(Value::package(inst_class), args);
         }
         // Relaxed-dispatch ambiguity: if the qualifier names a parametric role and the
         // nearest consumer (the class itself, or a role it composes) composes that base

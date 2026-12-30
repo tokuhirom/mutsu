@@ -13,7 +13,7 @@ impl Interpreter {
         if target.is_live_proxy_subclass() {
             return false;
         }
-        let type_name = crate::runtime::utils::value_type_name(target);
+        let type_name = method_owner_name(target);
         self.refresh_method_caches_for_generation();
         let key = (type_name.as_ptr() as usize, method_sym);
         if self.dispatch.native_base_bypass_hit(target, method_sym) {
@@ -80,4 +80,19 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The type whose user methods a value that is no object has: the built-in type
+/// of the value, but the enum itself for a member of one, whose methods come
+/// before those of the type of its value.
+// Cost: O(1).
+pub(crate) fn method_owner_name(value: &Value) -> &'static str {
+    let name = crate::runtime::utils::value_type_name(value);
+    if name == "Int"
+        && !value.is_builtin_scalar()
+        && let ValueView::Enum { enum_type, .. } = value.view()
+    {
+        return enum_type.as_str();
+    }
+    name
 }

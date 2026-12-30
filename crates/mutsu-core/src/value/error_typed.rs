@@ -89,7 +89,9 @@ impl RuntimeError {
     ) -> Self {
         let msg = format!(
             "Cannot dispatch to method {} on {} because it is not inherited or done by {}",
-            method, qualifier, invocant_type
+            method,
+            crate::value::user_facing_type_name(qualifier),
+            crate::value::user_facing_type_name(invocant_type)
         );
         let mut attrs = ValueMap::default();
         attrs.insert("message".to_string(), Value::str(msg.clone()));
@@ -489,6 +491,9 @@ impl RuntimeError {
         should_be_concrete: bool,
         param_is_invocant: bool,
     ) -> Self {
+        // A lexical class is known here by its internal name.
+        let expected = &*crate::value::user_facing_type_name(expected);
+        let got = &*crate::value::user_facing_type_name(got);
         let display_param = if crate::value::signature::is_anonymous_param_name(param) {
             "<anon>".to_string()
         } else if let Some(sigilless) = param.strip_prefix('\\') {
