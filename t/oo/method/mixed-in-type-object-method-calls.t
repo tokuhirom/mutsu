@@ -3,7 +3,7 @@ use Test;
 # Methods called on a type object with a role mixed in (`P but R`), many times
 # each: the call must keep seeing the role, the class and the type object.
 
-plan 40;
+plan 41;
 
 role Mk { method k { 'k' }; method who { 'Mk:' ~ self.^name } }
 role Mz { method z { 'z' } }
@@ -122,4 +122,13 @@ is rep({ MX.new.Str }), 'str', 'Str of an instance';
     my \PX = Pr but Mk;
     is rep({ PX.d(1) ~ PX.d('a') }), 'i7s7', 'a proto method with a body';
     is rep({ PX.e(1) ~ PX.e('a') }), 'eies', 'and one without';
+}
+
+# A native candidate is chosen by where the argument comes from.
+{
+    class Nt { multi method t(int $) { 'nat' }; multi method t(Int $) { 'box' } }
+    my \NX = Nt but Mk;
+    my int $i = 1;
+    my Int $j = 2;
+    is (^6).map({ NX.t($i) ~ NX.t($j) }).unique.join('|'), 'natbox', 'a native candidate';
 }

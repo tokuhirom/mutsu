@@ -75,7 +75,10 @@ impl Interpreter {
                 .ok()
                 .flatten()
                 .map(|name| Symbol::intern(&name))
-                .filter(|class| self.plain_method_lane_class_eligible(*class))
+                .filter(|class| {
+                    self.plain_method_lane_class_eligible(*class)
+                        && !self.types.find_method_on(*class)
+                })
         } else {
             None
         };
@@ -90,7 +93,7 @@ impl Interpreter {
     /// the entry first when there is none. `None`: the full path, with
     /// nothing changed.
     // Cost: a hit as `run_method_site_ic_plan`; deciding costs a method
-    // resolution and `method_call_plan_for`, once per site, class and
+    // resolution and `method_call_plan_of_resolved`, once per site, class and
     // registry generation.
     pub(super) fn try_mixin_type_object_site(
         &mut self,
@@ -148,7 +151,7 @@ impl Interpreter {
     /// plan the call and record it for the armed site. `None` when a
     /// wrapper is on it or an argument has no type key.
     // Cost: O(m) for the resolution, m = MRO length, plus
-    // `method_call_plan_for`.
+    // `method_call_plan_of_resolved`.
     fn decide_mixin_type_object_site(
         &mut self,
         class: Symbol,
@@ -185,7 +188,7 @@ impl Interpreter {
             .flatten()
             .filter(|_| !runs_proto);
         let plan = resolved.and_then(|(owner, def)| {
-            self.method_call_plan_for(method, owner, &def, &class_object, &args)
+            self.method_call_plan_of_resolved((class, method), owner, &def, &class_object, &args)
         });
         // (An accessor or a built-in method resolves to nothing here.)
         let action = match plan {
