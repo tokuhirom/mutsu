@@ -130,6 +130,39 @@ impl Interpreter {
         .flatten()
     }
 
+    /// The cell that stands for the container of the `$` attribute `name`
+    /// (`!x` / `.x`) of the current `self`, as the value the slot holds, once
+    /// something asked for that container. The local slot of `$!x` may still
+    /// hold the plain value the method started with (#25626).
+    // Cost: as `with_self_attr`.
+    pub(super) fn self_attr_cell_value(&self, name: &str) -> Option<Value> {
+        if !name.starts_with(['!', '.']) {
+            return None;
+        }
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let self_val = self.get_env_self()?;
+        // A native attribute is no container: what it holds is not itself.
+        if self
+            .scalar_attr_type_constraint(name)
+            .is_some_and(|ty| crate::runtime::native_types::is_native_type_name(&ty))
+        {
+            return None;
+        }
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            '$',
+            |_, map, key| {
+                map.get(key.as_str())
+                    .filter(|slot| slot.is_container_ref())
+                    .cloned()
+            },
+        )
+        .flatten()
+    }
+
     /// [`Self::scalar_attr_type_constraint_sym`] for an assignment: the type
     /// of the container the attribute holds, where it holds one.
     // Cost: O(1) on a memo hit, plus `self_attr_container`.
