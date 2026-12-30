@@ -112,6 +112,33 @@ fn attribute_list<'a>(
 /// rakudo's `X::Declaration::Scope`: `scope` does not apply to a `decl`.
 // Cost: O(1).
 fn scope_error(scope: &str, decl: &str) -> PError {
+    let (message, ex) = scope_exception(scope, decl);
+    PError::fatal_with_exception(message, Box::new(ex))
+}
+
+/// The `X::Declaration::Scope` of an `augment` in front of what is no package:
+/// an enum, a subset, a routine or a variable, at `rest`.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn augment_declaration_error(rest: &str) -> Option<PError> {
+    let (decl, at) = if rest.starts_with(['$', '@', '%', '&']) {
+        ("variable", rest)
+    } else if let Some(decl) = ["enum", "subset", "constant"]
+        .into_iter()
+        .find(|word| keyword(word, rest).is_some())
+    {
+        (decl, rest)
+    } else {
+        let (decl, after) = ["sub", "method", "submethod", "regex", "token", "rule"]
+            .into_iter()
+            .find_map(|word| keyword(word, rest).map(|after| (word, after)))?;
+        (decl, after.trim_start())
+    };
+    let (message, ex) = scope_exception("augment", decl);
+    Some(PError::fatal_with_exception_at(message, Box::new(ex), at))
+}
+
+// Cost: O(1).
+fn scope_exception(scope: &str, decl: &str) -> (String, crate::ast::compile_error::CompileError) {
     let text = |s: &str| crate::ast::compile_error::ErrAttr::str(s.to_string());
     let message = format!("Cannot use '{scope}' with {decl} declaration");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -122,7 +149,7 @@ fn scope_error(scope: &str, decl: &str) -> PError {
         Symbol::intern("X::Declaration::Scope"),
         attrs,
     );
-    PError::fatal_with_exception(message, Box::new(ex))
+    (message, ex)
 }
 
 /// Refuses `anon $x` and `anon Int $x`, given the source after `anon`: a

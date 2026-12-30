@@ -114,6 +114,7 @@ impl Interpreter {
             // An enum's own methods, and then those of the type of its values.
             let mro = match self.types.enum_own_methods(&class_name) {
                 Some(names) => {
+                    self.collect_class_methods(&class_name, private, &mut result);
                     self.push_native_method_objects(&names, "Enumeration", &mut result);
                     self.enum_base_type_mro(&class_name)
                         .unwrap_or_default()

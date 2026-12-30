@@ -257,9 +257,11 @@ impl Interpreter {
 /// `.clone` of a view of a composed aggregate: the aggregate's own
 /// `.clone`, which carries the node's composition (ADR-20967 §3.1).
 /// Rakudo's `Array.clone`/`Hash.clone` takes no attribute twiddles, so
-/// none are applied. `None` for any other receiver.
-// Cost: O(n), n = elements copied.
-pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
+/// none are applied. A `List` has only `Mu.clone`: its copy gets attribute
+/// slots of its own, and `args` may set them (#25505). `None` for any other
+/// receiver.
+// Cost: O(n + l * a), n = elements copied, l = layers, a = role attributes.
+pub(crate) fn clone_composed_aggregate(target: &Value, args: &[Value]) -> Option<Value> {
     let ValueView::Mixin(..) = target.view() else {
         return None;
     };
@@ -267,5 +269,24 @@ pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
     if AggregateNode::of(&inner)?.layers().is_empty() {
         return None;
     }
-    crate::builtins::method_table::collection_clone::container_clone(&inner)
+    let copy = crate::builtins::method_table::collection_clone::container_clone(&inner)?;
+    if let ValueView::Array(node, kind) = copy.view()
+        && kind.is_immutable_list()
+    {
+        let layers: Vec<Gc<MixinOverrides>> = node
+            .composition
+            .layers()
+            .iter()
+            .map(|layer| Gc::new((**layer).clone()))
+            .collect();
+        for arg in args {
+            if let ValueView::Pair(name, value) = arg.view() {
+                for layer in &layers {
+                    layer.set_role_attribute_by_name(name, value.clone());
+                }
+            }
+        }
+        AggregateNode::Array(node.clone()).store(&copy, layers);
+    }
+    Some(copy)
 }

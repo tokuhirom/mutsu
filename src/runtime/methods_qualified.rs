@@ -259,7 +259,11 @@ impl Interpreter {
         // A private method an `augment` composed onto a built-in type
         // (`augment class Str { also does R }`, whose `R` method calls
         // `self!priv`): found on the receiver's type like an instance's.
-        let type_name = crate::runtime::utils::value_type_name(target).to_string();
+        // An enum's member is of the enum.
+        let type_name = match target.view() {
+            ValueView::Enum { enum_type, .. } => enum_type.resolve(),
+            _ => crate::runtime::utils::value_type_name(target).to_string(),
+        };
         if self.types.registry().classes.contains_key(type_name.as_str()) {
             match self.resolve_private_method_any_owner(&type_name, private_rest, args) {
                 Ok(Some((owner, method_def))) => {
