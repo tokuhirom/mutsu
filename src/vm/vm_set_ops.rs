@@ -126,6 +126,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        super::vm_undefined_operands::refuse_mu_operand("(elem)", &left, &right)?;
+        refuse_setless_operand(None, &right)?;
         if let Some(failure) = lazy_collection_failure(&right) {
             return Ok(failure);
         }
@@ -222,6 +224,9 @@ impl Interpreter {
     ) -> Result<(Value, Value), RuntimeError> {
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
+        for operand in [&left, &right] {
+            refuse_setless_operand(op, operand)?;
+        }
         let left = self.walk_set_operand(left)?;
         let right = self.walk_set_operand(right)?;
         if op.is_some_and(|op| adds_lists_whole(op, &left, &right)) {
@@ -541,6 +546,32 @@ pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
         }
     }
     strictly_less
+}
+
+/// `Err` for a type object that has no `.Set`: `Failure` declares it for a
+/// value, `Mu` not at all. A comparison (no `op`) has no candidate for `Mu`,
+/// which its caller judges.
+// Cost: O(1).
+fn refuse_setless_operand(
+    op: Option<runtime::SetOp>,
+    operand: &Value,
+) -> Result<(), RuntimeError> {
+    let ValueView::Package(name) = operand.view() else {
+        return Ok(());
+    };
+    if name == crate::sym!("Failure") {
+        return Err(crate::runtime::undefined_numeric::wants_defined(
+            "Failure", "Failure", "Set",
+        ));
+    }
+    if op.is_some() && name == crate::sym!("Mu") {
+        return Err(
+            crate::runtime::methods_signature_errors::make_method_not_found_error(
+                "Set", "Mu", false,
+            ),
+        );
+    }
+    Ok(())
 }
 
 /// `(elem)` and `(cont)` look through a finite collection only; rakudo names

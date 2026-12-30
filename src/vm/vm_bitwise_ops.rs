@@ -190,6 +190,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        super::vm_undefined_operands::refuse_mu_operand(op, &left, &right)?;
         let (left, right) = if Self::is_buf_value(&left) || Self::is_buf_value(&right) {
             // A type object beside the buffer is the empty string.
             (
