@@ -206,6 +206,16 @@ impl Interpreter {
                 err
             });
         }
+        // The temporary of `(do { f($r) })<a> = 2`, bound to the read-only
+        // container of a parameter: no mark by name says so.
+        if let Some(held) = target_slot.and_then(|slot| self.locals.get(slot as usize))
+            && let ValueView::ContainerRef(cell) = held.view()
+            && let Some(kind) = cell.readonly_kind()
+        {
+            return Err(super::vm_check_read_only::readonly_binding_error(
+                kind, held,
+            ));
+        }
         // The name is bound to another variable's container (`$_` of a `given`,
         // an `is rw` or sigilless parameter), whose type decides.
         if Self::attr_twigil_base(&name).is_none() {

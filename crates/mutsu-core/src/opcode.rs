@@ -14705,7 +14705,11 @@ impl CompiledCode {
     fn bind_source_name(&self, pos: usize, op: &OpCode) -> Option<&str> {
         let name_idx = match op {
             OpCode::WrapVarRef { name_idx, .. }
-                if pos > 0 && matches!(self.ops[pos - 1], OpCode::ContainerizePair) =>
+                if (pos > 0 && matches!(self.ops[pos - 1], OpCode::ContainerizePair))
+                    // `my $w := do { $x }`, `($x if 1).push(3)`.
+                    // The value of the body itself is no bind.
+                    || (matches!(self.ops.get(pos + 1), Some(OpCode::CaptureVarCell))
+                        && !self.ends_body_at(pos + 2)) =>
             {
                 *name_idx
             }
