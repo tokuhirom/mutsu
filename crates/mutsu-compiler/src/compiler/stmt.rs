@@ -2937,7 +2937,10 @@ impl Compiler {
                     // After the RHS, as rakudo assigns: `$ro = f()` runs `f`
                     // before the assignment dies. Right before the store, so the
                     // `SIGILLESS_STORE` mark it may set is that store's.
-                    if check_read_only {
+                    let store_checks = matches!(op, AssignOp::Assign)
+                        && *target_is_sigilless
+                        && self.names_free_term(effective_name);
+                    if check_read_only && !store_checks {
                         self.code.emit(Self::read_only_check_op(name_idx, modifies));
                     }
                 }

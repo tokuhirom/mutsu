@@ -280,8 +280,11 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.qualify_variable_name(name)));
         // A term bound to a plain value is readonly through its binding's
-        // marker, which only `CheckReadOnly` consults (#17677).
-        self.code.emit(OpCode::CheckReadOnly(name_idx));
+        // marker, which only `CheckReadOnly` consults (#17677). The store
+        // into a term of an enclosing scope checks for itself.
+        if !self.names_free_term(name) {
+            self.code.emit(OpCode::CheckReadOnly(name_idx));
+        }
         self.code.emit(OpCode::SigillessAggregateStore {
             name_idx,
             slot: source_slot.unwrap_or(u32::MAX),

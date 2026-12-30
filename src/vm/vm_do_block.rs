@@ -340,7 +340,7 @@ fn isolate_revert_slots(
 /// Whether the env key `name` is a binding a `DoBlockIsolation::Lexical`
 /// block's own declarations (`decls`) made, and so reverts on exit. Besides
 /// the declared name itself that is its type-constraint metadata
-/// (`__mutsu_type::o` for a `my Int $o`) and the sigilled mirror of a
+/// (`__mutsu_type::o` for a `my Int $o`), a term's readonly marker and the sigilled mirror of a
 /// `my $*x` (`$*x` next to `*x`) -- the same ownership rule
 /// `exec_block_scope_op` applies to a statement block.
 // Cost: O(1) (a constant number of set probes).
@@ -348,6 +348,7 @@ fn lexical_block_owns(name: &str, decls: &std::collections::HashSet<String>) -> 
     decls.contains(name)
         || name
             .strip_prefix("__mutsu_type::")
+            .or_else(|| name.strip_prefix(crate::meta_ns::MetaNs::SigillessReadonly.prefix()))
             .is_some_and(|base| decls.contains(base))
         || crate::runtime::utils::twigil_dynamic_alias(name)
             .is_some_and(|alias| decls.contains(alias.as_str()))

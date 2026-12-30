@@ -1688,6 +1688,7 @@ impl Interpreter {
                 && let Some(sym) = code.readonly_sym(idx)
                 && self.env().contains_key_sym(sym)
             {
+                self.note_shadowed_term_mark(code, sym, idx as u32);
                 self.env_mut().remove_sym(sym);
             }
             // A fresh `my $x = ...` (or `my $x := ...`) declaration drops the
@@ -3101,12 +3102,14 @@ impl Interpreter {
             let alias_key = runtime::sigilless_alias_key(name);
             let mut resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
             if resolved_source != source_name
-                && self.alias_outlives_its_source(
-                    code,
-                    bind_source_slot,
-                    &source_name,
-                    &resolved_source,
-                )
+                && (bind_source_slot
+                    .is_some_and(|slot| self.bound_name_is_another_slot(code, slot))
+                    || self.alias_outlives_its_source(
+                        code,
+                        bind_source_slot,
+                        &source_name,
+                        &resolved_source,
+                    ))
             {
                 resolved_source.clone_from(&source_name);
             }

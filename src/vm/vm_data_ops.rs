@@ -752,7 +752,7 @@ impl Interpreter {
     /// Whether the slot `slot` is one of several variables of its name, and
     /// none that a declaration bound (`my $e := $k`).
     // Cost: O(b), b = bind pairs of the frame, for a name with several slots.
-    fn bound_name_is_another_slot(&self, code: &CompiledCode, slot: u32) -> bool {
+    pub(super) fn bound_name_is_another_slot(&self, code: &CompiledCode, slot: u32) -> bool {
         code.locals_sym
             .get(slot as usize)
             .is_some_and(|&sym| code.local_slots_of(sym).len() > 1)

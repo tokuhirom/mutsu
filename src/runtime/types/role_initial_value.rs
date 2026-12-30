@@ -151,7 +151,9 @@ impl Interpreter {
         let constraint = mixed_in_constraint(attr, Some(mixins));
         let sigil = attr.sigil;
         if !matches!(sigil, '@' | '%') {
-            // `Nil` resets the attribute.
+            let constraint = constraint
+                .map(|constraint| self.types.with_role_attr_smiley(role_name, &attr.name, &constraint));
+            // `Nil` resets the attribute, which a `:D` type refuses.
             if value.is_nil() {
                 if let Some(default) =
                     self.role_attr_cell_default(role_name, &attr.name)
@@ -161,7 +163,14 @@ impl Interpreter {
                 let name = constraint.as_deref().map_or("Any".to_string(), |constraint| {
                     self.attr_type_object_name(constraint)
                 });
-                return Ok(Value::package(Symbol::intern(&name)));
+                let reset = Value::package(Symbol::intern(&name));
+                if constraint
+                    .as_deref()
+                    .is_some_and(|constraint| self.constraint_refuses_nil(constraint))
+                {
+                    return self.checked_role_scalar(role_name, attr, constraint.as_deref(), reset);
+                }
+                return Ok(reset);
             }
             return self.checked_role_scalar(role_name, attr, constraint.as_deref(), value);
         }
@@ -179,6 +188,29 @@ impl Interpreter {
             None => contents,
         };
         Ok(self.with_role_element_default(role_name, attr, contents))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// `constraint`, the type of the attribute `attr` of the role `role_name`,
+    /// with the `:D` / `:U` of the declaration.
+    // Cost: O(1) expected.
+    pub(crate) fn with_role_attr_smiley(
+        &self,
+        role_name: &str,
+        attr: &str,
+        constraint: &str,
+    ) -> String {
+        let base = role_name.split('[').next().unwrap_or(role_name);
+        let registry = self.registry();
+        match registry
+            .role_attribute_smileys
+            .get(&(base.to_string(), attr.to_string()))
+            .filter(|smiley| matches!(smiley.as_str(), "D" | "U"))
+        {
+            Some(smiley) => Interpreter::join_constraint_smiley(constraint, smiley),
+            None => constraint.to_string(),
+        }
     }
 }
 

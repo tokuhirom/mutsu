@@ -9379,6 +9379,11 @@ impl Interpreter {
                 slot,
             } => {
                 let name_sym = code.const_sym(*name_idx);
+                self.note_shadowed_term_mark(
+                    code,
+                    crate::meta_ns::MetaNs::SigillessReadonly.key(name_sym),
+                    *slot,
+                );
                 // The verdict `MarkSigillessBindSource` took from the bind
                 // source, if this declaration emitted one.
                 let recorded = from_stack.then(|| self.stack.pop().is_some_and(|v| v.truthy()));
@@ -9436,8 +9441,11 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::SetTermMark { key_idx, on, slot } => {
                 if !code.lean_readonly_term_slot(*slot as usize) {
-                    self.env_mut()
-                        .insert_sym_noting(code.const_sym(*key_idx), Value::truth(*on));
+                    let key = code.const_sym(*key_idx);
+                    if !*on {
+                        self.note_shadowed_term_mark(code, key, *slot);
+                    }
+                    self.env_mut().insert_sym_noting(key, Value::truth(*on));
                 }
                 *ip += 1;
             }

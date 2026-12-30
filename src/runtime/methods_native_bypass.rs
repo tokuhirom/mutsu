@@ -437,16 +437,15 @@ impl Interpreter {
         // back-reference instead of recursing until the stack dies.
         use crate::builtins::methods_0arg::raku_repr::{hash_cycle_enter, hash_cycle_exit};
         let ptr = crate::gc::Gc::as_ptr(map) as usize;
-        let is_top = match hash_cycle_enter(ptr) {
-            Ok(is_top) => is_top,
-            Err(name) => return Ok(Value::str(name)),
-        };
+        if let Err(name) = hash_cycle_enter(ptr) {
+            return Ok(Value::str(name));
+        }
         let result = self.constrained_hash_raku_body(map, info, itemized);
-        let had_cycle = hash_cycle_exit(ptr);
+        let looped = hash_cycle_exit(ptr);
         let Ok(rendered) = result else {
             return result;
         };
-        if is_top && had_cycle {
+        if looped {
             let base = rendered.to_string_value();
             return Ok(Value::str(format!(
                 "((my {}) = {})",
