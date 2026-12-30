@@ -2456,9 +2456,7 @@ impl Interpreter {
                 if is_rebind && {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keeps that binding's kind.
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.unit_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2468,9 +2466,7 @@ impl Interpreter {
                 // by bare name from a routine replaces the store's container
                 // rather than writing through it (#12129).
                 if is_rebind && {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.package_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2510,9 +2506,7 @@ impl Interpreter {
                         _ => Self::binding_cell_of(v),
                     })
                 {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2530,9 +2524,7 @@ impl Interpreter {
                     && let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                     && let Some(cell) = Self::binding_cell_of(&cell_val)
                 {
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2916,9 +2908,7 @@ impl Interpreter {
                 if let Some(cell) = binding_cell {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keps that binding's kind.
-                    let source_kind = bind_source
-                        .as_deref()
-                        .and_then(|source| self.source_readonly_kind(source));
+                    let source_kind = self.bind_source_kind(bind_source.as_deref(), &val);
                     self.reseat_env_binding_cell(name_sym, cell, source_kind);
                 }
                 if is_rebind {

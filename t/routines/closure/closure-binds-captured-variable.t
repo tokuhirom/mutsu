@@ -3,7 +3,7 @@ use Test;
 # A variable that a closure or a nested routine binds another one to
 # (`my $w := $z`) can write it, so the two have one container for as long as
 # the closure lives (#25641).
-plan 29;
+plan 41;
 
 {
     sub mk { my $z = 1; -> { my $w := $z; $w++; $z } }
@@ -92,6 +92,53 @@ plan 29;
     my &c = { my $w := $z; $w = 6; $z };
     is c(), 6, 'a closure called in the frame of the variable';
     is $z, 6, '... writes the variable of that frame';
+}
+
+# The refusal, the type and the default follow a bind to a variable from outside.
+{
+    sub f($p) { my $x = 1; my $z := $p; my &c = { $x := $z; $x = 7; $z }; c() }
+    throws-like { f(1) }, X::AdHoc, 'an outer variable bound to an alias of a parameter';
+    sub g(Int $z) {
+        my &c = { my $w := $z; $w = 7; $z };
+        do { my $z = 40; sub cl(&h) { my $w = 9; h() }; cl(&c) }
+    }
+    throws-like { g(1) }, X::AdHoc, 'a parameter beside an inner variable of its name';
+    sub h($z) { my &c = { my @h; @h[0] := $z; try @h[0] = 4; $z }; do { my $z = 40; c() } }
+    is h(1), 1, '... bound to an element';
+    sub k($z) {
+        my $inner = do { my $z = 40; my &c = { my $w := $z; $w = 7; $z }; c() };
+        my &d = { my $w := $z; $w = 8; $z };
+        try d();
+        "$inner $z"
+    }
+    is k(1), '7 1', '... and the inner variable stays writable';
+
+    my Int $x = 1;
+    my $q = 0;
+    { $q := $x }();
+    $q = Nil;
+    is-deeply $q, Int, 'Nil gives the type of the variable';
+    throws-like { $q = 'a' }, X::TypeCheck::Assignment, '... which is still checked';
+    my $d is default(3) = 1;
+    my $r = 0;
+    { $r := $d }();
+    $r = Nil;
+    is $r, 3, 'Nil gives the default of the variable';
+
+    my \term = 1;
+    my $y := term;
+    my $s = 0;
+    { $s := $y }();
+    sub rw($p is rw) { }
+    throws-like { rw($s) }, X::Parameter::RW, 'a value behind two names is no variable';
+    my $v := 5;
+    my &succ = { my $w := $v; $w .= succ };
+    throws-like { succ() }, X::Assignment::RO, '.= on a value';
+    is $v, 5, '... leaves it';
+    sub m($z) { my &c = { my $w := $z; $w .= succ }; try c(); $z }
+    is m(3), 3, '.= on a parameter leaves it';
+    sub two($p) { my $x = 1; my $z := $p; my &c = { $x := $z }; c(); my $k = 3; $x := $k; $x = 7; "$k $z" }
+    is two(1), '7 1', 'a later bind to a variable makes the name writable';
 }
 
 # An `our` variable that a method binds.

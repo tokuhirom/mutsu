@@ -95,6 +95,30 @@ impl Interpreter {
         }
     }
 
+    /// Why the source of a `:=` refuses assignment: the variable `source`, or
+    /// the binding of `val` when it came as a cell without its name.
+    // Cost: as `source_readonly_kind`, plus O(c), c = cells `val` chains.
+    pub(super) fn bind_source_kind(
+        &self,
+        source: Option<&str>,
+        val: &Value,
+    ) -> Option<crate::ast::ReadonlyKind> {
+        match source {
+            Some(source) => self.source_readonly_kind(source),
+            None => Self::binding_chain_readonly_kind(val).flatten(),
+        }
+    }
+
+    /// Whether `sym` was bound to another variable by name (`my $z := $p`).
+    // Cost: O(1), one env probe.
+    fn is_alias_of_variable(&self, sym: Symbol) -> bool {
+        crate::env::closure_meta_keys_possible()
+            && self
+                .env()
+                .get_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(sym))
+                .is_some_and(|source| matches!(source.view(), ValueView::Str(_)))
+    }
+
     /// The container of the captured scalar `name_idx`, the source of a `:=`,
     /// when the name finds another variable: a `:=` looks its source up by
     /// name, and the caller can have a variable of that name
@@ -119,16 +143,28 @@ impl Interpreter {
             Some(cell) => cell.clone(),
             None => self.lex_free_binding(code, name_idx, crate::opcode::LexFreeKind::Scalar),
         }
-        .filter(Value::is_container_ref)
-        // What the by-name bind takes, without its stores under the name of
-        // the source in the calling frames.
-        .or_else(|| {
-            let named = self.env().get_sym(sym).filter(|v| v.is_container_ref())?;
-            self.source_readonly_kind(name)
-                .is_none()
-                .then(|| named.clone())
-        })?;
-        let decided = Self::binding_chain_readonly_kind(&captured).flatten();
+        .filter(Value::is_container_ref)?;
+        // The name finds it as well, and knows more about it (its type, its
+        // default). It does not when the variable is another name of one that
+        // is out of reach by name.
+        let same_cell = |named: &Value| {
+            let of = |v: &Value| match Self::bound_container(v.clone()).view() {
+                ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+                _ => None,
+            };
+            of(named) == of(&captured)
+        };
+        let decided = Self::binding_chain_readonly_kind(&captured);
+        let marked = self.source_readonly_kind(name);
+        if Self::binding_cell_of(&captured).is_none()
+            && !self.is_alias_of_variable(sym)
+            // A variable of the same name in an inner block took the mark.
+            && !(marked.is_none() && decided.flatten().is_some())
+            && self.env().get_sym(sym).is_some_and(same_cell)
+        {
+            return None;
+        }
+        let decided = decided.unwrap_or(marked);
         let mut cell = Self::bound_container(captured);
         if let Some(kind) = decided
             && !cell.is_readonly_cell()

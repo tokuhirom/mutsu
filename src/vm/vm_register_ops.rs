@@ -2451,7 +2451,6 @@ impl Interpreter {
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
                 } else if !rebound
-                    && code.local_slots_of(*sym).len() == 1
                     && Self::binding_chain_readonly_kind(&self.locals[idx]).is_none()
                     && let Some(kind) = self.source_readonly_kind(&s)
                 {
@@ -2512,8 +2511,7 @@ impl Interpreter {
             // The closure can hand a read-only variable (a parameter, `my $z :=
             // $parameter`) to a `:=`: what is bound to it asks the cell
             // (#25641).
-            if code.local_slots_of(*sym).len() == 1
-                && let Some(kind) = self.source_readonly_kind(&s)
+            if let Some(kind) = self.source_readonly_kind(&s)
                 && let ValueView::ContainerRef(cell) = container.view()
             {
                 cell.set_binding_decision(Some(kind));
