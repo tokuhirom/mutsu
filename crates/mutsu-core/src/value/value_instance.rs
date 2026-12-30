@@ -821,7 +821,7 @@ impl InstanceAttrs {
                 if let ValueView::ContainerRef(cell) = slot.view()
                     && !slot.container_ref_is_itemized()
                 {
-                    if cell.lock().unwrap().is_hash_entry_ref_value() {
+                    if cell.lock().is_ok_and(|held| held.is_hash_entry_ref_value()) {
                         // Bound to an element that does not exist yet
                         // (`$!x := %h<new>`): the store makes it.
                         let cell = cell.clone();

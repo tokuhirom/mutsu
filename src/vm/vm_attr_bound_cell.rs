@@ -182,7 +182,9 @@ impl Interpreter {
             is_private,
             '$',
             |_, map, key| match map.get(key.as_str())?.view() {
-                ValueView::ContainerRef(cell) if cell.lock().unwrap().is_hash_entry_ref_value() => {
+                ValueView::ContainerRef(cell)
+                    if cell.lock().is_ok_and(|held| held.is_hash_entry_ref_value()) =>
+                {
                     Some(cell.clone())
                 }
                 _ => None,
