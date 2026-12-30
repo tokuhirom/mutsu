@@ -1106,6 +1106,7 @@ mod block_operator_sets;
 mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
+mod choice_root;
 pub mod compile_inputs;
 mod container_choice;
 mod nested_method_arg;

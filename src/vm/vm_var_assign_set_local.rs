@@ -1325,7 +1325,7 @@ impl Interpreter {
             bind_source = None;
         }
         // `my $x := $_` in a `.map` block binds the element's container.
-        if marks.bind()
+        if (marks.bind() || marks.scalar_bind())
             && bind_source.as_deref() == Some("_")
             && let Some(cell) = self.capture_topic_element(code, &raw_popped)
         {
