@@ -4011,6 +4011,8 @@ impl Interpreter {
                             &format!("0..{}", len - 1),
                         )
                     }
+                    // `$/[*-1]` past the first positional capture.
+                    Some(i) if target.is_match_instance() => make_out_of_range_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -4455,20 +4457,7 @@ pub(super) fn make_assoc_indexing_failure(type_name: &str) -> Value {
 
 /// Create a Failure wrapping X::OutOfRange for effective negative indices.
 pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert(
-        "message".to_string(),
-        Value::str_from(&format!(
-            "Effective index out of range. Is: {}, should be in 0..^Inf",
-            effective_index
-        )),
-    );
-    attrs.insert("got".to_string(), Value::int(effective_index));
-    attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
-    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
-    let mut failure_attrs = std::collections::HashMap::new();
-    failure_attrs.insert("exception".to_string(), ex);
-    crate::value::failure_class::new_failure(failure_attrs)
+    RuntimeError::out_of_range_failure("Effective index", Value::int(effective_index), "0..^Inf")
 }
 
 /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a

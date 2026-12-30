@@ -328,7 +328,7 @@ impl Interpreter {
         source: &str,
         val: &Value,
     ) -> Result<(), RuntimeError> {
-        let ty = match self.scalar_attr_type_constraint(source) {
+        let ty = match self.scalar_attr_store_constraint(source, None) {
             Some(ty) => ty,
             None => match loan_env!(self, var_type_constraint(source)) {
                 Some(ty) => ty,

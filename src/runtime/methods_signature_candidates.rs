@@ -267,7 +267,18 @@ impl Interpreter {
                             !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
                         })
                         .count();
-                    return Ok(positional == data.params.len());
+                    // Some of them may be optional (`-> $x, $y? { }`).
+                    let least = self.code_arity_count(candidate, crate::runtime::ArityCount::Arity);
+                    let most = self.code_arity_count(candidate, crate::runtime::ArityCount::Count);
+                    let bound = |answer: Option<Result<Value, RuntimeError>>| {
+                        answer.and_then(Result::ok).map(|n| n.to_f64())
+                    };
+                    return Ok(match (bound(least), bound(most)) {
+                        (Some(least), Some(most)) => {
+                            (least..=most).contains(&(positional as f64))
+                        }
+                        _ => positional == data.params.len(),
+                    });
                 }
                 // A block that names no parameter takes one optional topic.
                 if data.param_defs.is_empty()
@@ -518,6 +529,16 @@ impl Interpreter {
                 _ => None,
             });
         let mut info = param_defs_to_sig_info(&param_defs, return_type, data.signature_home());
+        // The parameters of a `WhateverCode` have no written name.
+        if matches!(
+            data.env.get("__mutsu_callable_type").map(Value::view),
+            Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode"
+        ) {
+            for (index, param) in info.params.iter_mut().enumerate() {
+                param.name = format!("_whatever_arg_{}", index + 1);
+                param.sigilless = true;
+            }
+        }
         // Names without declarations are placeholders (`sub { $^a + $:b }`),
         // which take any `Mu` in a routine too.
         if data.param_defs.is_empty() && !data.params.is_empty() {

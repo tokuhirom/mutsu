@@ -511,12 +511,14 @@ impl Interpreter {
                 .iter()
                 .map(|d| crate::runtime::resolution::token_def_identity(d.name.as_str(), token_name))
                 .collect();
-            for ancestor in self.types.mro_readonly(qual_pkg) {
+            let mro = self.types.mro_readonly(qual_pkg);
+            for ancestor in &mro {
                 if ancestor == qual_pkg {
                     continue;
                 }
-                self.types.collect_token_defs_for_scope_dedup(&ancestor, token_name, &mut out, &mut seen);
+                self.types.collect_token_defs_for_scope_dedup(ancestor, token_name, &mut out, &mut seen);
             }
+            self.types.settle_rule_defs(&mro, token_name, &mut out);
         }
         out
     }
@@ -918,14 +920,16 @@ impl crate::runtime::type_state::TypeState {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             // Only the package's own lexical is in scope here; see
             // `resolve_unqualified_token_patterns_in_pkg`.
-            for scope in self.mro_readonly(pkg.as_str()) {
+            let mro = self.mro_readonly(pkg.as_str());
+            for scope in &mro {
                 if scope.as_str() == pkg.as_str()
-                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
+                    && crate::runtime::lexical_tokens::lexical_is_packages_own(scope, name)
                 {
-                    self.collect_lexical_token_defs(&scope, name, &mut out, &mut seen);
+                    self.collect_lexical_token_defs(scope, name, &mut out, &mut seen);
                 }
-                self.collect_token_defs_for_scope_dedup(&scope, name, &mut out, &mut seen);
+                self.collect_token_defs_for_scope_dedup(scope, name, &mut out, &mut seen);
             }
+            self.settle_rule_defs(&mro, name, &mut out);
             if !out.is_empty() {
                 return out;
             }

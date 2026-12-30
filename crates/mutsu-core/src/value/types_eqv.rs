@@ -29,7 +29,8 @@ pub enum SeqOperands {
 
 /// Decides same-class user-instance pairs for [`Value::eqv_with`].
 pub trait EqvInstanceHook {
-    fn instance_eqv(&mut self, a: &Value, b: &Value) -> InstanceEqv;
+    /// `in_object` says that they are inside an attribute's value.
+    fn instance_eqv(&mut self, a: &Value, b: &Value, in_object: bool) -> InstanceEqv;
 
     /// Whether two routines the identity/name rules found distinct are still
     /// `eqv` by Rakudo's `Any:D eqv Any:D` rule (same `.WHAT`, equal
@@ -74,7 +75,7 @@ pub trait EqvInstanceHook {
 pub struct StructuralInstances;
 
 impl EqvInstanceHook for StructuralInstances {
-    fn instance_eqv(&mut self, _a: &Value, _b: &Value) -> InstanceEqv {
+    fn instance_eqv(&mut self, _a: &Value, _b: &Value, _in_object: bool) -> InstanceEqv {
         InstanceEqv::Structural
     }
 }
@@ -449,12 +450,20 @@ impl Value {
             // A signature with no structured data compares by its `.raku`.
             (
                 ValueView::Instance {
-                    class_name: cn_a, ..
+                    class_name: cn_a,
+                    id: id_a,
+                    ..
                 },
                 ValueView::Instance {
-                    class_name: cn_b, ..
+                    class_name: cn_b,
+                    id: id_b,
+                    ..
                 },
             ) if cn_a == crate::sym!("Signature") && cn_b == crate::sym!("Signature") => {
+                // Its `where` clauses are the same objects then.
+                if id_a == id_b {
+                    return true;
+                }
                 if let (Some(a), Some(b)) = (
                     super::signature::extract_sig_info(self),
                     super::signature::extract_sig_info(other),
@@ -703,7 +712,7 @@ impl Value {
                         return sa.eqv_inner(&sb, seen);
                     }
                 }
-                let private = match seen.hook.instance_eqv(self, other) {
+                let private = match seen.hook.instance_eqv(self, other, seen.in_object) {
                     InstanceEqv::Decided(answer) | InstanceEqv::Rendered(answer) => return answer,
                     InstanceEqv::Public(private) => Some(private),
                     InstanceEqv::Structural => None,
@@ -796,7 +805,7 @@ impl Value {
                     (
                         ValueView::Instance { class_name: ca, .. },
                         ValueView::Instance { class_name: cb, .. },
-                    ) if ca == cb => seen.hook.instance_eqv(a, b),
+                    ) if ca == cb => seen.hook.instance_eqv(a, b, seen.in_object),
                     _ => InstanceEqv::Structural,
                 };
                 let (rendered, private) = match mode {

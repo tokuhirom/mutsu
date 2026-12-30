@@ -339,11 +339,10 @@ fn set_name(
 }
 
 /// `Code.Capture`: a code object cannot be unpacked.
-// Cost: O(1).
+// Cost: O(n), n = chars of its gist.
 fn capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    let type_name = crate::value::types::what_type_name(target);
     Some(Err(
-        crate::builtins::methods_0arg::coercion::cannot_capture(&type_name),
+        crate::builtins::methods_0arg::coercion::cannot_capture_code(target),
     ))
 }
 

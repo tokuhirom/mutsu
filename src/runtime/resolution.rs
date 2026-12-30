@@ -203,6 +203,8 @@ impl Interpreter {
         multi: bool,
     ) {
         let key = dispatch_key::qualified_intern(package, name);
+        def.is_multi_rule = multi;
+        crate::runtime::rule_home::note_rule(name, multi);
         // Stamp declaration order: grammar bodies register their `token`s
         // top-to-bottom, so a monotonic counter captures declaration order,
         // which is Rakudo's tie-break for an equal-length LTM tie between
@@ -285,14 +287,16 @@ impl Interpreter {
                     .iter()
                     .map(|d| token_def_identity(d.name.as_str(), token_name))
                     .collect();
-                for ancestor in self.types.mro_readonly(pkg) {
+                let mro = self.types.mro_readonly(pkg);
+                for ancestor in &mro {
                     if ancestor == pkg {
                         continue; // already checked
                     }
                     self.types.collect_token_defs_for_scope_dedup(
-                        &ancestor, token_name, &mut defs, &mut seen,
+                        ancestor, token_name, &mut defs, &mut seen,
                     );
                 }
+                self.types.settle_rule_defs(&mro, token_name, &mut defs);
             }
             return if defs.is_empty() { None } else { Some(defs) };
         }
@@ -307,6 +311,7 @@ impl Interpreter {
         for scope in &scopes_to_check {
             self.types.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
         }
+        self.types.settle_rule_defs(&scopes_to_check, name, &mut defs);
         // A `my token` declared in a package body is registered under that
         // package, but a method call does not switch `current_package`, so a
         // method of the package (or of a class nested in it) would miss it.
@@ -345,38 +350,16 @@ impl Interpreter {
     // its package's), one `proto_tokens` probe per ancestor.
     pub(super) fn has_proto_token_uncached(&self, name: &str) -> bool {
         if crate::qualified::is_qualified_str(name) {
-            if self.types.routines().proto_tokens.contains(name) {
-                return true;
-            }
-            // Walk MRO for qualified names
-            if let Some((pkg, token_name)) =
-                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            {
-                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
-                for ancestor in self.types.mro_readonly(pkg) {
-                    if ancestor == pkg {
-                        continue;
-                    }
-                    if self.types.routines().proto_tokens.contains(
-                        &crate::qualified::qualified_text(&ancestor, token_name)
-                            .as_str()
-                            .to_string(),
-                    ) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            let split = crate::qualified::split_qualified(crate::qualified::known_symbol(name));
+            return split.is_some_and(|(pkg, rule)| {
+                let mro = self.types.mro_readonly(pkg.as_str());
+                self.types.nearest_rule_is_proto(&mro, rule.as_str()) == Some(true)
+            });
         }
         // Check current package MRO
-        for scope in self.types.mro_readonly(&self.current_package()) {
-            if self.types.routines().proto_tokens.contains(
-                &crate::qualified::qualified_text(&scope, name)
-                    .as_str()
-                    .to_string(),
-            ) {
-                return true;
-            }
+        let mro = self.types.mro_readonly(&self.current_package());
+        if let Some(is_proto) = self.types.nearest_rule_is_proto(&mro, name) {
+            return is_proto;
         }
         self.types.routines()
             .proto_tokens

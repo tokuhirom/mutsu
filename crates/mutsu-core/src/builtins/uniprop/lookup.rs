@@ -37,95 +37,22 @@ fn unicode_nfkd_quick_check(ch: char) -> String {
 }
 
 /// Canonical_Combining_Class property: the class's number, as Rakudo answers
-/// it (its long name is only an alias a `unimatch` accepts).
+/// it (its long name is only an alias a `unimatch` accepts), except for a code
+/// point without a character, which has the name.
 // Cost: O(1).
 fn unicode_canonical_combining_class(ch: char) -> String {
+    if is_unassigned(ch) {
+        return "Not_Reordered".to_string();
+    }
     unicode_normalization::char::canonical_combining_class(ch).to_string()
 }
 
 /// Bidi_Mirroring_Glyph property.
+// Cost: O(log m), m = characters with a mirror character.
 fn unicode_bidi_mirroring_glyph(ch: char) -> String {
-    match ch {
-        '(' => ")".to_string(),
-        ')' => "(".to_string(),
-        '<' => ">".to_string(),
-        '>' => "<".to_string(),
-        '[' => "]".to_string(),
-        ']' => "[".to_string(),
-        '{' => "}".to_string(),
-        '}' => "{".to_string(),
-        '\u{2039}' => "\u{203A}".to_string(),
-        '\u{203A}' => "\u{2039}".to_string(),
-        '\u{2045}' => "\u{2046}".to_string(),
-        '\u{2046}' => "\u{2045}".to_string(),
-        '\u{207D}' => "\u{207E}".to_string(),
-        '\u{207E}' => "\u{207D}".to_string(),
-        '\u{208D}' => "\u{208E}".to_string(),
-        '\u{208E}' => "\u{208D}".to_string(),
-        '\u{2308}' => "\u{2309}".to_string(),
-        '\u{2309}' => "\u{2308}".to_string(),
-        '\u{230A}' => "\u{230B}".to_string(),
-        '\u{230B}' => "\u{230A}".to_string(),
-        '\u{2329}' => "\u{232A}".to_string(),
-        '\u{232A}' => "\u{2329}".to_string(),
-        '\u{27C5}' => "\u{27C6}".to_string(),
-        '\u{27C6}' => "\u{27C5}".to_string(),
-        '\u{27E6}' => "\u{27E7}".to_string(),
-        '\u{27E7}' => "\u{27E6}".to_string(),
-        '\u{27E8}' => "\u{27E9}".to_string(),
-        '\u{27E9}' => "\u{27E8}".to_string(),
-        '\u{27EA}' => "\u{27EB}".to_string(),
-        '\u{27EB}' => "\u{27EA}".to_string(),
-        '\u{27EC}' => "\u{27ED}".to_string(),
-        '\u{27ED}' => "\u{27EC}".to_string(),
-        '\u{27EE}' => "\u{27EF}".to_string(),
-        '\u{27EF}' => "\u{27EE}".to_string(),
-        '\u{2983}' => "\u{2984}".to_string(),
-        '\u{2984}' => "\u{2983}".to_string(),
-        '\u{2985}' => "\u{2986}".to_string(),
-        '\u{2986}' => "\u{2985}".to_string(),
-        '\u{2987}' => "\u{2988}".to_string(),
-        '\u{2988}' => "\u{2987}".to_string(),
-        '\u{2989}' => "\u{298A}".to_string(),
-        '\u{298A}' => "\u{2989}".to_string(),
-        '\u{298B}' => "\u{298C}".to_string(),
-        '\u{298C}' => "\u{298B}".to_string(),
-        '\u{298D}' => "\u{2990}".to_string(),
-        '\u{298E}' => "\u{298F}".to_string(),
-        '\u{298F}' => "\u{298E}".to_string(),
-        '\u{2990}' => "\u{298D}".to_string(),
-        '\u{2991}' => "\u{2992}".to_string(),
-        '\u{2992}' => "\u{2991}".to_string(),
-        '\u{2993}' => "\u{2994}".to_string(),
-        '\u{2994}' => "\u{2993}".to_string(),
-        '\u{2995}' => "\u{2996}".to_string(),
-        '\u{2996}' => "\u{2995}".to_string(),
-        '\u{2997}' => "\u{2998}".to_string(),
-        '\u{2998}' => "\u{2997}".to_string(),
-        '\u{29D8}' => "\u{29D9}".to_string(),
-        '\u{29D9}' => "\u{29D8}".to_string(),
-        '\u{29DA}' => "\u{29DB}".to_string(),
-        '\u{29DB}' => "\u{29DA}".to_string(),
-        '\u{29FC}' => "\u{29FD}".to_string(),
-        '\u{29FD}' => "\u{29FC}".to_string(),
-        '\u{FE59}' => "\u{FE5A}".to_string(),
-        '\u{FE5A}' => "\u{FE59}".to_string(),
-        '\u{FE5B}' => "\u{FE5C}".to_string(),
-        '\u{FE5C}' => "\u{FE5B}".to_string(),
-        '\u{FE5D}' => "\u{FE5E}".to_string(),
-        '\u{FE5E}' => "\u{FE5D}".to_string(),
-        '\u{FF08}' => "\u{FF09}".to_string(),
-        '\u{FF09}' => "\u{FF08}".to_string(),
-        '\u{FF1C}' => "\u{FF1E}".to_string(),
-        '\u{FF1E}' => "\u{FF1C}".to_string(),
-        '\u{FF3B}' => "\u{FF3D}".to_string(),
-        '\u{FF3D}' => "\u{FF3B}".to_string(),
-        '\u{FF5B}' => "\u{FF5D}".to_string(),
-        '\u{FF5D}' => "\u{FF5B}".to_string(),
-        '\u{FF5F}' => "\u{FF60}".to_string(),
-        '\u{FF60}' => "\u{FF5F}".to_string(),
-        _ => "".to_string(),
-    }
+    super::bidi_mirroring::mirror_of(ch)
+        .map(String::from)
+        .unwrap_or_default()
 }
 
 /// Emoji property.

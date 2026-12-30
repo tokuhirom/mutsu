@@ -102,6 +102,13 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
     if name.is_empty() && !is_capture && !sigil.is_empty() {
         param_str.push_str(&sigil);
     }
+    // `&c:(Int)` is followed by the signature it asks of the code.
+    if let Some(ValueView::Instance { attributes, .. }) =
+        attrs.get("signature_constraint").map(Value::view)
+        && let Some(asked) = attributes.as_map().get("raku")
+    {
+        param_str.push_str(&asked.to_string_value());
+    }
     // An invocant is followed by the marker that makes it one: `$self:`.
     if attrs.get("invocant").map(Value::truthy).unwrap_or(false) {
         param_str.push(':');

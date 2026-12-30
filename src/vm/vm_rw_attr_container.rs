@@ -637,11 +637,14 @@ impl Interpreter {
             let sealed = Self::readonly_value_binding(value, kind);
             return sealed.is_container_ref().then_some(sealed);
         }
+        // A container that is there already has its rules: those given to it
+        // here when it was made, or its own when a `:=` bound it.
+        let already_cell = current.is_container_ref() && !current.container_ref_is_itemized();
         let cell_val = attributes.promote_attr_to_container(key.as_str());
         // A typed rw attribute's constraint travels with the cell, so a later
         // write through the container (`$ref = v`, `f() = v`) type-checks
         // exactly like `$obj.x = v` does.
-        if let ValueView::ContainerRef(cell) = cell_val.view() {
+        if !already_cell && let ValueView::ContainerRef(cell) = cell_val.view() {
             self.register_attr_cell_constraint(
                 &cell,
                 class_name,

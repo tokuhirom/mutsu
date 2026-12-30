@@ -221,6 +221,9 @@ impl Interpreter {
                 }
                 self.caches.native_ctor_plan_cache.clear();
                 self.caches.native_ctor_plan_builtin.clear();
+                // What was found through the old parents is no answer any more:
+                // methods, and what `.isa` and `.does` said.
+                self.types.registry_mut().bump_method_generation();
             }
             Ok(Value::NIL)
     }

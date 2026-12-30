@@ -909,6 +909,10 @@ impl Interpreter {
         if self.exec_set_local_bind_decl_var_fast(code, idx) {
             return Ok(());
         }
+        // And `my @b := @a` (see `vm_bind_decl_aggregate_lane`).
+        if self.exec_set_local_bind_decl_aggregate_fast(code, idx) {
+            return Ok(());
+        }
         // And `my $x := @a[EXPR]` whose subscript ran on its own ops (see
         // `exec_set_local_bind_decl_elem_fast`).
         if self.exec_set_local_bind_decl_elem_fast(code, idx) {
@@ -2659,6 +2663,16 @@ impl Interpreter {
             val = default;
         } else if !is_bind
             && !is_rebind
+            && !scalar_bind
+            && name_is_attr_twigil(name)
+            && let Some(reset) = {
+                let name = name.clone();
+                self.self_attr_container_reset(&name)
+            }
+        {
+            val = reset;
+        } else if !is_bind
+            && !is_rebind
             && !is_vardecl
             && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
@@ -2774,21 +2788,21 @@ impl Interpreter {
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,
-            None => self
-                .scalar_attr_type_constraint_sym(
-                    name,
-                    name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name)),
-                )
-                .or_else(|| {
-                    // The container a bound attribute holds is the store's
-                    // target; a rebind replaces it and is not checked.
-                    (!is_bind && !is_rebind && !scalar_bind)
-                        .then(|| self.self_attr_bound_cell_constraint(name))
-                        .flatten()
-                })
-                .filter(|tc| {
-                    is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
-                }),
+            None => (if is_bind || is_rebind || scalar_bind {
+                self.scalar_attr_type_constraint(name)
+            } else {
+                self.scalar_attr_store_constraint(name, name_sym)
+            })
+            .or_else(|| {
+                // The container a bound attribute holds is the store's
+                // target; a rebind replaces it and is not checked.
+                (!is_bind && !is_rebind && !scalar_bind)
+                    .then(|| self.self_attr_bound_cell_constraint(name))
+                    .flatten()
+            })
+            .filter(|tc| {
+                is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
+            }),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),

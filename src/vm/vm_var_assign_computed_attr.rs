@@ -849,6 +849,7 @@ impl Interpreter {
                 super::vm_rw_attr_container::note_attr_bound_to_value();
                 attributes.insert(marker, Value::TRUE);
             } else {
+                super::vm_attr_bound_cell::note_attr_bound_to_container();
                 attributes.with_map_mut(|map| map.remove(marker));
             }
         }
@@ -865,6 +866,7 @@ impl Interpreter {
         let Some(self_val) = self.get_env_self() else {
             return;
         };
+        super::vm_attr_bound_cell::note_attr_bound_to_container();
         let marker = crate::meta_ns::MetaNs::BoundAttr.key_for_str(bare);
         if let Some(attributes) = self.with_self_attr(
             &self_val,
