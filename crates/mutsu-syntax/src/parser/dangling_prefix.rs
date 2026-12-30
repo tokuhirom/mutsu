@@ -48,8 +48,7 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
         .or_else(|| ends_here(tail).then(|| operator_behind(before)).flatten())?;
     // `$x ++`: the infix `+` with the prefix `+` behind it.
     if ["++", "--"].contains(&operator)
-        && (super::source_ends_with_term(&source[..start])
-            || ends_with_word_subscript(&source[..start]))
+        && super::source_ends_with_term(&source[..start])
         && source[..start].ends_with(char::is_whitespace)
     {
         return Some(refusal(&source[start + 2..], &operator[1..]));
@@ -63,9 +62,9 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
     Some(refusal(&source[start + operator.len()..], operator))
 }
 
-/// Whether `before` ends in a subscript of words: `%h<a>`.
+/// Whether `before` ends in a subscript of words: `%h<a>`, `$<a>`.
 // Cost: O(w), w = length of the last word.
-fn ends_with_word_subscript(before: &str) -> bool {
+pub(super) fn ends_with_word_subscript(before: &str) -> bool {
     let word = before.split_whitespace().next_back().unwrap_or("");
     word.ends_with('>') && word.contains('<')
 }

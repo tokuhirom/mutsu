@@ -27,6 +27,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Param(_)
         | SOp::ParamCell(_)
         | SOp::Named(_)
+        | SOp::CodeParam(_)
         | SOp::ImportWord { .. }
         | SOp::SelfValue
         | SOp::Attr(_)
@@ -309,7 +310,12 @@ pub(super) fn call_op(
 /// keeps the shape the body was compiled for, and calls of a code value.
 /// `None` for any other op.
 // Cost: O(1).
-pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SOp> {
+pub(super) fn guard_op(
+    body: &CompiledCode,
+    op: &OpCode,
+    at: usize,
+    code_params: &super::vm_spec_param_code::CodeParams,
+) -> Option<SOp> {
     Some(match op {
         OpCode::ReadonlyParamCellTyped(t) => {
             body.constants.get(*t as usize)?;
@@ -423,7 +429,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             SOp::ExistsKey(flags & 1 != 0)
         }
         OpCode::CallOnCodeVar { arity, .. }
-            if super::vm_spec_slip_call::is_attr_code_call(body, Some(op)) =>
+            if super::vm_spec_slip_call::is_attr_code_call(body, Some(op), code_params) =>
         {
             SOp::CallAttrCode {
                 at: u16::try_from(at).ok()?,

@@ -742,6 +742,7 @@ impl Interpreter {
     /// container through copy-on-write; callers MUST store the returned value
     /// back into the slot it came from.
     pub(crate) fn tag_container_default(&mut self, mut value: Value, default: Value) -> Value {
+        let default = Self::itemize_value_for_element_store(default);
         if matches!(value.view(), ValueView::Array(..)) {
             let (mut arc, kind) = value.into_array().unwrap();
             if arc.default.as_deref() != Some(&default) {

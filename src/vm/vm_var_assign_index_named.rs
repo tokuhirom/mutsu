@@ -2344,7 +2344,11 @@ impl Interpreter {
                     if bind_mode {
                         vals
                     } else {
+                        // Each value lands in an element's Scalar.
                         self.coerced_elements(&constraint, vals)?
+                            .into_iter()
+                            .map(Self::itemize_value_for_element_store)
+                            .collect()
                     }
                 } else {
                     vals
@@ -2945,7 +2949,11 @@ impl Interpreter {
                             sym.as_str(),
                             "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
                         )
-                ) || self
+                ) || !matches!(
+                    // `my Bag %h` declares the values of a plain hash.
+                    index_target_deref.as_ref().map(Value::view),
+                    Some(ValueView::Hash(..))
+                ) && self
                     .decl_type_constraint(decl, &var_name)
                     .as_deref()
                     .is_some_and(|c| {
@@ -3117,7 +3125,16 @@ impl Interpreter {
                                 ));
                             }
                         }
-                        Some((indices, self.coerced_elements(&constraint, rhs_values)?))
+                        let mut values = self.coerced_elements(&constraint, rhs_values)?;
+                        if !bind_mode {
+                            for value in &mut values {
+                                *value = Self::itemize_value_for_element_store(std::mem::replace(
+                                    value,
+                                    Value::NIL,
+                                ));
+                            }
+                        }
+                        Some((indices, values))
                     }
                     other => other,
                 };

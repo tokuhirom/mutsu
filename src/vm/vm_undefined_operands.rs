@@ -401,7 +401,7 @@ impl Interpreter {
             });
         }
         let zero = Self::type_object_numeric_zero(&type_name);
-        if var.is_some() && type_name != "Bool" {
+        if var.is_some() && !matches!(type_name.as_ref(), "Bool" | "Failure") {
             return self.warn_named_uninitialized_numeric(&type_name, var, zero);
         }
         self.numify_type_object(&type_name, method, zero)
@@ -694,11 +694,17 @@ pub(super) fn fails_as_number(operand: &Value) -> bool {
 }
 
 /// The `Complex` a string that ends in `i` spells (`"3i"`), which an integer
-/// operator refuses like the number itself; `None` for any other operand.
+/// operator refuses like the number itself, or the number of a `ComplexStr`;
+/// `None` for any other operand.
 // Cost: O(n), n = length of such a string; O(1) otherwise.
 pub(super) fn imaginary_text(operand: &Value) -> Option<Value> {
-    let ValueView::Str(text) = operand.view() else {
-        return None;
+    let text = match operand.view() {
+        ValueView::Str(text) => text,
+        // The number of a `ComplexStr`.
+        ValueView::Mixin(number, _) if matches!(number.view(), ValueView::Complex(..)) => {
+            return Some((**number).clone());
+        }
+        _ => return None,
     };
     let text = text.trim();
     if !text.ends_with('i') {

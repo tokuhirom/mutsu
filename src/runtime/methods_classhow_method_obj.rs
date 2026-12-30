@@ -1166,7 +1166,7 @@ impl Interpreter {
             if let Some(defs) = defs {
                 let visible: Vec<&MethodDef> = defs
                     .iter()
-                    .filter(|def| !def.is_my || cn == &class_name)
+                    .filter(|def| !def.is_private && (!def.is_my || cn == &class_name))
                     .collect();
                 // A multi method contributes ONE dispatcher entry per class
                 // (Raku's `.can` returns the dispatcher Method, not one entry

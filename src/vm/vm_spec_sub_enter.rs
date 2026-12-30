@@ -34,27 +34,37 @@ pub(super) fn marked_call(body: &CompiledCode, at: usize) -> Option<SOp> {
     }
 }
 
-/// `%h<k>` or `@a[$i]` as an argument of a sub called by name (`IndexArgRef`
-/// at body op `at`): the check that the callee binds its value, then the
+/// `%h<k>` or `@a[$i]` as an argument of a sub called by name, of a private
+/// code attribute or of a code parameter (`IndexArgRef` at body op `at`): the check that the callee binds its value, then the
 /// read. The check leaves the operands alone, so the frame can run the op when
 /// either stops.
 // Cost: O(a), a = the ops of the call's arguments after `at`.
-pub(super) fn sub_index_arg(body: &CompiledCode, at: usize) -> Option<(SOp, SOp)> {
+pub(super) fn sub_index_arg(
+    body: &CompiledCode,
+    at: usize,
+    code_params: &super::vm_spec_param_code::CodeParams,
+) -> Option<(SOp, SOp)> {
     let OpCode::IndexArgRef(m) = body.ops.get(at)? else {
         return None;
     };
-    if !matches!(m.mark.callee, crate::opcode::RwArgCallee::Named { .. }) {
-        return None;
-    }
     // The op takes two operands and leaves the argument.
-    let call = consuming_call(body, at)?;
-    sub_call_op(body, call)?;
+    let check = match m.mark.callee {
+        crate::opcode::RwArgCallee::Named { .. } => {
+            let call = consuming_call(body, at)?;
+            sub_call_op(body, call)?;
+            SOp::ValueArg(u16::try_from(call).ok()?)
+        }
+        crate::opcode::RwArgCallee::CodeVar { .. } => {
+            super::vm_spec_slip_call::attr_code_arg(body, at, &m.mark.callee, code_params)?
+        }
+        _ => return None,
+    };
     let read = if m.is_positional {
         SOp::Index
     } else {
         SOp::IndexKey
     };
-    Some((SOp::ValueArg(u16::try_from(call).ok()?), read))
+    Some((check, read))
 }
 
 impl Interpreter {

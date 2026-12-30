@@ -262,6 +262,11 @@ impl RegexParser<'_> {
         // pairs be skipped too -- see `regex_quote_closer`.
         let mut quote: Option<char> = None;
         let mut chars = pattern.chars().peekable();
+        let text: Vec<char> = if pattern.contains('&') {
+            pattern.chars().collect()
+        } else {
+            return vec![pattern.to_string()];
+        };
 
         while let Some(ch) = chars.next() {
             if escaped {
@@ -348,6 +353,17 @@ impl RegexParser<'_> {
                     && depth_brace == 0
                     && depth_angle == 0 =>
                 {
+                    // `a &b`: a code variable, no operator. It is spelled
+                    // `$(&b)`, since a `&` that opens a part is dropped.
+                    let at = text.len() - chars.clone().count() - 1;
+                    let variable = mutsu_syntax::regex_source_scan::code_variable_end(&text, at);
+                    if let Some(end) = variable {
+                        current.push_str("$(&");
+                        current.extend(text[at..end].iter().skip_while(|c| **c == '&'));
+                        current.push(')');
+                        chars.nth(end - at - 2);
+                        continue;
+                    }
                     // Skip && (also conjunction, same semantics for now)
                     if chars.peek() == Some(&'&') {
                         chars.next();

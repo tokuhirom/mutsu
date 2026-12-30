@@ -368,3 +368,60 @@ fn a_hyper_call_on_objects_takes_the_object_step() {
     let steps = outcome(code, "hypermethodcall:object");
     assert_eq!(steps, 400, "elements answered by the object step");
 }
+
+/// A sub that calls its `&f` parameter runs compiled to its end, with a
+/// parameter, a variable or a `$_` as the argument, and with none.
+#[test]
+#[cfg(feature = "jit")]
+fn a_sub_that_calls_its_code_parameter_runs_its_compiled_body() {
+    for (sub, call) in [
+        ("sub f(&c, $x) { c($x) }", "f(-> $v { $v + 1 }, 4) == 5"),
+        ("sub f(&c, $x) { c($x) }", "f({ $_ + 1 }, 4) == 5"),
+        ("sub f(&c, $x) { c($x) }", "f(&g, 4) == 4"),
+        ("sub f(&c) { c() }", "f({ 5 }) == 5"),
+        (
+            "sub f(&c, $x) { my $y = $x + 1; c($y) + 1 }",
+            "f(&g, 4) == 6",
+        ),
+        ("sub f(&c, @a) { c(@a[1]) }", "f(&g, [1, 2]) == 2"),
+        ("sub f(&c, $x) { h(&c, $x) }", "f(&g, 4) == 4"),
+    ] {
+        let code = format!(
+            "sub g($v) {{ $v }}; sub h(&c, $x) {{ c($x) }}; {sub}; \
+             sub run() {{ for ^2000 {{ die unless {call} }} }}; run()"
+        );
+        let (entries, unhandled) = tier_outcomes(&code);
+        assert!(entries > 1500, "{entries} compiled runs of {sub}");
+        assert_eq!(unhandled, 0, "{sub}");
+    }
+}
+
+/// The same for a method, whose invocant takes a local slot but no argument.
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_calls_its_code_parameter_runs_its_compiled_body() {
+    for (method, call) in [
+        (
+            "method m(&c, $x) { c($x) }",
+            "$o.m(-> $v { $v + 1 }, 4) == 5",
+        ),
+        ("method m($x, &c) { c($x) }", "$o.m(4, &g) == 4"),
+        ("method m(&c) { c() }", "$o.m({ 5 }) == 5"),
+        ("method m(&c) { c($!n) }", "$o.m({ $_ + 1 }) == 11"),
+        (
+            "method m(&c, $x) { my $r = c($x); $r + 1 }",
+            "$o.m(&g, 4) == 5",
+        ),
+        ("method m(&c, $x) { self.h(&c, $x) }", "$o.m(&g, 4) == 4"),
+    ] {
+        let code = format!(
+            "sub g($v) {{ $v }}; \
+             class C {{ has $.n = 10; method h(&c, $x) {{ c($x) }}; {method} }}; \
+             my $o = C.new; \
+             sub run() {{ for ^2000 {{ die unless {call} }} }}; run()"
+        );
+        let (entries, unhandled) = tier_outcomes(&code);
+        assert!(entries > 1500, "{entries} compiled runs of {method}");
+        assert_eq!(unhandled, 0, "{method}");
+    }
+}

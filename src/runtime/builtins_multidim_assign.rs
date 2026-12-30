@@ -790,27 +790,6 @@ impl Interpreter {
                     &effective_value,
                 ));
             }
-            // Detect autovivification into typed hash attribute:
-            // $o.h<key1><key2> = val  would autovivify h<key1> as a Hash,
-            // but if h is typed (e.g. Int), a Hash is not a valid value.
-            if is_hash_attr
-                && elements_typed
-                && let Some(ref type_constraint) = tc
-                && !matches!(type_constraint.as_str(), "Mu" | "Any" | "Hash")
-            {
-                // The assignment target is a subscript on the hash.
-                // If the value we're assigning is itself a subscript/nested assignment,
-                // the effective_value would be valid, but the autovivification of the
-                // intermediate key would create a Hash value, which fails the type check.
-                // We detect this by checking if effective_value itself is a Hash
-                // (which would happen in nested assignment like h<key><sub> = val).
-                if matches!(effective_value.view(), ValueView::Hash(_)) {
-                    return Err(crate::runtime::RuntimeError::new(format!(
-                        "Type check failed in assignment to %{}; expected {} but got Hash",
-                        method, type_constraint,
-                    )));
-                }
-            }
         }
         // Also check via container type metadata (for non-attribute typed hashes/arrays)
         {

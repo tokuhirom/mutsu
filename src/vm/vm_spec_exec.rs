@@ -802,6 +802,7 @@ impl Interpreter {
                 }
                 *locals.get_mut(usize::from(k))? = stack.pop()?;
             }
+            // As the frame's `DerefResult`: a returned parameter's Scalar stays.
             SOp::DecontResult if stack.peek(0)?.is_parameter_scalar() => {}
             SOp::Decont | SOp::DecontResult => {
                 let v = stack.peek(0)?.deref_container();
@@ -1022,6 +1023,10 @@ impl Interpreter {
             }
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
+            }
+            SOp::CodeParam(arg) => {
+                let callee = Self::spec_code_param(run, arg)?;
+                stack.push(self.keep_composition_scope(callee))?;
             }
             SOp::SlipCallee(at) => {
                 self.spec_attr_code_callee(run, at)?;

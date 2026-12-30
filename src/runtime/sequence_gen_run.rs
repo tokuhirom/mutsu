@@ -318,6 +318,14 @@ impl Interpreter {
                             }
                         }
                         EndpointKind::Value(ep) => {
+                            if self.set_endpoint_accepts(&item, ep)? {
+                                if !g.exclusive {
+                                    result.push(item);
+                                }
+                                outcome.endpoint_reached = true;
+                                should_break = true;
+                                continue;
+                            }
                             if let ValueView::Package(_) = ep.view()
                                 && self.type_endpoint_accepts(&item, ep)?
                             {

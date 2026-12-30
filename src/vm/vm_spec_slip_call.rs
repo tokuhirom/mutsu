@@ -7,22 +7,33 @@
 //! `MakeSlip`, and the `CallOnCodeVar` that takes the Slip
 //! (`spec_call_attr_code`, which spreads it for a leaf closure).
 
+use super::vm_spec_body_shape::arg_sources_inert;
 use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_ops::SOp;
+use super::vm_spec_param_code::CodeParams;
 use super::*;
 
-/// Whether `op` calls a private code attribute of `self` (`&!f(...)`).
+/// Whether `op` calls a private code attribute of `self` (`&!f(...)`), or one
+/// of the plain `&f` parameters among `params` (`f(...)`,
+/// `vm_spec_param_code`).
 // Cost: O(n), n = the name's length.
-pub(super) fn is_attr_code_call(body: &CompiledCode, op: Option<&OpCode>) -> bool {
+pub(super) fn is_attr_code_call(
+    body: &CompiledCode,
+    op: Option<&OpCode>,
+    params: &CodeParams,
+) -> bool {
     let Some(OpCode::CallOnCodeVar {
         name_idx,
         upvalue: None,
-        local_slot: None,
+        local_slot,
         ..
     }) = op
     else {
         return false;
     };
+    if let Some(slot) = local_slot {
+        return params.arg_of(*slot).is_some();
+    }
     crate::vm::vm_value_helpers::const_str(body, *name_idx)
         .strip_prefix('!')
         .is_some_and(|attr| !attr.is_empty() && !crate::qualified::is_qualified_str(attr))
@@ -31,7 +42,7 @@ pub(super) fn is_attr_code_call(body: &CompiledCode, op: Option<&OpCode>) -> boo
 /// The op of the call that takes the Slip the `MakeSlip` at `slip` makes as
 /// its last argument, when that is a call of a private code attribute.
 // Cost: O(1).
-fn call_of_slip(body: &CompiledCode, slip: usize) -> Option<usize> {
+fn call_of_slip(body: &CompiledCode, slip: usize, params: &CodeParams) -> Option<usize> {
     let mut at = slip + 1;
     for skipped in [
         |op: &OpCode| matches!(op, OpCode::FatalizeCallResult),
@@ -39,51 +50,70 @@ fn call_of_slip(body: &CompiledCode, slip: usize) -> Option<usize> {
     ] {
         at += usize::from(body.ops.get(at).is_some_and(skipped));
     }
-    is_attr_code_call(body, body.ops.get(at)).then_some(at)
+    is_attr_code_call(body, body.ops.get(at), params).then_some(at)
 }
 
 /// The first call after body op `at` of the private code attribute `name_idx`
 /// names. An argument may call the same attribute itself; every such call
 /// reads one callee, so any of them stands for the marker's.
 // Cost: O(n), n = the body's ops, once per compiled body.
-fn call_of_attr_code(body: &CompiledCode, at: usize, name_idx: u32) -> Option<usize> {
+fn call_of_attr_code(
+    body: &CompiledCode,
+    at: usize,
+    name_idx: u32,
+    params: &CodeParams,
+) -> Option<usize> {
     let name = body.const_sym(name_idx);
     (at + 1..body.ops.len()).find(|&i| {
         let op = body.ops.get(i);
         matches!(op, Some(OpCode::CallOnCodeVar { name_idx, .. }) if body.const_sym(*name_idx) == name)
-            && is_attr_code_call(body, op)
+            && is_attr_code_call(body, op, params)
+    })
+}
+
+/// The check that the callee of the marker at body op `at` takes the marked
+/// argument by value, when that callee is a private code attribute or one of
+/// the code parameters among `params`.
+// Cost: O(n), n = the body's ops, once per compiled body.
+pub(super) fn attr_code_arg(
+    body: &CompiledCode,
+    at: usize,
+    callee: &crate::opcode::RwArgCallee,
+    params: &CodeParams,
+) -> Option<SOp> {
+    let crate::opcode::RwArgCallee::CodeVar {
+        name_idx,
+        upvalue: None,
+        ..
+    } = callee
+    else {
+        return None;
+    };
+    Some(SOp::AttrCodeArg {
+        mark: u16::try_from(at).ok()?,
+        call: u16::try_from(call_of_attr_code(body, at, *name_idx, params)?).ok()?,
     })
 }
 
 /// The compiled form of body op `at` when it is a step of `&!f(|@args)`, or
-/// the import probe in front of any `&!f(...)`.
+/// the import probe in front of any `&!f(...)`; `f` may be a parameter
+/// (`is_attr_code_call`).
 // Cost: O(1).
-pub(super) fn slip_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
+pub(super) fn slip_call_op(body: &CompiledCode, at: usize, params: &CodeParams) -> Option<SOp> {
     match body.ops.get(at)? {
         OpCode::SlipArgCells(slip)
             if slip.depth == 0 && matches!(body.ops.get(at + 1), Some(OpCode::MakeSlip)) =>
         {
-            let call = call_of_slip(body, at + 1)?;
+            let call = call_of_slip(body, at + 1, params)?;
             Some(SOp::SlipCallee(u16::try_from(call).ok()?))
         }
         // `&!f(self.a, $!b)`: an argument the callee could bind as a container.
-        OpCode::MarkRwArgRefContextCallee(mark) => {
-            let crate::opcode::RwArgCallee::CodeVar {
-                name_idx,
-                upvalue: None,
-                local_slot: None,
-            } = mark.callee
-            else {
-                return None;
-            };
-            Some(SOp::AttrCodeArg {
-                mark: u16::try_from(at).ok()?,
-                call: u16::try_from(call_of_attr_code(body, at, name_idx)?).ok()?,
-            })
-        }
-        OpCode::MakeSlip => call_of_slip(body, at).map(|_| SOp::SlipArg),
+        OpCode::MarkRwArgRefContextCallee(mark) => attr_code_arg(body, at, &mark.callee, params),
+        OpCode::MakeSlip => call_of_slip(body, at, params).map(|_| SOp::SlipArg),
         // No import binds a name that starts with `!`.
-        OpCode::LexImportCall { .. } if is_attr_code_call(body, body.ops.get(at + 1)) => {
+        OpCode::LexImportCall { .. }
+            if is_attr_code_call(body, body.ops.get(at + 1), &CodeParams::default()) =>
+        {
             Some(SOp::Nop)
         }
         _ => None,
@@ -98,11 +128,18 @@ impl Interpreter {
     // Cost: O(p), p = parameters, plus O(m) as `spec_attr_code_read` when the
     // memo does not serve.
     pub(super) fn spec_attr_code_callee(&self, run: &SpecRun<'_>, at: u16) -> Option<Value> {
-        let Some(OpCode::CallOnCodeVar { name_idx, .. }) = run.body.ops.get(usize::from(at)) else {
+        let Some(OpCode::CallOnCodeVar {
+            name_idx,
+            arg_sources_idx,
+            local_slot,
+            ..
+        }) = run.body.ops.get(usize::from(at))
+        else {
             return None;
         };
-        let callable = match Self::spec_attr_code_memo_read(run, at) {
-            Some(v) => v,
+        let callable = match local_slot {
+            Some(slot) => Self::spec_code_param(run, run.spec.code_params.arg_of(*slot)?)?,
+            None if let Some(v) = Self::spec_attr_code_memo_read(run, at) => v,
             None => {
                 let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx)
                     .strip_prefix('!')?;
@@ -116,7 +153,12 @@ impl Interpreter {
         let binds_variable = sub.param_defs.iter().any(|pd| {
             !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         });
-        (!binds_variable).then_some(callable)
+        // A block that writes `$_`, or a candidate that binds its parameter so,
+        // reaches the variable the argument names.
+        let written = arg_sources_idx.is_some_and(|i| !arg_sources_inert(run.body, i))
+            && (super::vm_call_func_ops::dispatcher_candidates(&sub).is_some()
+                || crate::runtime::callback_containers::hyper_callback_takes_containers(&inner));
+        (!binds_variable && !written).then_some(callable)
     }
 
     /// The marker at body op `mark` of an argument of the attribute call at
@@ -130,12 +172,17 @@ impl Interpreter {
         mark: u16,
         call: u16,
     ) -> Option<()> {
-        let Some(OpCode::MarkRwArgRefContextCallee(mark)) = run.body.ops.get(usize::from(mark))
-        else {
-            return None;
+        let mark = match run.body.ops.get(usize::from(mark))? {
+            OpCode::MarkRwArgRefContextCallee(mark) => mark,
+            OpCode::IndexArgRef(m) => &m.mark,
+            _ => return None,
         };
         let callee = self.spec_attr_code_callee(run, call)?;
-        if !matches!(callee.view(), ValueView::Sub(_)) {
+        // A block that writes `$_` stores into the element, which has no name
+        // for `spec_attr_code_callee` to see.
+        if !matches!(callee.view(), ValueView::Sub(_))
+            || crate::runtime::callback_containers::hyper_callback_takes_containers(&callee)
+        {
             return None;
         }
         let positional = crate::runtime::rw_arg_container::accessor_positional(mark.positional);

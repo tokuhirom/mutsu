@@ -43,8 +43,9 @@ impl Interpreter {
         {
             return Some(result);
         }
-        // `.^can(NAME)` on an ordinary user class (#17552).
-        if let Some(result) = self.try_caret_can_lane(code, name.raw, arity, modifier_idx, quoted) {
+        // `.can(NAME)` / `.^can(NAME)` on an ordinary user class or a plain
+        // scalar value (`vm_can_lane`).
+        if let Some(result) = self.try_can_lane(code, name.raw, arity, modifier_idx, quoted) {
             return Some(result);
         }
         // `.^m` on a class with a user metaclass that declares `m`.

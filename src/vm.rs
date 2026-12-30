@@ -305,8 +305,8 @@ mod vm_call_named_inner;
 mod vm_call_nqp;
 mod vm_call_resolve;
 pub(crate) mod vm_call_state_guard;
+mod vm_can_lane;
 mod vm_captured_element_store;
-mod vm_caret_can_lane;
 mod vm_catch_dispatch;
 mod vm_clone_lane;
 mod vm_closure_capture_cell;
@@ -1019,6 +1019,7 @@ mod vm_spec_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;
+mod vm_spec_param_code;
 mod vm_spec_quiet_run;
 mod vm_spec_reduce;
 mod vm_spec_run;
