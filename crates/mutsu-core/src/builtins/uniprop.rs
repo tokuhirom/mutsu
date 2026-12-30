@@ -1,5 +1,6 @@
 mod age_table;
 mod bidi_class_table;
+mod bidi_mirroring;
 mod binary_props;
 mod binary_tables;
 mod char_props;
