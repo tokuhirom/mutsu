@@ -3,7 +3,7 @@ use Test;
 # An enum key read as a bare word in a body that runs many times: the value is
 # remembered at the word and read by the compiled bodies.
 
-plan 34;
+plan 40;
 
 enum E <aa bb cc>;
 my enum F (ee => 'x', ff => 'y');
@@ -127,4 +127,16 @@ is $o.key.^name, 'E', 'the key has its enum type';
     my $r;
     $r = own(aa, aa) for ^300;
     is $r, 'mine', 'an operator that takes the keys';
+}
+
+# The same comparisons outside any compiled body.
+{
+    is-deeply (Less == Less, Less == More, Less == -1, 1 == More), (True, False, True, True),
+        'keys and Ints under ==';
+    is-deeply (aa != aa, bb != cc, bb == True), (False, True, True), 'and under !=';
+    is-deeply (bb == 1e0, cc == 2.0), (True, True), 'a key and another number';
+    is-deeply ((aa|bb) == bb).so, True, 'a junction of keys';
+    my multi sub infix:<==>(E $a, E $b) { 'mine' }
+    is (bb == bb), 'mine', 'an operator of the scope that takes the keys';
+    is-deeply (Less == Less), True, 'which does not take others';
 }
