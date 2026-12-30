@@ -622,6 +622,10 @@ pub(crate) struct ResolutionCaches {
     /// generation it was filled under and, for `.key` and `.value` on a plain
     /// Pair, the augment probe's answer.
     pub(crate) pair_accessor_override: (u64, [Option<bool>; 2]),
+    /// Per enum type, whether the built-in rows of an enum member answer first
+    /// (`Interpreter::enum_rows_are_its_own`), and the registry write
+    /// generation the answers were given under.
+    pub(crate) enum_rows_own: (u64, rustc_hash::FxHashMap<Symbol, bool>),
     /// Memoized `(class, method) -> does this name have >= 2 structural dispatch
     /// candidates across the MRO` (counting overloads BEFORE arg-matching).
     /// `false` means the name resolves to at most one candidate, so

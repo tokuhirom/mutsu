@@ -462,6 +462,7 @@ mod vm_accessor_element_store;
 mod vm_bind_own_topic;
 mod vm_buf_lane;
 pub(crate) mod vm_element_read;
+mod vm_enum_row_front;
 mod vm_for_value_sequence;
 pub(crate) mod vm_gather_seq;
 mod vm_gist_prefix;
