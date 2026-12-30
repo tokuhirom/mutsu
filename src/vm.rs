@@ -312,6 +312,7 @@ mod vm_clone_lane;
 mod vm_closure_capture_cell;
 mod vm_closure_capture_install;
 mod vm_closure_dispatch;
+mod vm_fallback_lane;
 pub(crate) use vm_closure_dispatch::TopicArgSite;
 mod vm_call_spread_light;
 mod vm_closure_entry_bind;
