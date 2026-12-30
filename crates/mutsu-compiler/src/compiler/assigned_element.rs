@@ -173,7 +173,7 @@ fn may_answer_container(expr: &Expr) -> bool {
         } => may_answer_container(left) || may_answer_container(right),
         Expr::DoBlock { body, .. } | Expr::Try { body, .. } => body_may_answer_container(body),
         Expr::DoStmt(stmt) => stmt_may_answer_container(stmt),
-        _ => false,
+        expr => call_result::binds_element(expr),
     }
 }
 
