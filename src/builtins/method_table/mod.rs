@@ -160,7 +160,7 @@ pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
     invoke_frame, invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_late_syms,
     invoke_mro_syms, invoke_mut, invoke_on_inert_scalar, invoke_owner, invoke_owner_raw,
-    reads_receiver_text, shapeless_row, try_dispatch_in,
+    invoke_pure_half, reads_receiver_text, shapeless_row, try_dispatch_in,
 };
 pub(crate) use implicit_named::{
     strip_nameds_undeclared_by, strip_undeclared_nameds, strip_undeclared_nameds_sym,
