@@ -750,10 +750,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             Stmt::Phaser {
                 body, bare: true, ..
             } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some()
-                || matches!(
-                    body.as_slice(),
-                    [Stmt::TermDeclGroup(_) | Stmt::BindGroup(_)]
-                ) =>
+                || matches!(body.as_slice(), [stmt] if crate::ast::decl_tail::declares_a_term(stmt)) =>
             {
                 walk_stmts(self, body)
             }
