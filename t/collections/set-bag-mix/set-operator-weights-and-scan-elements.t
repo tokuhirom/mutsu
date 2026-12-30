@@ -2,7 +2,7 @@ use Test;
 
 # #25753: differences found by chaining list, string and hash operations.
 
-plan 30;
+plan 34;
 
 # A slice up to `*-1` of a Seq counts its elements.
 is-deeply "abc".comb[0..^*-1].List, <a b>, 'a WhateverCode range on a Seq';
@@ -63,3 +63,9 @@ is ([1, [2, 3]] Z=> 1..2).raku, '(1 => 1, [2, 3] => 2).Seq', 'the keys of Z=>';
 is ([[2, 3],] X=> 1).raku, '([2, 3] => 1,).Seq', 'the keys of X=>';
 is [[2, 3],].Bag.keys.raku, '([2, 3],).Seq', 'the keys of a Bag';
 is [[2, 3],].Set.keys.raku, '($[2, 3],).Seq', 'the keys of a Set';
+
+# Of three or more operands a list or a hash is read as a Set first.
+is-deeply infix:<(-)>({ a => 5 }, <c>, bag(<x>)), bag(<a>), '(-) of three does not weigh a hash';
+is-deeply infix:<(-)>({ a => 'b' }, <c>, mix(<x>)), (a => 1, c => -1, x => -1).Mix, '... nor refuse a text in it';
+is-deeply infix:<(|)>({ a => 'b' }, <c>, bag(<x>)), bag(<a c x>), 'so does (|)';
+dies-ok { infix:<(+)>({ a => 'b' }, <c>, bag(<x>)) }, '(+) weighs it';

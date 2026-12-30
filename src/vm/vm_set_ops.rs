@@ -524,18 +524,18 @@ fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {
     }
 }
 
+/// Elements by their key, with what each weighs.
+type Weights = HashMap<String, f64>;
+
 /// The weights two operands of a set relation are compared by. Beside a Bag or
 /// a Mix the other operand is read as one too, so a hash gives its values:
 /// `%(a => 2) (<=) bag(<a>)` is False.
 // Cost: O(e1 + e2), e = elements of each operand.
-fn compared_weights(
-    left: &Value,
-    right: &Value,
-) -> Result<(HashMap<String, f64>, HashMap<String, f64>), RuntimeError> {
+fn compared_weights(left: &Value, right: &Value) -> Result<(Weights, Weights), RuntimeError> {
     use runtime::utils::{SetLevel, operand_bag_counts, operand_mix_weights, set_level};
     let mut originals = ValueMap::default();
     let level = set_level(left).max(set_level(right));
-    let mut weights = |operand: &Value| -> Result<HashMap<String, f64>, RuntimeError> {
+    let mut weights = |operand: &Value| -> Result<Weights, RuntimeError> {
         match level {
             SetLevel::Mix => Ok(operand_mix_weights(operand, &mut originals)?
                 .into_iter()

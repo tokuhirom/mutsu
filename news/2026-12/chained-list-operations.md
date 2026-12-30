@@ -18,4 +18,7 @@ Rakudo found these (#25753):
   `[\max]` starts with the largest element of its first list.
 - The keys that `Z=>` and `X=>` make, and those of a `Bag` or a `Mix`, lose that
   `$`.
+- With three or more operands, `(-)`, `(|)`, `(&)` and `(^)` read a list or a
+  hash as a Set first, as Rakudo does: `infix:<(-)>({a => 5}, <c>, bag(<x>))` is
+  `Bag(a)`.
 - `(my @ = Nil, 1)` holds `Any`, not `Nil`.

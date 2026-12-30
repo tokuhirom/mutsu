@@ -251,9 +251,32 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
     Ok(shape_result(op, left, &l, mutable, result))
 }
 
+/// The operands of a chain as Rakudo reads them: a list or a hash is a Set
+/// before a Bag or a Mix beside it raises the level, so what its pairs hold
+/// only selects them. `infix:<(-)>(%(a => 5), <c>, bag(<x>))` is `Bag(a)`.
+/// `(+)`, `(.)` and the binary forms weigh the pairs.
+// Cost: O(n), n = elements of all operands.
+fn read_as_sets_first(op: SetOp, operands: &[Value]) -> Vec<Value> {
+    let weighs = matches!(op, SetOp::Addition | SetOp::Multiply);
+    if weighs || operands.len() < 3 {
+        return operands.to_vec();
+    }
+    let read = |operand: &Value| {
+        if set_level(operand) != SetLevel::Set
+            || matches!(operand.view(), ValueView::Set(..))
+        {
+            return operand.clone();
+        }
+        let mut originals = ValueMap::default();
+        let elements = coerce_to_set(operand, &mut originals);
+        Value::set_typed(elements, originals)
+    };
+    operands.iter().map(read).collect()
+}
+
 /// A set operator over three or more operands, in every form: one call, not a
 /// fold of its binary form. Every operand is read at the highest level among
-/// them, and `(^)` takes the distance between the two largest weights of a key.
+/// them (see [`read_as_sets_first`] for one without weights of its own), and `(^)` takes the distance between the two largest weights of a key.
 // Cost: O(n), n = elements of all operands.
 pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeError> {
     debug_assert!(!args.is_empty());
@@ -264,20 +287,21 @@ pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeEr
     if operands.iter().any(is_lazy_set_operand) {
         return Err(op.lazy_error(false, false));
     }
+    let read = read_as_sets_first(op, &operands);
     let result = if op == SetOp::SymDiff {
-        set_sym_diff_multi(&operands)?
+        set_sym_diff_multi(&read)?
     } else {
         let levels = operands.iter().map(|v| op.operand_level(v));
         let level = levels.max().unwrap_or(op.floor()).max(op.floor());
         let mut originals = ValueMap::default();
         match level {
             SetLevel::Set => {
-                let sets = operands.iter().map(|v| coerce_to_set(v, &mut originals));
+                let sets = read.iter().map(|v| coerce_to_set(v, &mut originals));
                 let set = sets.reduce(|a, b| combine_sets(op, a, b));
                 Value::set_typed(set.unwrap_or_default(), originals)
             }
             SetLevel::Bag => {
-                let bags: Vec<_> = operands
+                let bags: Vec<_> = read
                     .iter()
                     .map(|v| operand_bag_counts(v, &mut originals))
                     .collect::<Result<_, _>>()?;
@@ -285,7 +309,7 @@ pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeEr
                 Value::bag_typed_big(bag.unwrap_or_default(), originals)
             }
             SetLevel::Mix => {
-                let mixes: Vec<_> = operands
+                let mixes: Vec<_> = read
                     .iter()
                     .map(|v| operand_mix_weights(v, &mut originals))
                     .collect::<Result<_, _>>()?;
