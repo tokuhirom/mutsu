@@ -694,6 +694,7 @@ impl Interpreter {
         if let [only] = &columns[..] {
             columns = self.slurped_infix_operands(",", std::slice::from_ref(only))?;
         }
+        crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
         let combine = crate::value::RowCombine::With {
             func: combiner.clone(),
         };
@@ -757,7 +758,7 @@ impl Interpreter {
         // An `Array` with a lazy tail is a column of its elements: its lazy
         // view, not its reified prefix alone (ADR-19760, #20142).
         let mut tailed = Vec::new();
-        let columns: Vec<Value> = columns
+        let mut columns: Vec<Value> = columns
             .into_iter()
             .map(|c| {
                 let array = c.deref_container();
@@ -773,6 +774,7 @@ impl Interpreter {
         if !columns.iter().any(crate::vm::is_unbounded_operand) {
             return Ok(None);
         }
+        crate::value::lazy_iterator_use::own_lazy_operands(&mut columns)?;
         if let Some(pipe) = Self::lazy_zip_pipe(&columns, crate::value::RowCombine::List) {
             return Ok(Some(pipe));
         }

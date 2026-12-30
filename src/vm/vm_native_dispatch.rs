@@ -671,15 +671,20 @@ impl Interpreter {
                     // (`flat [2,3,4], 10, 11 ... *`), so wrap it in a lazy
                     // flattening pipe that pulls source elements on demand and
                     // spills each through `flat_val` — flattened AND still lazy.
-                    if ll.is_genuinely_lazy() {
-                        return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
-                            crate::value::LazyList::new_index_pipe(
-                                args[0].clone(),
-                                crate::value::IndexTransform::Flat,
-                            ),
-                        ))));
-                    }
-                    return Some(Ok(args[0].clone()));
+                    let genuinely_lazy = ll.is_genuinely_lazy();
+                    let owned = crate::value::lazy_iterator_use::own_lazy_seq(args[0].clone());
+                    return Some(owned.map(|owned| {
+                        if genuinely_lazy {
+                            Value::lazy_list(crate::gc::Gc::new(
+                                crate::value::LazyList::new_index_pipe(
+                                    owned,
+                                    crate::value::IndexTransform::Flat,
+                                ),
+                            ))
+                        } else {
+                            owned
+                        }
+                    }));
                 }
                 // `flat 1, [\*] @infinite`: a genuinely-lazy list among several
                 // arguments stays lazy. The plain arguments around it are flattened
@@ -692,6 +697,13 @@ impl Interpreter {
                             if ll.is_genuinely_lazy() && !is_finite_gather(a))
                     })
                 {
+                    let mut owned = args.to_vec();
+                    if let Err(error) =
+                        crate::value::lazy_iterator_use::own_lazy_operands(&mut owned)
+                    {
+                        return Some(Err(error));
+                    }
+                    let args = &owned[..];
                     let mut parts: Vec<Value> = Vec::new();
                     let mut plain: Vec<Value> = Vec::new();
                     let flush = |plain: &mut Vec<Value>, parts: &mut Vec<Value>| {

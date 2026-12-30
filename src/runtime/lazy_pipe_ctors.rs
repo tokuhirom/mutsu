@@ -76,6 +76,7 @@ impl LazyListLazyPipeCtorsExt for LazyList {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         }
     }
@@ -147,6 +148,7 @@ impl LazyListLazyPipeCtorsExt for LazyList {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         }
     }

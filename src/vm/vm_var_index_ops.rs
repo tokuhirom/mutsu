@@ -1792,6 +1792,7 @@ impl Interpreter {
             return Ok(());
         }
         if let ValueView::LazyList(ll) = target.view() {
+            ll.keep_elements()?;
             let forced = self.force_lazy_list_for_index(&ll, &index)?;
             target = Value::array_with_kind(
                 crate::value::Value::array_arc(forced),

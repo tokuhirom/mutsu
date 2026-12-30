@@ -358,6 +358,7 @@ impl Interpreter {
         {
             iterable = Value::clone(inner);
         }
+        iterable = crate::value::lazy_iterator_use::own_lazy_seq(iterable)?;
         // A plain gather (a `Seq` over `SeqSource::Gather`, ADR-11678 §2.4):
         // pull one iteration's `take`s at a time through its coroutine, so the
         // body and the loop interleave and `last` stops the gather. The loop
@@ -519,12 +520,6 @@ impl Interpreter {
                 .map(runtime::value_to_list)
                 .unwrap_or_default()
         } else if let ValueView::LazyList(ll) = iterable.view() {
-            // A single-pass `.lazy` Seq that reaches this raw-items force
-            // must claim its one touch here too, same as `.eager`/the
-            // generic force-and-redispatch bridge (#9789, see
-            // `claim_lazy_seq_touch`'s doc comment); genuinely infinite/lazy
-            // and array-bound lists are exempt.
-            crate::value::claim_lazy_seq_touch(&ll)?;
             self.force_lazy_list_vm(&ll)?
         } else if let ValueView::Channel(ch) = iterable.view() {
             // Drain the channel synchronously, blocking on receive until the

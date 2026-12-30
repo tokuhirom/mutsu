@@ -227,6 +227,7 @@ pub(crate) fn lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         },
     ))))
@@ -307,6 +308,7 @@ fn retag_lazy_list(list: &crate::value::LazyList) -> Value {
         cached_no_sink: list.cached_no_sink,
         generator_origin: None,
         exhausted: Default::default(),
+        iterator_use: Default::default(),
         itemized: list.itemized,
     }))
 }

@@ -537,6 +537,7 @@ impl Interpreter {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            iterator_use: Default::default(),
             itemized: false,
         };
         if mode == crate::opcode::GatherMode::EndlessLoop {

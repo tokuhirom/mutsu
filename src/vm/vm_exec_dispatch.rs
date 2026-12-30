@@ -3638,6 +3638,8 @@ impl Interpreter {
                         | ValueView::RangeExclStart(..)
                         | ValueView::RangeExclBoth(..)
                         | ValueView::GenericRange { .. } => Value::scalar(val),
+                        // So does one holding a lazy Seq.
+                        ValueView::LazyList(_) => Value::scalar(val),
                         // A scalar holding an instance an `@`-assignment would
                         // otherwise DECOMPOSE — a `does Iterable` class with its
                         // own `iterator`, or an `is Array`/`is List` subclass —

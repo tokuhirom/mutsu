@@ -561,7 +561,7 @@ impl Interpreter {
             ValueView::Seq(body) if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq) => {
                 Arc::clone(&body)
             }
-            _ => return Ok(value),
+            _ => return crate::value::lazy_iterator_use::own_lazy_seq(value),
         };
         // A plain gather becomes a List that keeps pulling its coroutine, and
         // a not-yet-run `.map`/`.grep` one that keeps pulling its source
@@ -1201,6 +1201,41 @@ impl Interpreter {
         self.reify_or_consume_seq_target_inner(target, method, true)
     }
 
+    /// [`Self::reify_or_consume_seq_target_inner`] for a `Seq` that is held as
+    /// a lazy list, bare or in a container: a method that iterates it takes
+    /// its iterator, and one that reads it through its cache keeps it. `None`
+    /// for any other receiver.
+    // Cost: O(1), or as `own_lazy_seq` for a method that iterates.
+    fn touch_lazy_seq(&self, target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
+        use crate::builtins::method_table::{seq_consumes, seq_lazy_ok};
+        let derefed;
+        let held = if target.is_container_ref() {
+            derefed = target.deref_container();
+            derefed.descalarize()
+        } else {
+            target.descalarize()
+        };
+        let ValueView::LazyList(list) = held.view() else {
+            return None;
+        };
+        if method == "cache" {
+            return Some(list.keep_elements().map(|()| target.clone()));
+        }
+        // `Seq.lazy` answers the same Seq, marked, and `Seq.sink` pulls what
+        // the iterator has left, also when somebody else has it.
+        if method == "sink" && list.iterator_is_taken() {
+            return Some(Ok(Value::NIL));
+        }
+        if matches!(method, "WHAT" | "HOW" | "VAR" | "lazy") || seq_lazy_ok(method) {
+            return Some(Ok(target.clone()));
+        }
+        if !seq_consumes(method) {
+            return Some(list.keep_elements().map(|()| target.clone()));
+        }
+        drop(list);
+        Some(crate::value::lazy_iterator_use::own_lazy_seq(held.clone()))
+    }
+
     fn reify_or_consume_seq_target_inner(
         &mut self,
         target: Value,
@@ -1213,6 +1248,9 @@ impl Interpreter {
         // would materialize it (#12917).
         if method.starts_with('^') || target.is_scalar_leaf() || target.is_lazy_match_value() {
             return Ok(target);
+        }
+        if let Some(answer) = self.touch_lazy_seq(&target, method) {
+            return answer;
         }
         let ValueView::Seq(body) = target.view() else {
             // A Seq read out of a container (`%h<k>`, `@a[0]`, a `$`-bound

@@ -347,6 +347,7 @@ impl Interpreter {
         // wrapped as one slip item (#19958).
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         let val = self.mixed_in_slip_operand(val)?;
+        let val = crate::value::lazy_iterator_use::own_lazy_seq(val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
