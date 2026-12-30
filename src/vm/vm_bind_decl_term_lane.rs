@@ -90,7 +90,7 @@ impl Interpreter {
         code.term_lives_in_slot(idx)
             && code.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
             && !self.slot_holds_hoist_pending_cell(idx)
-            && self.env_free_name_checks(code, name, idx, (true, true))
+            && self.env_free_name_checks(code, name, idx, (false, true))
             && self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
     }
 }
