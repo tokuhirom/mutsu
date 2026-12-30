@@ -159,10 +159,50 @@ impl Interpreter {
             if next.starts_with("__mutsu_bind_index_ref_") {
                 break;
             }
+            // The entry of a caller's variable of this name says nothing about
+            // the file's own (#25620).
+            if seen.is_empty() && self.names_the_units_own(source_name) {
+                break;
+            }
             seen.push(resolved);
             resolved = next;
         }
         resolved.to_string()
+    }
+
+    /// Whether the variable `name` that the running code object captured names
+    /// `container`.
+    // Cost: O(u), u = captured variables of `code`.
+    pub(super) fn captures_container(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        container: &Value,
+    ) -> bool {
+        let names_it = |cell: &Value| {
+            cell.is_container_ref()
+                && Self::bound_container(cell.clone())
+                    .same_binding(&Self::bound_container(container.clone()))
+        };
+        code.upvalue_syms
+            .iter()
+            .position(|sym| sym.with_str(|captured| captured == name))
+            .and_then(|index| self.upvalues.get(index)?.as_ref())
+            .is_some_and(names_it)
+            || self.env().frame_capture_holds_name(name, None)
+                && self.env().get(name).is_some_and(names_it)
+    }
+
+    /// Whether the scalar `name` in the running code is a variable of the
+    /// file's own scope or of a package block: the code has no local of that
+    /// name, and the env may show the one of a calling routine.
+    // Cost: as `own_unit_variable`, then as `package_scope_lexical`.
+    fn names_the_units_own(&self, name: &str) -> bool {
+        let sym = Symbol::intern(name);
+        self.running_code()
+            .is_some_and(|code| code.local_slots_of(sym).is_empty())
+            && (self.own_unit_variable(name, sym).is_some()
+                || self.package_scope_lexical(name).is_some())
     }
 
     pub(super) fn coerce_typed_container_assignment(
