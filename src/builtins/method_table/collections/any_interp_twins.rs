@@ -455,7 +455,11 @@ fn preempt_flat(
             _,
             crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
         )
-    ) && Interpreter::flat_may_hold_iterable_instance(target);
+    ) && {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        Interpreter::flat_may_hold_iterable_instance(target)
+    };
     // A `Seq` just scanned goes to the flattener itself: the `flat` row would
     // scan it again.
     if holds_instance || matches!(target.view(), ValueView::Seq(_)) {
@@ -467,7 +471,8 @@ fn preempt_flat(
         if !holds_instance {
             return super::list_transform::flat_plain(target, &[]);
         }
-        return match interp.expand_iterable_instances(target) {
+        let read = crate::value::container_read::read_operand(target.clone());
+        return match interp.expand_iterable_instances(&read) {
             Ok(Some(expanded)) => super::list_transform::flat_plain(&expanded, &[]),
             Ok(None) => super::list_transform::flat_plain(target, &[]),
             Err(err) => Some(Err(err)),

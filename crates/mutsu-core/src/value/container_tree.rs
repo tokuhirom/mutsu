@@ -12,25 +12,25 @@ use super::container_read::shared_snapshot;
 use crate::value::{Value, ValueView};
 use rustc_hash::FxHashMap;
 
-/// How deep the copy goes. A deeper tree is rendered live, as is a cyclic one.
+/// How deep the copy goes. A deeper tree is rendered live.
 const MAX_DEPTH: usize = 200;
 
-/// Why a tree has no copy: it is cyclic, or nested too deeply.
+/// Why a tree has no copy: it is nested too deeply.
 struct NoCopy;
 
 struct TreeCopy {
     /// Only what a gist shows of a long Array is wanted.
     gist: bool,
-    /// The copies of the containers met so far, by node address; `None` while
-    /// the node is being copied, i.e. for an ancestor.
-    copies: FxHashMap<usize, Option<Value>>,
+    /// The copies of the containers met so far, by object id. The copy of
+    /// an ancestor still holds the original's elements; a container that holds
+    /// itself holds the copy of itself once it is finished.
+    copies: FxHashMap<u64, Value>,
 }
 
 /// `value` with every Array and Hash in it replaced by a copy that no other
 /// thread can reach; `gist` cuts long Arrays down to what a gist renders of
 /// them. `None` -- read the value itself -- until a second mutator thread
-/// exists, for a value that holds no container, and for a cyclic one (its
-/// rendering names the nodes, which a copy would not share).
+/// exists, and for a value that holds no container.
 // Cost: O(1) until a second mutator thread exists; then O(t), t = nodes of the
 // tree, each container once, which the rendering walks anyway.
 pub fn rendered_copy(value: &Value, gist: bool) -> Option<Value> {
@@ -108,15 +108,15 @@ impl TreeCopy {
     /// elements copied in turn once the stripe is released.
     // Cost: O(t), t = nodes under `node` that were not copied yet.
     fn copy_node(&mut self, node: &Value, depth: usize) -> Result<Value, NoCopy> {
-        let Some(address) = super::container_lock::container_node_addr(node) else {
-            return Ok(node.clone());
+        // A snapshot of a container is that container: the two share the id.
+        let id = match node.view() {
+            ValueView::Array(data, _) => data.which_id.get(),
+            ValueView::Hash(data) => data.which_id.get(),
+            _ => return Ok(node.clone()),
         };
-        match self.copies.get(&address) {
-            Some(Some(copy)) => return Ok(copy.clone()),
-            Some(None) => return Err(NoCopy),
-            None => {}
+        if let Some(copy) = self.copies.get(&id) {
+            return Ok(held_as(copy, node));
         }
-        self.copies.insert(address, None);
         let head = if self.gist {
             let _structure = ContainerStructGuard::acquire_for(None, node);
             super::gist::array_head(node)
@@ -125,19 +125,18 @@ impl TreeCopy {
         };
         // No snapshot is taken while this thread holds a stripe: a leaf read,
         // which renders nothing.
-        let mut copy = match head.or_else(|| shared_snapshot(node)) {
+        let copy = match head.or_else(|| shared_snapshot(node)) {
             Some(copy) => copy,
             None => return Err(NoCopy),
         };
+        self.copies.insert(id, copy.clone());
         // The boxed elements of a native array are numbers and strings.
         let mut items = match copy.view() {
             ValueView::Array(data, _) if !data.has_native_backing() => data.items().to_vec(),
             _ => Vec::new(),
         };
         if self.copy_all(items.iter_mut(), depth)? {
-            copy.with_array_mut(|data, _| {
-                *crate::gc::Gc::make_mut(data).items_mut() = items;
-            });
+            copy.with_array_inplace(|data, _| *data.items_mut() = items);
         }
         let mut entries: Vec<(String, Value)> = match copy.view() {
             ValueView::Hash(data) => data
@@ -147,17 +146,32 @@ impl TreeCopy {
                 .collect(),
             _ => Vec::new(),
         };
-        if self.copy_all(entries.iter_mut().map(|(_, held)| held), depth)? {
-            copy.with_hash_mut(|data| {
-                let data = crate::gc::Gc::make_mut(data);
-                for (key, held) in entries {
-                    if let Some(slot) = data.map.get_mut(&key) {
-                        *slot = held;
-                    }
+        if self.copy_all(entries.iter_mut().map(|(_, held)| held), depth)?
+            && let ValueView::Hash(data) = copy.view()
+        {
+            // SAFETY: only this copy's own tree holds the node, no other
+            // thread, and no borrow into it is live.
+            let data = unsafe { crate::value::gc_contents_mut(&data) };
+            for (key, held) in entries {
+                if let Some(slot) = data.map.get_mut(&key) {
+                    *slot = held;
                 }
-            });
+            }
         }
-        self.copies.insert(address, Some(copy.clone()));
         Ok(copy)
+    }
+}
+
+/// `copy`, held the way `original` holds its node (itemized or not).
+// Cost: O(1).
+fn held_as(copy: &Value, original: &Value) -> Value {
+    match (copy.view(), original.view()) {
+        (ValueView::Array(data, _), ValueView::Array(_, kind)) => {
+            Value::array_with_kind(data.clone(), kind)
+        }
+        (ValueView::Hash(data), ValueView::Hash(_)) => {
+            Value::hash_with_data_itemized(data.clone(), original.hash_is_itemized())
+        }
+        _ => copy.clone(),
     }
 }

@@ -154,6 +154,10 @@ pub fn reads_live_receiver(method: &str) -> bool {
 /// (`find_first_match_chunked_with`) reads the length and promotes each chunk
 /// under the stripe, then runs the matcher with nothing held.
 ///
+/// `.flat`, `.skip` and `.iterator` hand out the elements' own containers in
+/// the same way (`$_ = 1 for @a.flat`), read under the stripe; their forms that
+/// walk the whole Array at once copy it first ([`read_operand`]).
+///
 /// `.hyper`/`.race` on any Array are exempt too: the sequence keeps the Array
 /// for the callbacks of its stages, which write into it. They copy the
 /// elements out, and store the written ones back, under the stripe.
@@ -162,10 +166,16 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
     if !multi_mutator_threads_live() || reads_live_receiver(method) {
         return None;
     }
-    if matches!(method, "map" | "grep" | "first")
-        && matches!(container.view(), ValueView::Array(..))
+    if matches!(
+        method,
+        "map" | "grep" | "first" | "flat" | "skip" | "iterator"
+    ) && matches!(container.view(), ValueView::Array(..))
         && !crate::value::shaped_array::is_shaped_array(container)
     {
+        return None;
+    }
+    // The `List` of an `IterationBuffer` is a view of the buffer's storage.
+    if method == "List" && container.is_iteration_buffer_view() {
         return None;
     }
     if matches!(method, "hyper" | "race") && matches!(container.view(), ValueView::Array(..)) {
@@ -203,8 +213,9 @@ pub fn shared_snapshot_after(container: &Value, prepare: impl FnOnce()) -> Optio
             ))
         }
         ValueView::Array(items, kind) => {
-            let copy = ArrayData::clone(&items);
+            let mut copy = ArrayData::clone(&items);
             copy.which_id.adopt(&items.which_id);
+            copy.row_view = items.row_view;
             Some(Value::array_with_kind(crate::gc::Gc::new(copy), kind))
         }
         _ => None,

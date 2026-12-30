@@ -148,9 +148,7 @@ impl Interpreter {
         // is no end to append after. raku throws `X::Cannot::Lazy` ("Cannot
         // push to a lazy list onto a Array").
         if let Some(target) = self.push_target(decl, target_sym)
-            && target
-                .with_array_inplace(|data, _| data.is_lazy())
-                .unwrap_or(false)
+            && super::has_lazy_tail(target)
         {
             let _ = self.stack.pop();
             return Err(RuntimeError::cannot_lazy_with_action("push to", "Array"));

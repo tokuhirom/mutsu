@@ -1598,13 +1598,14 @@ impl Value {
         if self.is_lazy_match_value() {
             return self.clone();
         }
-        self.with_deref(|inner| {
-            if inner.is_hash_entry_ref_value() {
-                inner.hash_entry_read()
-            } else {
-                inner.clone()
-            }
-        })
+        let held = self.with_deref(Value::clone);
+        // Read with the cell released: the read takes the lock of the entry's
+        // container, and a thread holds one at a time.
+        if held.is_hash_entry_ref_value() {
+            held.hash_entry_read()
+        } else {
+            held
+        }
     }
 
     /// Owned counterpart of [`Value::deref_container`]: read through a

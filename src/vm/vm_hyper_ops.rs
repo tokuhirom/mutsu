@@ -277,6 +277,17 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // Another thread may be restructuring an operand: read a copy. An
+        // operator that assigns reads the live elements it writes.
+        let name = op.as_str();
+        let assigns = assigning
+            || name == "="
+            || mutsu_syntax::rakuast::function_meta::is_assignment_op(name);
+        let copied = |side: Value| match assigns {
+            true => side,
+            false => crate::value::container_read::read_operand(side),
+        };
+        let (left, right) = (copied(left), copied(right));
         // A multi-dimensional array is the list of its leaves.
         let (left, right) = if assigning {
             (left, right)

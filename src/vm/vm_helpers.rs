@@ -637,12 +637,35 @@ fn alias_target_name(v: &Value) -> Option<String> {
     }
 }
 
+/// Empty a shared array in place, with no other thread reading it meanwhile.
+// Cost: O(n), n = elements, plus `hand_over_before_clear`'s.
+pub(super) fn clear_array_node(node: &crate::gc::Gc<crate::value::ArrayData>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire(
+        crate::gc::Gc::as_ptr(node) as usize,
+    );
+    super::vm_for_source_detach::hand_over_before_clear(node);
+    // SAFETY: aliased in-place clear of a shared container under its stripe;
+    // see `gc_contents_mut`.
+    unsafe { crate::value::gc_contents_mut(node).clear_items() };
+}
+
+/// [`clear_array_node`] of a hash.
+// Cost: O(n), n = entries.
+pub(super) fn clear_hash_node(node: &crate::gc::Gc<crate::value::HashData>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire(
+        crate::gc::Gc::as_ptr(node) as usize,
+    );
+    // SAFETY: as in `clear_array_node`.
+    unsafe { crate::value::gc_contents_mut(node).map.clear() };
+}
+
 /// Slice 2a: clear the aggregate held inside a shared `ContainerRef` cell
 /// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). The
 /// aggregate itself is emptied, so every holder of it observes the clear; a
 /// copy (`my @copy = @ary`) has a node of its own.
 // Cost: O(e), e = elements dropped.
 pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for_celled(cell);
     let mut guard = cell.lock().unwrap();
     if (*guard)
         .with_array_mut(|arc, _| {
