@@ -100,6 +100,13 @@ impl MapGrepChain {
         }
     }
 
+    /// Whether the upstream only reads elements that are there (those of a
+    /// live Array, #23332): pulling it runs no user code.
+    // Cost: O(1).
+    pub fn upstream_only_reads(&self) -> bool {
+        matches!(self.lock().source, crate::value::SeqSource::Pure(_))
+    }
+
     /// Run `f` over the upstream source, which must not run user code.
     // Cost: `f`'s cost.
     pub(crate) fn with_source<R>(&self, f: impl FnOnce(&mut crate::value::SeqSource) -> R) -> R {
