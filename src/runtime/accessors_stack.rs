@@ -2,7 +2,7 @@
 use crate::runtime::async_state::{GatherCollector, GatherPuller};
 use super::*;
 
-use mutsu_core::routine_frame::FrameDisplay;
+use mutsu_core::routine_frame::{ExitTarget, FrameDisplay};
 
 /// What a pushed block frame stands for.
 #[derive(Clone, Copy)]
@@ -270,7 +270,7 @@ impl Interpreter {
         self.routine_stack.iter().any(|f| !f.is_block)
     }
 
-    /// Whether a `return`'s captured `return_target_callable_id` still names
+    /// Whether a `return`'s captured `return_target` still names
     /// a routine frame actually on the dynamic call stack right now — the
     /// general, "right at the return site" liveness check `EvalContextRoutineState`
     /// (`classify_eval_context_routine`, ADR-0037 §2.3) already applies for an
@@ -292,19 +292,26 @@ impl Interpreter {
     ///
     /// This walks every live (non-block) routine frame and resolves its
     /// CURRENT registration id via `registration_clone_id` — the same id
-    /// space `RuntimeError::return_target_callable_id` and `SubData::id`
+    /// space `RuntimeError::return_target` and `SubData::id`
     /// live in (see that field's doc comment) — so it answers precisely
     /// "does `target_id` still belong to something on the stack", not just
     /// "is the stack non-empty" (which `enclosing_routine_exists` answers,
     /// too coarse here: an unrelated routine frame, e.g. a `subtest`
     /// wrapper, does not make a DIFFERENT routine's captured return live).
-    pub(crate) fn return_target_is_live(&self, target_id: u64) -> bool {
-        self.routine_stack.iter().any(|f| {
-            !f.is_block
-                && ((f.callable_id != 0 && f.callable_id == target_id)
-                    || self.registration_clone_id(f.package.as_str(), f.name.as_str())
-                        == Some(target_id))
-        })
+    pub(crate) fn return_target_is_live(&self, target: ExitTarget) -> bool {
+        self.routine_stack
+            .iter()
+            .any(|f| !f.is_block && self.frame_is_target(f, target))
+    }
+
+    /// Whether the routine frame `frame` is the activation `target` names.
+    // Cost: O(1) plus one registration-id lookup.
+    fn frame_is_target(&self, frame: &RoutineFrame, target: ExitTarget) -> bool {
+        (frame.callable_id != 0 && target.names(Some(frame.callable_id), frame.invocation_id))
+            || target.names(
+                self.registration_clone_id(frame.package.as_str(), frame.name.as_str()),
+                frame.invocation_id,
+            )
     }
 
     /// Whether `err` is a non-local `return` that is merely passing through
@@ -314,19 +321,14 @@ impl Interpreter {
     /// whatever value the `return` carries.
     // Cost: O(1) plus one registration-id lookup.
     pub(crate) fn return_passes_through_innermost_routine(&self, err: &RuntimeError) -> bool {
-        let Some(target) = err.return_target_callable_id() else {
+        let Some(target) = err.return_target() else {
             return false;
         };
         if err.return_value.is_none() {
             return false;
         }
         match self.routine_stack.iter().rev().find(|f| !f.is_block) {
-            Some(frame) => {
-                !((frame.callable_id != 0 && frame.callable_id == target)
-                    || self
-                        .registration_clone_id(frame.package.as_str(), frame.name.as_str())
-                        == Some(target))
-            }
+            Some(frame) => !self.frame_is_target(frame, target),
             None => false,
         }
     }

@@ -1814,6 +1814,9 @@ impl Interpreter {
                     && !(method == "REPR" && args.is_empty())
                     && self.has_user_method(class_name.as_str(), "FALLBACK")
                 {
+                    if wildcard_attrs.is_empty() {
+                        self.note_fallback_reached(&target, *class_name, method);
+                    }
                     let mut fallback_args = vec![Value::str(method.to_string())];
                     fallback_args.extend(args);
                     return self.call_method_with_values(target, "FALLBACK", fallback_args);

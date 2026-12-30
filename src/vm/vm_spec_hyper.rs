@@ -5,6 +5,7 @@
 
 use super::vm_spec_exec::SpecRun;
 use super::vm_spec_leaf_call::{Leaf, leaf_callee};
+use super::vm_spec_map_shape::{after_containerize, plain_call};
 use super::vm_spec_ops::SOp;
 use super::*;
 
@@ -20,10 +21,10 @@ fn hyper_method_name(body: &CompiledCode, name_idx: u32) -> (&str, bool) {
     }
 }
 
-/// The op for `op` when it is a hyper call of a method that only reads a
-/// scalar and answers one.
+/// The op for body op `at`, and the ops it covers, when it is a hyper call of a
+/// method that only reads a scalar and answers one.
 // Cost: O(1).
-pub(super) fn hyper_shape(body: &CompiledCode, op: &OpCode) -> Option<SOp> {
+pub(super) fn hyper_shape(body: &CompiledCode, at: usize) -> Option<(SOp, usize)> {
     let OpCode::HyperMethodCall {
         name_idx,
         arity: 0,
@@ -31,15 +32,25 @@ pub(super) fn hyper_shape(body: &CompiledCode, op: &OpCode) -> Option<SOp> {
         quoted: false,
         arg_sources_idx: None,
         ..
-    } = op
+    } = body.ops.get(at)?
     else {
         return None;
     };
+    let name = hyper_method_name(body, *name_idx).0;
+    if name == "WHICH"
+        && let Some(OpCode::LoadConst(c)) = body.ops.get(at + 1)
+        && body.constants.get(*c as usize)?.is_str_value()
+    {
+        let call = after_containerize(body, at + 2);
+        if plain_call(body, call, 1) == Some(crate::sym!("join")) {
+            return Some((SOp::WhichJoin(*c), call + 1 - at));
+        }
+    }
     matches!(
-        hyper_method_name(body, *name_idx).0,
+        name,
         "sign" | "abs" | "WHICH" | "Str" | "Num" | "Int" | "floor" | "ceiling"
     )
-    .then_some(SOp::HyperScalar(*name_idx))
+    .then_some((SOp::HyperScalar(*name_idx), 1))
 }
 
 impl Interpreter {
@@ -59,6 +70,60 @@ impl Interpreter {
             return None;
         }
         crate::builtins::method_table::objat_str(v)
+    }
+
+    /// `list>>.WHICH.join(c)`, `c` the constant `separator`, over a flat list
+    /// of plain numbers and strings: what the identities' text joins to, when
+    /// every method on the way is the built-in one. `None`, having changed
+    /// nothing, for any other list.
+    // Cost: O(t), t = bytes of the text.
+    #[inline(never)]
+    pub(super) fn spec_which_join(
+        &mut self,
+        body: &CompiledCode,
+        separator: u32,
+        list: &Value,
+    ) -> Option<Value> {
+        let separator = body.constants.get(separator as usize)?.as_str()?;
+        let list = list.deref_container().into_descalarized();
+        let ValueView::Array(source, _) = list.view() else {
+            return None;
+        };
+        let items = super::vm_list_assign_contents::private_source(&source);
+        if items.is_lazy() || items.composition.is_composed() {
+            return None;
+        }
+        let (which, text) = (crate::sym!("WHICH"), crate::sym!("Str"));
+        if ["ObjAt", "ValueObjAt"]
+            .into_iter()
+            .any(|class| self.has_user_method_sym(class, text))
+            || self.types.wrap_chains_may_reach(&list)
+            || self.native_lever_a_user_override_sym(&list, crate::sym!("join"))
+        {
+            return None;
+        }
+        let mut out = String::new();
+        let mut asked = None;
+        for (i, item) in items.iter().enumerate() {
+            let item = item.deref_container();
+            let ty = item.builtin_scalar_type()?;
+            // Whose `WHICH` it is depends on the type alone.
+            if asked != Some(ty) {
+                if self.types.wrap_chains_may_reach(&item)
+                    || self.native_lever_a_user_override_sym(&item, which)
+                {
+                    return None;
+                }
+                asked = Some(ty);
+            }
+            if i > 0 {
+                out.push_str(separator);
+            }
+            if !crate::builtins::methods_0arg::which::push_scalar_which(&item, &mut out) {
+                return None;
+            }
+        }
+        Some(Value::str(crate::ucd::normalize::nfc(out)))
     }
 
     /// `T.WHICH` for a built-in type object.

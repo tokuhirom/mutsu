@@ -27,7 +27,10 @@ impl Interpreter {
         // An object hash files its entries under the `.WHICH` of their keys:
         // re-keyed before they reach the node, which keeps its identity (a
         // later re-key of the shared node would copy it, #24720).
-        if gc.key_type.is_some() {
+        if let Some(of) = gc.key_type.as_deref() {
+            if !of.contains(';') {
+                self.check_stored_keys(of, &mut built)?;
+            }
             built.with_hash_mut(|new_gc| {
                 let data = crate::gc::Gc::make_mut(new_gc);
                 data.key_type = gc.key_type.clone();
@@ -39,6 +42,36 @@ impl Interpreter {
             return Ok(built);
         };
         Ok(Self::hash_inplace_reassign_inheriting_meta(gc, &new_gc))
+    }
+
+    /// Check the keys of `built`, which a hash with keys of the type `of` is
+    /// about to hold, or coerce them to it.
+    // Cost: O(n) type checks or coercions, n = keys.
+    fn check_stored_keys(&mut self, of: &str, built: &mut Value) -> Result<(), RuntimeError> {
+        let ValueView::Hash(data) = built.view() else {
+            return Ok(());
+        };
+        let mut coerced = Vec::new();
+        for stored in data.map.keys() {
+            let key = data
+                .original_keys
+                .as_ref()
+                .and_then(|keys| keys.get(stored).cloned())
+                .unwrap_or_else(|| Value::str(stored.to_string()));
+            let own = self.prepare_object_hash_key(of, key.clone())?;
+            if of.ends_with(')') {
+                coerced.push((stored.clone(), own));
+            }
+        }
+        if !coerced.is_empty() {
+            built.with_hash_mut(|data| {
+                crate::gc::Gc::make_mut(data)
+                    .original_keys
+                    .get_or_insert_default()
+                    .extend(coerced);
+            });
+        }
+        Ok(())
     }
 
     /// `Hash.STORE` on a hash whose mixed-in role declares `STORE_AT_KEY`:

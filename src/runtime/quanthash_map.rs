@@ -187,7 +187,20 @@ impl Interpreter {
         if how == WeightMap::Duck && !mutable {
             return Some(Err(immutable_result_error(type_name)));
         }
-        Some(self.map_weights_of(kind, block, target, how))
+        let mapped = self.map_weights_of(kind, block, target, how);
+        Some(mapped.map(|mapped| self.typed_as_quanthash(mapped, target)))
+    }
+
+    /// The new quant hash `built` with the element type of `source`, whose
+    /// elements it holds.
+    // Cost: O(1).
+    pub(crate) fn typed_as_quanthash(&mut self, built: Value, source: &Value) -> Value {
+        match self.types.container_type_metadata(source) {
+            Some(info) if self.quanthash_key_type(source).is_some() => {
+                self.tag_container_metadata(built, info)
+            }
+            _ => built,
+        }
     }
 
     // Cost: O(n) block calls, n = elements.

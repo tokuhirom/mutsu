@@ -2020,9 +2020,10 @@ impl Interpreter {
                     return Ok(());
                 }
             }
-            if let Some(key_type) = self.hash_key_type(&hash_val)
+            // `%h[0]` asks for no key: the hash is a list of one there.
+            if !is_positional
+                && let Some(key_type) = self.hash_key_type(&hash_val)
                 && !matches!(index.view(), ValueView::Whatever)
-                && !(is_positional && matches!(index.view(), ValueView::Sub(..)))
             {
                 let index = self.coerced_hash_index(&hash_val, index)?;
                 // `Any`/`Mu` key types accept every object (including a Junction
@@ -2199,6 +2200,21 @@ impl Interpreter {
             // Any subscript (positional or associative) on Nil yields Nil again,
             // so chained access such as `Nil[0][2]` or `Nil<a><b>` keeps
             // returning Nil rather than an out-of-range Failure.
+            // A slice of it reads Nil for each index, and it has no keys.
+            (ValueView::Nil, ValueView::Array(items, kind)) if !kind.is_itemized() => {
+                Value::array(vec![Value::NIL; items.len()])
+            }
+            (ValueView::Nil, ValueView::Whatever) if is_positional => {
+                Value::array(vec![Value::NIL])
+            }
+            (ValueView::Nil, ValueView::Whatever) => Value::array(Vec::new()),
+            (ValueView::Nil, _)
+                if index.is_range()
+                    && !crate::runtime::utils::subscript_range_end_unbounded(&index) =>
+            {
+                let indices = crate::runtime::utils::value_to_list(&index);
+                Value::array(vec![Value::NIL; indices.len()])
+            }
             (ValueView::Nil, _) => Value::NIL,
             // A `[...]` read of a value that does not do `Positional` sees it as
             // a ONE-ELEMENT list holding itself (raku's `Any.AT-POS`): index 0 is

@@ -1022,6 +1022,9 @@ impl Interpreter {
         let attr_bind_kind = (self.rebind_context().get()
             && code.locals[idx as usize].starts_with('!'))
         .then(|| self.attr_bind_source_kind());
+        if attr_bind_kind.is_some() {
+            self.leave_bound_attr_cell(code, idx as usize);
+        }
         let r = self.exec_set_local_op_inner(code, idx);
         if r.is_ok()
             && let Some(cell) = binding_cell
@@ -1305,6 +1308,10 @@ impl Interpreter {
         // scalar holds it as (`my @z := $x` of an `is Array` object).
         if marks.bind() && local_name.starts_with(['@', '%']) {
             raw_popped = raw_popped.into_descalarized();
+            // Nor to the container of a hash's element (`$pair.value`).
+            if crate::vm::vm_value_binding::cell_holds_item(&raw_popped) {
+                raw_popped = raw_popped.deitemize_for_sigil_bind();
+            }
         }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {

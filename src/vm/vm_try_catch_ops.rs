@@ -347,8 +347,8 @@ impl Interpreter {
                 // a dead return silently blew straight past every
                 // `try`/CATCH boundary on its way out — see
                 // `Interpreter::return_target_is_live`'s doc comment.
-                let is_dead = match e.return_target_callable_id() {
-                    Some(target_id) => !self.return_target_is_live(target_id),
+                let is_dead = match e.return_target() {
+                    Some(target) => !self.return_target_is_live(target),
                     None => self.routine_stack().is_empty(),
                 };
                 if is_dead {
@@ -865,7 +865,7 @@ impl Interpreter {
     // Cost: O(r) for a stamped signal or a called block, r = routine-stack
     // depth; O(1) otherwise.
     fn fail_returns_past_catch(&self, e: &RuntimeError, code: &CompiledCode) -> bool {
-        if let Some(target) = e.fail_target_callable_id() {
+        if let Some(target) = e.fail_target() {
             return self.return_target_is_live(target);
         }
         if !e.fail_in_routine_body() {
@@ -887,7 +887,7 @@ impl Interpreter {
     pub(crate) fn leaves_running_routine(&self, e: &RuntimeError) -> bool {
         if e.is_return() {
             return e
-                .return_target_callable_id()
+                .return_target()
                 .is_none_or(|target| self.return_target_is_live(target));
         }
         self.is_fail_to_live_routine(e)
@@ -898,7 +898,7 @@ impl Interpreter {
     // Cost: O(r), r = routine-stack depth.
     pub(crate) fn is_fail_to_live_routine(&self, e: &RuntimeError) -> bool {
         e.is_fail()
-            && e.fail_target_callable_id()
+            && e.fail_target()
                 .is_some_and(|target| self.return_target_is_live(target))
     }
 }
