@@ -4,7 +4,7 @@ use Test;
 # and slices of native arrays.
 # Each expected text is what Rakudo prints.
 
-plan 15;
+plan 16;
 
 {
     my sub infix:<foo>(*@a) is assoc<list> { "(" ~ @a.join(" f ") ~ ")" };
@@ -66,7 +66,17 @@ plan 15;
 
 {
     my int @a = 1, 2, 3;
-    is (@a[0, 1].^name, (@a[0, 2]).raku, @a[0 .. 1].^name).join(' '), 'List (1, 3) array[int]', 'literal positions of a native array give a List';
+    my $list = (0, 1);
+    my @i = 0, 1;
+    constant POSITIONS = (0, 1);
+    sub positions { (0, 1) }
+    my @names = @a[(0, 1)].^name, @a[(0,)].^name, @a[|(0, 1)].^name, @a[0 xx 2].^name,
+        @a[@$list].^name, @a[(0, 1).List].^name, @a[positions].^name, @a[POSITIONS].^name,
+        @a[@i].^name, @a[0 .. 1].^name;
+    is @names.unique.join(' '), 'array[int]',
+        'a list of positions selects a native array from one';
+    my num @n = 1e0, 2e0;
+    is @n[(0, 1)].^name, 'array[num]', 'also from an array of num';
 }
 
 {
