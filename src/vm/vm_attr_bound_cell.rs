@@ -43,6 +43,39 @@ fn slot_container(slot: &Value) -> Option<Cell> {
     }
 }
 
+/// The containers of its own that a clone of an object with the attributes
+/// `attributes` gets where one of those is bound to a container of somebody
+/// else (`$!x := $var`): the value, under the type, `where` clause and default
+/// that the bound container brought.
+// Cost: O(1), two flag reads, while no attribute was bound; else
+// O(a), a = attributes.
+pub(crate) fn cloned_bound_cells(
+    attributes: &crate::value::InstanceAttrs,
+) -> Vec<(crate::symbol::Symbol, Value)> {
+    if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed)
+        && !crate::vm::vm_rw_attr_container::attr_bound_to_value_possible()
+    {
+        return Vec::new();
+    }
+    let map = attributes.as_map();
+    map.iter()
+        .filter_map(|(key, slot)| {
+            let cell = slot_container(slot)?;
+            // `$!x := 5` leaves no container, in the clone either.
+            if cell.is_readonly() {
+                return Some((*key, slot.clone()));
+            }
+            let own = key
+                .with_str(|key| cell.is_described_as_attr(key.rsplit('\0').next().unwrap_or(key)));
+            if own {
+                return None;
+            }
+            let copy = crate::gc::Gc::new(cell.with_same_rules(slot.deref_container()));
+            Some((*key, Value::container_ref(copy)))
+        })
+        .collect()
+}
+
 impl Interpreter {
     /// `value` as `cell`, the container of the attribute `attr` of an object
     /// of `class`, takes it; an error where its type or `where` clause refuses
