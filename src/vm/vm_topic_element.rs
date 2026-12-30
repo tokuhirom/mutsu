@@ -26,6 +26,19 @@ impl Interpreter {
             .is_some_and(|element| element.code == std::ptr::from_ref(code) as usize)
     }
 
+    /// Whether the array of the element a `.map` bound to `$_` by value has an
+    /// element type or a default, which the element's container answers to.
+    // Cost: O(1).
+    pub(super) fn topic_element_is_constrained(&self) -> bool {
+        self.topic_state
+            .topic_element
+            .as_ref()
+            .is_some_and(|element| {
+                self.types.has_container_type_metadata(&element.array)
+                    || self.container_default(&element.array).is_some()
+            })
+    }
+
     /// The container of the element `$_` was bound to by value in `code`, the
     /// running body, which from here on is its topic; `current` is what `$_`
     /// reads now. Only a block that captures its topic asks, so the elements

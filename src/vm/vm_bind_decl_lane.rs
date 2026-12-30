@@ -267,7 +267,8 @@ impl Interpreter {
     /// The `SetLocal` store of `my $x := @a[EXPR]` / `my $x := %h{EXPR}`
     /// (#17874) whose subscript has already run: the stack holds the
     /// per-site `__mutsu_bind_index_ref_N` tag around the element's own
-    /// promoted cell. This is the tail of
+    /// promoted cell. The cell of an attribute (`my $x := $!a`) or of the
+    /// topic is bound the same way ([`Self::unnamed_source_cell`]). This is the tail of
     /// `Self::try_fused_element_bind_decl` for a subscript the fused step
     /// does not take (a computed key, `@ch[$i]`): the tag names no source
     /// (`scalar_index_bind_names_no_source`), so on an env-free untyped slot
@@ -290,21 +291,6 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(top) = self.stack.last() else {
-            return false;
-        };
-        let Some((tag, cell, _)) = top.as_varref() else {
-            return false;
-        };
-        // The tag is no variable of this frame (`WrapVarRef`'s `u32::MAX`).
-        if top.varref_slot().is_some_and(|slot| slot != u32::MAX)
-            || !tag.as_str().starts_with("__mutsu_bind_index_ref_")
-            || !cell.is_container_ref()
-            || cell.container_ref_is_itemized()
-            || Self::binding_cell_of(cell).is_some()
-        {
-            return false;
-        }
         let (Some(name), Some(desc)) = (code.locals.get(idx), code.simple_scalar_local_desc(idx))
         else {
             return false;
@@ -315,11 +301,14 @@ impl Interpreter {
             // type the element's current value has exactly; anything else
             // (a subtype, a failing check) takes the general binder.
             crate::binding_desc::DeclaredConstraint::NonNative => {
+                let Some(value) = self.stack.last().map(|source| match source.as_varref() {
+                    Some((_, held, _)) => held.deref_container(),
+                    None => source.deref_container(),
+                }) else {
+                    return false;
+                };
                 if !self.baked_slot_constraint(code, idx).is_some_and(|tc| {
-                    super::vm_var_assign_set_local::builtin_value_type_exact(
-                        &tc,
-                        &cell.deref_container(),
-                    )
+                    super::vm_var_assign_set_local::builtin_value_type_exact(&tc, &value)
                 }) {
                     return false;
                 }
@@ -335,20 +324,15 @@ impl Interpreter {
         {
             return false;
         }
-        // -- committed: from here the store cannot fall back --
-        let cell = match self
-            .stack
-            .pop()
-            .and_then(|v| v.as_varref().map(|(_, c, _)| c.clone()))
-        {
-            Some(cell) => cell,
-            None => return false,
+        // Asked last: it may turn the topic's element into a container, which
+        // the general store would do itself and then not find done.
+        let Some(cell) = self.unnamed_source_cell(code) else {
+            return false;
         };
+        // -- committed: from here the store cannot fall back --
+        self.stack.pop();
         self.mark_ctx.consume_for_store();
-        self.bind_decl_clear_steps(code, idx);
-        if self.locals[idx].nanbox_bits() != cell.nanbox_bits() {
-            self.locals[idx] = cell;
-        }
+        self.seat_bound_cell(code, idx, cell);
         true
     }
 
