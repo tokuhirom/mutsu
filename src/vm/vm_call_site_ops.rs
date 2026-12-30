@@ -405,6 +405,11 @@ impl Interpreter {
         if let Some(result) = self.try_method_site_named_ctor(code, ip) {
             return result;
         }
+        // A planned method whose parameters all bind values takes the values
+        // of the variables named (`vm_method_named_values`).
+        if let Some(result) = self.try_method_site_named_values(code, ip) {
+            return result;
+        }
         self.materialize_method_site_named_args(code, ip);
         if let Some(result) = self.resolve_lazy_named_args(code, ip) {
             return result;

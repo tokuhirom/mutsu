@@ -349,6 +349,7 @@ mod vm_list_assign_step;
 mod vm_list_row_front;
 mod vm_list_self_lane;
 mod vm_method_named_args;
+mod vm_method_named_values;
 mod vm_mop_macro;
 mod vm_multi_light_call;
 mod vm_multi_light_note;
