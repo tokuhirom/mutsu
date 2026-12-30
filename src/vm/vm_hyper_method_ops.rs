@@ -10,6 +10,8 @@ use crate::runtime::quanthash_map::{
 };
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
+use crate::value::container_lock::ContainerStructGuard;
+use crate::value::container_read::shared_snapshot;
 
 /// Rebuild a Hash after a hyper operation without dropping its object-hash or
 /// typed-container metadata. The stored map keys may be `.WHICH` strings, so
@@ -666,12 +668,17 @@ impl Interpreter {
         }
         // Hyper method/postfix on a Hash applies to each *value*, preserving the
         // keys: `%h>>.uc` and `%h>>!` yield a Hash, not a list of pairs.
-        let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
-            Some(target.clone())
+        // Another thread may restructure the container meanwhile: what this
+        // reads is a copy taken under its lock, and only stores reach the
+        // container itself (ADR-0068 §16).
+        let snapshot = shared_snapshot(&target);
+        let source = snapshot.as_ref().unwrap_or(&target);
+        let hash_source = if matches!(source.view(), ValueView::Hash(..)) {
+            Some(source.clone())
         } else {
             None
         };
-        let hash_keys: Option<Vec<String>> = if let ValueView::Hash(map) = target.view() {
+        let hash_keys: Option<Vec<String>> = if let ValueView::Hash(map) = source.view() {
             Some(map.keys().cloned().collect())
         } else {
             None
@@ -680,7 +687,7 @@ impl Interpreter {
         let mut items = if stream.is_some() {
             Vec::new()
         } else if let Some(keys) = &hash_keys {
-            if let ValueView::Hash(map) = target.view() {
+            if let ValueView::Hash(map) = source.view() {
                 keys.iter()
                     .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
                     .collect()
@@ -718,7 +725,7 @@ impl Interpreter {
         } {
             elems
         } else {
-            hyper_source_items(&target)
+            hyper_source_items(source)
         };
         for item in items.iter_mut().filter(|item| item.is_container_ref()) {
             super::vm_hyper_source::unwrap_slice_entry(item);
@@ -1274,18 +1281,20 @@ impl Interpreter {
                 *item = word;
             }
         }
-        if let ValueView::Array(existing, kind) = target.view() {
+        if let ValueView::Array(existing, kind) = target.view()
+            && let ValueView::Array(held, _) = source.view()
+        {
             // No element changed (a pure method such as `@a».WHICH`): the
             // target already holds exactly these elements, so a writeback
             // would only swap in an equal copy of the array.
-            let rows = crate::value::shaped_array::shaped_array_has_rows(&target);
+            let rows = crate::value::shaped_array::shaped_array_has_rows(source);
             // `uint8` elements wrap where they are stored.
-            Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
-            let untouched = !rows && same_elements(&items, existing.iter());
+            Self::wrap_native_elements(held.value_type.as_deref(), &mut items)?;
+            let untouched = !rows && same_elements(&items, held.iter());
             let refused = if untouched {
                 None
             } else {
-                self.check_rewritten_elements(&target, existing.iter(), &mut items)?
+                self.check_rewritten_elements(&target, held.iter(), &mut items)?
             };
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
@@ -1304,13 +1313,14 @@ impl Interpreter {
                 // The array is the same one after it: it keeps its declared
                 // type and its default.
                 let new_arr = shaped.unwrap_or_else(|| {
-                    let mut data = (**existing).clone();
+                    let mut data = (**held).clone();
                     data.replace_items_raw(items.clone());
                     Value::array_with_kind(crate::gc::Gc::new(data), kind)
                 });
                 self.write_back_hyper_target_var(code, var, target_slot, new_arr);
             } else if let Some(shaped) = shaped {
                 if let ValueView::Array(new, _) = shaped.view() {
+                    let _guard = ContainerStructGuard::acquire_for(None, &target);
                     // SAFETY: as below.
                     unsafe {
                         crate::value::gc_contents_mut(&existing).replace_items_raw(new.to_vec());
@@ -1322,11 +1332,14 @@ impl Interpreter {
                 // mutation on a *nested* element reaches it (the read shares the
                 // inner Arc with the slot holding it), plus the by-identity scan
                 // for any top-level binding that COW-detached.
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into this ArrayData is live
-                // across the write.
-                unsafe {
-                    crate::value::gc_contents_mut(&existing).replace_items_raw(items.clone());
+                {
+                    let _guard = ContainerStructGuard::acquire_for(None, &target);
+                    // SAFETY: aliased in-place mutation of a shared container;
+                    // see `gc_contents_mut`. No borrow into this ArrayData is
+                    // live across the write.
+                    unsafe {
+                        crate::value::gc_contents_mut(&existing).replace_items_raw(items.clone());
+                    }
                 }
                 loan_env!(
                     self,
@@ -1342,14 +1355,14 @@ impl Interpreter {
         // returned hash (built from `results` below) carries the method return
         // values, which for postfix `++`/`--` differ from the new stored values.
         if let ValueView::Hash(existing) = target.view()
+            && let ValueView::Hash(read) = source.view()
             && let Some(keys) = &hash_keys
             && !keys.iter().zip(items.iter()).all(|(key, new)| {
-                existing
-                    .get(key)
+                read.get(key)
                     .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
             })
         {
-            let held = keys.iter().filter_map(|key| existing.get(key));
+            let held = keys.iter().filter_map(|key| read.get(key));
             let refused = self.check_rewritten_elements(&target, held, &mut items)?;
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
@@ -1483,9 +1496,14 @@ impl Interpreter {
         }
         match item.view() {
             ValueView::Array(elems, kind) => {
-                let mut results = Vec::with_capacity(elems.len());
-                let mut mutated = Vec::with_capacity(elems.len());
-                for sub in elems.iter() {
+                // Walked on a copy, as the outermost container is.
+                let snapshot = shared_snapshot(item);
+                let ValueView::Array(held, _) = snapshot.as_ref().unwrap_or(item).view() else {
+                    return Err(RuntimeError::new("Array hyper source disappeared"));
+                };
+                let mut results = Vec::with_capacity(held.len());
+                let mut mutated = Vec::with_capacity(held.len());
+                for sub in held.iter() {
                     let (r, m) = self.hyper_method_apply_recursive(
                         sub,
                         method,
@@ -1498,11 +1516,12 @@ impl Interpreter {
                 }
                 // The array keeps its node, which others may hold; elements
                 // the method changed are stored in it.
-                let unchanged = same_elements(&mutated, elems.iter());
+                let unchanged = same_elements(&mutated, held.iter());
                 let mutated = if unchanged {
                     item.clone()
                 } else {
                     let data = crate::gc::Gc::new(crate::value::ArrayData::new(mutated));
+                    let _guard = ContainerStructGuard::acquire_for(None, item);
                     Self::array_inplace_reassign_inheriting_meta(&elems, &data, kind)
                 };
                 Ok((self.hyper_nested_answer(item, results)?, mutated))
@@ -1557,7 +1576,12 @@ impl Interpreter {
                     ),
                 ))
             }
-            ValueView::Hash(map) => {
+            ValueView::Hash(_) => {
+                let snapshot = shared_snapshot(item);
+                let source = snapshot.as_ref().unwrap_or(item);
+                let ValueView::Hash(map) = source.view() else {
+                    return Err(RuntimeError::new("Hash hyper source disappeared"));
+                };
                 let keys: Vec<String> = map.keys().cloned().collect();
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
                 let mut mut_map = crate::value::user_key_map::with_capacity(keys.len());
@@ -1573,7 +1597,7 @@ impl Interpreter {
                     res_map.insert(k.clone(), itemize_if_descended(&v, r));
                     mut_map.insert(k, m);
                 }
-                let result_hash = self.hash_with_replaced_map(Some(item), res_map)?;
+                let result_hash = self.hash_with_replaced_map(Some(source), res_map)?;
                 // As for an array: the hash keeps its node.
                 if mut_map.iter().all(|(k, new)| {
                     map.get(k)
@@ -1581,7 +1605,8 @@ impl Interpreter {
                 }) {
                     return Ok((result_hash, item.clone()));
                 }
-                let mutated_hash = self.hash_with_replaced_map(Some(item), mut_map)?;
+                let mutated_hash = self.hash_with_replaced_map(Some(source), mut_map)?;
+                let _guard = ContainerStructGuard::acquire_for(None, item);
                 let kept = Self::container_rebuild_in_place(item, &mutated_hash);
                 Ok((result_hash, kept.unwrap_or(mutated_hash)))
             }
@@ -1857,6 +1882,7 @@ impl Interpreter {
         if writes {
             Self::give_elements_containers(&held);
         }
+        let held = shared_snapshot(&held).unwrap_or(held);
         if let Some(list) = nested_range_list(&held) {
             return self.hyper_apply_leaves(&list, false, leaf);
         }
@@ -2031,6 +2057,13 @@ impl Interpreter {
             }
             _ => target,
         };
+        let writes =
+            crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
+        if writes {
+            Self::give_elements_containers(&target);
+        }
+        // Read from a copy, as `hyper_method_call_on_items` does.
+        let target = shared_snapshot(&target).unwrap_or(target);
         // Hyper on a Hash applies to each *value*, preserving the keys, and
         // yields a Hash (mirrors the non-dynamic `exec_hyper_method_call_op`).
         let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
@@ -2043,11 +2076,6 @@ impl Interpreter {
         } else {
             None
         };
-        let writes =
-            crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
-        if writes {
-            Self::give_elements_containers(&target);
-        }
         let mut items = if let (Some(keys), ValueView::Hash(map)) = (&hash_keys, target.view()) {
             keys.iter()
                 .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))

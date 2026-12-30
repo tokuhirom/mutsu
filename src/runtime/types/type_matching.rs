@@ -879,6 +879,7 @@ impl Interpreter {
             return cached.clone();
         }
         let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_detached_from_scopes();
         // The predicate calls what the `use`s around the check imported (the
         // first check's context is frozen with the rest).
         compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());

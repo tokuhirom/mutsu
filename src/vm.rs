@@ -206,7 +206,7 @@ mod vm_owed_call_args;
 mod vm_sequence_role_delegate;
 mod vm_static_view_call;
 mod vm_upvalue_unit_memo;
-pub(crate) use vm_for_loop_items::for_live_array_item;
+pub(crate) use vm_for_loop_items::{for_live_array_item, has_lazy_tail};
 use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
 pub(crate) use vm_helpers_lazy_adaptor::{
@@ -283,6 +283,7 @@ mod vm_seq_map_lane;
 mod vm_seq_nested_store;
 mod vm_seq_store_consume;
 mod vm_shapeless_site_lane;
+mod vm_var_reflection_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 pub(crate) use vm_spec_attr_typed_store::AttrStoreAdmits;
 mod vm_accessor_lane;

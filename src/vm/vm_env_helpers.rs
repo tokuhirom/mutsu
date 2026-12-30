@@ -2726,7 +2726,13 @@ impl Interpreter {
         // avoid corrupting outer scope.
         if is_bare_param_name(name, sym.unwrap_or_else(|| Symbol::intern(name))) {
             crate::vm::vm_stats::record_env_flush(1);
-            self.set_env_with_main_alias_sym(name, sym, self.locals[idx].clone());
+            let value = self.locals[idx].clone();
+            if code.hiding_block_slots.contains(&(idx as u32)) {
+                // Never the variable of an enclosing scope that it hides.
+                self.set_env_routine_own_for(name, sym, value);
+            } else {
+                self.set_env_with_main_alias_sym(name, sym, value);
+            }
         }
     }
 
