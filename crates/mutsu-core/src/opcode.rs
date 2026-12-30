@@ -15263,6 +15263,10 @@ impl CompiledCode {
             reads.extend(named(Self::op_name_const_idx(op)));
             writes.extend(named(self.op_name_write_const_idx(op)));
             writes.extend(named(self.op_container_mutate_const_idx(op)));
+            writes.extend(
+                self.smartmatch_writeback_name(pos as usize, op)
+                    .and_then(|name| outer(&name)),
+            );
             // A callee can write its caller's variable through an `is rw`
             // parameter or invocant.
             if let OpCode::CallMethodMut {

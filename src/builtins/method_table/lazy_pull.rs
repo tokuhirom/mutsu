@@ -494,18 +494,31 @@ fn list_context(
     })
 }
 
-/// `Seq` of a list marked `.lazy` (`(1, 2, 3).lazy.Seq`): the same lazy
-/// list, so `.is-lazy` stays `True` (the shared structural coercion's own
-/// rule). Any other lazy receiver declines.
-// Cost: O(1).
+/// `Seq` of a lazy receiver, kept lazy: a lazy `Seq` is its own `.Seq`, and a
+/// lazy `List` or `Array` answers a lazy `Seq` of its elements (`(1, 2,
+/// 3).lazy.Seq` and `my @l = 1..*; @l.Seq` alike). The structural
+/// coercion would read only the elements an array has already pulled, and
+/// answer `()` for an unread one. A receiver that is not lazy declines.
+// Cost: O(1); O(c) to clone a lazy `List`, c = elements it cached.
 fn seq(
     _interp: &mut Interpreter,
     target: &Value,
-    _list: &LazyList,
+    list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
+    }
+    if list.is_genuinely_lazy() {
+        // `target` may be the lazily tailed `Array` that `list` is a view of.
+        let is_the_seq = matches!(target.view(), crate::value::ValueView::LazyList(_))
+            && !list.in_list_context()
+            && !list.is_itemized();
+        return Some(Ok(if is_the_seq {
+            target.clone()
+        } else {
+            Value::lazy_list(crate::gc::Gc::new(list.with_seq_context()))
+        }));
     }
     crate::builtins::seq_coerce::to_seq_structural(target).map(Ok)
 }

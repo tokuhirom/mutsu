@@ -710,11 +710,20 @@ impl Value {
         // promoted to a shared `ContainerRef` cell (`grep`'s `$_` alias, a `:=`
         // bind) must not leak in, or a method threaded over the junction sees
         // the cell instead of the object. A non-cell value moves through as is.
-        let values = if values
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-        {
-            values.into_iter().map(Value::into_deref).collect()
+        let values = if values.iter().any(|v| {
+            matches!(
+                v.view(),
+                ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+            )
+        }) {
+            let value_of = |v: Value| match v.into_deref() {
+                // The token of an element that does not exist yet (`%h<a b>`).
+                missing if matches!(missing.view(), ValueView::HashEntryRef { .. }) => {
+                    missing.hash_entry_read()
+                }
+                value => value,
+            };
+            values.into_iter().map(value_of).collect()
         } else {
             values
         };
