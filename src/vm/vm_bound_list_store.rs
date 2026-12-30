@@ -136,19 +136,8 @@ impl Interpreter {
         }
         // The values are read before the first store: `@q = $b, $a` over
         // `@q := ($a, $b)` swaps the two.
-        let values: Vec<Value> = self
-            .assignment_rhs_values(rhs)?
-            .into_iter()
-            .map(|value| {
-                let value = value.into_deref();
-                // An element that does not exist yet: what it reads as, not
-                // the element (`(at(@a, 0), $x) = %h<z>, 5`).
-                match value.view() {
-                    ValueView::HashEntryRef { .. } => value.hash_entry_read(),
-                    _ => value,
-                }
-            })
-            .collect();
+        let needed = crate::runtime::utils::MAX_LAZY_RANGE_PREFIX as usize;
+        let values = self.slice_source_values(rhs, needed)?;
         self.store_values_into_list(&target, &mut values.into_iter())
     }
 

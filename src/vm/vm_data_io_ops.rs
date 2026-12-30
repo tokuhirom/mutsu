@@ -381,7 +381,11 @@ impl Interpreter {
         }
         // ADR-0058: rendering reads elements through pure code, so a
         // still-deferred `.map` Seq must run its callback first.
-        self.reify_map_grep_seq_args(std::slice::from_ref(&value))?;
+        // What a Pair holds is read below, as far as its gist shows it.
+        let pair = matches!(value.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+        if !(pair && kind.renders_gist()) {
+            self.reify_map_grep_seq_args(std::slice::from_ref(&value))?;
+        }
         self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if kind.renders_gist()
             && let Some(head) = self.gist_prefix(&value)?
@@ -389,7 +393,7 @@ impl Interpreter {
             value = head;
         }
         self.reify_gather_seq(&value)?;
-        self.reify_nested_for_text(&value)?;
+        self.reify_nested_for_rendering(&value, kind.renders_gist())?;
         // A Seq over a user iterator that reports `is-lazy` renders as
         // `(...)` rather than being pulled forever.
         if kind.renders_gist()
