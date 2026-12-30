@@ -125,7 +125,7 @@ impl Interpreter {
         let name_sym = code.locals_sym.get(idx).copied();
         if loan_env!(self, var_type_constraint_value_for(name, name_sym)).is_some()
             || self
-                .scalar_attr_type_constraint(name)
+                .scalar_attr_store_constraint(name, name_sym)
                 .is_some_and(|ty| !matches!(ty.as_str(), "Any" | "Mu" | "Str" | "Stringy" | "Cool"))
             || self.self_attr_where_constraint(name).is_some()
         {
