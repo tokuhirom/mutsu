@@ -1305,6 +1305,10 @@ impl Interpreter {
                 std::mem::take(&mut self.module.module_unit_bound_imports);
             let saved_imported_routine_aliases =
                 std::mem::take(&mut self.module.imported_routine_aliases);
+            // Likewise the families the importer imported: a `multi` this
+            // module declares extends the exports of its own imports only.
+            let saved_imported_proto_tags =
+                std::mem::take(&mut self.module.imported_exported_proto_tags);
             let saved_pending_rw_writeback_len = self.coherence.pending_rw_writeback_sources.len();
             // A module is its own lexical scope: a `my role R` in its body must
             // not read as a further candidate of the loading scope's (or an
@@ -1458,6 +1462,7 @@ impl Interpreter {
                 &mut self.module.imported_routine_aliases,
                 saved_imported_routine_aliases,
             );
+            self.module.imported_exported_proto_tags = saved_imported_proto_tags;
             if !module_routine_aliases.is_empty() {
                 crate::runtime::cow_table_mut(&mut self.module.module_body_import_aliases)
                     .extend(module_routine_aliases.iter().copied());

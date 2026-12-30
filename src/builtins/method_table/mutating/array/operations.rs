@@ -150,20 +150,7 @@ fn grown_object_elements(
     values: Vec<Value>,
 ) -> Result<Vec<Value>, RuntimeError> {
     let values = checked_elements(interp, name, target, values)?;
-    if !values.iter().any(Value::is_nil) {
-        return Ok(values);
-    }
-    let default = interp
-        .assign_store_nil_default(None, name.unwrap_or(""), target)
-        .map_err(|native| {
-            native
-                .with_first_refused(&values)
-                .into_error(crate::value::NativeNilStoreOp::Grow)
-        })?;
-    Ok(values
-        .into_iter()
-        .map(|v| if v.is_nil() { default.clone() } else { v })
-        .collect())
+    interp.decay_grown_nils(name.unwrap_or(""), target, values)
 }
 
 /// Add `values` at an end of the array the place resolves to, through its shared

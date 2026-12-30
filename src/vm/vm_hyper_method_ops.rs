@@ -1875,7 +1875,7 @@ impl Interpreter {
         if let Some(callable_name) = self.types.hyper_dynamic_callable_name(&name_val) {
             let object = self.take_hyper_object(arity as usize + 1);
             let nodal = object.is_some() && self.callable_is_nodal(&name_val, &callable_name);
-            self.dispatch.called_on_receiver += 1;
+            let hidden = self.dispatch.enter_method_call();
             let called = self.exec_hyper_callable_call(
                 code,
                 callable_name,
@@ -1883,7 +1883,7 @@ impl Interpreter {
                 modifier_idx,
                 arg_sources_idx,
             );
-            self.dispatch.called_on_receiver -= 1;
+            self.dispatch.leave_method_call(hidden);
             called?;
             self.answer_hyper_object(object, nodal);
             return Ok(());

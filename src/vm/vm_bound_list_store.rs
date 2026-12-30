@@ -139,7 +139,15 @@ impl Interpreter {
         let values: Vec<Value> = self
             .assignment_rhs_values(rhs)?
             .into_iter()
-            .map(Value::into_deref)
+            .map(|value| {
+                let value = value.into_deref();
+                // An element that does not exist yet: what it reads as, not
+                // the element (`(at(@a, 0), $x) = %h<z>, 5`).
+                match value.view() {
+                    ValueView::HashEntryRef { .. } => value.hash_entry_read(),
+                    _ => value,
+                }
+            })
             .collect();
         self.store_values_into_list(&target, &mut values.into_iter())
     }

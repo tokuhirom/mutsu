@@ -2863,7 +2863,9 @@ impl Interpreter {
                             } else if bind_mode {
                                 h.insert(k, v);
                             } else {
-                                h.insert(k, v.itemize_for_hash_element());
+                                // Through the container of an entry that a name
+                                // is bound to.
+                                Value::hash_insert_through(h, k, v);
                             }
                         }
                         // Store original keys for object hashes (embedded in

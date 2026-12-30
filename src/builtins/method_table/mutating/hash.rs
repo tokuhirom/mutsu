@@ -17,6 +17,7 @@
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::Interpreter;
+use crate::runtime::methods_mut_hash::is_push_stack;
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 macro_rules! row {
@@ -214,6 +215,9 @@ fn push_or_append(
             None,
             pairs.iter_mut().map(|(_, value)| value),
         );
+        for (key, value) in &pairs {
+            check_stacked(interp, stored.as_ref(), key, value, is_push)?;
+        }
         // `slot` resolves to the same hash `stored` was cloned from.
         return Ok(place
             .slot(interp)
@@ -243,6 +247,64 @@ fn push_or_append(
     let result = Value::hash_with_data(Value::hash_arc(hash));
     place.assign(interp, result.clone());
     Ok(result)
+}
+
+/// Refuse a value that the typed Array under `key` (`%h<a> = my Int @`) does
+/// not take: the push goes into that Array.
+// Cost: O(1), plus one type check per added element for a typed Array.
+fn check_stacked(
+    interp: &mut Interpreter,
+    stored: Option<&Value>,
+    key: &str,
+    value: &Value,
+    is_push: bool,
+) -> Result<(), RuntimeError> {
+    match stored.map(Value::view) {
+        Some(ValueView::Hash(h)) => check_stacked_onto(interp, h.map.get(key), value, is_push),
+        _ => Ok(()),
+    }
+}
+
+/// [`check_stacked`] for the entry `held` itself.
+// Cost: as `check_stacked`.
+fn check_stacked_onto(
+    interp: &mut Interpreter,
+    held: Option<&Value>,
+    value: &Value,
+    is_push: bool,
+) -> Result<(), RuntimeError> {
+    let stack = held.and_then(|held| {
+        held.with_deref(|held| match held.view() {
+            ValueView::Array(items, kind) if is_push_stack(&items, kind) => {
+                Some((items.value_type.clone(), items.shape.is_some()))
+            }
+            _ => None,
+        })
+    });
+    if matches!(stack, Some((_, true))) {
+        return Err(RuntimeError::illegal_on_fixed_dimension_array(if is_push {
+            "push"
+        } else {
+            "append"
+        }));
+    }
+    let element_type = stack.and_then(|(element_type, _)| element_type);
+    let Some(element_type) = element_type.filter(|t| !matches!(t.as_str(), "" | "Any" | "Mu"))
+    else {
+        return Ok(());
+    };
+    let refused = |interp: &mut Interpreter, item: &Value| {
+        if interp.declared_type_accepts(&element_type, item)? {
+            return Ok(());
+        }
+        Err(interp.type_check_element_failure("", &element_type, item))
+    };
+    match value.view() {
+        ValueView::Array(items, ..) if !is_push => {
+            items.iter().try_for_each(|item| refused(interp, item))
+        }
+        _ => refused(interp, value),
+    }
 }
 
 /// The Array that a new key of a hash of `array_type` elements gets for the
@@ -398,6 +460,7 @@ fn typed_push(
                 pushed.insert(stored_key, v.clone());
                 continue;
             };
+            let ex = ex.deref_container();
             let mut items = match ex.view() {
                 ValueView::Array(arr, ..) => arr.to_vec(),
                 _ => vec![ex.clone()],
@@ -407,7 +470,13 @@ fn typed_push(
                 _ => items.push(v.clone()),
             }
             let resulting = Value::real_array(items);
-            if !interp.declared_type_accepts(vc, &resulting)? {
+            // The Array the key holds has the type already; what is pushed into
+            // it is checked below.
+            let extends_array = matches!(
+                ex.view(),
+                ValueView::Array(_, kind) if kind.is_real_array()
+            );
+            if !extends_array && !interp.declared_type_accepts(vc, &resulting)? {
                 return Err(interp.type_check_element_failure(shown, vc, &resulting));
             }
             pushed.insert(stored_key, resulting);
@@ -419,6 +488,9 @@ fn typed_push(
         for (_, v) in &mut kv_pairs {
             *v = interp.coerced_element(vc, v.clone())?;
         }
+    }
+    for (i, (_, value)) in kv_pairs.iter().enumerate() {
+        check_stacked_onto(interp, existing[i].as_ref(), value, is_push)?;
     }
     let hash_present = place
         .slot(interp)

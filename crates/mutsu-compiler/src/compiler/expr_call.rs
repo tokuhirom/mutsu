@@ -2829,7 +2829,20 @@ impl Compiler {
             }
             // Check for capture slip args (|c)
             let has_slip = args.iter().any(Self::is_slip_interpolation_arg);
-            if has_slip {
+            if has_slip && crate::lvalue_call::classify(name.as_str(), args).is_some() {
+                // `f() = |@b`: the assigned value is one Slip, not arguments.
+                let whole = |arg: &Expr| match arg {
+                    slip if Self::is_slip_interpolation_arg(slip) => {
+                        Expr::Grouped(Box::new(slip.clone()))
+                    }
+                    _ => arg.clone(),
+                };
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: args.iter().map(whole).collect(),
+                    listop: false,
+                });
+            } else if has_slip {
                 // `|EXPR` interpolates into the argument list: MakeSlip builds
                 // the Slip and CallFunc spreads it, so any number of `|` args mix
                 // freely with the other arguments.
