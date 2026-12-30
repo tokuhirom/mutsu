@@ -1670,9 +1670,11 @@ impl Interpreter {
                     item.hash_element_cells(|key, cell| (key.to_string(), cell))
                         .unwrap_or_default()
                 };
+                let of = self.bound_container_element_constraint(Some(item));
                 let mut old = crate::value::user_key_map::with_capacity(cells.len());
                 for (key, cell) in cells {
                     let value = self.hyper_step_nested(&cell, method, method_sym, skip_native)?;
+                    self.settle_stepped_cell(item, of.as_deref(), &cell, &value)?;
                     old.insert(key, itemize_if_descended(&cell, value));
                 }
                 return hash_with_replaced_map(item, old)
@@ -1687,9 +1689,11 @@ impl Interpreter {
                 );
             }
         };
+        let of = self.bound_container_element_constraint(Some(item));
         let mut results = Vec::with_capacity(elements.len());
         for element in &elements {
             let old = self.hyper_step_nested(element, method, method_sym, skip_native)?;
+            self.settle_stepped_cell(item, of.as_deref(), element, &old)?;
             push_hyper_result(&mut results, itemize_if_descended(element, old));
         }
         Ok(Value::array_with_kind(
@@ -2076,12 +2080,44 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Checks the value that `»++` left in `cell`, an element of `container`,
+    /// against the element type `of`. A refused one gives way to `old`.
+    // Cost: O(1) for an untyped container; else one type check.
+    fn settle_stepped_cell(
+        &mut self,
+        container: &Value,
+        of: Option<&str>,
+        cell: &Value,
+        old: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(of) =
+            of.filter(|of| !crate::runtime::native_types::is_native_array_element_type(of))
+        else {
+            return Ok(());
+        };
+        let ValueView::ContainerRef(held) = cell.view() else {
+            return Ok(());
+        };
+        let new = held.load();
+        // (The elements of a nested list were checked against its own type.)
+        if steps_in_place(&new) {
+            return Ok(());
+        }
+        if !self.declared_type_accepts(of, &new)? {
+            held.lock().unwrap().clone_from(old);
+            return Err(self.element_refusal(Some(container), None, of, &new, false, None));
+        }
+        let new = self.coerced_element(of, new)?;
+        held.lock().unwrap().clone_from(&new);
+        Ok(())
+    }
+
     /// Checks the elements that a hyper method changed against the element type
     /// of the container `target` they go back into, and converts those of a
     /// coercion type. `held` lists what the container holds now.
     // Cost: O(1) for an untyped container; else O(n) and one type check per
     // changed element, n = elements.
-    fn check_rewritten_elements<'v>(
+    pub(crate) fn check_rewritten_elements<'v>(
         &mut self,
         target: &Value,
         held: impl Iterator<Item = &'v Value>,

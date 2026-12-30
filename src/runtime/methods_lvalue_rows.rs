@@ -286,11 +286,19 @@ impl Interpreter {
                 _ => Err(refused),
             };
         }
+        // A native array takes the value in its own representation.
+        let native = call
+            .target
+            .with_array_inplace(|data, _| data.value_type.clone())
+            .flatten()
+            .filter(|ty| crate::runtime::native_types::is_native_array_element_type(ty));
+        if let Some(ty) = native {
+            let value = super::native_elements::plain_native_element(&ty, call.value.clone())?;
+            self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, value.clone());
+            return Ok(value);
+        }
         let declares = |data: &crate::value::ArrayData| {
-            data.default.is_some()
-                || data.value_type.as_deref().is_some_and(|ty| {
-                    !crate::runtime::native_types::is_native_array_element_type(ty)
-                })
+            data.default.is_some() || data.value_type.is_some()
         };
         if (call.value.is_nil()
             || call.target.with_array_inplace(|data, _| declares(data)).unwrap_or(false))

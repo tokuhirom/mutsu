@@ -411,9 +411,15 @@ impl Interpreter {
             // back (no-op Arc for array/instance side-table containers).
             // Tagging an object hash also re-keys it by `.WHICH`
             // (see `tag_container_metadata`).
-            let tagged = self.tag_container_metadata(value, info);
-            self.set_env_with_main_alias(name, tagged.clone());
-            self.update_local_if_exists(code, name, &tagged);
+            // A variable that a closure captures lives in a shared cell.
+            if let ValueView::ContainerRef(cell) = value.view() {
+                let tagged = self.tag_container_metadata(cell.load(), info);
+                cell.lock().unwrap().clone_from(&tagged);
+            } else {
+                let tagged = self.tag_container_metadata(value, info);
+                self.set_env_with_main_alias(name, tagged.clone());
+                self.update_local_if_exists(code, name, &tagged);
+            }
         }
         // Last, after the container tagging above: that step can put the
         // binding a by-name lookup found (an outer scope's same-named hash)
