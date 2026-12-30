@@ -27,6 +27,11 @@ impl Interpreter {
         ) {
             return Some(result);
         }
+        // `Hash.new`, `$v.WHAT.new` of a core collection (`vm_empty_collection_lane`).
+        if let Some(result) = self.try_empty_collection_lane(name.sym, arity, modifier_idx, quoted)
+        {
+            return Some(result);
+        }
         // `Mu.clone` on a user-class instance (`vm_clone_lane`).
         if let Some(result) = self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted) {
             return Some(result);

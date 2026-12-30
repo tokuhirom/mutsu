@@ -599,7 +599,7 @@ impl Interpreter {
         {
             return Ok(Self::lazy_flat_gather(seq));
         }
-        if let Some(seq) = self.flat_around_streams(args)? {
+        if let Some(seq) = self.flat_args_around_streams(args)? {
             return Ok(seq);
         }
         for arg in args {
@@ -675,6 +675,21 @@ impl Interpreter {
         Ok(Some(Value::seq_deferred(crate::value::SeqSource::Gather(
             Self::lazy_concat_pipe(parts),
         ))))
+    }
+
+    /// [`Self::flat_around_streams`] of the arguments of the routine `flat`: a
+    /// sole one is un-itemized (`flat $list`).
+    // Cost: as `flat_around_streams`, or `flat_of_list` for a sole List.
+    pub(crate) fn flat_args_around_streams(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        if let [arg] = args
+            && let ValueView::Array(items, crate::value::ArrayKind::ItemList) = arg.view()
+        {
+            return self.flat_of_list(&items);
+        }
+        self.flat_around_streams(args)
     }
 
     /// The elements of `arg`, for which [`flattens_late`] holds, as a part of

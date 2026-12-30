@@ -197,7 +197,7 @@ impl Interpreter {
     /// also around a `.map` / `.grep` among the elements that nothing has read
     /// (#24307).
     // Cost: O(n + b), n = elements, b = bytecode of the callbacks among them.
-    fn flat_of_list(&mut self, items: &[Value]) -> Result<Option<Value>, RuntimeError> {
+    pub(crate) fn flat_of_list(&mut self, items: &[Value]) -> Result<Option<Value>, RuntimeError> {
         // An array with an unread tail (`flat(@lazy, 1)`) is a lazy list among
         // the others.
         if items.iter().any(has_lazy_tail) {
