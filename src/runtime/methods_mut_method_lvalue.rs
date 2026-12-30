@@ -1557,14 +1557,22 @@ impl Interpreter {
         let rw_attr_target = rw_attr_target.filter(|_| !matches!(owner_key, Some(None)));
         let (owner_key, owner_class) = owner_key.flatten().unzip();
         if let Some((attr_name, attr_sigil)) = rw_attr_target {
-            // An attribute bound to a value is no container to hand back.
-            if attr_sigil == '$'
-                && method_args.is_empty()
-                && let Some(held) = {
-                    let map = attributes.as_map();
-                    crate::vm::vm_rw_attr_container::attr_bound_value(&map, &attr_name)
+            // An attribute bound to a value is no container to hand back. The
+            // method runs all the same; `+=` has already run it for the value
+            // it read.
+            let bound_value = |attributes: &crate::value::InstanceAttrs| {
+                let map = attributes.as_map();
+                crate::vm::vm_rw_attr_container::attr_bound_value(&map, &attr_name)
+            };
+            if attr_sigil == '$' && bound_value(&attributes).is_some() {
+                if !preserve_hash_entries {
+                    self.call_method_with_values(
+                        Value::instance_parts(class_name, attributes.clone(), target_id),
+                        method,
+                        method_args,
+                    )?;
                 }
-            {
+                let held = bound_value(&attributes).unwrap_or(Value::NIL);
                 return self.assign_to_accessor_value(held, value);
             }
             // An attribute bound to a `Proxy` (`$!a := Proxy.new(...)`) is the
