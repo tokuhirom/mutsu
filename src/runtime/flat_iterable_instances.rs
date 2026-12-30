@@ -39,14 +39,20 @@ impl Interpreter {
         {
             return Ok(Some(vec![list]));
         }
-        if !args.iter().any(Value::is_iterable_instance) || !LIST_ROUTINES.contains(&name) {
-            return Ok(None);
-        }
-        // `sort(@a)` and `reverse(@a)` are the method of the array's class.
-        if let ("sort" | "reverse", [only]) = (name, args)
+        let sorted = match (name, args) {
+            ("sort" | "reverse", [only]) => Some((None, only)),
+            ("sort", [by, only]) if crate::builtins::parameters::is_code(by) => {
+                Some((Some(by), only))
+            }
+            _ => None,
+        };
+        if let Some((by, only)) = sorted
             && let ValueView::Instance { class_name, .. } = only.view()
-            && self.has_user_method(class_name.as_str(), name)
         {
+            let list = self.sole_sorted_operand(name, class_name.as_str(), only)?;
+            return Ok(list.map(|list| by.cloned().into_iter().chain([list]).collect()));
+        }
+        if !args.iter().any(Value::is_iterable_instance) || !LIST_ROUTINES.contains(&name) {
             return Ok(None);
         }
         // `slip(@a, 4)` slips the array itself.
@@ -55,8 +61,7 @@ impl Interpreter {
         }
         let mut lists = Vec::with_capacity(args.len());
         for arg in args {
-            // `sort($a)` sorts the elements of its one argument, a `$` or not,
-            // and `join`/`sprintf` read an item as its text.
+            // `join`/`sprintf` read an item as its text.
             let list = if matches!(name, "max" | "min" | "any" | "all" | "one" | "none")
                 && args.len() == 1
             {
@@ -65,8 +70,6 @@ impl Interpreter {
                 self.subclass_storage_list(arg)
             } else if !arg.instance_is_itemized() {
                 self.iterable_instance_list(arg)?
-            } else if name == "sort" && args.len() == 1 {
-                self.iterable_instance_list(&arg.clone().with_instance_itemized(false))?
             } else if matches!(name, "join" | "sprintf") {
                 self.subclass_storage_list(&arg.clone().with_instance_itemized(false))
                     .map(Self::itemize_value)
@@ -76,6 +79,52 @@ impl Interpreter {
             lists.push(list.unwrap_or_else(|| arg.clone()));
         }
         Ok(Some(lists))
+    }
+
+    /// The list `sort($object)` or `reverse($object)` reads, `name` being the
+    /// routine and `class` that of the object; `None` when the object is one
+    /// item, or answers with a method of its own.
+    ///
+    /// A `Positional` object is the invocant of the method, a `$` or not. Any
+    /// other is a `+values`: the `list` of its class when it is `Iterable` and
+    /// not held in a `$`.
+    // Cost: O(1) type tests and memoized method probes, plus the object's own
+    // `list` or `iterator`.
+    fn sole_sorted_operand(
+        &mut self,
+        name: &str,
+        class: &str,
+        only: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let own_list = self.has_user_method(class, "list");
+        if self.type_matches_value("Positional", only) {
+            if self.has_user_method(class, name) {
+                return Ok(None);
+            }
+            // `Any.sort` reads the `iterator`, `Any.reverse` the `list`.
+            let reads_iterator = name == "sort" && self.has_user_method(class, "iterator");
+            if own_list && !reads_iterator {
+                return self
+                    .call_method_with_values(only.clone(), "list", Vec::new())
+                    .map(Some);
+            }
+            let bare = only.clone().with_instance_itemized(false);
+            let inherits_list = Self::bare_subclass_storage(&bare).is_some()
+                || crate::builtins::native_base::has_iterable_payload(&bare);
+            return match reads_iterator || inherits_list {
+                true => self.iterable_instance_list(&bare),
+                false => Ok(None),
+            };
+        }
+        if !only.is_iterable_instance() || only.instance_is_itemized() {
+            return Ok(None);
+        }
+        if own_list {
+            return self
+                .call_method_with_values(only.clone(), "list", Vec::new())
+                .map(Some);
+        }
+        Ok(self.subclass_storage_list(only))
     }
 
     /// The list a bare instance of an `Array`, `List` or `Hash` subclass is in

@@ -804,6 +804,8 @@ pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
 // Cost: O(1).
 pub(crate) fn default(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
+        // A native `array` has no such method.
+        ValueView::Array(..) if super::positional::is_native_array(target) => None,
         ValueView::Array(a, _) => Some(Ok(a
             .default
             .as_deref()

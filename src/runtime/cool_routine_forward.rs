@@ -153,8 +153,12 @@ fn is_the_method(
     let is_other = match name {
         "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
         "split" => true,
-        // `reverse(@a)` and `sort(@a)` list anything that is no list.
-        "reverse" | "sort" => args.len() == 1 && invocant.is_iterable_instance(),
+        // `reverse(@a)` and `sort(@a)` list anything that is no `Positional`.
+        "reverse" | "sort" => {
+            args.len() == 1
+                && invocant.is_iterable_instance()
+                && interp.type_matches_value("Positional", invocant)
+        }
         _ => false,
     };
     if !reads_text && !is_other {
