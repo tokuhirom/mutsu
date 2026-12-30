@@ -55,6 +55,8 @@ pub(super) fn enter(
             _ => RangeEntry::Ready { addr, left: None },
         };
     };
+    // Read after `entry`, whose store comes last: code that is visible here has
+    // its threshold visible too.
     let known = st.moves_up_at.load(Ordering::Relaxed);
     if addr != 0 && calls < known {
         return ready_until(addr, known, calls);
