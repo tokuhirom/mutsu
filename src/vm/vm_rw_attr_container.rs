@@ -55,7 +55,7 @@ pub(crate) fn note_attr_bound_to_value() {
 /// Whether some object's `$` attribute was ever bound to a value.
 // Cost: O(1).
 #[inline]
-pub(super) fn attr_bound_to_value_possible() -> bool {
+pub(crate) fn attr_bound_to_value_possible() -> bool {
     ANY_ATTR_BOUND_TO_VALUE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -403,9 +403,10 @@ impl Interpreter {
             .attr_access_owner(None)
             .0
             .map(|owner| owner.resolve().to_string());
-        let ty = owner
-            .as_deref()
-            .and_then(|owner| self.get_attr_type_constraint(owner, attr));
+        let ty = owner.as_deref().and_then(|owner| {
+            let ty = self.get_attr_type_constraint(owner, attr)?;
+            Some(self.types.with_role_attr_smiley(owner, attr, &ty))
+        });
         self.promote_role_attr_cell((attributes, key), current?, (owner, ty), attr)
     }
 
@@ -432,7 +433,8 @@ impl Interpreter {
         if self.types.role_or_parent_has_method(&role, method) {
             return None;
         }
-        let ty = crate::runtime::types::mixed_in_constraint(&attr, Some(mixins));
+        let ty = crate::runtime::types::mixed_in_constraint(&attr, Some(mixins))
+            .map(|ty| self.types.with_role_attr_smiley(&role, method, &ty));
         let bare = crate::symbol::Symbol::intern(method);
         let (attributes, key) = self.mixin_role_attr_by_name(target, bare)?;
         let current = attributes.as_map().get(key).cloned()?;

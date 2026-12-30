@@ -215,9 +215,13 @@ impl Interpreter {
                 .filter(|s| matches!(s.as_str(), "D" | "U"))
                 .cloned()
         });
-        match smiley {
-            Some(smiley) => Self::join_constraint_smiley(tc, &smiley),
-            None => tc.to_string(),
+        match (smiley, mro.first()) {
+            (Some(smiley), _) => Self::join_constraint_smiley(tc, &smiley),
+            // The role of a value that is no object (`5 but R`).
+            (None, Some(role)) if self.types.is_role(role.as_str()) => {
+                self.types.with_role_attr_smiley(role.as_str(), bare, tc)
+            }
+            _ => tc.to_string(),
         }
     }
 }

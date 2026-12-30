@@ -21,6 +21,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let keeps_failure = Self::try_keeps_failure(code, *ip);
         let region = self.open_try_region(traps && !keeps_failure, is_bare_block);
+        let term_marks = self.save_term_marks(code, *ip + 1, body_end as usize);
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -35,6 +36,7 @@ impl Interpreter {
             ip,
             compiled_fns,
         );
+        self.restore_term_marks(term_marks);
         self.close_try_region(region, result.is_ok());
         result
     }

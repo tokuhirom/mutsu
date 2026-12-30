@@ -3062,11 +3062,6 @@ impl Interpreter {
         {
             return;
         }
-        if self.coherence.pending_caller_var_writeback.contains(&sym)
-            && self.slot_alone_holds_container(code, slot)
-        {
-            return;
-        }
         if !self.coherence.pending_caller_var_writeback.remove(&sym) {
             return;
         }
@@ -3075,7 +3070,11 @@ impl Interpreter {
                 .pending_rw_writeback_slots
                 .remove(name.as_str(), self.call_frames.len());
         }
+        // A write that is not this variable's is dropped rather than left for
+        // an outer frame: a variable out there that the callee does reach is
+        // captured, and so shared by its cell.
         if !matches!(self.locals[slot].view(), ValueView::HashEntryRef { .. })
+            && !self.slot_alone_holds_container(code, slot)
             && let Some(val) = self.env().get(name).cloned()
         {
             self.locals[slot] = val;
