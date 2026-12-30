@@ -14,4 +14,4 @@ where the compiled method used to stop every time: 3.2 → 0.50.
 Attributes of a `subset` type still take the general assignment.
 
 A compiled method also takes an enum value as an argument now; it used to stop
-there every time.
+there every time. A setter called with one: 2.5 → 1.1.
