@@ -28,11 +28,17 @@ pub(crate) fn note_attr_bound_to_container() {
 
 /// The container a store into the attribute slot that holds `slot` goes to.
 /// `None` for a plain value and for a share of an itemized value, which a
-/// store replaces.
+/// store replaces; and for a cell around a Proxy or an element that does not
+/// exist yet, whose store is their own.
 // Cost: O(1).
 fn slot_container(slot: &Value) -> Option<Cell> {
     match slot.view() {
-        ValueView::ContainerRef(cell) if !slot.container_ref_is_itemized() => Some(cell.clone()),
+        ValueView::ContainerRef(cell) if !slot.container_ref_is_itemized() => {
+            let held = cell.load();
+            let stores_itself =
+                held.is_proxy_value() || matches!(held.view(), ValueView::HashEntryRef { .. });
+            (!stores_itself).then(|| cell.clone())
+        }
         _ => None,
     }
 }
@@ -152,7 +158,6 @@ impl Interpreter {
         let cell = self.self_attr_container(name)?;
         if cell.is_readonly()
             || crate::value::cell_descriptor_hook::is_hooked(&cell)
-            || cell.load().is_proxy_value()
             || (cell.default_value().is_none()
                 && crate::value::lookup_container_constraint(&cell)
                     .is_some_and(|ty| self.constraint_refuses_nil(&ty)))

@@ -1599,7 +1599,19 @@ impl Interpreter {
             let decl_class = owner_class
                 .clone()
                 .unwrap_or_else(|| class_name.resolve());
-            if attr_sigil == '$' && method_args.is_empty() {
+            let in_container = attr_sigil == '$'
+                && method_args.is_empty()
+                && attributes
+                    .as_map()
+                    .get(owner_key.as_deref().unwrap_or(attr_name.as_str()))
+                    .is_some_and(|held| held.is_container_ref() && !held.container_ref_is_itemized());
+            if in_container {
+                // The method runs for each assignment to what it answers.
+                self.call_method_with_values(
+                    Value::instance_parts(class_name, attributes.clone(), target_id),
+                    method,
+                    Vec::new(),
+                )?;
                 let slot = {
                     let map = attributes.as_map();
                     map.get(owner_key.as_deref().unwrap_or(attr_name.as_str())).cloned()
