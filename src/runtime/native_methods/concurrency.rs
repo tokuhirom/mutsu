@@ -445,6 +445,44 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// `Semaphore.new($permits)`: the count is a native integer.
+    // Cost: O(1).
+    pub(in crate::runtime) fn new_semaphore(
+        class_name: Symbol,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        use crate::runtime::types::arity_message;
+        let mut positionals = args.iter().filter(|a| !matches!(a.view(), ValueView::Pair(..)));
+        let Some(permits) = positionals.next() else {
+            return Err(RuntimeError::new(arity_message::too_few_positionals(2, Some(2), 1)));
+        };
+        let more = positionals.count();
+        if more > 0 {
+            return Err(RuntimeError::new(arity_message::too_many_positionals(2, 2, 2 + more)));
+        }
+        let permits = permits.deref_container();
+        let count = match permits.descalarize().view() {
+            ValueView::Int(count) => count,
+            ValueView::Bool(b) => i64::from(b),
+            ValueView::Enum { .. } => crate::runtime::to_int(&permits),
+            _ => {
+                return Err(RuntimeError::new(format!(
+                    "This type cannot unbox to a native integer: P6opaque, {}",
+                    crate::runtime::value_type_name(&permits)
+                )));
+            }
+        };
+        if count < 0 {
+            return Err(RuntimeError::new("Failed to initialize Semaphore: invalid argument"));
+        }
+        let mut attrs = HashMap::new();
+        attrs.insert("permits".to_string(), Value::int(count));
+        attrs.insert("semaphore-id".to_string(), Value::int(next_semaphore_id(count) as i64));
+        Ok(Value::make_instance(class_name, attrs))
+    }
+}
+
 /// The semaphore a `Semaphore` receiver stands for, by its `semaphore-id`.
 // Cost: O(1), two hash lookups.
 fn semaphore_of(

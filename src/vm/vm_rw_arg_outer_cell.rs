@@ -156,7 +156,10 @@ impl Interpreter {
         };
         let decided = Self::binding_chain_readonly_kind(&captured);
         let marked = self.source_readonly_kind(name);
-        if Self::binding_cell_of(&captured).is_none()
+        // A bind by name gives an Array or a List a container of its own.
+        let holds_items = captured.with_deref(|held| !held.is_inert_scalar_store_payload());
+        if !holds_items
+            && Self::binding_cell_of(&captured).is_none()
             && !self.is_alias_of_variable(sym)
             // A variable of the same name in an inner block took the mark.
             && !(marked.is_none() && decided.flatten().is_some())

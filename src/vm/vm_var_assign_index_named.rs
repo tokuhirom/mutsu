@@ -4338,12 +4338,12 @@ impl Interpreter {
     /// which has no elements, or of a list, which has none by key.
     // Cost: O(k), k = length of the key.
     fn refuse_keyless_step(
-        &self,
+        &mut self,
         place: StorePlace,
         var_sym: Symbol,
         key: &Value,
     ) -> Result<(), RuntimeError> {
-        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+        let Some(root) = self.place_env_get_sym(place, var_sym).cloned() else {
             return Ok(());
         };
         let held;
@@ -4363,6 +4363,7 @@ impl Interpreter {
                     | ValueView::Slip(_)
                     | ValueView::Seq(_)
             )
+            || self.object_without_subscripts(root)
         {
             return Err(Self::no_associative_indexing(root));
         }
@@ -7533,6 +7534,20 @@ hash.insert(
         } else {
             target
         };
+        // `f($r)<a> = 2` for a `sub f($x) { $x }`: the read-only container of the
+        // parameter, which no store puts a Hash into.
+        if let ValueView::ContainerRef(cell) = target.view()
+            && let Some(kind) = cell.readonly_kind()
+            && let ValueView::Package(class) = cell.load().view()
+            && !self.has_user_method(
+                class.as_str(),
+                if is_positional { "AT-POS" } else { "AT-KEY" },
+            )
+        {
+            return Err(super::vm_check_read_only::readonly_binding_error(
+                kind, &target,
+            ));
+        }
         let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
             // A `Map` subclass names itself where it refuses the store.
             Some(storage) if !is_positional && storage.is_immutable_map() => {
