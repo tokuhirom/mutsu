@@ -465,7 +465,7 @@ impl Interpreter {
             } else {
                 Value::package(crate::symbol::wk::any())
             };
-            attributes.insert("default".to_string(), default_val);
+            attributes.insert("default".to_string(), default_val.deitemize_element());
             // ADR-0064: the value this container currently holds. The descriptor
             // is transparent for ordinary method dispatch, and this is what those
             // methods are asked about. Prefer the shared `ContainerRef` cell when

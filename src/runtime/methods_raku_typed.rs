@@ -8,6 +8,25 @@
 use super::*;
 
 impl Interpreter {
+    /// The elements of one level of a shaped array, comma-separated, each row
+    /// in brackets; `depth` counts the levels left, this one included.
+    // Cost: O(n), n = chars of the rendering.
+    fn shaped_rows_raku(&mut self, level: &Value, depth: usize) -> Result<String, RuntimeError> {
+        let ValueView::Array(items, _) = level.view() else {
+            return self.raku_element_repr(level);
+        };
+        let mut parts = Vec::with_capacity(items.len());
+        for item in items.iter() {
+            parts.push(if depth > 1 {
+                format!("[{}]", self.shaped_rows_raku(item, depth - 1)?)
+            } else {
+                self.raku_element_repr(&item.deref_container().deitemize_element())?
+            });
+        }
+        let comma = crate::value::raku_repr::lone_iterable_comma(items.items());
+        Ok(format!("{}{comma}", parts.join(", ")))
+    }
+
     /// The `.raku` text of a typed container, or `None` for a container with
     /// no declared type (the pure rendering answers it).
     // Cost: O(n), n = chars of the rendering, plus a registry lookup.
@@ -48,14 +67,6 @@ impl Interpreter {
             // i.e. `:shape(<dims>)` (a single dim gets a trailing comma, being a
             // 1-element list), then the data: the whole bracket for 1-D, or each
             // first-dimension slice as a separate positional arg for N-D.
-            fn render_data(v: &Value) -> String {
-                if let ValueView::Array(items, _) = v.view() {
-                    let inner = items.iter().map(render_data).collect::<Vec<_>>().join(", ");
-                    format!("[{}]", inner)
-                } else {
-                    crate::builtins::methods_0arg::raku_repr::raku_value(v)
-                }
-            }
             let shape = crate::runtime::methods_signature_shaped::infer_array_shape(target).unwrap_or_default();
             let shape_str = if shape.len() == 1 {
                 format!("{},", shape[0])
@@ -66,13 +77,10 @@ impl Interpreter {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
-            let ValueView::Array(items, _) = target.view() else {
-                unreachable!()
-            };
-            let data = if shape.len() <= 1 {
-                render_data(target)
-            } else {
-                items.iter().map(render_data).collect::<Vec<_>>().join(", ")
+            let data = match self.shaped_rows_raku(target, shape.len().max(1)) {
+                Ok(level) if shape.len() <= 1 => format!("[{level}]"),
+                Ok(level) => level,
+                Err(e) => return Some(Err(e)),
             };
             return Some(Ok(Value::str(format!(
                 "{type_prefix}.new(:shape({shape_str}), {data}){}",

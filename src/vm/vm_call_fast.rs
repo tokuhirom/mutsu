@@ -130,7 +130,7 @@ impl Interpreter {
         } else {
             None
         };
-        self.name_light_closure_frame(cf, fn_name_sym);
+        let names_frame = self.name_light_closure_frame(cf, fn_name_sym);
         let saved_env = if !use_scoped && has_locals {
             crate::vm::vm_stats::record_clone_env();
             Some(self.clone_env())
@@ -259,6 +259,9 @@ impl Interpreter {
             cf.code.outer_is_unit,
         );
         self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, fn_name_sym, None);
+        if names_frame {
+            self.bind_top_invocation();
+        }
         let routine_frame_index = self.routine_stack_len() - 1;
         let let_mark = self.control.let_saves_len();
         // Frame-less path: roll back the line the body's ops advanced to manually.
@@ -340,9 +343,11 @@ impl Interpreter {
                     if e.catch_return_passes_frame(routine_frame_index)
                         .unwrap_or_else(|| {
                             (closure_frame || e.raised_by_catch().is_some())
-                                && e.return_target_callable_id().is_some_and(|target_id| {
-                                    self.registration_clone_id(&cf.package, fn_name)
-                                        != Some(target_id)
+                                && e.return_target().is_some_and(|target| {
+                                    !target.names(
+                                        self.registration_clone_id(&cf.package, fn_name),
+                                        self.invocation_at(routine_frame_index),
+                                    )
                                 })
                         })
                     {
@@ -360,7 +365,10 @@ impl Interpreter {
                     break;
                 }
                 Err(e) if e.is_fail() => {
-                    if e.fail_passes_frame(self.registration_clone_id(&cf.package, fn_name)) {
+                    if e.fail_passes_frame(
+                        self.registration_clone_id(&cf.package, fn_name),
+                        self.invocation_at(routine_frame_index),
+                    ) {
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
                         break;

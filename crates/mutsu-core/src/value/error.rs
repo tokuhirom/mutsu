@@ -1,5 +1,6 @@
 use super::Value;
 use super::ValueView;
+use crate::routine_frame::ExitTarget;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
@@ -156,10 +157,10 @@ pub struct RuntimeErrorCold {
     /// A `LEAVE`/routine unwind targets a routine frame via this `Pkg::name`.
     pub leave_routine: Option<String>,
     /// For non-local returns (CX::Return from a block), the callable ID of the
-    /// lexically enclosing routine that the return targets.
-    pub return_target_callable_id: Option<u64>,
+    /// lexically enclosing routine that the return targets, with its activation.
+    pub return_target: Option<ExitTarget>,
     /// The lexical routine whose boundary converts `fail` to a Failure.
-    pub fail_target_callable_id: Option<u64>,
+    pub fail_target: Option<ExitTarget>,
     /// The `fail` keyword raised this signal in code lexically inside a
     /// routine (`OpCode::Fail`): it returns from that routine, so a CATCH
     /// between the two lets it through (`vm_try_catch_ops`).
@@ -369,26 +370,31 @@ impl RuntimeError {
     pub fn leave_routine(&self) -> Option<&str> {
         self.cold.as_ref().and_then(|c| c.leave_routine.as_deref())
     }
-    pub fn return_target_callable_id(&self) -> Option<u64> {
-        self.cold.as_ref().and_then(|c| c.return_target_callable_id)
+    // Cost: O(1).
+    pub fn return_target(&self) -> Option<ExitTarget> {
+        self.cold.as_ref().and_then(|c| c.return_target)
     }
-    pub fn fail_target_callable_id(&self) -> Option<u64> {
-        self.cold.as_ref().and_then(|c| c.fail_target_callable_id)
+    // Cost: O(1).
+    pub fn fail_target(&self) -> Option<ExitTarget> {
+        self.cold.as_ref().and_then(|c| c.fail_target)
     }
     pub fn fail_in_routine_body(&self) -> bool {
         self.cold.as_ref().is_some_and(|c| c.fail_in_routine_body)
     }
-    pub fn fail_passes_frame(&self, callable_id: Option<u64>) -> bool {
-        self.fail_target_callable_id()
-            .is_some_and(|target| Some(target) != callable_id)
+    /// Whether this `fail` leaves another routine than the activation
+    /// `invocation` of `callable_id`.
+    // Cost: O(1).
+    pub fn fail_passes_frame(&self, callable_id: Option<u64>, invocation: u64) -> bool {
+        self.fail_target()
+            .is_some_and(|target| !target.names(callable_id, invocation))
     }
     /// Whether this is a `return` signal stamped with the routine it leaves
-    /// ([`Self::return_target_callable_id`]). Every routine boundary that is
+    /// ([`Self::return_target`]). Every routine boundary that is
     /// not that target declines it: it is no part of that routine's result,
     /// so it must not meet the routine's return-type check on the way out.
     // Cost: O(1).
     pub fn is_targeted_return(&self) -> bool {
-        self.return_value.is_some() && self.return_target_callable_id().is_some()
+        self.return_value.is_some() && self.return_target().is_some()
     }
     pub fn from_downstream_tap(&self) -> bool {
         self.cold.as_ref().is_some_and(|c| c.from_downstream_tap)
@@ -474,8 +480,8 @@ impl RuntimeError {
     pub fn set_leave_routine(&mut self, v: Option<String>) {
         self.cold_mut().leave_routine = v;
     }
-    pub fn set_return_target_callable_id(&mut self, v: Option<u64>) {
-        self.cold_mut().return_target_callable_id = v;
+    pub fn set_return_target(&mut self, v: Option<ExitTarget>) {
+        self.cold_mut().return_target = v;
     }
     /// This refusal of an element store, recording the element's value.
     // Cost: O(1).
@@ -510,8 +516,8 @@ impl RuntimeError {
     pub fn set_fail_in_routine_body(&mut self) {
         self.cold_mut().fail_in_routine_body = true;
     }
-    pub fn set_fail_target_callable_id(&mut self, v: Option<u64>) {
-        self.cold_mut().fail_target_callable_id = v;
+    pub fn set_fail_target(&mut self, v: Option<ExitTarget>) {
+        self.cold_mut().fail_target = v;
     }
     pub fn set_from_downstream_tap(&mut self) {
         self.cold_mut().from_downstream_tap = true;

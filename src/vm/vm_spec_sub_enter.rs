@@ -42,7 +42,7 @@ pub(super) fn marked_call(body: &CompiledCode, at: usize) -> Option<SOp> {
 pub(super) fn sub_index_arg(
     body: &CompiledCode,
     at: usize,
-    code_params: &[crate::ast::ParamDef],
+    code_params: &super::vm_spec_param_code::CodeParams,
 ) -> Option<(SOp, SOp)> {
     let OpCode::IndexArgRef(m) = body.ops.get(at)? else {
         return None;

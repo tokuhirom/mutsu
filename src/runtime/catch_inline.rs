@@ -222,26 +222,26 @@ impl Interpreter {
                     // (`thrower` in `map({ thrower() })`), which would answer
                     // the Failure as its own value and resume the dying code.
                     if signal.is_fail()
-                        && signal.fail_target_callable_id().is_none()
+                        && signal.fail_target().is_none()
                         && !same_routine
                         && return_target.is_some()
                     {
-                        signal.set_fail_target_callable_id(return_target);
+                        signal.set_fail_target(return_target);
                     }
                     if signal.is_return()
-                        && signal.return_target_callable_id().is_none()
+                        && signal.return_target().is_none()
                         && !same_routine
                     {
-                        signal.set_return_target_callable_id(return_target);
+                        signal.set_return_target(return_target);
                     }
                     // A `fail` likewise leaves the routine that installed
                     // the handler: unstamped, the first routine on the way
                     // out (the dying method) turned it into its own Failure.
                     if signal.is_fail()
-                        && signal.fail_target_callable_id().is_none()
+                        && signal.fail_target().is_none()
                         && !same_routine
                     {
-                        signal.set_fail_target_callable_id(return_target);
+                        signal.set_fail_target(return_target);
                     }
                     signal.set_raised_by_catch(Some(token));
                     self.control.left_catch = Some((token, caught));

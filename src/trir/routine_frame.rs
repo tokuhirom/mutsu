@@ -188,17 +188,19 @@ impl Interpreter {
         if !is_return && !e.is_fail() {
             return Err(e);
         }
-        if is_return && e.return_target_callable_id().is_none() {
+        if is_return && e.return_target().is_none() {
             // The popped entry's index is the depth left on the stack.
             if e.catch_return_passes_frame(self.routine_stack().len()) == Some(true) {
                 return Err(e);
             }
             return Ok(e.return_value.unwrap_or(Value::NIL));
         }
+        // A body with blocks never runs here, so a target with a recorded
+        // activation is another one of this routine: `0` names no such target.
         let callable_id =
             self.registration_clone_id(&self.current_package_sym().resolve(), name.as_str());
         if !is_return {
-            return if e.fail_passes_frame(callable_id) {
+            return if e.fail_passes_frame(callable_id, 0) {
                 Err(e)
             } else {
                 Ok(self.fail_error_to_failure_value(&e))
@@ -206,7 +208,10 @@ impl Interpreter {
         }
         let passes = e
             .catch_return_passes_frame(self.routine_stack().len())
-            .unwrap_or_else(|| e.return_target_callable_id() != callable_id);
+            .unwrap_or_else(|| {
+                e.return_target()
+                    .is_some_and(|target| !target.names(callable_id, 0))
+            });
         if passes {
             Err(e)
         } else {

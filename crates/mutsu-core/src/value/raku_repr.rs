@@ -334,7 +334,7 @@ pub fn raku_hash_value_repr(key: &str, value: &Value, repr: &str) -> String {
 /// flatten/merge into the array. This includes Iterable *type objects*
 /// (`[List,]`, `[Map,]`) but not Set/Bag/Mix (QuantHashes are not Iterable
 /// in Rakudo), Pair, Buf, Junction, or scalars.
-fn element_needs_trailing_comma(v: &Value) -> bool {
+pub fn element_needs_trailing_comma(v: &Value) -> bool {
     // An `IterationBuffer` is no Iterable (ADR-12700): `[(5,).IterationBuffer]`.
     if v.is_iteration_buffer_view() {
         return false;
@@ -571,6 +571,16 @@ fn raku_value_as_element(v: &Value) -> String {
     }
 }
 
+/// The comma after the only element of a list, when that element would
+/// flatten without one (`[[1, 2],]`).
+// Cost: O(1).
+pub fn lone_iterable_comma(items: &[Value]) -> &'static str {
+    match items {
+        [only] if element_needs_trailing_comma(only) => ",",
+        _ => "",
+    }
+}
+
 /// Render array contents for `.raku`, extracted from `raku_value` so that
 /// cycle detection can happen before entering the rendering loop.
 fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
@@ -628,14 +638,16 @@ fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
                 .map(&render_element)
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("[{}]", inner)
+            let comma = lone_iterable_comma(items);
+            format!("[{inner}{comma}]")
         } else {
             // Multi-dim: each top-level element is a row
-            items
+            let rows = items
                 .iter()
                 .map(&render_element)
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", ");
+            format!("{rows}{}", lone_iterable_comma(items))
         };
         IN_SHAPED_RAKU.with(|f| f.set(false));
         let item = shaped_item_suffix(v);

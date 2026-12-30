@@ -115,10 +115,10 @@ impl Interpreter {
                         break;
                     }
                     if catch_verdict.is_none()
-                        && let Some(target_id) = e.return_target_callable_id()
+                        && let Some(target) = e.return_target()
                     {
                         let my_id = self.registration_clone_id(&cf.package, func_name);
-                        if my_id != Some(target_id) {
+                        if !target.names(my_id, self.invocation_at(routine_frame_index)) {
                             loan_env!(self, restore_let_saves(let_mark));
                             result = Err(e);
                             break;
@@ -134,7 +134,10 @@ impl Interpreter {
                     break;
                 }
                 Err(e) if e.is_fail() => {
-                    if e.fail_passes_frame(self.registration_clone_id(&cf.package, func_name)) {
+                    if e.fail_passes_frame(
+                        self.registration_clone_id(&cf.package, func_name),
+                        self.invocation_at(routine_frame_index),
+                    ) {
                         loan_env!(self, restore_let_saves(let_mark));
                         result = Err(e);
                         break;
