@@ -11,6 +11,7 @@
 //! The store that follows then finds a container. An unconstrained variable is
 //! left to the store's own vivification.
 
+use super::vm_check_read_only_binding::{FreeVarBinding, binding_chain_decision};
 use crate::opcode::CompiledCode;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
@@ -187,6 +188,15 @@ impl Interpreter {
             self.decl_type_constraint(decl, &name)
         };
         let typed = constraint.is_some();
+        // The marker of a term is kept by name, and a term of a nested block
+        // may have written it; the cell its closures share is its own.
+        if name.starts_with('\\')
+            && let Some(slot) = target_slot
+            && let Some(held) = self.locals.get(slot as usize)
+            && let Some(FreeVarBinding::Readonly(..)) = binding_chain_decision(held.clone())
+        {
+            return Err(RuntimeError::assignment_ro_type_object(type_name));
+        }
         // Without a slot the name is an enclosing scope's: a term of that name
         // in a nested scope of this chunk has no say (#25663).
         let check = if target_slot.is_none() && name.starts_with('\\') {

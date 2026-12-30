@@ -1511,7 +1511,7 @@ impl Compiler {
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
                     && (self.by_name_for_params.iter().any(|p| p == name)
-                        || !*is_state && !*is_our && self.enclosing_scope_may_declare(name));
+                        || self.enclosing_scope_may_declare(name));
                 // `my Str $x := @a[0]`: the declared type checks the bound
                 // value only. The name then holds the bound container, whose
                 // own constraint governs a later store (rakudo stores `5`
