@@ -176,20 +176,24 @@ impl Interpreter {
                 // twiddle is not checked either.
                 let incoming = boxed.deref_container();
                 let untyped = sigil == '$' && !self.attr_store_has_constraint(&cn, key);
-                let slot_is_unchecked = sigil == '$'
-                    && !untyped
-                    && attrs.get(key.as_str()).is_some_and(|existing| {
-                        !existing.is_nil()
-                            && self
-                                .check_attr_store_type(&cn, key, sigil, existing.deref_container())
-                                .is_err()
-                    });
-                let checked = if untyped || slot_is_unchecked {
+                let checked = if untyped {
                     incoming
                 } else {
-                    match self.check_attr_store_type(&cn, key, sigil, incoming) {
+                    match self.check_attr_store_type(&cn, key, sigil, incoming.clone()) {
                         Ok(value) => value,
-                        Err(err) => return Some(Err(err)),
+                        Err(err) => {
+                            let slot_is_unchecked = sigil == '$'
+                                && attrs.get(key.as_str()).is_some_and(|existing| {
+                                    !existing.is_nil()
+                                        && self
+                                            .check_attr_store_type(&cn, key, sigil, existing.deref_container())
+                                            .is_err()
+                                });
+                            if !slot_is_unchecked {
+                                return Some(Err(err));
+                            }
+                            incoming
+                        }
                     }
                 };
                 // `clone` binds an `@` attribute to an itemized Array as it is

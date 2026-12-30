@@ -434,6 +434,8 @@ impl Interpreter {
             let around = self.carrier_regex_routines(is_eval_unit);
             compiler.seed_routines_over_imports(&self.carrier_package_routines(body, &around));
             compiler.seed_enclosing_lexsubs(around);
+            // `e++` of a `my \e` steps the variable.
+            compiler.seed_enclosing_sigilless(&self.visible_sigilless_variables());
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
                 compiler.seed_constants_over_terms(&code.constants_over_terms);

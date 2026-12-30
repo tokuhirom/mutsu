@@ -196,11 +196,11 @@ pub fn set_eval_user_type_preseed(names: Option<std::sync::Arc<super::CallerType
 /// reads as numbers where no declaration of the name is known.
 // Cost: O(1).
 pub fn names_math_constant(name: &str) -> bool {
-    matches!(
-        name,
-        "pi" | "\u{3c0}" | "tau" | "\u{3c4}" | "e" | "\u{1D452}"
-    )
+    MATH_CONSTANTS.contains(&name)
 }
+
+/// The names of [`names_math_constant`].
+pub const MATH_CONSTANTS: [&str; 6] = ["pi", "\u{3c0}", "tau", "\u{3c4}", "e", "\u{1D452}"];
 
 /// Set sigilless *value* term names (`constant Foo = 1`, `my \\x`) to
 /// re-register after a scope reset. The type preseed above covers class/role/

@@ -68,6 +68,20 @@ impl Interpreter {
                 return None;
             }
         }
+        // An argument that does not fit is refused before any initializer runs.
+        // One that is still to be converted is checked at the end.
+        let converts = |tc: &Option<String>| {
+            tc.as_deref().is_some_and(|tc| {
+                crate::runtime::methods_object::native_scalar_default(tc).is_some()
+                    || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
+            })
+        };
+        if (plan.has_subset_attr || class_attrs.iter().any(|a| a.where_constraint.is_some()))
+            && !plan.attr_constraints.iter().any(converts)
+            && let Err(error) = self.enforce_attribute_where_constraints(cn_resolved, class_attrs, &attrs)
+        {
+            return Some(Err(error));
+        }
         // Fill defaults for missing attributes. Mirror the interpreter's
         // constructor structure: a *literal* default — the common case, since the
         // parser hands every native-typed attribute a `Literal` zero — takes a
@@ -276,6 +290,8 @@ impl Interpreter {
                         && !matches!(sigil, '@' | '%')
                         && crate::runtime::methods_object::native_scalar_default(c).is_none()
                         && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
+                        // Checked with the others, once all are stored.
+                        && !self.types.is_subset_type_name(c)
                         && !matches!(self.declared_type_accepts(c, &val), Ok(true))
                     {
                         typed_default_mismatch = true;

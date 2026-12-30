@@ -89,6 +89,7 @@ impl Interpreter {
             // of that name (the low-level form of `$obj.^can($name)`).
             // Cost: O(1) amortized for a class or an object of one (`collect_can_methods_memo`); O(d + m) for
             // any other receiver, d = MRO length, m = size of the matching method bodies cloned into Sub values.
+            // A name without a method also costs what `find_method_fallback` does.
             "can" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 // A routine answers with the roles composed into it (ADR-11827).
@@ -108,8 +109,11 @@ impl Interpreter {
                         .map(|found| Value::int(i64::from(found.truthy()))),
                     );
                 }
-                let found = !self.collect_can_methods_memo(&target, &name).is_empty();
-                Ok(Value::int(i64::from(found)))
+                if !self.collect_can_methods_memo(&target, &name).is_empty() {
+                    return Some(Ok(Value::int(1)));
+                }
+                self.find_method_fallback(&target, &name, &[])
+                    .map(|found| Value::int(i64::from(found.is_some())))
             }
 
             // nqp::join($sep, $list) / nqp::split($sep, $str) — string join and

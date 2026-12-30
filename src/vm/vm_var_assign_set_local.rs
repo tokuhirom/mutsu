@@ -2817,9 +2817,7 @@ impl Interpreter {
                     .then(|| self.self_attr_bound_cell_constraint(name))
                     .flatten()
             })
-            .filter(|tc| {
-                is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
-            }),
+            .filter(|tc| is_bind || scalar_bind || !val.is_nil() || self.constraint_checks_nil(tc)),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
@@ -4560,14 +4558,16 @@ impl Interpreter {
     /// the bit answers without the chain walk.
     // Cost: O(1); O(d) for a name that was an env key, d = the chain's depth.
     pub(super) fn drop_outlived_env_cell(&mut self, code: &CompiledCode, slot: usize) {
-        if let Some(sym) = code.locals_sym.get(slot).copied()
-            && self.env_holds_container(sym)
-        {
-            if self
-                .lexicals
-                .our_scalar_cell_names
-                .contains(&code.locals[slot])
-            {
+        if let Some(sym) = code.locals_sym.get(slot).copied() {
+            self.drop_env_cell_of(sym, &code.locals[slot]);
+        }
+    }
+
+    /// [`Self::drop_outlived_env_cell`] of the variable `name`.
+    // Cost: as `drop_outlived_env_cell`.
+    fn drop_env_cell_of(&mut self, sym: Symbol, name: &str) {
+        if self.env_holds_container(sym) {
+            if self.lexicals.our_scalar_cell_names.contains(name) {
                 self.env_mut().remove_sym(sym);
             } else {
                 self.env_mut().insert_sym(sym, Value::NIL);
@@ -4854,6 +4854,9 @@ impl Interpreter {
             && (hides_cell || shadows_by_name && !already_loop_local)
         {
             self.drop_outlived_env_cell(code, slot);
+        } else if local_slot.is_none() && shadows_by_name && !already_loop_local {
+            // A `constant` stores by name.
+            self.drop_env_cell_of(name_sym, name);
         }
         // Pre-initialize the variable in the env with a default value so that
         // closures created during the RHS expression can capture it.

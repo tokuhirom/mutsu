@@ -256,6 +256,14 @@ impl Interpreter {
                     None => code.local_slots_of(name_sym),
                 };
                 for &slot in slots {
+                    // A `state` variable's slot is no other variable's.
+                    if code
+                        .state_locals
+                        .iter()
+                        .any(|(state, _)| *state == slot as usize)
+                    {
+                        continue;
+                    }
                     if let Some(local) = self.locals.get_mut(slot as usize) {
                         *local = val.clone();
                     }

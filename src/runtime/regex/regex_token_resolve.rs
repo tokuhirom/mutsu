@@ -741,8 +741,10 @@ impl Interpreter {
                     // A slurpy `*@x` is baked too: its bound array is read as
                     // `@x` (`param_read_at`, #18670). A slurpy hash is in the
                     // call's window (`slurpy_hash_binding`).
+                    // A sigilless one is a term of the call's window
+                    // (`sigilless_param_bindings`).
                     .filter(|pd| {
-                        !pd.name.is_empty() && !super::regex_rule_nameds::is_slurpy_hash(pd)
+                        !pd.name.is_empty() && !pd.sigilless && !super::regex_rule_nameds::is_slurpy_hash(pd)
                     })
                     .map(|pd| {
                         pd.name

@@ -151,6 +151,21 @@ impl Interpreter {
         names
     }
 
+    /// The sigilless variables (`my \x`, a `\x` parameter) in scope of the
+    /// running code, constants apart.
+    // Cost: O(n), n = the names of the env.
+    pub(crate) fn visible_sigilless_variables(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .env
+            .visible_user_keys_where(|key| key.starts_with(crate::term_names::TERM_PREFIX))
+            .into_iter()
+            .filter(|key| !self.constant_marker_visible(key))
+            .filter_map(|key| crate::term_names::term_spelling(&key).map(str::to_string))
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Collect the sigilless *value* term names (`constant Foo = 1`, `my \\x`)
     /// the calling unit has declared, so an EVAL'd snippet parses them as
     /// declared terms. The type-name twin above reads the class/role/enum

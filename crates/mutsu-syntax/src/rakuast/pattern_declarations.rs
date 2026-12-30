@@ -60,6 +60,7 @@ impl VisitMut for Lower {
 /// What the statements of one block declare.
 #[derive(Default)]
 struct Declared {
+    /// The names, each under the key it is stored by.
     names: Vec<String>,
     /// The declarations to put ahead of the statement being visited.
     ahead: Vec<Stmt>,
@@ -88,12 +89,24 @@ impl Declared {
         else {
             return;
         };
-        if marks.sigilless_decl || name.starts_with('&') || self.names.contains(name) {
+        let key = crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_default();
+        if name.starts_with('&') || self.names.contains(&key) {
             return;
         }
-        self.names.push(name.clone());
-        self.ahead
-            .push(declaration(name.clone(), type_constraint.clone()));
+        self.names.push(key);
+        // A term has no container for the type: the match checks its value.
+        let own_type = (!marks.sigilless_decl)
+            .then(|| type_constraint.clone())
+            .flatten();
+        let mut ahead = declaration(name.clone(), own_type);
+        if marks.sigilless_decl
+            && let Stmt::VarDecl { marks: own, .. } = &mut ahead
+        {
+            own.sigilless_decl = true;
+            // The match stores the value.
+            own.term = crate::ast::var_marks::TermMark::Slot;
+        }
+        self.ahead.push(ahead);
     }
 }
 
@@ -175,9 +188,10 @@ impl<'ast> Visit<'ast> for Declared {
             // Desugared statements are no block.
             crate::ast::sequence!(parts) => parts.iter().for_each(|part| self.visit_stmt(part)),
             Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } | Stmt::HasDecl { .. } => {}
-            Stmt::VarDecl { name, .. } => {
+            Stmt::VarDecl { .. } => {
                 walk_stmt(self, stmt);
-                self.names.push(name.clone());
+                self.names
+                    .extend(crate::term_names::stmt_decl_storage_name(stmt));
             }
             _ => {
                 let before = self.ahead.len();
