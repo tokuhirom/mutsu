@@ -238,7 +238,7 @@ pub(crate) fn computes_with_elements(method: &str) -> bool {
 #[inline]
 pub(crate) fn row_owes_element_fetch(facts: u16, target: &Value) -> bool {
     use crate::builtins::method_table::name_fact::{COMPUTES_ELEMENTS, RENDERS_ELEMENTS};
-    (facts & RENDERS_ELEMENTS != 0 && Interpreter::holds_nested_proxy(target))
+    (facts & RENDERS_ELEMENTS != 0 && Interpreter::renders_through_full_call(target))
         || (facts & COMPUTES_ELEMENTS != 0
             && holds_element(target, |item| {
                 is_proxy_element(item) || item.with_deref(is_untouched_seq)

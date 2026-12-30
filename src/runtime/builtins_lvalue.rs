@@ -223,18 +223,37 @@ impl Interpreter {
         )
     }
 
-    /// The receiver a gist renderer (`.gist`, `.say`, `.note`) actually
-    /// reads: a long list cut down to its rendered head (see
+    /// The receiver a renderer actually reads. While other threads run, a
+    /// copy of the containers in it, so that no thread restructures one that
+    /// is being rendered (ADR-0068). For `.gist`, `.say` and `.note` a long list cut down to its rendered head (see
     /// [`crate::runtime::utils::gist_head`]), so the Proxy scan and the render
     /// that follow never walk elements that are not printed. Any other method
     /// gets `target` back unchanged.
-    // Cost: O(1) for a non-gist method; O(k), k = the rendered head, otherwise.
+    // Cost: O(1) for a method that renders nothing; O(k), k = the rendered head,
+    // for a gist; with other threads as `rendered_copy`.
     pub(crate) fn gist_receiver(method: &str, target: Value) -> Value {
-        if matches!(method, "gist" | "say" | "note") {
+        let gist = matches!(method, "gist" | "say" | "note");
+        if Self::renders_receiver_elements(method)
+            && let Some(copy) = crate::value::container_tree::rendered_copy(&target, gist)
+        {
+            return copy;
+        }
+        if gist {
             crate::runtime::utils::gist_head(&target)
         } else {
             target
         }
+    }
+
+    /// Whether rendering `value` takes the steps of a full call: the FETCH of a
+    /// `Proxy` inside it, or, while other threads run, the copy of its
+    /// containers ([`Self::gist_receiver`]).
+    // Cost: O(1) for a container while other threads run; else as
+    // `holds_nested_proxy`.
+    pub(crate) fn renders_through_full_call(value: &Value) -> bool {
+        (crate::value::container_lock::multi_mutator_threads_live()
+            && (value.is_array_view_value() || value.is_pair_or_hash_value()))
+            || Self::holds_nested_proxy(value)
     }
 
     /// Whether `value` is a *container* holding a `Proxy` somewhere inside it,

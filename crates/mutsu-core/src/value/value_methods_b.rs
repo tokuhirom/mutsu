@@ -506,6 +506,7 @@ impl Value {
             // return, a `:=` alias — is checked exactly like `@a[i] = v`.
             let value_type = data.value_type.clone();
             let shaped = data.shape.is_some();
+            let has_rows = data.shape.as_ref().is_some_and(|shape| shape.len() > 1);
             // ... as does its `is default(...)`: a `Nil` stored through an
             // element alias decays to the array's default (#9831).
             let default = data.default.as_deref().cloned();
@@ -536,6 +537,11 @@ impl Value {
             // stored element points to (Stage 2: no array element back-reference
             // back-reference needed).
             if !terminal && matches!(elem.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+                return Some(elem.clone());
+            }
+            // A row of a shaped array is part of the array, not an element with
+            // a container of its own.
+            if has_rows {
                 return Some(elem.clone());
             }
             // Build the cell from a copy and publish it with ONE store below: a

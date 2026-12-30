@@ -522,7 +522,7 @@ impl Interpreter {
                         return (!self.native_lever_a_user_override_sym(&v, name))
                             .then_some(Step::Next);
                     }
-                    if Self::holds_nested_proxy(&v) {
+                    if Self::renders_through_full_call(&v) {
                         return None;
                     }
                 }
