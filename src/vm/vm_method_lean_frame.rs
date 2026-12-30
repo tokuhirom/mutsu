@@ -180,12 +180,13 @@ pub(crate) fn lean_frame_eligible_with(
         // A method composed from a role (`original_role` / `role_origin`, a
         // mixin's included) is admitted: the one role fact its frame needs
         // is the composing role, `?ROLE`, which the frame seeds from
-        // `LeanMethodCall::role_context` (#21833). A role's own method, a
-        // composition binding (`::?CLASS` of a mixin, a parametric role's
-        // type parameters) and one the body observes keep the full binder.
-        && def.role_param_bindings.is_none()
+        // `LeanMethodCall::role_context` (#21833). A role's own method and one
+        // that can see a composition binding (`::?CLASS` of a mixin, a
+        // parametric role's type parameters) keep the full binder.
         && !interp.types.is_role(owner_name)
-        && !interp.types.method_has_role_bindings(def, owner_name, receiver.as_str())
+        && (!interp.types.method_has_role_bindings(def, owner_name, receiver.as_str())
+            || (shapes != LeanShapes::PhaseStep
+                && interp.method_sees_no_role_binding(def, cc, owner_name, receiver.as_str())))
         // A planned call registers attribute defaults on entry
         // (`vm_method_attr_defaults`); a phase step's entry does not.
         && (shapes != LeanShapes::PhaseStep

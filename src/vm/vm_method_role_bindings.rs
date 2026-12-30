@@ -128,6 +128,38 @@ impl Interpreter {
         ))
     }
 
+    /// Whether a call of `def` (body `cc`, declared by `owner`, dispatched on
+    /// `receiver`) can observe none of its composition bindings, so that a
+    /// frame which installs none may run it. An answer kept in a plan is keyed
+    /// on `TypeState::registry_write_generation`, which moves with the bindings
+    /// and with the first code that reads a caller's names.
+    // Cost: O(b), b = the class's and the method's bindings.
+    pub(super) fn method_sees_no_role_binding(
+        &self,
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner: &str,
+        receiver: &str,
+    ) -> bool {
+        let own = def.role_binding_syms();
+        if own.is_none() && def.role_param_bindings.is_some() {
+            return false;
+        }
+        let class_level: Vec<Symbol> = self
+            .types
+            .class_role_param_bindings(owner)
+            .or_else(|| self.types.class_role_param_bindings(receiver))
+            .unwrap_or_default()
+            .keys()
+            .map(|name| Symbol::intern(name))
+            .collect();
+        crate::vm::vm_role_binding_observers::role_bindings_unobservable(
+            def,
+            cc,
+            class_level.iter().chain(own.unwrap_or(&[]).iter()),
+        )
+    }
+
     /// The class-level bindings an ordinary (not `BUILD`/`TWEAK`) role method
     /// call installs: the owner's `class_role_param_bindings` entry, or the
     /// receiver's when the owner has none. A pure function of that table, so
