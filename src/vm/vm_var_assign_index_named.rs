@@ -4515,6 +4515,12 @@ impl Interpreter {
                 refused => refused?,
             }
         }
+        if !inner_positional
+            && !outer_positional
+            && let Some(root) = self.place_env_get_sym(place, var_sym)
+        {
+            refuse_key_of_weight(root, &inner_idx)?;
+        }
         if !is_bind_value
             && !outer_positional
             && let Some(root) = self.place_env_get_sym(place, var_sym)
@@ -8645,6 +8651,25 @@ pub(crate) fn is_bare_scalar(value: &Value) -> bool {
             | ValueView::BigRat(..)
             | ValueView::Complex(..)
     )
+}
+
+/// Refuses a store to `root<index><key>` where `root` is a set, a bag or a mix:
+/// its weight is a plain value, which takes no key.
+// Cost: O(1) expected.
+fn refuse_key_of_weight(root: &Value, index: &Value) -> Result<(), RuntimeError> {
+    let held = root.deref_container();
+    let held = held.descalarize();
+    if !matches!(
+        held.view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    ) {
+        return Ok(());
+    }
+    let weight = crate::runtime::quanthash_elem_ref::weight_of(held, index);
+    Err(RuntimeError::new(format!(
+        "Type {} does not support associative indexing.",
+        crate::runtime::utils::value_type_name(&weight)
+    )))
 }
 
 /// [`crate::vm::vm_var_assign_index_named::subscript_descent_refusal_at`] with the key the next
