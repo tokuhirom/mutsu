@@ -552,10 +552,7 @@ pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
 /// value, `Mu` not at all. A comparison (no `op`) has no candidate for `Mu`,
 /// which its caller judges.
 // Cost: O(1).
-fn refuse_setless_operand(
-    op: Option<runtime::SetOp>,
-    operand: &Value,
-) -> Result<(), RuntimeError> {
+fn refuse_setless_operand(op: Option<runtime::SetOp>, operand: &Value) -> Result<(), RuntimeError> {
     let ValueView::Package(name) = operand.view() else {
         return Ok(());
     };

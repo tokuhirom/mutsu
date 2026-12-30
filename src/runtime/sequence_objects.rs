@@ -62,7 +62,7 @@ impl Interpreter {
     /// Whether `endpoint` is a set, bag or mix that accepts `value`, its only
     /// element.
     // Cost: O(1) unless `endpoint` is one of these, then one smartmatch.
-    pub(super) fn set_endpoint_accepts(
+    pub(crate) fn set_endpoint_accepts(
         &mut self,
         value: &Value,
         endpoint: &Value,

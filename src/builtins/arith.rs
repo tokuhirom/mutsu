@@ -83,7 +83,6 @@ pub(crate) use rat::{
 };
 pub(crate) use temporal::{
     beside_operand, datetime_as_instant, datetime_as_num, instance_duration_raw_value,
-    instance_instant_value, is_duration,
-    is_temporal_operand, make_duration_real, make_duration_value, posix_to_tai, tai_from_posix,
-    tai_rat,
+    instance_instant_value, is_duration, is_temporal_operand, make_duration_real,
+    make_duration_value, posix_to_tai, tai_from_posix, tai_rat,
 };

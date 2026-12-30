@@ -24,13 +24,17 @@ impl Interpreter {
         if is_version(left) && is_version(right) {
             return Ok(());
         }
-        // `Failure.Numeric` is of a value.
-        for operand in [left, right] {
-            if operand.package_symbol() == Some(crate::sym!("Failure")) {
-                return Err(crate::runtime::undefined_numeric::wants_defined(
-                    "Failure", "Failure", "Numeric",
-                ));
-            }
+        // `Failure.Numeric` is of a value; what the left operand has against
+        // being a number comes first.
+        let is_failure = |v: &Value| v.package_symbol() == Some(crate::sym!("Failure"));
+        if is_failure(left)
+            || is_failure(right)
+                && crate::runtime::utils::str_numeric_operand_failure(left).is_none()
+                && crate::runtime::require_numeric_candidate(left).is_ok()
+        {
+            return Err(crate::runtime::undefined_numeric::wants_defined(
+                "Failure", "Failure", "Numeric",
+            ));
         }
         check_numberless_in_numeric_comparison(left, coercion)?;
         // The left operand fails first: `"abc" < v1.2` is about the string.
