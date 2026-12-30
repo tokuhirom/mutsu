@@ -2406,6 +2406,13 @@ impl Compiler {
                             self.code.emit(OpCode::MarkScalarBindContext);
                         }
                         self.code.emit(OpCode::SetLocal(slot));
+                        if scalar_bind_decont
+                            && marks.term == TermMark::No
+                            && let Some(tc) = type_constraint
+                        {
+                            self.rebindable_typed_params
+                                .insert(name.clone(), (tc.clone(), Some(slot)));
+                        }
                         // Of the constants several scopes of one package declare,
                         // only an exported one gets here as an `our`
                         // (`repeated_constants`). It keeps out of the package's

@@ -1677,7 +1677,9 @@ pub struct Compiler {
     local_types: HashMap<String, String>,
     /// The typed parameters of this chunk whose name can be bound again
     /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
-    /// (`bind_local_scalar`). Not in `local_types`, whose other readers judge
+    /// (`bind_local_scalar`), and its variables declared by a bind
+    /// (`my Int $x := $y`), whose container is another variable's or none.
+    /// Not in `local_types`, whose other readers judge
     /// declared variables.
     rebindable_typed_params: HashMap<String, (String, Option<u32>)>,
     /// Names declared by a plain `my <native> $x` scalar declaration, which a
@@ -4648,6 +4650,20 @@ impl Compiler {
     /// push/pop plumbing and the single declaration entry point — is the substrate
     /// that campaign builds on. See docs/archive/analysis-2026-09.md §1.4.
     fn declare_local(&mut self, name: &str) -> u32 {
+        let slot = self.declare_local_slot(name);
+        // The slot of a sibling block's variable, whose type is not this one's.
+        if self
+            .rebindable_typed_params
+            .get(name)
+            .is_some_and(|(_, typed)| *typed == Some(slot))
+        {
+            self.rebindable_typed_params.remove(name);
+        }
+        slot
+    }
+
+    /// The slot [`Self::declare_local`] gives `name`.
+    fn declare_local_slot(&mut self, name: &str) -> u32 {
         if !shadow_slots_active() {
             // DEFAULT build: behavior-preserving. Resolve like `alloc_local`
             // (get-or-create by name); a nested `my $x` shares the outer slot.

@@ -31,9 +31,88 @@ impl crate::runtime::type_state::TypeState {
             .find(|base| *base == c.as_str())
         })
     }
+
+    /// Whether `new` on the type object `class` is one of the constructors
+    /// that allocate the object themselves: `class` is such a built-in type or
+    /// inherits its `new`.
+    // Cost: O(m), m = the MRO's length.
+    fn new_allocates_itself(&mut self, class: &str) -> bool {
+        let base = class.split_once('[').map_or(class, |(base, _)| base);
+        (crate::sym_in!(
+            Symbol::intern(base),
+            "Int"
+                | "Num"
+                | "Rat"
+                | "FatRat"
+                | "Complex"
+                | "Hash"
+                | "Map"
+                | "Array"
+                | "List"
+                | "Set"
+                | "Bag"
+                | "Mix"
+                | "SetHash"
+                | "BagHash"
+                | "MixHash"
+                | "Range"
+                | "Pair"
+                | "Seq"
+                | "Slip"
+                | "Version"
+                | "Signature"
+                | "Attribute"
+                | "IntStr"
+                | "NumStr"
+                | "RatStr"
+                | "ComplexStr"
+        ) && !self.user_declared_classes.contains(base))
+            || self.boxing_base(class).is_some()
+    }
 }
 
 impl Interpreter {
+    /// `instance`, which the `new` of `base` just built for the mixin type
+    /// object `base but R`, with the roles composed onto it. Where that `new`
+    /// allocates the object itself, the roles' attributes stay in the state
+    /// `CREATE` gives them, like the class's own.
+    // Cost: O(r) compositions, r = mixed-in roles, plus `new_allocates_itself`.
+    pub(super) fn compose_roles_after_new(
+        &mut self,
+        base: &Value,
+        instance: Value,
+        mixins: &crate::value::MixinOverrides,
+    ) -> Result<Value, RuntimeError> {
+        if let ValueView::Package(class) = base.view()
+            && self.types.new_allocates_itself(class.as_str())
+        {
+            return self.compose_mixin_type_roles_unbuilt(instance, mixins);
+        }
+        self.compose_mixin_type_roles(instance, mixins)
+    }
+
+    /// `callsame` from a user `new` called on the mixin type object
+    /// `base but R`, when the next `new` is one that allocates the object
+    /// itself; `None` for any other invocant.
+    // Cost: O(1) for no such type object, else the construction.
+    pub(super) fn mixin_new_base(
+        &mut self,
+        invocant: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Mixin(base, mixins) = invocant.view() else {
+            return None;
+        };
+        let ValueView::Package(class) = base.view() else {
+            return None;
+        };
+        if !self.types.new_allocates_itself(class.as_str()) {
+            return None;
+        }
+        let built = self.mu_new_base(base.as_ref().clone(), args.to_vec())?;
+        Some(built.and_then(|instance| self.compose_mixin_type_roles_unbuilt(instance, mixins)))
+    }
+
     /// An instance of `class` in the state `CREATE` leaves it in, holding the
     /// built-in value `payload` under `key`.
     // Cost: as `create_instance`.

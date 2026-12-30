@@ -675,6 +675,17 @@ impl Interpreter {
         }
     }
 
+    /// Whether `method` of `class` is the accessor of a public attribute and
+    /// nothing else: no method of that name, no wrapper around it.
+    // Cost: O(m), m = the MRO's length.
+    pub(super) fn is_bare_accessor(&mut self, class: Symbol, method: &str) -> bool {
+        self.types.has_public_accessor(class.as_str(), method)
+            && !self.has_user_method(class.as_str(), method)
+            && self
+                .attribute_accessor_owner(class.as_str(), method)
+                .is_none_or(|owner| self.types.get_method_wrap_chain(owner.as_str(), method, 0).is_none())
+    }
+
     /// Read a public auto-generated attribute accessor without entering method
     /// dispatch again. This terminal is used by a wrapped accessor's
     /// `callsame` frame; the normal instance fallback below has additional
