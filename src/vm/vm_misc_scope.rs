@@ -236,7 +236,12 @@ impl Interpreter {
                 .filter(|value| value.is_container_ref())
                 .or_else(|| self.env().get(&format!("GLOBAL::{local_name}")).cloned())
         } else {
-            self.env().get(&qualified).cloned()
+            // The body of a role runs again for each composition, in an env
+            // of its own: the store has the variable of the type it declares.
+            self.env()
+                .get(&qualified)
+                .cloned()
+                .or_else(|| self.get_our_var(&qualified))
         };
         let existing_cell = match stored.as_ref().map(Value::view) {
             Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),

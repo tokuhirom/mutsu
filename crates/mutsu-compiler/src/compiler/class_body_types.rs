@@ -8,7 +8,8 @@
 
 use super::Compiler;
 use crate::ast::Stmt;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// A type one of the class bodies around the code declares.
 #[derive(Clone)]
@@ -24,6 +25,91 @@ pub(super) struct ClassBodyType {
     /// Whether it is a class or a package, whose `our` symbols are members of
     /// it (`$In::x`). An enum's keys are looked up on their own.
     holds_symbols: bool,
+    /// Whether a role body declares it.
+    in_role: bool,
+    /// Where the statement that declares it starts in the source, when known.
+    declared_at: Option<u32>,
+    /// What its bodies declare as `our`, a routine without `&`.
+    members: Rc<HashSet<String>>,
+}
+
+impl ClassBodyType {
+    /// An entry that only marks a name, or stands for an enum key.
+    // Cost: O(1).
+    fn mark(registered: Option<String>, decl_id: u64) -> Self {
+        Self {
+            registered,
+            decl_id,
+            frames_around: 0,
+            holds_symbols: false,
+            in_role: false,
+            declared_at: None,
+            members: Rc::default(),
+        }
+    }
+}
+
+/// What the class or package `decl` declares as `our` in its body: the names
+/// that `P::name` finds in it. A routine is listed without its `&`.
+// Cost: O(n), n = statements reachable through plain block nesting and keys of
+// the body's enums.
+fn members_of(decl: &Stmt) -> HashSet<String> {
+    let (Stmt::ClassDecl { body, .. } | Stmt::Package { body, .. }) = decl else {
+        return HashSet::new();
+    };
+    let mut members = HashSet::new();
+    let nested = super::body_scans::nested_our_subs(body);
+    for stmt in crate::ast::scope_members(body).chain(nested) {
+        match stmt {
+            Stmt::SubDecl {
+                name,
+                scope: crate::ast::SubScope::Our,
+                ..
+            }
+            | Stmt::ProtoDecl {
+                name, is_our: true, ..
+            }
+            | Stmt::MethodDecl {
+                name, is_our: true, ..
+            }
+            | Stmt::ClassDecl {
+                name,
+                is_lexical: false,
+                ..
+            }
+            | Stmt::RoleDecl {
+                name,
+                is_lexical: false,
+                ..
+            }
+            | Stmt::SubsetDecl {
+                name, is_my: false, ..
+            }
+            | Stmt::Package {
+                name, is_my: false, ..
+            } => {
+                let name = name.resolve();
+                members.insert(name.split("::").next().unwrap_or_default().to_string());
+            }
+            Stmt::EnumDecl {
+                name,
+                is_my: false,
+                variants,
+                ..
+            } => {
+                members.insert(name.resolve().to_string());
+                members.extend(variants.iter().map(|(key, _)| key.clone()));
+            }
+            Stmt::VarDecl {
+                name, is_our: true, ..
+            } => {
+                let name = crate::term_names::term_spelling(name).unwrap_or(name);
+                members.insert(name.strip_prefix('&').unwrap_or(name).to_string());
+            }
+            _ => {}
+        }
+    }
+    members
 }
 
 /// By spelling, the types of the class bodies around the code. The nearest
@@ -97,41 +183,36 @@ pub(super) fn enum_key_entry(key: &str) -> String {
     format!("\u{0}{key}")
 }
 
-/// The entry of [`ClassBodyTypes`] that says that the body declares a lexical
-/// type by the name `R::A`, which is then no member of the body's own `R`.
+/// The entry of [`ClassBodyTypes`] that says that the body declares a type by
+/// the name `R::A`: [`Compiler::class_body_symbol`] tells whether that is a
+/// member of the body's own `R`.
 // Cost: O(|name|).
 fn qualified_entry(name: &str) -> String {
     format!("\u{0}\u{0}{name}")
 }
 
-/// The name with `::` that `stmt` declares a `my` type by. An `our` type of
-/// such a name is a member of the class: `C::R::A`.
+/// The name with `::` that `stmt` declares a type by, and whether it is a `my`
+/// type. An `our` type of such a name is a member of the class: `C::R::A`.
 // Cost: O(n), n = length of the name.
-fn declared_by_qualified_name(stmt: &Stmt) -> Option<String> {
+fn declared_by_qualified_name(stmt: &Stmt) -> Option<(String, bool)> {
     let (Stmt::ClassDecl {
         name,
-        is_lexical: true,
+        is_lexical: is_my,
         ..
     }
     | Stmt::RoleDecl {
         name,
-        is_lexical: true,
+        is_lexical: is_my,
         ..
     }
-    | Stmt::SubsetDecl {
-        name, is_my: true, ..
-    }
-    | Stmt::EnumDecl {
-        name, is_my: true, ..
-    }
-    | Stmt::Package {
-        name, is_my: true, ..
-    }) = stmt
+    | Stmt::SubsetDecl { name, is_my, .. }
+    | Stmt::EnumDecl { name, is_my, .. }
+    | Stmt::Package { name, is_my, .. }) = stmt
     else {
         return None;
     };
     let name = name.resolve();
-    crate::qualified::is_qualified_str(&name).then(|| name.to_string())
+    crate::qualified::is_qualified_str(&name).then(|| (name.to_string(), *is_my))
 }
 
 /// The types that the class or role body `body`, stored as `package`, declares
@@ -139,16 +220,18 @@ fn declared_by_qualified_name(stmt: &Stmt) -> Option<String> {
 // Cost: O(n), n = statements at the body's own level and keys of its enums.
 pub(super) fn types_of_body(body: &[Stmt], package: Option<&str>) -> ClassBodyTypes {
     let mut types = ClassBodyTypes::new();
+    let mut declared_at = None;
     for stmt in crate::ast::scope_members(body) {
-        if let Some(name) = declared_by_qualified_name(stmt) {
+        if let Stmt::SetLine(_, span) = stmt {
+            declared_at = (*span != crate::ast::SrcSpan::NONE).then_some(span.from);
+            continue;
+        }
+        if let Some((name, is_my)) = declared_by_qualified_name(stmt) {
+            // Of an `our` and a `my` one, the entry is the `my` one's.
             types
                 .entry(qualified_entry(&name))
-                .or_insert_with(|| ClassBodyType {
-                    registered: None,
-                    decl_id: 0,
-                    frames_around: 0,
-                    holds_symbols: false,
-                });
+                .and_modify(|entry| entry.decl_id |= u64::from(is_my))
+                .or_insert_with(|| ClassBodyType::mark(None, u64::from(is_my)));
             continue;
         }
         let Some((spelled, registered, decl_id)) = declared(stmt, package) else {
@@ -163,21 +246,25 @@ pub(super) fn types_of_body(body: &[Stmt], package: Option<&str>) -> ClassBodyTy
                 types
                     .entry(enum_key_entry(key))
                     .and_modify(|shared| shared.registered = Some(spelled.clone()))
-                    .or_insert_with(|| ClassBodyType {
-                        registered: Some(format!("{registered}::{key}")),
-                        decl_id,
-                        frames_around: 0,
-                        holds_symbols: false,
+                    .or_insert_with(|| {
+                        ClassBodyType::mark(Some(format!("{registered}::{key}")), decl_id)
                     });
             }
         }
         // A stub and its completion share the stub's registration.
-        types.entry(spelled).or_insert_with(|| ClassBodyType {
-            registered,
-            decl_id,
-            frames_around: 0,
-            holds_symbols: matches!(stmt, Stmt::ClassDecl { .. } | Stmt::Package { .. }),
-        });
+        let members = members_of(stmt);
+        types
+            .entry(spelled)
+            .and_modify(|stub| Rc::make_mut(&mut stub.members).extend(members.iter().cloned()))
+            .or_insert_with(|| ClassBodyType {
+                registered,
+                decl_id,
+                frames_around: 0,
+                holds_symbols: matches!(stmt, Stmt::ClassDecl { .. } | Stmt::Package { .. }),
+                in_role: false,
+                declared_at,
+                members: Rc::new(members),
+            });
     }
     types
 }
@@ -199,6 +286,24 @@ impl Compiler {
         result
     }
 
+    /// [`Self::within_body_types`] for the body of a role.
+    // Cost: as there.
+    pub(super) fn within_role_body_types<R>(
+        &mut self,
+        body: &[Stmt],
+        package: Option<&str>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let mut types = types_of_body(body, package);
+        for declared in types.values_mut() {
+            declared.in_role = true;
+        }
+        let saved = self.enter_types_of_body(types);
+        let result = f(self);
+        self.class_body_types = saved;
+        result
+    }
+
     /// Make `types`, those of a body written inside the scopes open now, known.
     /// Returns the ones known before, for the caller to put back.
     // Cost: O(t + o), t = `types`, o = types of the bodies further out.
@@ -213,6 +318,13 @@ impl Compiler {
                 .or_insert_with(|| outer.clone());
         }
         std::mem::replace(&mut self.class_body_types, types)
+    }
+
+    /// Take `span` for the place of the member of a class body compiled next.
+    // Cost: O(1).
+    pub(super) fn note_member_statement(&self, span: crate::ast::SrcSpan) {
+        self.member_stmt_from
+            .set((span != crate::ast::SrcSpan::NONE).then_some(span.from));
     }
 
     /// The id of the first declaration of the type `name` in the class or role
@@ -262,18 +374,38 @@ impl Compiler {
 
     /// The full name of `P::q` (with or without a sigil) for a class or
     /// package `P` that a class body around this code declares: `C::P::q`.
-    /// `None` for any other name, where the full name of `P` is not known
-    /// here, and for what is in a `my` type that a body declares as `P::q`.
+    /// `None` for any other name and where the full name of `P` is not known
+    /// here.
+    ///
+    /// A type or routine has to be one that the body of `P` declares: any other
+    /// is looked up by the name as written, which also finds a type declared
+    /// as `P::q` and a member of an outer `P`. A variable (`is_variable`) is
+    /// the one of `P` when the code stands after the declaration of `P`, and
+    /// not in a role, whose variables the class that does the role reaches by
+    /// the name as written.
     // Cost: O(n * p + s), n = length of the name, p = its parts, s = scope
     // frames.
-    pub(super) fn class_body_symbol(&self, name: &str) -> Option<String> {
+    pub(super) fn class_body_symbol(&self, name: &str, is_variable: bool) -> Option<String> {
         if self.class_body_types.is_empty() {
             return None;
         }
         let head = super::written_packages::qualifier_head(name)?;
-        if !self.class_body_types.get(head)?.holds_symbols {
+        let declared = self.class_body_types.get(head)?;
+        if !declared.holds_symbols {
             return None;
         }
+        if is_variable {
+            let before = self.last_stmt_from.zip(declared.declared_at);
+            if before.is_some_and(|(here, there)| here < there) {
+                return None;
+            }
+        } else {
+            let start = name.find(head)? + head.len() + 2;
+            if !declared.members.contains(name[start..].split("::").next()?) {
+                return None;
+            }
+        }
+        let head_is_my = declared.decl_id != 0;
         let full = self.class_body_type(head)??;
         let start = name.find(head)?;
         let written = &name[start..];
@@ -282,7 +414,9 @@ impl Compiler {
             .skip(1)
             .map(|(end, _)| &written[..end])
             .chain([written])
-            .any(|prefix| self.class_body_types.contains_key(&qualified_entry(prefix)));
+            .filter_map(|prefix| self.class_body_types.get(&qualified_entry(prefix)))
+            // `class P::q` beside a `my class P` is no member of that one.
+            .any(|entry| entry.decl_id != 0 || head_is_my || !is_variable);
         if own_declaration {
             return None;
         }

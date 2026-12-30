@@ -276,7 +276,7 @@ impl Compiler {
             return None;
         }
         if self.class_body_types.contains_key(head) {
-            return self.class_body_symbol(name);
+            return self.class_body_symbol(name, false);
         }
         if self
             .local_scopes

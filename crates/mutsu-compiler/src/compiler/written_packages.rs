@@ -205,7 +205,7 @@ impl Compiler {
     // Cost: O(n) for a name whose head no scope declares, plus O(s), n =
     // length of the name, s = scope frames.
     pub(super) fn written_lexical_var(&self, name: &str) -> Option<String> {
-        self.class_body_symbol(name)
+        self.class_body_symbol(name, !name.starts_with('&'))
             .or_else(|| self.written_under_head(name, qualifier_head(name)?))
     }
 

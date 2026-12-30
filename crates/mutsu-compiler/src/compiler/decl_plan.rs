@@ -90,6 +90,7 @@ impl Compiler {
             .chain(self.type_aliases.iter())
             .map(|(name, target)| (name.clone(), target.clone()))
             .collect();
+        chunk_compiler.last_stmt_from = self.member_stmt_from.get();
         chunk_compiler
     }
 
@@ -1007,9 +1008,11 @@ impl Compiler {
         // first statement's line (not the declaration's), so the declaration
         // line has to be tracked here, walking the body in source order.
         let mut decl_line = self.last_source_line;
+        let member_around = self.member_stmt_from.take();
         for stmt in flattened {
-            if let Stmt::SetLine(line, _) = stmt {
+            if let Stmt::SetLine(line, span) = stmt {
                 decl_line = Some(*line);
+                self.note_member_statement(*span);
                 continue;
             }
             // The walk is in source order, so a `use fatal` in a role body
@@ -1140,6 +1143,7 @@ impl Compiler {
         self.class_body_static_code_vars = saved_static_code_vars;
         self.class_body_our_code_vars = saved_method_our_code_vars;
         self.native_attributes = saved_native_attributes;
+        self.member_stmt_from.set(member_around);
         self.type_body_routine_names = saved_routine_names;
         keys
     }
@@ -1232,9 +1236,11 @@ impl Compiler {
         // itself (`Stmt::HasDecl` carries no line of its own).
         let mut decl_line = self.last_source_line;
         let mut out: Vec<(Symbol, crate::opcode::CompiledAttrDecl)> = Vec::new();
+        let around = self.member_stmt_from.take();
         for stmt in flattened {
-            if let Stmt::SetLine(line, _) = stmt {
+            if let Stmt::SetLine(line, span) = stmt {
                 decl_line = Some(*line);
+                self.note_member_statement(*span);
                 continue;
             }
             if let Stmt::HasDecl { name, .. } = stmt {
@@ -1243,6 +1249,7 @@ impl Compiler {
                 out.push((*name, decl));
             }
         }
+        self.member_stmt_from.set(around);
         let mut nested = Vec::new();
         crate::opcode::collect_nested_has_decl_stmts(body, &mut nested);
         for stmt in nested {
@@ -1462,16 +1469,17 @@ impl Compiler {
                 *decl_id,
             )
         });
-        let method_compiled_keys = self.within_body_types(body, storage_name.as_deref(), |c| {
-            c.compile_method_body_keys(
-                body,
-                package_name.as_deref(),
-                lexical_type_name.as_deref(),
-                lexical_type_short_name.as_deref(),
-                false,
-                is_hoisted_shell,
-            )
-        });
+        let method_compiled_keys =
+            self.within_role_body_types(body, storage_name.as_deref(), |c| {
+                c.compile_method_body_keys(
+                    body,
+                    package_name.as_deref(),
+                    lexical_type_name.as_deref(),
+                    lexical_type_short_name.as_deref(),
+                    false,
+                    is_hoisted_shell,
+                )
+            });
         self.in_role_body = saved_in_role_body;
         self.in_role_code = saved_in_role_code;
         self.role_param_scope = saved_role_param_scope;
@@ -1500,7 +1508,7 @@ impl Compiler {
             self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
         });
         let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
-        let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
+        let deferred_body_ops = self.within_role_body_types(body, storage_name.as_deref(), |c| {
             c.compile_role_deferred_body(body, &package_name, &type_params)
         });
         self.type_body_scope = saved_body_scope;

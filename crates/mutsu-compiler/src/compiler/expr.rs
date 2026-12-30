@@ -2322,7 +2322,7 @@ impl Compiler {
                     self.compile_expr(&own);
                     return;
                 }
-                if let Some(member) = self.class_body_symbol(name) {
+                if let Some(member) = self.class_body_symbol(name, false) {
                     let name_idx = self.code.add_constant(Value::str(member));
                     self.code.emit(OpCode::GetCodeVar(name_idx));
                     return;

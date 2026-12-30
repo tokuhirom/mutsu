@@ -4,7 +4,7 @@ use Test;
 # that the class declares, also where the scope around it has a `G` of its own.
 # Each expected text is what Rakudo prints.
 
-plan 14;
+plan 19;
 
 {
     my class G { our $x = 1; our @a = 1; our sub f { 1 };
@@ -96,4 +96,44 @@ plan 14;
     class R::A { our $x = 3; our sub f { 4 } };
     method k { ($R::A::x, R::A::f()) } };
     is (L.k).join(' '), '3 4', 'an our type declared as R::A';
+}
+
+{
+    class M { my class X { };
+    class X::Bad is Exception { method message { 'bad' } };
+    method k { X::Bad.new.throw } };
+    try M.k;
+    is $!.message, 'bad', 'an our type declared as X::Bad beside a my type X';
+}
+
+{
+    class N { my class G { method z { 3 } };
+    class G::A is G { };
+    method k { G::A.z } };
+    is N.k, 3, 'a method of an our type declared as G::A';
+}
+
+{
+    my class G { };
+    my class G::K { method m { 92 } };
+    my class C { my class G { }; method k { G::K.m } };
+    is C.k, 92, 'a member that only the outer type of the name has';
+}
+
+{
+    my role R { my class G { our $x = 4; our @a = 1, 2 };
+    method k { $G::x = 9; $G::x++; @G::a = 7, 8, 9; ($G::x, @G::a.elems) } };
+    my class C does R { };
+    is C.k.join(' '), '10 3', 'stores to the type of a role';
+}
+
+{
+    class O1 { our $x = 1; our sub f { 1 } };
+    class P { method k { ($O1::x, O1::f()) };
+    has $.a = $O1::x;
+    class O1 { our $x = 4; our sub f { 4 } };
+    has $.b = $O1::x;
+    method j { $O1::x } };
+    is (|P.k, P.j, P.new.a, P.new.b).join(' '), '1 4 4 1 4',
+        'a variable is the outer type\'s before the declaration, a routine is not';
 }

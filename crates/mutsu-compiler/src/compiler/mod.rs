@@ -2702,6 +2702,9 @@ pub struct Compiler {
     /// The start offset of the statement the last `SetLine` marked, which
     /// names a declaration for `outer_frame_vars` (ADR-19959 §7.2).
     last_stmt_from: Option<u32>,
+    /// The same of the member of a class body that is being compiled: the
+    /// chunks of its defaults and constraints hold no `SetLine` of their own.
+    member_stmt_from: std::cell::Cell<Option<u32>>,
     /// How many `BEGIN <expr>` sites with the same (package, line, body) identity
     /// this compilation has already emitted. Disambiguates two textually
     /// identical BEGINs on one line so they keep separate memo cells; see
@@ -3194,6 +3197,7 @@ impl Compiler {
             with_element_tag_pending: false,
             last_source_line: None,
             last_stmt_from: None,
+            member_stmt_from: std::cell::Cell::new(None),
             begin_site_seq: std::collections::HashMap::new(),
             augment_site_seq: std::collections::HashMap::new(),
             current_distribution: None,
