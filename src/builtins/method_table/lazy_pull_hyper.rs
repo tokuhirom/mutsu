@@ -36,10 +36,10 @@ fn hyperize(
 
 /// Whether only the `lazy` mark makes this list lazy, and its source ends:
 /// a hyper sequence does not carry the mark on (`(lazy 1..4).hyper.elems` is
-/// 4). A gather may run forever, so one that has not finished keeps it.
-// Cost: O(c + p), as `hyperize`.
+/// 4). A source that is not known to end keeps it.
+// Cost: as `hyperize`, plus O(n) for a `.flat` over n elements.
 fn ends_without_mark(list: &LazyList) -> bool {
-    if !list.is_lazy_marked() || list.may_never_end() {
+    if !list.is_lazy_marked() || !list.surely_ends() {
         return false;
     }
     let mut plain = list.clone();
