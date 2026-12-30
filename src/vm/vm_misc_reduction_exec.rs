@@ -973,6 +973,22 @@ impl Interpreter {
                         self.stack.push(result);
                         return Ok(());
                     }
+                    // An object that does `Real` is its own `.Numeric`; `gcd`
+                    // and `lcm` take Ints.
+                    if self.is_real_role_object(&list[0]) {
+                        let coercion = match base_op {
+                            "gcd" | "lcm" => "Int",
+                            _ => "Numeric",
+                        };
+                        let v = self.try_compiled_method_or_interpret(
+                            list[0].clone(),
+                            coercion,
+                            Vec::new(),
+                        )?;
+                        let result = if negate { Value::truth(!v.truthy()) } else { v };
+                        self.stack.push(result);
+                        return Ok(());
+                    }
                     // Validate: non-numeric strings must throw X::Str::Numeric
                     if let ValueView::Str(s) = list[0].view()
                         && crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none()

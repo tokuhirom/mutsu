@@ -350,7 +350,12 @@ pub fn reversed_infix<'a>(
     let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
     *left = if level == ReverseLevel::Power {
         power_chain(op, written, right)
-    } else if built_here && !list && op.is_reversed() && !declared_right && level.reversed_groups_right() {
+    } else if built_here
+        && !list
+        && op.is_reversed()
+        && !declared_right
+        && level.reversed_groups_right()
+    {
         reversed(op, shifted.shift(written), right)
     } else {
         reversed(op, written, right)

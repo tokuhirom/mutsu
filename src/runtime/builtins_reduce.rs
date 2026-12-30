@@ -379,6 +379,7 @@ impl Interpreter {
                     bare_op,
                     "+" | "-" | "*" | "/" | "%" | "**" | "+|" | "+&" | "+^"
                 ) {
+                    let elem = elem.deref_container();
                     // The one-argument candidate is `.Numeric`: a string that
                     // is no number is its Failure, which `+` throws.
                     if let ValueView::Str(s) = elem.view()
@@ -390,8 +391,13 @@ impl Interpreter {
                             Ok(crate::builtins::methods_0arg::str_numeric_failure(&s))
                         };
                     }
-                    crate::runtime::require_numeric_candidate(&elem)?;
-                    if crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem) {
+                    let is_real = self.is_real_role_object(&elem);
+                    if !is_real {
+                        crate::runtime::require_numeric_candidate(&elem)?;
+                    }
+                    if is_real
+                        || crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem)
+                    {
                         return self.call_method_with_values(elem, "Numeric", Vec::new());
                     }
                     return Ok(crate::runtime::utils::coerce_to_numeric(elem));
