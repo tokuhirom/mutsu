@@ -81,6 +81,10 @@ pub(super) fn refutation_error(
         Rules::Core => crate::builtins::rakudo_protos::proto_signature(name)
             .into_iter()
             .collect(),
+        Rules::CoreOnly => crate::builtins::rakudo_protos::only_signature(name)
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
         Rules::CoreArray => crate::runtime::listop_functions::array_parameter_signature(name)
             .map(str::to_string)
             .into_iter()
@@ -97,9 +101,9 @@ pub(super) fn refutation_error(
     };
     let call = format!("Calling {name}({})", arg_types.join(", "));
     let message = match rules {
-        Rules::Only => format!(
+        Rules::Only | Rules::CoreOnly => format!(
             "{call} will never work with declared signature {}",
-            signatures[0]
+            signatures.join("")
         ),
         Rules::Multi | Rules::CoreArray | Rules::LoopControl => format!(
             "{call} will never work with any of these multi signatures:\n    {}",

@@ -121,6 +121,18 @@ pub(crate) fn routine_arity(name: &str) -> Option<ProtoArity> {
     Some(row_arity(row.strip_suffix(ONLY).unwrap_or(row)))
 }
 
+/// The signature of the core routine `name` when Rakudo's optimizer counts the
+/// arguments of a call of it by its one candidate: it has no `proto`.
+// Cost: as `signature_row` for the names listed here, else O(1).
+pub(crate) fn only_signature(name: &str) -> Option<&'static str> {
+    matches!(
+        name,
+        "callsame" | "nextsame" | "lastcall" | "nextcallee" | "emit" | "make" | "repl"
+    )
+    .then(|| signature_row(name)?.strip_suffix(ONLY)?.strip_prefix(':'))
+    .flatten()
+}
+
 // Cost: O(s), s = length of the signature.
 fn row_arity(row: &str) -> ProtoArity {
     let mut arity = ProtoArity {
@@ -128,7 +140,9 @@ fn row_arity(row: &str) -> ProtoArity {
         most: Some(0),
     };
     for param in parameters(row) {
-        if param.starts_with("*%") || param.contains(" :") {
+        // `:()` has no parameter, nor has `:( --> Nil)`.
+        let param = param.split(" --> ").next().unwrap_or(param);
+        if param.is_empty() || param.starts_with("*%") || param.contains(" :") {
             continue;
         }
         if param == "|" {

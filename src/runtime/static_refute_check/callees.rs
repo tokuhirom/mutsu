@@ -124,6 +124,16 @@ impl Interpreter {
             && self.names_core_routine(survey, site)
     }
 
+    /// Whether `site` calls a core routine that has no `proto` with a number of
+    /// positionals its one signature refuses.
+    // Cost: as `core_routine_refused`.
+    pub(super) fn core_only_refused(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        use crate::builtins::rakudo_protos::{only_signature, routine_arity};
+        only_signature(site.name).is_some()
+            && routine_arity(site.name).is_some_and(|arity| !arity.takes(site.args.len()))
+            && self.names_core_routine(survey, site)
+    }
+
     /// Whether `site` calls `pop`, `shift` or `splice` of the core: their one
     /// candidate binds its first argument to an `@` parameter.
     // Cost: O(1) for another name, else the lookups of the name.
@@ -273,7 +283,11 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
-            Rules::Proto | Rules::Core | Rules::CoreArray | Rules::LoopControl => false,
+            Rules::Proto
+            | Rules::Core
+            | Rules::CoreOnly
+            | Rules::CoreArray
+            | Rules::LoopControl => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)

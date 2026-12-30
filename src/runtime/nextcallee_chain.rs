@@ -14,22 +14,23 @@
 //! chain in its env (under a [`crate::meta_ns::MetaNs::NextcalleeChain`] key
 //! no code can name): the receiver class, whether the candidate is a parent's
 //! `multi` nobody has matched with the arguments yet, the candidate, then the
-//! continuations after it. The template hands itself (`&?ROUTINE`) to the
-//! builtin, which pushes a method deferral frame over the rest of the chain
-//! and runs the candidate under it. Each later candidate is a continuation of
-//! its own, so a `callsame` in the candidate runs it the same way. Unmatched
-//! `multi`s are candidates of the frame instead, for the deferral to choose
+//! continuations after it. The builtin the template calls takes the chain of
+//! the running code object (not through `&?ROUTINE`, which is looked up by the
+//! name of the frame: the candidate's), pushes a method deferral frame over the
+//! rest of the chain and runs the candidate under it. Each later candidate is a
+//! continuation of its own, so a `callsame` in the candidate runs it the same
+//! way. Unmatched `multi`s are candidates of the frame instead, for the deferral to choose
 //! among by the arguments the candidate defers with (#24428: Red's
 //! `prepare(Str)` and `prepare(Red::AST)` behind two mixed-in roles).
 
 use super::*;
 
-/// The template's source: the callable hands itself to the builtin. It is
-/// `is raw`: a dispatcher continuation hands back whatever its candidate
+/// The template's source: the builtin takes the chain of the running code
+/// object. It is `is raw`: a dispatcher continuation hands back whatever its candidate
 /// returns, so an `is raw`/`is rw` method's container survives the wrapper
 /// that called it through `nextcallee` (Method::Protected's
 /// `original(self, |c)`).
-const TEMPLATE: &str = "sub (|c) is raw { __mutsu_nextcallee_continue(&?ROUTINE, |c) }";
+const TEMPLATE: &str = "sub (|c) is raw { __mutsu_nextcallee_continue(Nil, |c) }";
 
 /// The env key of the chain a continuation carries.
 // Cost: O(1) after the first call (the key is memoized).
@@ -74,6 +75,15 @@ impl Interpreter {
         chain.push(candidate);
         chain.extend(rest);
         let mut bound = crate::value::SubData::clone(&data);
+        // It shows itself as the method it continues with.
+        if let ValueView::Sub(method) = chain[2].view() {
+            bound.name = method.name;
+            bound.package = method.package;
+            let kind = crate::symbol::wk::callable_type();
+            if let Some(shown) = method.env.get_sym(kind) {
+                bound.env.insert_sym(kind, shown.clone());
+            }
+        }
         bound.env.insert_sym(chain_key(), Value::array(chain));
         Value::sub_value(crate::gc::Gc::new(bound))
     }
@@ -108,7 +118,12 @@ impl Interpreter {
         let (Some(template), ValueView::Sub(data)) = (template.as_sub(), target.view()) else {
             return None;
         };
-        if !std::sync::Arc::ptr_eq(&template.body, &data.body) {
+        // A primed copy (`.assuming`) shares the body, but its call merges the
+        // assumed arguments first.
+        if !std::sync::Arc::ptr_eq(&template.body, &data.body)
+            || !data.assumed_positional.is_empty()
+            || !data.assumed_named.is_empty()
+        {
             return None;
         }
         let mut call_args = Vec::with_capacity(args.len() + 1);
@@ -117,8 +132,8 @@ impl Interpreter {
         Some(self.builtin_nextcallee_continue(call_args))
     }
 
-    /// `__mutsu_nextcallee_continue(&callee, $invocant, *@args)`: run the
-    /// chain the callee carries -- its candidate on the invocant and
+    /// `__mutsu_nextcallee_continue($callee, $invocant, *@args)`: run the
+    /// chain the callee carries, or without one the running template -- its candidate on the invocant and
     /// arguments, under a deferral frame over the rest of the chain.
     // Cost: O(r + a) plus the candidate's call, r = candidates left in the
     // chain, a = arguments.
@@ -127,7 +142,12 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let mut args = args.into_iter();
-        let chain = args.next().as_ref().and_then(continuation_chain).unwrap_or_default();
+        let chain = args
+            .next()
+            .as_ref()
+            .and_then(continuation_chain)
+            .or_else(|| self.block_stack_top().as_ref().and_then(continuation_chain))
+            .unwrap_or_default();
         let call_args: Vec<Value> = args.collect();
         let mut chain = chain.into_iter();
         let (Some(receiver_class), Some(_), Some(candidate)) =
