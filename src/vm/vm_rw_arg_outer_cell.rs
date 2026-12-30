@@ -80,6 +80,46 @@ impl Interpreter {
             .filter(|v| v.is_container_ref())
     }
 
+    /// The container of the captured scalar `name_idx`, the source of a `:=`,
+    /// when the name finds another variable: a `:=` looks its source up by
+    /// name, and the caller can have a variable of that name
+    /// (`sub g { $y := $x }; { my $x = 5; g() }`).
+    // Cost: O(1) for an upvalue, else as `lex_free_binding`; plus one env probe.
+    pub(super) fn hidden_bind_source(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        // `exec_wrap_var_ref_op` finds a variable of a module or a package.
+        if self.outer_store_lexical_cell(code, sym).is_some() {
+            return None;
+        }
+        let captured = match self.upvalues.get(upvalue as usize) {
+            Some(cell) => cell.clone(),
+            None => self.lex_free_binding(code, name_idx, crate::opcode::LexFreeKind::Scalar),
+        }
+        .filter(Value::is_container_ref)
+        // What the by-name bind takes, without its stores under the name of
+        // the source in the calling frames.
+        .or_else(|| {
+            let named = self.env().get_sym(sym).filter(|v| v.is_container_ref())?;
+            self.source_readonly_kind(name)
+                .is_none()
+                .then(|| named.clone())
+        })?;
+        let cell = Self::bound_container(captured);
+        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+            crate::value::name_container_cell(&cell, name);
+        }
+        Some(cell)
+    }
+
     /// Replace the current package's plain `package_lexicals` entry `name`
     /// with a `ContainerRef` cell holding `stored`, and return the cell. Only
     /// a bare scalar name is promoted: the qualified spelling

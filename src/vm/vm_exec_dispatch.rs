@@ -3535,6 +3535,16 @@ impl Interpreter {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
                 let sources = self.writable_bind_sources(sources);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
+                // The cell of a captured read-only parameter stands for its
+                // value, as the parameter's name does.
+                let (sources, value) = if value.is_readonly_cell() {
+                    (
+                        Value::array(vec![Value::str(String::new())]),
+                        value.into_deref(),
+                    )
+                } else {
+                    (sources, value)
+                };
                 // The call-site `VarRef` tag is provenance; the marker carries
                 // the variable's value or cell. A sigilless term (`Mu \v`)
                 // names the container it was bound to, so the bind takes that
@@ -3829,6 +3839,29 @@ impl Interpreter {
                         Some([OpCode::MarkVarDeclContext, OpCode::MarkScalarBindContext])
                     );
                 if binds_scalar && self.hand_on_term_aggregate(code, *name_idx, *slot) {
+                    *ip += 1;
+                    return Ok(());
+                }
+                // The source of a `:=`; a call takes its arguments by name.
+                let bind_source =
+                    matches!(
+                        code.ops.get(next),
+                        Some(
+                            OpCode::MarkBindContext
+                                | OpCode::MarkVarDeclContext
+                                | OpCode::MarkSigillessBindSource
+                                | OpCode::SetLocal(_)
+                                | OpCode::SetGlobal(..)
+                        )
+                    ) || matches!(code.ops.get(next + 1), Some(OpCode::IndexBindValue));
+                if *slot == u32::MAX
+                    && bind_source
+                    && *ip > 0
+                    && matches!(code.ops[*ip - 1], OpCode::ContainerizePair)
+                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
                     *ip += 1;
                     return Ok(());
                 }

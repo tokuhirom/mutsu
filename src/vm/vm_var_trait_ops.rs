@@ -283,6 +283,15 @@ impl Interpreter {
             // program stored; the first one finds the unassigned variable.
             let first_default = self.var_default(&name).is_none();
             self.set_var_default(&name, default_value.clone());
+            // A scalar that nested code captures has its cell already: a `Nil`
+            // stored through another name of it asks the cell.
+            if !name.starts_with(['@', '%', '&'])
+                && let Some(ValueView::ContainerRef(cell)) = eff_slot
+                    .and_then(|slot| self.locals.get(slot as usize))
+                    .map(Value::view)
+            {
+                cell.set_default(default_value.clone());
+            }
             // For array/hash variables, also register the container default
             // so that element access on missing indices returns the default.
             // Fall back to the env value when the variable is not a local slot:

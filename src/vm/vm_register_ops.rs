@@ -2499,6 +2499,15 @@ impl Interpreter {
             let container = self.cell_of_captured_local(Some(code), idx, &s, container);
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
+            // The closure can hand a read-only variable (a parameter, `my $z :=
+            // $parameter`) to a `:=`: what is bound to it asks the cell
+            // (#25641).
+            if code.local_slots_of(*sym).len() == 1
+                && let Some(kind) = self.source_readonly_kind(&s)
+                && let ValueView::ContainerRef(cell) = container.view()
+            {
+                cell.set_binding_decision(Some(kind));
+            }
             let container = if rebound {
                 wrap_in_binding_cell(container)
             } else {
