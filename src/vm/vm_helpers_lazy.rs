@@ -1232,7 +1232,6 @@ impl Interpreter {
         if !seq_consumes(method) {
             return Some(list.keep_elements().map(|()| target.clone()));
         }
-        drop(list);
         Some(crate::value::lazy_iterator_use::own_lazy_seq(held.clone()))
     }
 
