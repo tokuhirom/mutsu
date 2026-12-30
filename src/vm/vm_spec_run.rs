@@ -199,6 +199,7 @@ impl Interpreter {
         // that is really made when nothing else in it looks at the frame.
         let frame = LazyFrame::new(plan, method_sym);
         let run = SpecRun {
+            held_back: false,
             upvalues: &[],
             frame: spec.calls().then_some(&frame),
             light,

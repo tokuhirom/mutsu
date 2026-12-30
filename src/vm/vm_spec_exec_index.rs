@@ -272,8 +272,9 @@ impl Interpreter {
         drop(spread);
         // A small pure closure runs frameless, before any store commits.
         #[cfg(feature = "jit")]
-        if let Some(v) =
-            self.try_spec_leaf_closure(&callable, spread.as_deref().unwrap_or(stack.top(n)?))
+        if stores.len == 0
+            && let Some(v) =
+                self.try_spec_leaf_closure(&callable, spread.as_deref().unwrap_or(stack.top(n)?))
         {
             stack.truncate(stack.len - n);
             stack.push(v)?;

@@ -99,6 +99,8 @@ mod runtime_thread;
 mod promise_dynamic_scope;
 mod worker_cue;
 mod runtime_var_bind_meta;
+mod rebound_names;
+pub(crate) use rebound_names::note_rebound_scalar;
 pub(crate) mod runtime_var_default;
 pub(crate) mod var_dynamic_scope;
 pub(crate) mod will_complain;

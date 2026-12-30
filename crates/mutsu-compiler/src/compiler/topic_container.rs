@@ -36,7 +36,7 @@ pub(super) fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
 // wrappers around the topic.
 pub(super) fn writes_given_topic(topic: &Expr, body: &[Stmt]) -> bool {
     (is_block_topic(topic) || Compiler::container_behind_item(topic).is_some())
-        && (writable_scalar_param(body).is_some() || body_scans::writes_topic(body))
+        && (writable_scalar_param(body).is_some() || body_scans::may_write_topic(body))
 }
 
 /// Whether `topic` is a `do` or `try` block, or a statement in parentheses
@@ -47,6 +47,25 @@ pub(super) fn is_block_topic(topic: &Expr) -> bool {
         Expr::Try { .. } | Expr::DoBlock { label: None, .. } => true,
         topic => Compiler::answers_through_statement(topic),
     }
+}
+
+/// The scalar that `topic` declares (`given my $x = 5`), whose container the
+/// topic is.
+// Cost: O(d), d = the parentheses around `topic`.
+pub(super) fn declared_scalar(topic: &Expr) -> Option<&String> {
+    let Expr::DoStmt(stmt) = topic.peel_parens() else {
+        return None;
+    };
+    match stmt.as_ref() {
+        Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => Some(name),
+        _ => None,
+    }
+}
+
+/// Whether `topic` is an element of an element (`@a[0][1]`).
+// Cost: O(1).
+pub(super) fn is_nested_element(topic: &Expr) -> bool {
+    matches!(topic, Expr::Index { target, .. } if matches!(target.peel_parens(), Expr::Index { .. }))
 }
 
 /// The scalar pointy parameter declared writable at the head of `body`. `is
@@ -153,7 +172,7 @@ impl Compiler {
                     !matches!(name.as_str(), "item" | "AT-POS" | "AT-KEY")
                         && !matches!(&**target, Expr::BareWord(name) if name == "self")
                 }
-                other => Self::is_choice_topic(other),
+                other => Self::is_choice_topic(other) || is_block_topic(other),
             };
         let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
         (true, name)

@@ -4,7 +4,7 @@ use Test;
 # A hyper or race sequence does not carry on the lazy mark of a source that
 # ends, and `.flatmap` hands its callback the elements of a lazy array.
 
-plan 34;
+plan 47;
 
 {
     my @b = lazy 1..4;
@@ -66,4 +66,31 @@ plan 34;
     is-deeply @a.List, (3, 4, 5), 'in the array';
     my @e = (1..*).map({ ($_, 1) }).lazy;
     is @e.flatmap({ $_ }).head(2).raku, '($(1, 1), $(2, 1)).Seq', 'an endless array';
+}
+
+# What is not known to end is read only as far as asked.
+{
+    my class Counter does Iterator { has $.n = 0; method pull-one { $!n++ } }
+    my $s = lazy Seq.new(Counter.new).map(* + 1);
+    is-deeply $s.hyper.head(3).List, (1, 2, 3), 'a .map over an iterator';
+    $s = lazy Seq.new(Counter.new).grep(* > 1);
+    is-deeply $s.race.head(3).List, (2, 3, 4), 'a .grep over an iterator';
+    my @a = lazy Seq.new(Counter.new).map(* + 1);
+    is-deeply @a.hyper.map(* + 1).head(3).List, (2, 3, 4), 'an array over such a .map';
+    $s = lazy ((1, 2), (3 .. Inf)).flat;
+    is-deeply $s.hyper.head(4).List, (1, 2, 3, 4), 'an endless range below .flat';
+    @a = lazy 1 .. *;
+    is-deeply @a.skip(1).hyper.head(2).List, (2, 3), '.skip of an endless array';
+    is-deeply @a.grep(* > 2).hyper.head(2).List, (3, 4), '.grep of it';
+    is-deeply @a.kv.hyper.head(3).List, (0, 1, 1), '.kv of it';
+    @a = lazy 1, 2;
+    lives-ok { @a.map({ slip 1 .. * }).hyper.head(1) }, 'a callback that slips an endless list';
+}
+{
+    my sub a() { my @a = lazy 1 .. 6; return-rw @a }
+    is a().skip(1).hyper.elems, 5, '.skip of an array that ends';
+    is a().rotor(2).hyper.elems, 3, '.rotor of it';
+    is a().unique.hyper.elems, 6, '.unique of it';
+    is a().grep(* > 2).hyper.elems, 4, '.grep of it';
+    is a().flat.hyper.elems, 6, '.flat of it';
 }

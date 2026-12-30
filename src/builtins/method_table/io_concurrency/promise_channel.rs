@@ -198,7 +198,11 @@ fn promise_orelse(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) 
 // Cost: O(s), s = the resolution's subscribers.
 fn promise_keep(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let shared = promise(t)?;
-    Some(i.promise_keep_or_break(&shared, true, args.first().cloned()))
+    let answer = i.promise_keep_or_break(&shared, true, args.first().cloned());
+    if answer.is_ok() {
+        shared.await_without_container();
+    }
+    Some(answer)
 }
 
 /// `Promise.break($reason?)`.
@@ -275,7 +279,11 @@ fn vow_resolve(i: &mut Interpreter, t: &Value, args: &[Value], kept: bool) -> An
     } else {
         break_reason(i, value)
     };
-    Some(i.promise_resolve_through_vow(&shared, kept, Some(value)))
+    let answer = i.promise_resolve_through_vow(&shared, kept, Some(value));
+    if kept && answer.is_ok() {
+        shared.await_without_container();
+    }
+    Some(answer)
 }
 
 /// `Channel.get-await-handle`.

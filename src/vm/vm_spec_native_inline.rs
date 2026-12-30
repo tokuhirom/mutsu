@@ -130,8 +130,9 @@ pub(super) fn accessor_name_ok(name: Symbol) -> bool {
     name != crate::sym!("elems") && name != crate::sym!("Str")
 }
 
-/// The one attribute a callee stores into, when it stores into one, once, and
-/// goes straight through.
+/// Whether a callee stores into one attribute, once, and goes straight through.
+/// The store is made at the callee's end, so nothing after it may read the
+/// attribute through an object.
 // Cost: O(n), n = ops.
 fn one_last_store(spec: &SpecBody) -> bool {
     let stores = |op: &&SOp| matches!(op, SOp::AttrStore(_));
@@ -141,7 +142,13 @@ fn one_last_store(spec: &SpecBody) -> bool {
             SOp::Jump(_) | SOp::JumpIfFalse(_) | SOp::JumpIfTrue(_) | SOp::Ret
         )
     };
-    spec.ops.iter().filter(stores).count() == 1 && !spec.ops.iter().any(jumps)
+    let reads_object = |op: &SOp| matches!(op, SOp::Accessor(..));
+    let Some(at) = spec.ops.iter().position(|op| stores(&op)) else {
+        return false;
+    };
+    spec.ops.iter().filter(stores).count() == 1
+        && !spec.ops.iter().any(jumps)
+        && !spec.ops[at..].iter().any(reads_object)
 }
 
 /// Whether `spec`, compiled from `body` for `arity` arguments, can be
@@ -286,6 +293,7 @@ pub(super) extern "C" fn spec_native_inline_enter(
             && interp.method_site_ic_gates_clear_for_replay()
             // The body's own stores may be to the callee's receiver.
             && env.stores.len == 0
+            && !run.held_back
             && (!plan.private || (run.target.receiver && plan.owner == run.target.owner))
             && !super::vm_jit::user_infix_declared()
             && !interp.dispatch.compiled_bodies_miss_a_wrap()
@@ -348,6 +356,11 @@ fn accessor(env: &mut StepEnv<'_, '_>, spec: &SpecBody, pc: u32, target: &Value)
         return None;
     };
     target.plain_instance_class()?;
+    // What the body holds back may be this object's: the executor's op looks
+    // there (`spec_pending_accessor`).
+    if env.stores.len > 0 || env.run.held_back {
+        return None;
+    }
     let memos = &spec.accessor_slots;
     match env.interp.kernel_accessor_read(memos, memo, target, name) {
         AccessorRead::Value(v) => Some(v.into_value()),

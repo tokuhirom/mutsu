@@ -738,10 +738,19 @@ impl Compiler {
             || param.is_none()
                 && params.is_empty()
                 && !super::for_topic_alias::topic_alias_unobservable(body))
-            && Self::itemized_operand(iterable.peel_parens()).is_some()
+            && (Self::itemized_operand(iterable.peel_parens()).is_some()
+                || Self::container_behind_item(iterable).is_some())
         {
-            // `for $(5) -> \x { x = 6 }`.
-            let item = iterable.peel_parens();
+            // `for $(5) -> \x { x = 6 }`; `for $y.item { $_ = 3 }` is `for $($y)`.
+            let as_item = Self::itemized_operand(iterable.peel_parens())
+                .is_none()
+                .then(|| Self::container_behind_item(iterable))
+                .flatten()
+                .map(|inner| Expr::Contextualizer {
+                    kind: crate::ast::ContextKind::Item,
+                    inner: Box::new(inner.clone()),
+                });
+            let item = as_item.as_ref().unwrap_or(iterable.peel_parens());
             if let Some(source) =
                 Self::itemized_container_source(item).filter(|s| self.is_element_loop_source(s))
             {
@@ -1632,7 +1641,11 @@ impl Compiler {
             // `push_loop_local_scope`/`pop_loop_local_scope` just like the
             // statement form, so a `my TYPE $x` here is env-restored on exit and
             // can use the env-only scoped constraint opcode.
+            let in_when_block = self.in_when_block;
+            let succeed_taker = self.emit_succeed_taker_of_body(&loop_body);
             self.compile_scope_restored_body_value(&loop_body, is_statement_modifier);
+            self.close_succeed_taker(succeed_taker);
+            self.in_when_block = in_when_block;
             // Emitted AFTER that call, so outside the body's own `let`/`temp`
             // save frame (#7677): `exec_let_block_op` jumps the ip past
             // everything inside the frame's range, and this tag has to run.

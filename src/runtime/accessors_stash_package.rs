@@ -362,7 +362,9 @@ impl Interpreter {
         };
         for (key, val) in env_entries {
             let key_s = key.resolve();
-            if self.types.binds_lexical_type(&key_s, val) {
+            if self.types.binds_lexical_type(&key_s, val)
+                || (pkg_is_global && self.types.binds_enum_of_a_package(&key_s, val))
+            {
                 continue;
             }
             match self.env_stash_member(&key_s, &package_name) {
@@ -372,8 +374,11 @@ impl Interpreter {
                 }
                 Some(EnvStashMember::SubPackage(head)) => {
                     let qualified = Self::qualify_stash_name(&package_name, &head);
-                    // `E::a` of a `my enum E` is a name in a lexical type.
-                    if self.types.is_lexical_type(&qualified) {
+                    // `E::a` of a `my enum E` is a name in a lexical type, and
+                    // so is that of a package's enum in the body declaring it.
+                    if self.types.is_lexical_type(&qualified)
+                        || (pkg_is_global && enum_key_of_a_package(&head, val))
+                    {
                         continue;
                     }
                     symbols
@@ -797,6 +802,7 @@ impl Interpreter {
         }
 
         self.add_subset_members(&package_name, &mut symbols);
+        self.add_enum_members(&package_name, &mut symbols);
 
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
@@ -1017,6 +1023,20 @@ impl crate::runtime::type_state::TypeState {
             == crate::qualified::last_segment(Symbol::intern(key))
     }
 
+    /// Whether the env entry `key` => `value` is the short name an enum of
+    /// another package has where it is declared: no member of `GLOBAL`.
+    // Cost: O(|key|), plus one registry probe for a type object whose
+    // qualified name ends in `key`.
+    fn binds_enum_of_a_package(&self, key: &str, value: &Value) -> bool {
+        let ValueView::Package(sym) = value.view() else {
+            return false;
+        };
+        sym.as_str() != key
+            && crate::qualified::is_qualified(sym)
+            && crate::qualified::last_segment(sym).as_str() == key
+            && self.registry().enum_types.contains_key(sym.as_str())
+    }
+
     /// The `proto` declared for `name` in the package and source file
     /// `candidate` was declared in, if any.
     // Cost: O(1), one registry probe.
@@ -1025,4 +1045,16 @@ impl crate::runtime::type_state::TypeState {
         let proto = self.routines().proto_functions.get(&key)?.clone();
         (proto.source_file == candidate.source_file).then_some(proto)
     }
+}
+
+/// Whether `value`, bound as `head::<key>` at the root, is a key of an enum
+/// `head` that a package holds: the root has no such type.
+// Cost: O(|enum name|).
+fn enum_key_of_a_package(head: &str, value: &Value) -> bool {
+    let ValueView::Enum { enum_type, .. } = value.view() else {
+        return false;
+    };
+    enum_type.as_str() != head
+        && crate::qualified::is_qualified(enum_type)
+        && crate::qualified::last_segment(enum_type).as_str() == head
 }
