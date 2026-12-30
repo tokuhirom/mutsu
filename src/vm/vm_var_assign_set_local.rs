@@ -4272,7 +4272,9 @@ impl Interpreter {
             let cell =
                 crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
             crate::value::register_container_constraint(&cell, &constraint);
-            self.locals[idx] = Value::container_ref(cell);
+            let cell = Value::container_ref(cell);
+            crate::value::name_container_cell(&cell, name);
+            self.locals[idx] = cell;
         }
         // A `$` variable bound straight to a value has no container, and its
         // readonly kind is a fact about this binding. Seat the value in a

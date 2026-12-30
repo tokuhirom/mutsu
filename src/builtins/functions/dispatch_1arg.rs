@@ -820,16 +820,17 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             if is_infinite_range(arg) {
                 return Some(Ok(arg.clone()));
             }
-            if crate::value::flat::has_deferred_seq(arg) {
+            // The top-level operand is de-itemized first so `$(1,2,3).flat`
+            // descends (Raku un-itemizes the receiver before flattening).
+            let operand = deitemize_flat_operand(arg);
+            if crate::value::flat::has_deferred_seq(&operand) {
                 return None;
             }
             let mut flat = Vec::new();
             // Flatten the argument with flatten_arrays=true so that
             // top-level arrays (including @a in `flat (6, @a)`) are
             // flattened, while nested arrays inside [...] are preserved.
-            // The top-level operand is de-itemized first so `$(1,2,3).flat`
-            // descends (Raku un-itemizes the receiver before flattening).
-            flat_val(&deitemize_flat_operand(arg), &mut flat, true);
+            flat_val(&operand, &mut flat, true);
             Some(Ok(Value::seq(flat)))
         }
         // `min`/`max` on a single argument are intentionally NOT handled here:

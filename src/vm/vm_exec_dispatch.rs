@@ -6337,6 +6337,13 @@ impl Interpreter {
                 self.clear_element_source();
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::ForgetSlot(slot) => {
+                if let Some(slot) = self.locals.get_mut(*slot as usize) {
+                    *slot = Value::NIL;
+                }
+                *ip += 1;
+            }
 
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
