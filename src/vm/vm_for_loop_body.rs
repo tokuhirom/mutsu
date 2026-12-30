@@ -1533,13 +1533,7 @@ impl Interpreter {
                 // Temporarily clear readonly flags for multi-param names
                 // so the bind stmts (Stmt::Assign) at the start of the body can
                 // re-bind variables that may be readonly from an outer scope.
-                for mp_name in &spec.multi_param_names {
-                    // Clear regular readonly flag
-                    self.lexicals.unmark_readonly(mp_name);
-                    // Clear sigilless readonly flag
-                    let key = crate::runtime::sigilless_readonly_key(mp_name);
-                    self.env_mut().insert_sym_noting(key, Value::FALSE);
-                }
+                self.open_multi_params(spec);
                 item
             };
             'body_redo: loop {
@@ -1790,6 +1784,7 @@ impl Interpreter {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
+                            self.open_multi_params(spec);
                             if batched {
                                 self.bind_loop_slots(
                                     &mp_syms,

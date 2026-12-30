@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::TakeKind;
+use crate::ast::{ControlFlowKind, TakeKind};
 
 /// The loop whose phasers [`Compiler::expand_loop_phasers`] lowers.
 #[derive(Clone, Copy)]
@@ -336,6 +336,38 @@ impl Compiler {
         }
     }
 
+    /// `runs`, the bodies of a loop's `NEXT` (`exit` is a `next`) or `LAST`
+    /// phasers in the order they run, so that an `exit` written in one ends
+    /// it and skips the ones after it: the loop is already doing what it asks
+    /// for. They become the body of a loop that runs once; when one of them
+    /// holds another loop exit as well, each is taken by itself, and that one
+    /// is left alone.
+    // Cost: O(n), n = size of the phasers' bodies.
+    fn phasers_ended_by(exit: &ControlFlowKind, runs: Vec<Stmt>) -> Vec<Stmt> {
+        let once = |body: Vec<Stmt>| Stmt::Loop {
+            init: None,
+            cond: Some(Expr::Literal(crate::ast::Literal::FALSE)),
+            step: None,
+            body,
+            repeat: true,
+            label: None,
+            is_until: false,
+            is_bare_term: false,
+        };
+        if super::body_scans::only_exits_by(&runs, exit) {
+            return vec![once(runs)];
+        }
+        runs.into_iter()
+            .map(|run| {
+                if super::body_scans::only_exits_by(std::slice::from_ref(&run), exit) {
+                    once(vec![run])
+                } else {
+                    run
+                }
+            })
+            .collect()
+    }
+
     /// `wants_value` is set by a caller that COLLECTS the body's trailing value
     /// (`ForParts::collect` — the expression form `do for ... { ... }`), and clear
     /// for the statement forms, which sink it.
@@ -395,6 +427,7 @@ impl Compiler {
                 }
             )
         });
+        let is_for = matches!(kind, PhasedLoop::For { .. });
         let mut hoisted_decls = Vec::new();
         // The types those declarations name exist from compile time on.
         if body_has_entry {
@@ -426,7 +459,8 @@ impl Compiler {
                     PhaserKind::Next => {
                         let at = Self::phaser_block_start(spans.as_deref());
                         let body = self.mark_phaser_state(body, *bare, true, at);
-                        next_ph.push(Self::loop_phaser_body(&body, *bare))
+                        let run = Self::loop_phaser_body(&body, *bare);
+                        next_ph.push(run)
                     }
                     PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Pre => pre_ph.push(stmt.clone()),
@@ -436,6 +470,10 @@ impl Compiler {
             } else {
                 body_main.push(stmt.clone());
             }
+        }
+
+        if is_for {
+            last_ph = Self::phasers_ended_by(&ControlFlowKind::Last, last_ph);
         }
 
         let mut first_expr_vars: Vec<String> = Vec::new();
@@ -650,6 +688,7 @@ impl Compiler {
         }
         // NEXT phasers run in LIFO (reverse declaration) order per Raku spec
         next_ph.reverse();
+        next_ph = Self::phasers_ended_by(&ControlFlowKind::Next, next_ph);
         // LEAVE, KEEP and UNDO phasers share one queue, run in reverse
         // declaration order.
         exit_ph.reverse();
@@ -799,13 +838,25 @@ impl Compiler {
                         });
                     }
                     // A trailing `if`, `with`, `given` or bare block has the
-                    // value of the block that ran.
-                    block if Self::is_plain_block_stmt(block) => loop_body.push(Stmt::Assign {
-                        name: cap_var,
-                        expr: Expr::DoStmt(Box::new(block.clone())),
-                        op: AssignOp::Bind,
-                        target_is_sigilless: false,
-                    }),
+                    // value of the block that ran, a `when` that does not
+                    // match its false match.
+                    block
+                        if Self::is_plain_block_stmt(block)
+                            || matches!(
+                                block,
+                                Stmt::When {
+                                    is_statement_modifier: false,
+                                    ..
+                                }
+                            ) =>
+                    {
+                        loop_body.push(Stmt::Assign {
+                            name: cap_var,
+                            expr: Expr::DoStmt(Box::new(block.clone())),
+                            op: AssignOp::Bind,
+                            target_is_sigilless: false,
+                        })
+                    }
                     other => {
                         loop_body.push(other.clone());
                         loop_body.push(Stmt::Assign {

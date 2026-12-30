@@ -386,6 +386,13 @@ impl crate::runtime::Interpreter {
     }
 
     #[inline]
+    /// Forget the marks for a store that a loop exit in its source skips
+    /// (`$q := ($i == 2 and next)`).
+    // Cost: O(1).
+    pub(crate) fn drop_pending_marks(&self) {
+        self.mark_ctx.take_all();
+    }
+
     pub(crate) fn scalar_bind_context(&self) -> MarkFlag<'_> {
         MarkFlag::new(&self.mark_ctx.flags, bit::SCALAR_BIND)
     }

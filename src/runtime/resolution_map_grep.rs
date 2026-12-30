@@ -684,10 +684,12 @@ impl Interpreter {
         // A body that declares a lexical type (`my class Inner`) is compiled
         // as that block too: its scope exit takes the type's name out of
         // scope after each call, where the top-level chunk left it bound
-        // in the enclosing scope (#18178). So is one with a `$/` of its own.
+        // in the enclosing scope (#18178). So is one with a `$/` of its own,
+        // and one whose `temp` or `let` each call takes back.
         let normalized_body =
             if crate::compiler::Compiler::has_block_leave_worthy_phasers(&normalized_body)
                 || crate::compiler::Compiler::stmts_declare_lexical_types(&normalized_body)
+                || crate::compiler::Compiler::saves_variables(&normalized_body)
                 || compiler.needs_own_match_var(&normalized_body)
             {
                 let (mut stmts, body): (Vec<_>, Vec<_>) =
@@ -1405,7 +1407,15 @@ impl Interpreter {
                     }
                     drop(_readonly_guard);
                     if has_next_phaser {
-                        vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next)?;
+                        match vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next) {
+                            Err(e) if e.is_own_last() => {
+                                vm.async_state.map_grep_last_depth =
+                                    Some(crate::runtime::loop_handler_depth::loop_handler_depth());
+                                by_last = true;
+                                break;
+                            }
+                            run => run?,
+                        }
                     }
                     i += arity;
                 }

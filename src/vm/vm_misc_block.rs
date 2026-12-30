@@ -393,9 +393,19 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let mark = self.control.let_saves_len();
-        let body_start = *ip + 1;
+        let stack_base = self.stack.len();
         let end = body_end as usize;
-        match self.run_range(code, body_start, end, compiled_fns) {
+        // A suspended lazy-gather pull goes on where the body stopped, with
+        // what it had saved.
+        let start = match self.async_state.take_try_catch_gather_resume(code, *ip) {
+            Some(at) => {
+                self.resume_region_saves();
+                self.resume_body_stack();
+                at
+            }
+            None => *ip + 1,
+        };
+        match self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns)) {
             Ok(()) => {
                 // A value-position block left its value on the stack for the
                 // enclosing expression; peek it rather than reading the topic,
@@ -412,6 +422,11 @@ impl Interpreter {
                 // recorded each restored name precisely (`restore_let_value`); drain
                 // it so the frame's slots refresh.
                 self.apply_pending_rw_writeback(code);
+            }
+            // The block has not ended: its variables keep their values.
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
+                let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                return Err(self.park_saving_region(code, *ip..end, e, body_stack, mark));
             }
             Err(e) => {
                 loan_env!(self, restore_let_saves(mark));

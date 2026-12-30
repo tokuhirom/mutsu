@@ -494,6 +494,10 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
+        if !has_override && self.core_moment_pair(&left, &right) {
+            self.stack.push(crate::builtins::arith_add(left, right)?);
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<+>", &l, &r)? {
                 return Ok(result);
@@ -658,6 +662,10 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
+        if !has_override && self.core_moment_pair(&left, &right) {
+            self.stack.push(crate::builtins::arith_sub(left, right));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<->", &l, &r)? {
                 return Ok(result);

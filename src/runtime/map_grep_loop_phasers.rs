@@ -65,6 +65,20 @@ fn compiled_loop_phaser(
     compiled
 }
 
+/// The statements of a block in the order its `kind` phasers run: `NEXT`
+/// phasers run last to first, `LAST` phasers as written.
+// Cost: O(1).
+fn in_run_order<'a, T>(
+    kind: &PhaserKind,
+    stmts: impl DoubleEndedIterator<Item = T> + 'a,
+) -> Box<dyn Iterator<Item = T> + 'a> {
+    if *kind == PhaserKind::Next {
+        Box::new(stmts.rev())
+    } else {
+        Box::new(stmts)
+    }
+}
+
 impl Interpreter {
     /// Run each top-level `kind` phaser of the block `data`, compiled on its
     /// own, against the environment the calling loop has entered: the block's
@@ -78,7 +92,7 @@ impl Interpreter {
         data: &crate::value::SubData,
         kind: PhaserKind,
     ) -> Result<(), RuntimeError> {
-        for (index, stmt) in data.body.iter().enumerate() {
+        for (index, stmt) in in_run_order(&kind, data.body.iter().enumerate()) {
             let Stmt::Phaser {
                 kind: phaser_kind,
                 body,
@@ -92,8 +106,15 @@ impl Interpreter {
             }
             let compiled = compiled_loop_phaser(&data.body, index, body);
             let (code, fns) = &*compiled;
-            self.run_reuse(code, fns)?;
+            let run = {
+                let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+                self.run_reuse(code, fns)
+            };
+            let settled = Self::settle_loop_phaser(&kind, run)?;
             self.coherence.record_eager_block_free_var_writeback(code, &[]);
+            if settled.is_break() {
+                break;
+            }
         }
         Ok(())
     }
@@ -113,7 +134,7 @@ impl Interpreter {
         kind: PhaserKind,
         args: Vec<Value>,
     ) -> Result<(), RuntimeError> {
-        for stmt in data.body.iter() {
+        for stmt in in_run_order(&kind, data.body.iter()) {
             let Stmt::Phaser {
                 kind: phaser_kind,
                 body,
@@ -128,9 +149,31 @@ impl Interpreter {
             let mut phaser_data = data.clone();
             crate::runtime::methods_block_phaser_rows::compile_phaser_body(&mut phaser_data, body.clone());
             let phaser = Value::sub_value(crate::gc::Gc::new(phaser_data));
-            self.call_sub_value(phaser, args.clone())?;
+            let run = {
+                let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+                self.call_sub_value(phaser, args.clone())
+            };
+            if Self::settle_loop_phaser(&kind, run.map(drop))?.is_break() {
+                break;
+            }
         }
         Ok(())
+    }
+
+    /// How a `NEXT` or `LAST` phaser ended: a `next` in a `NEXT` and a `last`
+    /// in a `LAST` end it and skip the ones after it (`Break`), for the loop
+    /// does that already. A `last` in a `NEXT` is left for the loop.
+    // Cost: O(1).
+    fn settle_loop_phaser(
+        kind: &PhaserKind,
+        run: Result<(), RuntimeError>,
+    ) -> Result<std::ops::ControlFlow<()>, RuntimeError> {
+        use std::ops::ControlFlow;
+        match run {
+            Err(e) if *kind == PhaserKind::Next && e.is_own_next() => Ok(ControlFlow::Break(())),
+            Err(e) if *kind == PhaserKind::Last && e.is_own_last() => Ok(ControlFlow::Break(())),
+            run => run.map(ControlFlow::Continue),
+        }
     }
 
     /// [`OpCode::FirstPhaser`](crate::opcode::OpCode::FirstPhaser): take the

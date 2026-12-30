@@ -222,11 +222,7 @@ impl Interpreter {
             }
             // The body of a multi-param loop starts with bind statements that assign
             // into the params, so they must not stay read-only from an outer scope.
-            for mp_name in &spec.multi_param_names {
-                self.lexicals.unmark_readonly(mp_name);
-                let key = crate::runtime::sigilless_readonly_key(mp_name);
-                self.env_mut().insert_sym_noting(key, Value::FALSE);
-            }
+            self.open_multi_params(spec);
             'body_redo: loop {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 let mut body_res = match bind_error.take() {
@@ -615,6 +611,7 @@ impl Interpreter {
                             && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
                     {
                         self.stack.truncate(stack_base);
+                        self.open_multi_params(spec);
                         if param_name.is_none() {
                             self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())?;
                         }

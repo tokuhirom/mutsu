@@ -619,6 +619,37 @@ impl Interpreter {
         self.control.let_saves.truncate(mark);
     }
 
+    /// A gather body ended or died: its `temp` and `let` saves from `mark` on
+    /// are taken back as those of a block, whose answer `value` is.
+    // Cost: O(s) restores, s = the saves; O(1) without any.
+    pub(crate) fn settle_gather_let_saves(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        mark: usize,
+        ended: bool,
+        value: Option<&Value>,
+    ) {
+        if mark >= self.control.let_saves.len() {
+            return;
+        }
+        let success = ended && value.is_none_or(crate::runtime::types::value_is_defined);
+        self.resolve_let_saves_on_success(mark, success);
+        self.apply_pending_rw_writeback(code);
+    }
+
+    /// Take the saves from `mark` on away, for a body that only suspends.
+    // Cost: O(s), s = those saves.
+    pub(crate) fn suspend_let_saves(&mut self, mark: usize) -> Vec<super::LetSaveEntry> {
+        let mark = mark.min(self.control.let_saves.len());
+        self.control.let_saves.split_off(mark)
+    }
+
+    /// Put back what [`Self::suspend_let_saves`] took.
+    // Cost: O(s), s = the saves.
+    pub(crate) fn resume_let_saves(&mut self, saves: &[super::LetSaveEntry]) {
+        self.control.let_saves.extend_from_slice(saves);
+    }
+
     /// On successful block exit: restore `temp` saves, discard `let` saves.
     /// For `let`, only restore if the block returned an unsuccessful value.
     /// The empty-range guard is inlined and the body is not: a routine with no

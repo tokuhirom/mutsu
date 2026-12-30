@@ -83,6 +83,12 @@ impl Compiler {
         super::body_scans::has_let(stmts, false)
     }
 
+    /// Whether a block of `stmts` has a `temp` or `let` of its own to take back.
+    // Cost: O(n), n = size of `stmts` outside nested code objects.
+    pub fn saves_variables(stmts: &[Stmt]) -> bool {
+        Self::has_let_deep(stmts)
+    }
+
     /// Check if a statement list contains actual `let` (not `temp`) statements.
     /// Used to decide whether the block's return value matters for save/restore.
     // Cost: O(n), n = size of `stmts` outside nested code objects.

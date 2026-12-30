@@ -1823,7 +1823,7 @@ pub(in crate::runtime) fn zip_buffer_value(
         if state.buffers.iter().all(|b| !b.is_empty()) {
             let mut tuple: Vec<Value> = Vec::with_capacity(state.source_count);
             for buf in state.buffers.iter_mut() {
-                tuple.push(buf.remove(0));
+                tuple.push(buf.remove(0).itemize_for_element_store());
             }
             return ZipAction::Emit(Value::array(tuple).item());
         }
@@ -1915,7 +1915,12 @@ pub(in crate::runtime) fn zip_latest_buffer_value(
             state.latest[source_index] = Some(value);
         }
         if state.latest.iter().all(|v| v.is_some()) {
-            let tuple: Vec<Value> = state.latest.iter().map(|v| v.clone().unwrap()).collect();
+            let tuple: Vec<Value> = state
+                .latest
+                .iter()
+                .flatten()
+                .map(|v| v.clone().deitemize_element())
+                .collect();
             return ZipAction::Emit(Value::array(tuple).item());
         }
     }
