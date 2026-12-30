@@ -14,7 +14,7 @@ use crate::symbol::Symbol;
 impl Interpreter {
     /// What `item.method_sym` answers when `item`, in a container or not, is an
     /// object that the hyper does not descend into, and `method_sym` a public
-    /// accessor or a user method of its class. `None`, with nothing run, when
+    /// accessor, a user method of its class or `Mu.clone`. `None`, with nothing run, when
     /// the hyper loop's own dispatch must decide.
     // Cost: O(1) lookups, plus the read or the call.
     pub(super) fn hyper_object_step(
@@ -35,6 +35,7 @@ impl Interpreter {
         }
         self.try_plain_accessor_value(object, method_sym)
             .or_else(|| self.try_internal_method_plan_call(method_sym, object))
+            .or_else(|| self.try_clone_instance_lane(object, method_sym, &[]))
             .inspect(|_| {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("hypermethodcall", "object")
             })

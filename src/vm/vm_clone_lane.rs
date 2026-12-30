@@ -12,7 +12,7 @@
 //! admits (user-declared, not a CStruct, no `IO::Handle`/`IO::Path` base) whose
 //! inherited `clone` is `Mu`'s (not a built-in parent's, as a `DateTime`
 //! subclass's is), with no `clone` method or public `clone` attribute of its
-//! own and no built-in payload, called with named twiddles only. Every other
+//! own, called with named twiddles only. Every other
 //! call falls through unchanged.
 
 use super::*;
@@ -48,8 +48,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        if crate::builtins::native_base::redirect(target, "clone").is_some()
-            || !self.plain_method_lane_class_eligible(class_name)
+        if !self.plain_method_lane_class_eligible(class_name)
             || !self.builtin_method_is_mus(class_name, method_sym)
             || self.has_user_method_sym(class_name.as_str(), method_sym)
             // `has $.clone` declares the class's own `clone` accessor.
