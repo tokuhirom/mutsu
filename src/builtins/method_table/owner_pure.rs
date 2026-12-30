@@ -59,10 +59,8 @@ mod tests {
             super::super::code::pure_answer(&regex, crate::sym!("clone")),
             Some(Ok(value)) if value == regex
         ));
-        assert!(matches!(
-            super::super::code::pure_answer(&regex, crate::sym!("Capture")),
-            Some(Err(_))
-        ));
+        // Its refusal shows the `.gist`, which is the interpreter's.
+        assert!(super::super::code::pure_answer(&regex, crate::sym!("Capture")).is_none());
         assert!(super::super::code::pure_answer(&regex, crate::sym!("name")).is_none());
         assert!(super::super::code::pure_answer(&Value::int(3), crate::sym!("clone")).is_none());
     }

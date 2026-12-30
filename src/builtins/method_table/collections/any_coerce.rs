@@ -55,13 +55,7 @@ pub(super) static MU_CAPTURE_ROWS: &[MethodRow] = &[MethodRow {
 // Cost: O(a), a = attributes or elements of the receiver.
 fn mu_capture(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     // The refusal of a code object shows its `.gist`, the interpreter's.
-    if matches!(
-        target.view(),
-        ValueView::Sub(..)
-            | ValueView::Routine { .. }
-            | ValueView::Regex(..)
-            | ValueView::RegexWithAdverbs(..)
-    ) {
+    if crate::builtins::method_table::code::is_code(target) {
         return None;
     }
     // A core type object answers as rakudo's does (#18778): `\()` without

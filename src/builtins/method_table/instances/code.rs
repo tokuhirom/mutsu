@@ -125,6 +125,12 @@ pub(crate) fn answer(
     crate::builtins::method_table::invoke_owner(interp, owners, method, args, || target.clone())
 }
 
+/// Whether `target` is a code object, whose methods are the rows of its class.
+// Cost: O(1).
+pub(crate) fn is_code(target: &Value) -> bool {
+    super::code_class::owners_of(target).is_some()
+}
+
 /// Answer the nearest pure row of the receiver's code class, or decline when
 /// the receiver is not code or its nearest method needs the interpreter.
 // Cost: O(o), o = owners (at most five), plus the handler's own cost.
