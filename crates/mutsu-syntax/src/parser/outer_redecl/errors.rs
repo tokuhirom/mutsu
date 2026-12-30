@@ -428,7 +428,7 @@ fn build_outer_redeclaration_error(symbol: &str, line: i64) -> ParseFailure {
         crate::ast::compile_error::ErrAttr::str(message.clone()),
     );
     attrs.insert(
-        "symbol-name",
+        "symbol",
         crate::ast::compile_error::ErrAttr::str(symbol.to_string()),
     );
     attrs.insert(
