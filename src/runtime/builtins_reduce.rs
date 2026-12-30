@@ -37,6 +37,20 @@ impl Interpreter {
         params.len().max(2)
     }
 
+    /// Whether `callable` is an operator of the program declared
+    /// `is assoc<list>`, whose one call takes every operand.
+    // Cost: O(1) while no operator is declared with a trait of its own; else one
+    // lookup by name.
+    fn is_declared_list_infix(&self, callable: &Value) -> bool {
+        let name = match callable.view() {
+            ValueView::Sub(data) => data.name,
+            ValueView::Routine { name, .. } => name,
+            _ => return false,
+        };
+        self.infix_associativity(name.as_str())
+            .is_some_and(|assoc| assoc == "list")
+    }
+
     pub(super) fn callable_produce_assoc(&self, callable: &Value) -> OpAssoc {
         let callable_name: Option<String> = match callable.view() {
             ValueView::Sub(data) => Some(data.name.resolve()),
@@ -73,7 +87,7 @@ impl Interpreter {
             return Ok(Vec::new());
         }
         // `&infix:<,>` takes the whole prefix at once, as `[\\,]` does.
-        if is_list_infix(&callable) {
+        if is_list_infix(&callable) || self.is_declared_list_infix(&callable) {
             return (1..=items.len())
                 .map(|n| self.call_sub_value(callable.clone(), items[..n].to_vec()))
                 .collect();
@@ -336,7 +350,10 @@ impl Interpreter {
             });
         }
         // Two operands are the binary `max`, which the fold below calls.
-        if is_list_infix(&callable) || (items.len() > 2 && extreme_infix(&callable).is_some()) {
+        if is_list_infix(&callable)
+            || (items.len() > 2 && extreme_infix(&callable).is_some())
+            || self.is_declared_list_infix(&callable)
+        {
             return self.call_sub_value(callable, items);
         }
         if items.len() == 1 {

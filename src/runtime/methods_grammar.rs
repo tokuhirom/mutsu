@@ -468,6 +468,7 @@ impl Interpreter {
         let _ = crate::runtime::runtime_init::take_pending_regex_error();
         crate::runtime::regex_parse::PENDING_ACTION_ERROR.with(|slot| *slot.borrow_mut() = None);
         let mut source_arg: Option<Value> = None;
+        let mut positionals = 0usize;
         let mut start_rule = "TOP".to_string();
         let mut rule_args: Vec<Value> = Vec::new();
         let mut actions_obj: Option<Value> = None;
@@ -538,9 +539,15 @@ impl Interpreter {
                 }
                 continue;
             }
+            positionals += 1;
             if source_arg.is_none() {
                 source_arg = Some(arg.clone());
             }
+        }
+        if positionals > 1 {
+            return Err(RuntimeError::new(
+                super::types::arity_message::too_many_positionals(2, 2, positionals + 1),
+            ));
         }
         let Some(source_text) = source_arg else {
             return Err(RuntimeError::new(

@@ -625,6 +625,22 @@ impl Interpreter {
                 self.stack.push(Value::seq(vec![val]));
                 return Ok(());
             }
+            // Each prefix is one call of an operator declared `is assoc<list>`.
+            if matches!(assoc, ReductionAssoc::List)
+                && let Some(c) = &callable
+            {
+                let mut out = Vec::with_capacity(list.len());
+                for n in 1..=list.len() {
+                    let v = self.reduction_step_with_args(
+                        op_shape.as_ref(),
+                        Some(c),
+                        list[..n].to_vec(),
+                    )?;
+                    out.push(if negate { Value::truth(!v.truthy()) } else { v });
+                }
+                self.stack.push(Value::seq(out));
+                return Ok(());
+            }
             if matches!(base_op, "min" | "max") && callable.is_none() && !negate {
                 let out = self.extreme_prefixes(base_op == "min", &list)?;
                 self.stack.push(Value::seq(out));

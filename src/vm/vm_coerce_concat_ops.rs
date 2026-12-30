@@ -662,6 +662,11 @@ impl Interpreter {
             // flavour (I4) — this is the one case where the value itself,
             // not a container it lives in, decides named-ness by being
             // slipped directly.
+            // An `Iterable` object is one item of the slip, no longer held in a
+            // `$`: a `*@a` parameter takes the elements of `f(|$obj)`.
+            ValueView::Instance { .. } if val.instance_is_itemized() => {
+                vec![val.with_instance_itemized(false)]
+            }
             _ => vec![crate::vm::vm_call_helpers::namify_pair_item(val)],
         };
         self.stack.push(Value::slip(items));
