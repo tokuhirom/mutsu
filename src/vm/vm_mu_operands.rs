@@ -1,6 +1,5 @@
 //! Operands that are not `Any`: `Mu`, `Junction`, and the classes declared
-//! `is Mu`. The string comparisons, `===`, `x` and the range operators take
-//! `Any`, so Rakudo has no candidate for them (`Mu eq "a"`, `3 === Mu`).
+//! `is Mu`. The infix operators take `Any`, so Rakudo has no candidate for them (`Mu eq "a"`, `3 === Mu`).
 
 use crate::runtime::Interpreter;
 use crate::runtime::undefined_numeric::routine_no_match;
@@ -32,10 +31,12 @@ impl Interpreter {
         right: &Value,
     ) -> Result<(), RuntimeError> {
         if self.is_outside_any(left.descalarize()) || self.is_outside_any(right.descalarize()) {
-            return Err(routine_no_match(
-                &format!("infix:<{op}>"),
-                &[left.clone(), right.clone()],
-            ));
+            let name = if op.contains(['<', '>']) {
+                format!("infix:«{op}»")
+            } else {
+                format!("infix:<{op}>")
+            };
+            return Err(routine_no_match(&name, &[left.clone(), right.clone()]));
         }
         Ok(())
     }

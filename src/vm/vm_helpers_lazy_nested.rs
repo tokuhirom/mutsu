@@ -51,6 +51,14 @@ impl Interpreter {
         if matches!(method, "gist" | "Str") {
             return self.reify_nested_for_text(value);
         }
+        if matches!(method, "raku" | "perl") {
+            let mut seen = SeenNodes {
+                for_raku: true,
+                ..SeenNodes::default()
+            };
+            self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)?;
+            return self.pull_nested_lists(value, false, &mut Default::default());
+        }
         self.reify_nested_map_grep_for_read(value)
     }
 
@@ -176,6 +184,10 @@ impl Interpreter {
         // structure nested deeper than the stack holds (#11217).
         crate::vm::vm_stack_guard::check_now()?;
         self.reify_map_grep_seq(value)?;
+        // `[$/].raku` shows what `make` left in the Match.
+        if seen.for_raku && nested && value.is_match_instance() {
+            return self.reify_made_of_match(value);
+        }
         // Nothing below a scalar leaf or a lazy `Match` is walked (neither is
         // one of the arms below), and `view()` on a lazy `Match` would
         // materialize every capture: `~$/` in grammar-action code reaches this
@@ -336,6 +348,9 @@ struct SeenNodes {
     /// Whether the walk reads for a text: it throws at a `Seq` that was read
     /// before and kept nothing, and caches the others.
     for_text: bool,
+    /// Whether the walk reads for `.raku`, which shows what `make` left in a
+    /// nested Match.
+    for_raku: bool,
 }
 
 impl SeenNodes {

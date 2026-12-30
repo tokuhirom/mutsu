@@ -121,7 +121,7 @@ impl Interpreter {
         right: Value,
         sources: Option<[&Value; 2]>,
     ) -> Result<Value, RuntimeError> {
-        crate::vm::vm_undefined_operands::refuse_mu_operand("cmp", &left, &right)?;
+        self.refuse_outside_any("cmp", &left, &right)?;
         let same = match (left.view(), right.view()) {
             (ValueView::Package(a), ValueView::Package(b)) => a == b,
             (ValueView::Nil, ValueView::Nil) => true,
