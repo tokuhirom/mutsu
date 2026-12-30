@@ -946,8 +946,8 @@ fn hash_of_same_type(
     Value::hash_with_data(crate::gc::Gc::new(data))
 }
 
-/// Refuse `++«` and `--«` on an element of the `List` `source` that has no
-/// container of its own, as `++1` is refused.
+/// Refuse `++«` and `--«` on an element of the `List` or `Map` `source` that has
+/// no container of its own, as `++1` is refused.
 // Cost: O(1).
 fn refuse_step_of_list_item(
     routine: &str,
@@ -955,7 +955,8 @@ fn refuse_step_of_list_item(
     item: &Value,
 ) -> Result<(), RuntimeError> {
     let is_list = matches!(source.view(), ValueView::Array(_, kind)
-        if !kind.is_real_array() && !kind.is_shaped());
+        if !kind.is_real_array() && !kind.is_shaped())
+        || source.is_immutable_map();
     // An object may have a candidate of its own, and a list is descended into.
     let is_plain = !matches!(
         item.view(),

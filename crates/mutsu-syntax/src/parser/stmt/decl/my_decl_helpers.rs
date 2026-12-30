@@ -9,8 +9,9 @@ use crate::ast::{Expr, Stmt};
 use crate::parser::stmt::assign::parse_colon_args;
 use crate::symbol::Symbol;
 
+use super::super::assign::parse_assign_expr_or_comma_no_word_logical;
 use super::super::sub::parse_type_constraint_expr;
-use super::parse_assign_expr_or_comma;
+use super::super::word_logical_split::wrap_declaration_tail;
 use super::parse_comma_or_expr;
 
 /// The statement for a sigilless declaration as written: kept as a
@@ -60,7 +61,7 @@ pub(super) fn parse_sigilless_decl(
     let (r, _) = ws(r)?;
     if let Some(r) = r.strip_prefix("::=").or_else(|| r.strip_prefix(":=")) {
         let (r, _) = ws(r)?;
-        let (r, expr) = parse_assign_expr_or_comma(r)?;
+        let (r, expr) = parse_assign_expr_or_comma_no_word_logical(r)?;
         let stmt = sigilless_decl(
             name,
             expr,
@@ -71,6 +72,7 @@ pub(super) fn parse_sigilless_decl(
             declared_at,
         )?;
         if apply_modifier {
+            let (r, stmt) = wrap_declaration_tail(r, stmt)?;
             return parse_statement_modifier(r, stmt);
         }
         return Ok((r, stmt));
@@ -126,6 +128,7 @@ pub(super) fn parse_sigilless_decl(
             declared_at,
         )?;
         if apply_modifier {
+            let (r, stmt) = wrap_declaration_tail(r, stmt)?;
             return parse_statement_modifier(r, stmt);
         }
         return Ok((r, stmt));
@@ -133,7 +136,7 @@ pub(super) fn parse_sigilless_decl(
     if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
         let r = &r[1..];
         let (r, _) = ws(r)?;
-        let (r, expr) = parse_assign_expr_or_comma(r)?;
+        let (r, expr) = parse_assign_expr_or_comma_no_word_logical(r)?;
         let stmt = sigilless_decl(
             name,
             expr,
@@ -144,6 +147,7 @@ pub(super) fn parse_sigilless_decl(
             declared_at,
         )?;
         if apply_modifier {
+            let (r, stmt) = wrap_declaration_tail(r, stmt)?;
             return parse_statement_modifier(r, stmt);
         }
         return Ok((r, stmt));
@@ -267,6 +271,7 @@ pub(super) fn parse_typed_constant(
         *our_flag = is_our;
     }
     if apply_modifier {
+        let (r, stmt) = wrap_declaration_tail(r, stmt)?;
         return parse_statement_modifier(r, stmt);
     }
     Ok((r, stmt))

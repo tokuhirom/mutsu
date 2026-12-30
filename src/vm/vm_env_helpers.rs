@@ -1025,6 +1025,27 @@ impl Interpreter {
         Some((key.as_str(), cells))
     }
 
+    /// The file's own scalar `name` that the running code closes over:
+    /// [`Self::unit_lexical_slot`] without the variable of a routine that
+    /// encloses the running sub. A sub called through its code object reads its
+    /// capture instead, which holds the file's variables when no routine
+    /// encloses the sub.
+    // Cost: as `unit_lexical_slot`; O(1) for a captured name.
+    pub(crate) fn own_unit_variable(&self, name: &str, sym: Symbol) -> Option<Value> {
+        if self.env().frame_capture_holds_name(name, Some(sym)) {
+            return self
+                .running_code()
+                .filter(|code| code.is_routine && !code.declared_in_routine)
+                .and_then(|_| self.env().get_sym(sym))
+                .filter(|captured| captured.is_container_ref())
+                .cloned();
+        }
+        if self.lexsub_alias_slot_sym(name, Some(sym)).is_some() {
+            return None;
+        }
+        self.unit_lexical_slot(name, Some(sym))
+    }
+
     /// The store entry `name` names from the frame that is running, or `None`.
     ///
     /// A free reference reaches here in one of two shapes, exactly as it does for
@@ -2797,6 +2818,7 @@ impl Interpreter {
                     // No baked slot (a captured-outer free-var write, …): resolve
                     // the owning slot by name within this frame's code.
                     self.slot_of_written_name(code, &source)
+                        .filter(|&slot| !self.slot_alone_holds_container(code, slot))
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
@@ -2827,7 +2849,15 @@ impl Interpreter {
                             let _ = self.materialize_bound_slot_to_cell(code, slot, val);
                         }
                     } else if !shared_rw_cell && let Some(val) = self.env().get(&source).cloned() {
-                        self.locals[slot] = val;
+                        // The value of a variable that a closure binds goes to
+                        // the container it is bound to.
+                        if !val.is_container_ref()
+                            && let Some(binding) = Self::binding_cell_of(&self.locals[slot])
+                        {
+                            Self::value_cell_of(&binding).store(val);
+                        } else {
+                            self.locals[slot] = val;
+                        }
                     }
                     applied.push(source);
                 } else {
@@ -2990,6 +3020,17 @@ impl Interpreter {
         }
     }
 
+    /// Whether `slot` holds the container a `:=` declaration seated there and
+    /// is the variable's only home: no closure, named sub or reflective lookup
+    /// reaches the name. A pending write of that name is then one to another
+    /// variable, the callee's own of the same name, and the env entry it left
+    /// is not this variable's.
+    // Cost: O(1) expected (hash-set probes).
+    fn slot_alone_holds_container(&self, code: &CompiledCode, slot: usize) -> bool {
+        self.locals.get(slot).is_some_and(Value::is_container_ref)
+            && self.env_free_scalar_bind_static(code, slot).is_some()
+    }
+
     /// Apply the pending caller-var writeback for `code.locals[slot]`, if its
     /// name is pending and this frame owns it (see
     /// [`Self::apply_pending_caller_var_writeback`]).
@@ -3018,6 +3059,11 @@ impl Interpreter {
         if self.coherence.pending_caller_var_writeback.contains(&sym)
             && !self.locals[slot].is_nil()
             && self.env().overlay_get_sym(sym).is_some_and(Value::is_nil)
+        {
+            return;
+        }
+        if self.coherence.pending_caller_var_writeback.contains(&sym)
+            && self.slot_alone_holds_container(code, slot)
         {
             return;
         }

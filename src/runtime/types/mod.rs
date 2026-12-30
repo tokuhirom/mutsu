@@ -602,7 +602,7 @@ impl Interpreter {
                         target_env.get(source_name).map(Value::view)
                         && !elem.is_container_ref()
                     {
-                        arc.store(elem.clone());
+                        Self::value_cell_of(&arc).store(elem.clone());
                     } else {
                         target_env.insert(source_name.clone(), elem.clone());
                     }
@@ -642,7 +642,7 @@ impl Interpreter {
                             target_env.get(source_name).map(Value::view)
                             && !elem.is_container_ref()
                         {
-                            arc.store(elem.clone());
+                            Self::value_cell_of(&arc).store(elem.clone());
                         } else {
                             target_env.insert(source_name.clone(), elem.clone());
                         }
@@ -1043,7 +1043,8 @@ pub(crate) fn insert_rw_writeback(
     if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
         && !value.is_container_ref()
     {
-        arc.store(value.clone());
+        // Through a binding cell into the container it is bound to.
+        crate::runtime::Interpreter::value_cell_of(&arc).store(value.clone());
     } else {
         target_env.insert(source_name.to_string(), value.clone());
     }

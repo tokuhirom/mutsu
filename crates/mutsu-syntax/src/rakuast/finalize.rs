@@ -328,6 +328,7 @@ impl VisitMut for Finalize<'_> {
         } else {
             self.visit_listed_all(body, false);
         }
+        crate::ast::decl_tail::split_constants(body);
         self.later_terms.pop();
         self.seen_terms.pop();
         self.line = line;
@@ -777,6 +778,7 @@ fn declared_terms(stmt: &Stmt) -> Vec<String> {
 }
 
 fn declared_terms_one(stmt: &Stmt) -> Vec<String> {
+    let stmt = crate::ast::decl_tail::without_tail(stmt);
     if let Stmt::VarDecl {
         name,
         constant: Some(crate::ast::ConstantSigil::Term),

@@ -241,7 +241,7 @@ pub fn parse_statement_modifier(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
 /// `stmt` with the feed operators at `input` applied to its value: a feed is
 /// the loosest infix, so `my $x = 5, 6 ==> f()` feeds the whole declaration.
 // Cost: O(n), n = length of the operators and their operands.
-fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
+pub(in crate::parser::stmt) fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
     use crate::ast::parsed::ParsedStmt;
     let (r, _) = ws(input)?;
     if !crate::parser::expr::starts_with_feed(r) {
@@ -265,8 +265,7 @@ fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
                 // the declaration lowers to.
                 declaration @ (ParsedStmt::WillDecl { .. } | ParsedStmt::DeclCompound { .. }) => {
                     let head = Stmt::Ast(Box::new(declaration));
-                    let read = crate::ast::decl_tail::head_name(&head)
-                        .map(super::word_logical_split::seed_read_expr);
+                    let read = crate::ast::decl_tail::head_read(&head);
                     (head, read)
                 }
                 other => (Stmt::Ast(Box::new(other)), None),

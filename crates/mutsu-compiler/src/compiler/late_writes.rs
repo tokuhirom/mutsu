@@ -16,7 +16,7 @@ use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::Compiler;
 use super::container_choice::Choice;
@@ -36,6 +36,13 @@ struct WriteScan {
     pair_values: bool,
     /// Whether a class or role of the tree declares a method `map`.
     own_map: bool,
+    /// The public scalar attributes the tree declares, with whether one of the
+    /// name is `is rw` and whether one is not.
+    attributes: HashMap<String, (bool, bool)>,
+    /// The names of the methods the tree declares.
+    methods: HashSet<String>,
+    /// Whether the class being read is declared `is rw`.
+    in_rw_class: bool,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -54,8 +61,15 @@ impl WriteScan {
             bound,
             pair_values,
             own_map,
+            attributes,
+            methods,
             ..
         } = inner;
+        for (name, (rw, ro)) in attributes {
+            let known = self.attributes.entry(name).or_default();
+            *known = (known.0 | rw, known.1 | ro);
+        }
+        self.methods.extend(methods);
         self.pair_values |= pair_values;
         self.own_map |= own_map;
         self.aliased.extend(aliased);
@@ -131,6 +145,39 @@ pub(super) fn accessor_key(expr: &Expr) -> Option<String> {
     }
 }
 
+/// The attribute `x` of a direct read of `$.x`, itemized or not. The twigil
+/// calls the accessor, so what it answers is taken once: the container of an
+/// `is rw` attribute, the value of any other.
+// Cost: O(d), d = the itemizers around the name.
+// ast-walkers: allow -- it peels the itemizers around one name; any other node is no such read
+pub(super) fn twigil_accessor(expr: &Expr) -> Option<&str> {
+    match expr.peel_parens() {
+        Expr::Var(name) if Compiler::is_dot_twigil_scalar(name) => Some(&name[1..]),
+        Expr::Itemize(item)
+        | Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            inner: item,
+        } => twigil_accessor(item),
+        Expr::MethodCall {
+            target, name, args, ..
+        } if *name == crate::sym!("item") && args.is_empty() => twigil_accessor(target),
+        _ => None,
+    }
+}
+
+/// The call `self.x` that `$.x` stands for.
+// Cost: O(l), l = length of the name.
+pub(super) fn twigil_call(attribute: &str) -> Expr {
+    Expr::MethodCall {
+        target: Box::new(Expr::BareWord("self".to_string())),
+        name: crate::symbol::Symbol::intern(attribute),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    }
+}
+
 /// The key of a variable: its bare name for a scalar, with the sigil for an
 /// array or a hash.
 // Cost: O(|name|).
@@ -161,6 +208,25 @@ impl<'ast> Visit<'ast> for WriteScan {
         }
         if let Stmt::MethodDecl { name, .. } = stmt {
             self.own_map |= *name == crate::sym!("map");
+            self.methods.insert(name.resolve());
+        }
+        if let Stmt::HasDecl {
+            name,
+            is_public: true,
+            is_rw,
+            is_readonly,
+            ..
+        } = stmt
+        {
+            let rw = *is_rw || self.in_rw_class && !is_readonly;
+            let known = self.attributes.entry(name.resolve()).or_default();
+            *known = (known.0 | rw, known.1 | !rw);
+        }
+        if let Stmt::ClassDecl { class_is_rw, .. } = stmt {
+            let outer = std::mem::replace(&mut self.in_rw_class, *class_is_rw);
+            walk_stmt(self, stmt);
+            self.in_rw_class = outer;
+            return;
         }
         match stmt {
             Stmt::SubDecl { .. } | Stmt::MethodDecl { .. } => {
@@ -356,6 +422,11 @@ pub(super) struct UnitWrites {
     pub(super) bound: HashSet<String>,
     /// Whether the unit writes the `.value` of a Pair somewhere.
     pub(super) pair_values: bool,
+    /// The public scalar attributes the unit declares: whether one of the name
+    /// is `is rw`, and whether one is not.
+    attributes: HashMap<String, (bool, bool)>,
+    /// The names of the methods the unit declares.
+    methods: HashSet<String>,
     /// Whether the unit declares a method `map`, which a `for` over an object
     /// of that class may have to call (`for_own_map`).
     pub(super) own_map: bool,
@@ -377,6 +448,20 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
         bound: scan.bound,
         pair_values: scan.pair_values,
         own_map: scan.own_map,
+        attributes: scan.attributes,
+        methods: scan.methods,
+    }
+}
+
+impl UnitWrites {
+    /// Whether the accessor `name` answers a container, when the attributes and
+    /// methods the unit declares tell.
+    // Cost: O(l), l = length of the name.
+    pub(super) fn is_rw_accessor(&self, name: &str) -> Option<bool> {
+        match self.attributes.get(name) {
+            Some((rw, ro)) if rw != ro && !self.methods.contains(name) => Some(*rw),
+            _ => None,
+        }
     }
 }
 
@@ -447,9 +532,10 @@ impl Compiler {
             let arm = arm.peel_parens();
             if let Some(choice) = Choice::of(arm) {
                 arms.extend(choice.arms());
-            } else if let Some(key) = accessor_key(arm) {
-                let attribute = key[1..].trim_end_matches("()");
-                if self.can_write(&key, later)
+            } else if let Some(attribute) = twigil_accessor(arm).map(str::to_string).or_else(|| {
+                accessor_key(arm).map(|key| key[1..].trim_end_matches("()").to_string())
+            }) {
+                if self.can_write(&format!(".{attribute}()"), later)
                     || self.can_write(&format!("!{attribute}"), later)
                     || self.can_write(&format!(".{attribute}"), later)
                 {
@@ -493,6 +579,11 @@ impl Compiler {
     fn compile_late_cell_arm(&mut self, arm: &Expr) {
         let arm = arm.peel_parens();
         if self.compile_container_choice(arm, Self::compile_late_cell_arm) {
+            return;
+        }
+        if let Some(attribute) = twigil_accessor(arm) {
+            self.compile_expr(&twigil_call(attribute));
+            self.mark_trailing_method_call_as_accessor_ref();
             return;
         }
         self.compile_expr(arm);
@@ -673,6 +764,9 @@ impl Compiler {
     // ast-walkers: allow -- it peels the one node an assignment names; an unknown node has no read
     fn late_read<'e>(&self, operand: &'e Expr, later: &[&Expr]) -> Option<Cow<'e, Expr>> {
         let operand = operand.peel_parens();
+        if twigil_accessor(operand).is_some() {
+            return None;
+        }
         match operand {
             Expr::AssignExpr { name, .. } if !name.starts_with(['@', '%', '&', '\\']) => self
                 .can_write(name, later)
@@ -806,6 +900,9 @@ impl Compiler {
         if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
             return false;
         }
+        if twigil_accessor(operand).is_some() {
+            return false;
+        }
         // `@a[0] += v` reads the element.
         let mut variable = Self::peel_assign_identity(operand);
         while let Expr::Index { target, index, .. } = variable {
@@ -814,6 +911,10 @@ impl Compiler {
                 return false;
             }
             variable = target.peel_parens();
+            // `$.a[0]` calls the accessor once: `hoist_late_operand`.
+            if twigil_accessor(variable).is_some() {
+                return false;
+            }
         }
         // The container a call returned: any code may write it.
         if let Expr::Var(name) = Self::peel_assign_identity(variable)

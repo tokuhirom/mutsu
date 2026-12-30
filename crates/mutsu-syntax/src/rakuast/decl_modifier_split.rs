@@ -90,6 +90,7 @@ pub fn topical_declaration(
 /// initializer). `None` for every other statement: the list, compound and
 /// bind groups are split by `ast::modifier_decl_hoist`.
 // Cost: O(n), n = declaration nodes.
+// ast-walkers: allow -- it peels the one node that wraps a declaration; any other statement declares nothing
 pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>, ParseFailure> {
     // A constant has its value at compile time, whatever the modifier says.
     if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
@@ -105,6 +106,15 @@ pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>,
     // `(my $x = $_ for T)`: the value of each pass is the one variable.
     if let Stmt::Expr(Expr::DoStmt(inner)) = stmt {
         return repeated_declaration_value(inner);
+    }
+    // `my $x = $_ or f() for T`: each pass runs the assignment and the tail.
+    if let Some((head, tail)) = crate::ast::decl_tail::lowered_parts(stmt) {
+        return Ok(
+            repeated_declaration(head)?.map(|(declaration, assignment)| {
+                let run = crate::ast::decl_tail::run_with_tail(assignment, tail.clone());
+                (declaration, Some(run))
+            }),
+        );
     }
     // `my \x = $_ given T`: the modifier runs the bind.
     Ok(crate::parser::later_vars::split_sigilless(stmt, |_| true)

@@ -116,12 +116,14 @@ fn is_reconcilable(sym: Symbol) -> bool {
         })
 }
 
-/// The free variables `code` (or a closure nested in it) writes.
+/// The free variables `code` (or a closure nested in it) writes, or hands on as
+/// containers: to a bind, or to a parameter that may write them.
 fn written_free_vars(code: &CompiledCode) -> impl Iterator<Item = Symbol> + '_ {
     code.free_var_writes
         .iter()
         .chain(code.free_var_container_writes.iter())
         .chain(code.nested_sub_written_free.iter())
+        .chain(code.container_ref_capture_syms.iter())
         .copied()
         .filter(|sym| is_reconcilable(*sym))
 }
@@ -187,6 +189,7 @@ impl crate::runtime::lexical_state::LexicalState {
         if code.free_var_writes.is_empty()
             && code.free_var_container_writes.is_empty()
             && code.nested_sub_written_free.is_empty()
+            && code.container_ref_capture_syms.is_empty()
         {
             if !bound_reads.is_empty() {
                 return Some(snapshot_with_topic(Vec::new(), false, topic, bound_reads));
@@ -334,6 +337,7 @@ impl crate::runtime::lexical_state::LexicalState {
             && code.free_var_writes.is_empty()
             && code.free_var_container_writes.is_empty()
             && code.nested_sub_written_free.is_empty()
+            && code.container_ref_capture_syms.is_empty()
         {
             return;
         }
@@ -349,8 +353,7 @@ impl crate::runtime::lexical_state::LexicalState {
             })
             .into_iter()
             .flatten();
-        let syms: Vec<Symbol> = written_free_vars(code).chain(reads).collect();
-        for sym in syms {
+        for sym in written_free_vars(code).chain(reads) {
             let wanted = record
                 .marks
                 .iter()
