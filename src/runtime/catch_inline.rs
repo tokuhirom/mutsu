@@ -287,7 +287,8 @@ impl Interpreter {
     /// installed the handler of region `token`, as rakudo's `try` does
     /// (#12904), and of the throwing block when it is a block of the same
     /// routine. A routine in between keeps its own `$!`. An activation whose
-    /// environment no call frame holds gets it when the region ends.
+    /// environment no call frame holds gets it from the throwing block, and when
+    /// the region ends.
     // Cost: O(d + h), d = as `Env::assign_error_var`, h = hooks running at once.
     fn publish_caught(
         &mut self,
@@ -295,13 +296,18 @@ impl Interpreter {
         (base, depth): (usize, usize),
         (token, same_routine): (u64, bool),
     ) {
-        if same_routine {
+        let installing = self.installing_env_mut(base, depth);
+        let found = installing.is_some();
+        if let Some(env) = installing {
+            env.assign_error_var(caught.clone());
+        }
+        // The block of an `EVAL`, a `.map` or a regex hands its environment on
+        // to the scope that runs it.
+        if same_routine || !found {
             self.env_mut().assign_error_var(caught.clone());
         }
-        match self.installing_env_mut(base, depth) {
-            Some(env) => env.assign_error_var(caught),
-            None if !same_routine => self.control.left_catch = Some((token, caught)),
-            None => {}
+        if !found && !same_routine {
+            self.control.left_catch = Some((token, caught));
         }
     }
 

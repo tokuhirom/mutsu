@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # `$!` after a CATCH that handled or resumed an exception thrown in a routine below.
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 50;
+plan 60;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -120,3 +120,23 @@ shows Q«sub f { my $v = $++; die $v; 1 }; sub r { try { f(); f(); CATCH { defau
     "1\n";
 shows Q«sub f { die 1; 1 }; sub r { try { f(); CATCH { default { .resume } } }; say $!.message; try { die 2 }; say $!.message; try { f(); CATCH { default { .resume } } }; say $!.message }; r»,
     "1\n2\n1\n";
+shows Q«sub a { EVAL q[die 'e']; say $!.^name; CATCH { default { .resume } } }; a;»,
+    "X::AdHoc\n";
+shows Q«sub c { my @l = (1,2).map({ die 'm' if $_ == 1; $_ }); say $!.^name; CATCH { default { .resume } } }; c;»,
+    "X::AdHoc\n";
+shows Q«sub k { 'abc' ~~ / . { die 'rx' } /; say $!.^name; CATCH { default { .resume } } }; k;»,
+    "X::AdHoc\n";
+shows Q«sub a { EVAL q[die 'e'; say $!.^name]; CATCH { default { .resume } } }; a;»,
+    "X::AdHoc\n";
+shows Q«sub c { my @l = (1,2).map({ die 'm' if $_ == 1; say $!.^name; $_ }); CATCH { default { .resume } } }; c;»,
+    "X::AdHoc\nX::AdHoc\n";
+shows Q«sub c { my @l = (1,2).grep({ die 'm' if $_ == 1; $_ }); say $!.^name; CATCH { default { .resume } } }; c;»,
+    "X::AdHoc\n";
+shows Q«sub c { my $x = (1,2).first({ die 'm' if $_ == 1; $_ }); say $!.^name; CATCH { default { .resume } } }; c;»,
+    "X::AdHoc\n";
+shows Q«sub a { try { EVAL q[die 'e']; say $!.^name; CATCH { default { .resume } } }; say $!.^name }; a;»,
+    "X::AdHoc\nX::AdHoc\n";
+shows Q«sub a { for 1 { EVAL q[die 'e']; say $!.^name; CATCH { default { .resume } } }; say $!.^name }; a;»,
+    "X::AdHoc\nX::AdHoc\n";
+shows Q«sub a { my $e = EVAL q[die 'e'; 5]; say $e; say $!.message; CATCH { default { .resume } } }; a;»,
+    "5\ne\n";
