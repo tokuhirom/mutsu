@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::builtins::method_table::{Receiver, receiver_step};
+use crate::value::DispatchShape;
 
 /// The receiver the lane answers a call on.
 pub(super) struct SiteReceiver {
@@ -24,6 +25,14 @@ pub(super) struct SiteReceiver {
     /// The decontainerized receiver the row runs on, when it is not the value
     /// on the stack.
     pub(super) decont: Option<Value>,
+}
+
+/// Whether `target` is an object `does` gave another class
+/// (`Attribute+{R}`, `IO::ArgFiles+{R}`).
+// Cost: O(n), n = the class name's length.
+fn is_reblessed_instance(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Instance { class_name, .. }
+        if class_name.with_str(|name| name.contains("+{")))
 }
 
 impl Interpreter {
@@ -41,6 +50,15 @@ impl Interpreter {
     ) -> Option<SiteReceiver> {
         let target = &self.stack[base];
         if let Some(shape) = Receiver::of(target) {
+            // The memo remembers a row by shape, and a reblessed object keeps
+            // the shape of the plain one while its roles' methods come first.
+            if matches!(
+                shape.shape,
+                DispatchShape::Attribute | DispatchShape::CatHandle
+            ) && is_reblessed_instance(target)
+            {
+                return None;
+            }
             return Some(SiteReceiver {
                 shape: Some(shape),
                 decont: None,
