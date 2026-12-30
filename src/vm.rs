@@ -141,7 +141,7 @@ pub(crate) use vm_return_check_frame::{
 };
 mod vm_begin_time_error;
 pub(crate) use vm_begin_time_error::begin_time_exception;
-pub(crate) use vm_hyper_method_ops::vacant_element;
+pub(crate) use vm_hyper_method_ops::{settle_answered_entries, vacant_element};
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
