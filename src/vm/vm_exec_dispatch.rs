@@ -6136,7 +6136,9 @@ impl Interpreter {
                 }
                 self.topic_state.element_topic_cell = None;
                 self.stack.push(index.clone());
-                if let Some(reference) = self.take_element_reference(positional) {
+                if *observed && self.take_bare_element_topic(positional) {
+                    self.topic_state.element_source = None;
+                } else if let Some(reference) = self.take_element_reference(positional) {
                     // The topic writes the element itself.
                     self.stack.push(reference);
                     self.topic_state.element_source = None;
@@ -6181,11 +6183,17 @@ impl Interpreter {
                 let mut current = self.stack.pop().unwrap_or(Value::NIL);
                 let last = indices.len().saturating_sub(1);
                 let mut is_reference = false;
+                self.topic_state.element_topic_cell = None;
                 for (at, (index, positional)) in
                     indices.iter().zip(positionals.iter().copied()).enumerate()
                 {
                     self.stack.push(current);
                     self.stack.push(index.clone());
+                    if at == last && *observed && self.take_bare_element_topic(positional) {
+                        current = self.stack.pop().unwrap_or(Value::NIL);
+                        is_reference = true;
+                        break;
+                    }
                     if at == last
                         && let Some(reference) = self.take_element_reference(positional)
                     {
@@ -6197,7 +6205,6 @@ impl Interpreter {
                     current = self.stack.pop().unwrap_or(Value::NIL);
                 }
                 self.stack.push(current);
-                self.topic_state.element_topic_cell = None;
                 // A topic that is the element's own container writes it itself.
                 self.topic_state.element_source = (!is_reference).then(|| {
                     (
@@ -7345,21 +7352,23 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.at_operand_site(code, *ip, |vm| {
-                    vm.exec_subst_op(
-                        code,
-                        *pattern_idx,
-                        *replacement_idx,
-                        *samecase,
-                        *sigspace,
-                        *samemark,
-                        *samespace,
-                        *global,
-                        *nth,
-                        *x,
-                        *start,
-                        *replacement_thunk,
-                        qq_thunks.as_deref().map(Vec::as_slice),
-                    )
+                    vm.in_method_call(|vm| {
+                        vm.exec_subst_op(
+                            code,
+                            *pattern_idx,
+                            *replacement_idx,
+                            *samecase,
+                            *sigspace,
+                            *samemark,
+                            *samespace,
+                            *global,
+                            *nth,
+                            *x,
+                            *start,
+                            *replacement_thunk,
+                            qq_thunks.as_deref().map(Vec::as_slice),
+                        )
+                    })
                 })?;
                 *ip += 1;
             }
@@ -7380,21 +7389,23 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.at_operand_site(code, *ip, |vm| {
-                    vm.exec_non_destructive_subst_op(
-                        code,
-                        *pattern_idx,
-                        *replacement_idx,
-                        *samecase,
-                        *sigspace,
-                        *samemark,
-                        *samespace,
-                        *global,
-                        *nth,
-                        *x,
-                        *start,
-                        *replacement_thunk,
-                        qq_thunks.as_deref().map(Vec::as_slice),
-                    )
+                    vm.in_method_call(|vm| {
+                        vm.exec_non_destructive_subst_op(
+                            code,
+                            *pattern_idx,
+                            *replacement_idx,
+                            *samecase,
+                            *sigspace,
+                            *samemark,
+                            *samespace,
+                            *global,
+                            *nth,
+                            *x,
+                            *start,
+                            *replacement_thunk,
+                            qq_thunks.as_deref().map(Vec::as_slice),
+                        )
+                    })
                 })?;
                 *ip += 1;
             }
@@ -8756,7 +8767,11 @@ impl Interpreter {
             // Cost: O(L) env/locals reconcile, L = frame locals, plus the react body and its event loop.
             OpCode::ReactScope { body_end } => {
                 self.sync_source_line(code, *ip);
-                self.exec_react_scope_op(code, *body_end, ip, compiled_fns)?;
+                // A method of the core runs the body and its `whenever` blocks.
+                let hidden = self.dispatch.enter_method_call();
+                let ran = self.exec_react_scope_op(code, *body_end, ip, compiled_fns);
+                self.dispatch.leave_method_call(hidden);
+                ran?;
             }
             // Cost: O(p * f), p = 1 + the body's LAST/QUIT phasers, f = captured free vars (each closure's capture), plus the subscription.
             OpCode::WheneverScope {

@@ -4498,7 +4498,9 @@ impl Interpreter {
         let val = if is_bind_value {
             val
         } else {
-            self.fetch_proxy_for_store(val)?
+            // What a container holds is stored, not the container
+            // (`%h<a><b> = @a.head`).
+            self.fetch_proxy_for_store(val.into_deref())?
         };
 
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()

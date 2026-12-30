@@ -1137,6 +1137,12 @@ impl Interpreter {
                         value,
                     );
                 }
+                if attr_sigil == '$' {
+                    let slot = attributes.as_map().get(method).cloned();
+                    if let Some(stored) = self.store_into_bound_attr_cell(slot, method, &value)? {
+                        return Ok(stored);
+                    }
+                }
                 // Check type constraint on the attribute before assignment.
                 // For @ and % attributes, the type constraint applies to elements/values,
                 // not to the container itself, so skip the container-level check.
@@ -1571,6 +1577,15 @@ impl Interpreter {
             let decl_class = owner_class
                 .clone()
                 .unwrap_or_else(|| class_name.resolve());
+            if attr_sigil == '$' && method_args.is_empty() {
+                let slot = {
+                    let map = attributes.as_map();
+                    map.get(owner_key.as_deref().unwrap_or(attr_name.as_str())).cloned()
+                };
+                if let Some(stored) = self.store_into_bound_attr_cell(slot, &attr_name, &value)? {
+                    return Ok(stored);
+                }
+            }
             let value = self.check_attr_store_type(&decl_class, &attr_name, attr_sigil, value)?;
             let mut updated = attributes.to_map();
             // The method body's own sigil (e.g. a bare `%!h`) is authoritative;

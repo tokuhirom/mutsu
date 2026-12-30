@@ -55,12 +55,7 @@ impl Interpreter {
                 val = self.stack.pop().unwrap_or(Value::NIL);
             }
             let val = if e.readonly {
-                Value::container_ref(crate::gc::Gc::new(
-                    crate::value::ContainerCell::new_readonly_binding(
-                        val.deref_container(),
-                        crate::ast::ReadonlyKind::Alias,
-                    ),
-                ))
+                Self::readonly_named_value(val)
             } else if !method_site && val.is_varref() {
                 if let Some((name, inner, _)) = val.as_varref() {
                     let plain_scalar = name
@@ -240,6 +235,7 @@ impl Interpreter {
                     code,
                     crate::vm::vm_value_helpers::const_str(code, var_name_idx),
                     Some(slot),
+                    Some(on_stack),
                 )?,
                 None => on_stack.clone(),
             };

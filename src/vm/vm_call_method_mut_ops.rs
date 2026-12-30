@@ -147,7 +147,7 @@ impl Interpreter {
             ..Default::default()
         };
         self.dispatch.call_site_bare_args = bare_slurpy;
-        self.dispatch.called_on_receiver += 1;
+        let hidden = self.dispatch.enter_method_call();
         let natives = self.native_call_args(code, arg_sources_idx, 1);
         let tells_natives = natives.is_some();
         if tells_natives {
@@ -157,7 +157,7 @@ impl Interpreter {
         if tells_natives {
             self.dispatch.call_arg_sources = None;
         }
-        self.dispatch.called_on_receiver -= 1;
+        self.dispatch.leave_method_call(hidden);
         let result = result?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),

@@ -63,6 +63,34 @@ fn plain_store_value(value: &Value) -> bool {
     }
 }
 
+/// Whether an attribute's slot that holds `current` takes a plain store, and
+/// if so whether the store goes through a cell: the attribute's own container
+/// once something asked for it (`.VAR`, an `is rw` argument, `{ $o.x = 5 }`,
+/// whose value is that container) or the one a `:=` bound. `None` for a Proxy,
+/// a deferred hash entry, a value share (which a store replaces), a
+/// readonly cell and one with a type of its own, all of which the builtin
+/// handles.
+// Cost: O(n), n = length of the attribute's name.
+fn slot_takes_plain_store(current: &Value, attr: &str) -> Option<bool> {
+    if current.is_proxy_value() {
+        return None;
+    }
+    let ValueView::ContainerRef(cell) = current.view() else {
+        return Some(false);
+    };
+    if current.container_ref_is_itemized()
+        || cell.is_readonly()
+        || super::vm_attr_bound_cell::cell_brings_rules(&cell, attr)
+    {
+        return None;
+    }
+    let held = cell.load();
+    (!held.is_container_ref()
+        && !held.is_proxy_value()
+        && !matches!(held.view(), ValueView::HashEntryRef { .. }))
+    .then_some(true)
+}
+
 impl Interpreter {
     /// Whether `method` on an instance of `class` is a generated public
     /// accessor that full dispatch would run (the fast accessor read's gate,
@@ -190,19 +218,15 @@ impl Interpreter {
         if self.types.has_class_level_attr(cn, method) {
             return None;
         }
-        // A slot bound to a container (`:=`, `.VAR` mixin) or a Proxy is
-        // written through, which the builtin does.
         // One bound to a value has no container, which the builtin refuses.
-        {
+        let in_cell = {
             let map = attributes.as_map();
-            match map.get(method) {
-                Some(current) if !current.is_container_ref() && !current.is_proxy_value() => {}
-                _ => return None,
-            }
+            let in_cell = slot_takes_plain_store(map.get(method)?, method)?;
             if super::vm_rw_attr_container::attr_bound_value(&map, method).is_some() {
                 return None;
             }
-        }
+            in_cell
+        };
         if self.accessor_assign_target_refuses(&target_var, method) {
             return None;
         }
@@ -218,7 +242,11 @@ impl Interpreter {
             value
         };
         let stored = Self::itemize_attr_store_value('$', checked);
-        attributes.write_keys(vec![(method_sym, Some(stored.clone()))]);
+        if in_cell {
+            attributes.bind_attr_through(method_sym, stored.clone());
+        } else {
+            attributes.write_keys(vec![(method_sym, Some(stored.clone()))]);
+        }
         super::vm_stats::record_dispatch_entry_outcome("accessor-store", "lane");
         self.stack.truncate(base);
         self.stack.push(stored);

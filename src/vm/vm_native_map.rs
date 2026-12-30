@@ -114,7 +114,9 @@ impl Interpreter {
         let rw_param = shape.rw_param;
         // The writeback needs non-pair elements: writing a mutated pair back is
         // out of scope.
-        if has_pairs {
+        // An element that shares a variable's Array needs a container of its own
+        // to be written, which the shared loop makes.
+        if has_pairs || items.iter().any(Value::is_element_share_word) {
             return None;
         }
 
