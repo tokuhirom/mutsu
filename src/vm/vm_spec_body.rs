@@ -622,7 +622,10 @@ impl SpecBody {
                 OpCode::LoadNil => SOp::Nil,
                 OpCode::LoadTrue => SOp::Bool(true),
                 OpCode::LoadFalse => SOp::Bool(false),
-                OpCode::GetUpvalue { index, .. } if target.closure => {
+                OpCode::GetUpvalue { index, .. }
+                    if target.closure
+                        || super::vm_spec_captures::reads_capture(&target, body, *index) =>
+                {
                     SOp::Upvalue(u16::try_from(*index).ok()?)
                 }
                 OpCode::GetLexFree { .. }
@@ -636,12 +639,20 @@ impl SpecBody {
                 OpCode::KeyUpvalueAt { .. }
                 | OpCode::IndexUpvalue { .. }
                 | OpCode::KeyUpvalue { .. }
-                    if target.closure
-                        && let Some(s) = super::vm_spec_map_decl::upvalue_index_op(
-                            op,
-                            &declared,
-                            def.param_defs.len(),
-                        ) =>
+                    if let Some(s) = super::vm_spec_map_decl::upvalue_index_op(
+                        op,
+                        &declared,
+                        def.param_defs.len(),
+                    )
+                    .and_then(|s| match target.closure {
+                        true => Some(s),
+                        false => super::vm_spec_captures::method_element_op(
+                            &target,
+                            body,
+                            s,
+                            (&plan.locals, inv_offset),
+                        ),
+                    }) =>
                 {
                     s
                 }
@@ -1249,6 +1260,7 @@ impl SpecBody {
                 _ => false,
             };
         let leaf = ops_are_leaf(&ops);
+        let captured = super::vm_spec_captures::captured_of(&target, &ops);
         let lazy_frame = super::vm_spec_body_kinds::frame_can_wait(&ops);
         let match_nums = super::vm_spec_body_typed::match_nums_of(body, &ops)?;
         for given in &mut givens {
@@ -1317,6 +1329,8 @@ impl SpecBody {
             givens: givens.into_boxed_slice(),
             tries: tries.into_boxed_slice(),
             frees: frees.into_boxed_slice(),
+            captured,
+            captures_checked: AtomicU64::new(u64::MAX),
             topics: topics.into_boxed_slice(),
             maps: maps.into_boxed_slice(),
         })

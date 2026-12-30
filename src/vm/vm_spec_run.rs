@@ -181,6 +181,9 @@ impl Interpreter {
         {
             return None;
         }
+        if !self.spec_captures_answer(spec, &SpecTarget::method(plan), body_code) {
+            return None;
+        }
         if !spec.args_proved.load(Relaxed) {
             if !*lean_args.get_or_insert_with(|| self.lean_args_ok(def, plan.arg_types(), args)) {
                 return None;
