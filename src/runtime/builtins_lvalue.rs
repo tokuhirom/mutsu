@@ -528,6 +528,7 @@ impl Interpreter {
                 };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)
                     .unwrap_or_else(|| crate::runtime::utils::coerce_to_array(value));
+                let coerced = self.nil_items_reset_for(result, coerced);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
                 }
@@ -551,6 +552,14 @@ impl Interpreter {
                             built, &value, &key_type,
                         );
                         self.checked_attr_hash_keys(None, "", &key_type, tagged)?
+                    }
+                    None if crate::vm::hash_initializer_has_nil(&value) => {
+                        let reset = self.element_store_default(result);
+                        let items = match value.view() {
+                            ValueView::Pair(..) | ValueView::ValuePair(..) => vec![value],
+                            _ => crate::runtime::utils::value_to_list(&value),
+                        };
+                        self.build_hash_from_items_warning_or(items, Some(&reset))?
                     }
                     None => self.coerce_object_to_hash(value)?,
                 };
@@ -594,6 +603,22 @@ impl Interpreter {
         let elems = self.buf_new_elements(class_name.as_str(), std::slice::from_ref(value))?;
         crate::value::value_buf::replace_buf_elems(&attributes, class_name, elems);
         Ok(())
+    }
+
+    /// `items`, a fresh Array about to be stored in the Array `target`, with
+    /// what an element of `target` resets to in place of each `Nil`.
+    // Cost: O(n), n = elements.
+    fn nil_items_reset_for(&mut self, target: &Value, items: Value) -> Value {
+        let ValueView::Array(data, kind) = items.view() else {
+            return items;
+        };
+        if data.lazy_tail.is_some() || !data.iter().any(Value::is_nil) {
+            return items;
+        }
+        let reset = self.element_store_default(target);
+        let mut data = data.as_ref().clone();
+        data.decay_nil_elems_to(&reset);
+        Value::array_with_kind(crate::gc::Gc::new(data), kind)
     }
 
     /// Refuse `values` the element type of the Array or Hash `target` does not
