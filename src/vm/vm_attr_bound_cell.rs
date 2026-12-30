@@ -52,9 +52,9 @@ fn slot_container(slot: &Value) -> Option<Cell> {
 pub(crate) fn cloned_bound_cells(
     attributes: &crate::value::InstanceAttrs,
 ) -> Vec<(crate::symbol::Symbol, Value)> {
-    if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed)
-        && !crate::vm::vm_rw_attr_container::attr_bound_to_value_possible()
-    {
+    let bound_somewhere = ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed)
+        || crate::vm::vm_rw_attr_container::attr_bound_to_value_possible();
+    if !bound_somewhere {
         return Vec::new();
     }
     let map = attributes.as_map();
