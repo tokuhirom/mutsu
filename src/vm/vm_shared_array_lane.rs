@@ -220,7 +220,7 @@ impl Interpreter {
             return Ok((growth.values, growth.refused));
         }
         self.check_container_element_types(name, target, &items)?;
-        Ok((items, None))
+        Ok((self.decay_grown_nils(name, target, items)?, None))
     }
 
     /// The elements a growing method adds: `push`/`unshift` take each argument
