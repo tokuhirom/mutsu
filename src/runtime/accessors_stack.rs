@@ -4,6 +4,10 @@ use super::*;
 
 use mutsu_core::routine_frame::{ExitTarget, FrameDisplay};
 
+/// How many values past its limit a pull lets the code of a phaser or a
+/// handler `take` before it stops it in the middle.
+const HANDLER_TAKE_OVERSHOOT: usize = 4096;
+
 /// What a pushed block frame stands for.
 #[derive(Clone, Copy)]
 enum BlockFrame {
@@ -1486,7 +1490,10 @@ impl Interpreter {
                     self.async_state.gather_suspend_pending = true;
                     return Ok(());
                 }
-                if self.async_state.take_defer_to_op_end {
+                let defers = self.async_state.take_defer_to_op_end
+                    && (!self.async_state.take_defer_bounded
+                        || taken < limit.saturating_add(HANDLER_TAKE_OVERSHOOT));
+                if defers {
                     // Inside an opcode that takes once per element (`@a».take`):
                     // it cannot be resumed mid-iteration, so let it finish (its
                     // iteration is finite) and suspend at its own end
@@ -1496,7 +1503,9 @@ impl Interpreter {
                     self.async_state.gather_suspend_pending = true;
                     return Ok(());
                 }
-                if self.async_state.lazy_take_boundary_defer {
+                if self.async_state.lazy_take_boundary_defer
+                    && !self.async_state.take_defer_to_op_end
+                {
                     // Inside a condition-driven loop: defer the suspension to
                     // the loop's iteration boundary (`gather_suspend_pending`)
                     // — suspending at the take itself replays the statements
