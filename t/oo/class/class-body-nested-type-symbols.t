@@ -4,7 +4,7 @@ use Test;
 # that the class declares, also where the scope around it has a `G` of its own.
 # Each expected text is what Rakudo prints.
 
-plan 19;
+plan 21;
 
 {
     my class G { our $x = 1; our @a = 1; our sub f { 1 };
@@ -136,4 +136,18 @@ plan 19;
     method j { $O1::x } };
     is (|P.k, P.j, P.new.a, P.new.b).join(' '), '1 4 4 1 4',
         'a variable is the outer type\'s before the declaration, a routine is not';
+}
+
+{
+    my @s;
+    { my role R { my class G { our $x = 1 }; method k { $G::x } }; @s.push((0 but R).k) }; { my role R { my class G { our $x = 2 }; method k { $G::x } }; @s.push((0 but R).k) };
+    is @s.join(' '), '1 2', 'roles of one name in two blocks on one line';
+}
+
+{
+    class Q1 { our sub f { 1 }; constant z = 1 };
+    class S { method k { (&Q1::f(), Q1::f(), Q1::z) };
+    class Q1 { our sub f { 4 }; constant z = 4 };
+    method j { (&Q1::f(), Q1::f(), Q1::z) } };
+    is (|S.k, |S.j).join(' '), '1 4 1 4 4 4', 'only a call reaches ahead of the declaration';
 }

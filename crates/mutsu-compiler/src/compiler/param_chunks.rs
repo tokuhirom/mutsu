@@ -276,7 +276,7 @@ impl Compiler {
             return None;
         }
         if self.class_body_types.contains_key(head) {
-            return self.class_body_symbol(name, false);
+            return self.class_body_symbol(name, super::class_body_types::Written::Term);
         }
         if self
             .local_scopes
