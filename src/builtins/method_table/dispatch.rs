@@ -175,6 +175,22 @@ pub(crate) fn invoke(
     call(row(id), None, target, args, Named::NONE).map(|(result, _)| result)
 }
 
+/// [`invoke`], which also runs the pure half of an `InterpPureFirst` row (the
+/// half [`call`] tries first). `None` when that half declines the receiver.
+/// For a caller that has settled that no user code decides the answer.
+// Cost: O(1) plus the handler's own cost.
+#[inline]
+pub(crate) fn invoke_pure_half(
+    id: RowId,
+    target: &Value,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    match row(id).handler() {
+        Handler::InterpPureFirst(pure, _) => pure(target, args),
+        _ => invoke(id, target, args),
+    }
+}
+
 /// [`invoke`] for a row that needs no interpreter (`Handler::Pure`,
 /// `Narrow` or `Named`) on an inert scalar receiver (a `Str`, `Int`, `Num`,
 /// `Rat`, `FatRat`, `Complex` or `Bool`), called with no named argument: the

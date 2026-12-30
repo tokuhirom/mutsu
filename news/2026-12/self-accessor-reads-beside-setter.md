@@ -31,3 +31,7 @@ Microseconds a call in a class with a setter, before, after, and Rakudo:
 | `my $x = self.w + self.w; $x` | 1.99 | 1.19 | 0.41 |
 | `(self.w, self.v)` | 2.22 | 1.31 | 0.58 |
 | `$o.w + $o.v` | 2.21 | 1.34 | 0.53 |
+
+A marked call of a method declared `is rw` or `is raw` looked its method up
+again on every call. It now replays what its call site remembers, as an
+unmarked call does.

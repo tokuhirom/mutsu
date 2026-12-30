@@ -115,10 +115,9 @@ impl Interpreter {
         {
             return false;
         }
-        let Some(ValueView::Package(class_sym)) = base
+        let Some(class_sym) = base
             .checked_sub(1)
-            .and_then(|idx| self.stack.get(idx))
-            .map(Value::view)
+            .and_then(|idx| self.ctor_lane_receiver_class(idx))
         else {
             return false;
         };

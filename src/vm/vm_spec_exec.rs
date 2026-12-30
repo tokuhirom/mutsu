@@ -1125,6 +1125,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::ReplaceBelow(n) => stack.replace_below(usize::from(n))?,
+            SOp::DecontBelow(n) => stack.decont_below(usize::from(n))?,
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,

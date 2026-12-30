@@ -127,6 +127,17 @@ impl SpecStack {
         Some(())
     }
 
+    /// Replace the entry `n` below the top by the value its container holds
+    /// (`OpCode::DecontBelow`).
+    // Cost: O(1).
+    pub(super) fn decont_below(&mut self, n: usize) -> Option<()> {
+        let entry = self.items.get_mut(self.len.checked_sub(n + 1)?)?;
+        if entry.is_container_ref() {
+            *entry = std::mem::replace(entry, Value::NIL).into_deref();
+        }
+        Some(())
+    }
+
     /// Pop the top value into the place of the `n`th entry from the top of
     /// what is left, unless a container is there (`OpCode::ReplaceBelow`).
     // Cost: O(1).
