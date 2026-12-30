@@ -135,24 +135,10 @@ impl Interpreter {
                 if let Some(ValueView::ContainerRef(cell)) = args.first().map(Value::view) =>
             {
                 // The copy keeps the container's whole constraint (its `of`
-                // type and the attribute's `where` clause): a store into it
-                // is checked like a store into the original.
-                let copy = crate::gc::Gc::new(crate::value::ContainerCell::new(cell.load()));
-                match (
-                    crate::value::lookup_cell_constraint(&cell),
-                    crate::value::lookup_container_constraint(&cell),
-                ) {
-                    (Some(c), _) if c.where_check.is_some() => {
-                        crate::value::register_container_where(
-                            &copy,
-                            &c.ty,
-                            c.assign_to.as_deref(),
-                            c.where_check.as_deref().cloned().expect("where_check"),
-                        );
-                    }
-                    (_, Some(ty)) => crate::value::register_container_constraint(&copy, &ty),
-                    _ => {}
-                }
+                // type, the attribute's `where` clause and the name both are
+                // reported under): a store into it is checked like a store
+                // into the original.
+                let copy = crate::gc::Gc::new(cell.with_same_rules(cell.load()));
                 // A `Nil` stored into the copy resets it to what the original
                 // resets to (its `is default`, else its `of` type object).
                 if cell.default_value().is_some()
