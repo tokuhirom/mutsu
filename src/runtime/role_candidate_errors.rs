@@ -48,7 +48,7 @@ impl Interpreter {
                 !candidates.is_empty()
                     && candidates.iter().all(|candidate| {
                         candidate.type_param_defs.iter().any(|param| {
-                            !param.named
+                            (!param.named || param.required)
                                 && !param.is_variadic()
                                 && !param.optional_marker
                                 && param.default.is_none()
