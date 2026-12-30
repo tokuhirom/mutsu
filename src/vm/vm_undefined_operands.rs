@@ -407,6 +407,20 @@ impl Interpreter {
         self.numify_type_object(&type_name, method, zero)
     }
 
+    /// The refusal of `method` on the type object of `Failure` or of a class
+    /// that inherits from it: `Failure.Numeric` and `Failure.Set` are of a
+    /// value.
+    // Cost: O(d), d = the class's MRO depth.
+    pub(crate) fn failure_type_refusal(
+        &mut self,
+        type_name: &str,
+        method: &str,
+    ) -> Option<RuntimeError> {
+        let failure = crate::sym!("Failure");
+        (type_name == "Failure" || self.types.class_mro(type_name).contains(&failure))
+            .then(|| crate::runtime::undefined_numeric::wants_defined("Failure", type_name, method))
+    }
+
     /// `infix:<op>(value)` / `[op] value` for an undefined `value`: its number.
     // Cost: as `numify_undefined_operand`.
     pub(crate) fn numify_lone_operand(

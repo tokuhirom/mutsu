@@ -137,13 +137,9 @@ impl Value {
                     }
                     || enum_type.as_str() == type_name;
             }
-            ValueView::Sub(data) => match data.env.get("__mutsu_callable_type").map(Value::view) {
-                Some(ValueView::Str(kind)) if kind.as_str() == "Method" => "Method",
-                Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => "Submethod",
-                Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
-                _ => crate::value::type_name::routine_type_name(data.name),
-            },
-            ValueView::WeakSub(_) => crate::value::type_name::value_type_name(self),
+            ValueView::Sub(_) | ValueView::WeakSub(_) => {
+                crate::value::type_name::value_type_name(self)
+            }
             ValueView::Routine {
                 is_regex: false,
                 name,

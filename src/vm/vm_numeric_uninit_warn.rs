@@ -92,6 +92,9 @@ impl Interpreter {
         {
             return Err(refusal);
         }
+        if let Some(refusal) = self.failure_type_refusal(&type_name, "Numeric") {
+            return Err(refusal);
+        }
         let zero = Self::type_object_numeric_zero(&type_name);
         let zero = self.warn_named_uninitialized_numeric(&type_name, var, zero)?;
         crate::runtime::undefined_numeric::refuse_made_number(&type_name)?;
