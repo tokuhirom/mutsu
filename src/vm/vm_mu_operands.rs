@@ -15,7 +15,8 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name,
             _ => return false,
         };
-        if value.is_package_value() && crate::sym_in!(name, "Mu" | "Junction") {
+        if name == crate::sym!("Mu") || value.is_package_value() && name == crate::sym!("Junction")
+        {
             return true;
         }
         self.types.user_declared_classes.contains(name.as_str())
@@ -37,6 +38,36 @@ impl Interpreter {
                 format!("infix:<{op}>")
             };
             return Err(routine_no_match(&name, &[left.clone(), right.clone()]));
+        }
+        Ok(())
+    }
+
+    /// [`Self::refuse_outside_any`] for `eqv`, which takes a type object of
+    /// any kind, but not beside an object outside `Any`.
+    // Cost: as `refuse_outside_any`.
+    pub(crate) fn refuse_unlikenable(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        for operand in [left, right] {
+            let operand = operand.descalarize();
+            if !operand.is_package_value() && self.is_outside_any(operand) {
+                return self.refuse_outside_any("eqv", left, right);
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::refuse_outside_any`] for a prefix operator.
+    // Cost: O(1), plus the memoized type check of a user class.
+    pub(crate) fn refuse_prefix_outside_any(
+        &mut self,
+        name: &str,
+        operand: &Value,
+    ) -> Result<(), RuntimeError> {
+        if self.is_outside_any(operand.descalarize()) {
+            return Err(routine_no_match(name, std::slice::from_ref(operand)));
         }
         Ok(())
     }

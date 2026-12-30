@@ -249,6 +249,30 @@ impl Interpreter {
         self.type_object_element(target, index, source)
     }
 
+    /// `array[Str]`: the elements of an `array` are of a native type. A type
+    /// that the program declares is let through, for it may be a native one.
+    // Cost: O(l), l = length of the argument's name.
+    pub(crate) fn refuse_boxed_array_element(
+        &self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        if name == "array"
+            && let [arg] = args
+            && let ValueView::Package(element) = arg.view()
+            && element
+                .as_str()
+                .starts_with(|c: char| c.is_ascii_uppercase())
+            && !self.types.user_declared_classes.contains(element.as_str())
+            && !self.types.is_role(element.as_str())
+        {
+            return Err(RuntimeError::new(format!(
+                "Can only parameterize array with a native type, not {element}"
+            )));
+        }
+        Ok(())
+    }
+
     /// The type arguments `name[args]` keeps, for a built-in container type or
     /// a user class that inherits from one: `Array` and the quant hashes take
     /// one, `Hash` up to three. A value is no type for an
@@ -260,6 +284,7 @@ impl Interpreter {
         name: &str,
         mut args: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
+        self.refuse_boxed_array_element(name, &args)?;
         const QUANT_HASHES: [&str; 6] = ["Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"];
         let base = |name: &str| {
             ["Array", "Hash"]

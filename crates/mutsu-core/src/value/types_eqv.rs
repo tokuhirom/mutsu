@@ -29,7 +29,8 @@ pub enum SeqOperands {
 
 /// Decides same-class user-instance pairs for [`Value::eqv_with`].
 pub trait EqvInstanceHook {
-    fn instance_eqv(&mut self, a: &Value, b: &Value) -> InstanceEqv;
+    /// `in_object` says that they are inside an attribute's value.
+    fn instance_eqv(&mut self, a: &Value, b: &Value, in_object: bool) -> InstanceEqv;
 
     /// Whether two routines the identity/name rules found distinct are still
     /// `eqv` by Rakudo's `Any:D eqv Any:D` rule (same `.WHAT`, equal
@@ -74,7 +75,7 @@ pub trait EqvInstanceHook {
 pub struct StructuralInstances;
 
 impl EqvInstanceHook for StructuralInstances {
-    fn instance_eqv(&mut self, _a: &Value, _b: &Value) -> InstanceEqv {
+    fn instance_eqv(&mut self, _a: &Value, _b: &Value, _in_object: bool) -> InstanceEqv {
         InstanceEqv::Structural
     }
 }
@@ -703,7 +704,7 @@ impl Value {
                         return sa.eqv_inner(&sb, seen);
                     }
                 }
-                let private = match seen.hook.instance_eqv(self, other) {
+                let private = match seen.hook.instance_eqv(self, other, seen.in_object) {
                     InstanceEqv::Decided(answer) | InstanceEqv::Rendered(answer) => return answer,
                     InstanceEqv::Public(private) => Some(private),
                     InstanceEqv::Structural => None,
@@ -796,7 +797,7 @@ impl Value {
                     (
                         ValueView::Instance { class_name: ca, .. },
                         ValueView::Instance { class_name: cb, .. },
-                    ) if ca == cb => seen.hook.instance_eqv(a, b),
+                    ) if ca == cb => seen.hook.instance_eqv(a, b, seen.in_object),
                     _ => InstanceEqv::Structural,
                 };
                 let (rendered, private) = match mode {

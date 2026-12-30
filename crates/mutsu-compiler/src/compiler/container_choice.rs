@@ -126,6 +126,17 @@ impl<'a> Choice<'a> {
     }
 }
 
+/// What the arms of a conditional leave on the stack.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArmKind {
+    /// The operand itself: an accessor on the left is called once, by the arm,
+    /// and its container tested.
+    Operand,
+    /// The marker of an element bind.
+    ElementBind,
+    Other,
+}
+
 // Cost: O(1).
 fn is_element(expr: &Expr) -> bool {
     matches!(expr, Expr::Index { .. })
@@ -303,22 +314,29 @@ impl Compiler {
         expr: &Expr,
         arm: impl FnMut(&mut Self, &Expr),
     ) -> bool {
-        self.compile_choice(expr, true, arm)
+        self.is_container_choice(expr) && self.compile_choice(expr, ArmKind::Operand, arm)
     }
 
-    /// [`Self::compile_container_choice`]; `arm_is_operand` when `arm` leaves
-    /// the operand itself on the stack, so that an accessor on the left is
-    /// called once, by `arm`, and its container tested.
+    /// Compile a conditional that an element is bound to (`%h<k> := Any // $y`,
+    /// `%h<k> := $c ?? my $ !! []`): each arm is the bound thing and leaves a
+    /// bind marker of its own. `false`, with nothing emitted, for any other
+    /// expression.
+    // Cost: as `compile_container_choice`.
+    pub(super) fn compile_element_bind_choice(&mut self, rhs: &Expr) -> bool {
+        self.compile_choice(rhs, ArmKind::ElementBind, |c, arm| {
+            c.compile_expr(&Expr::IndexBindValue(Box::new(arm.clone())));
+        })
+    }
+
+    /// [`Self::compile_container_choice`] for an `arm` that leaves `kind` on
+    /// the stack.
     // Cost: as `compile_container_choice`.
     fn compile_choice(
         &mut self,
         expr: &Expr,
-        arm_is_operand: bool,
+        kind: ArmKind,
         mut arm: impl FnMut(&mut Self, &Expr),
     ) -> bool {
-        if !self.is_container_choice(expr) {
-            return false;
-        }
         let conditional = xor_as_conditional(expr);
         match Choice::of(conditional.as_ref().unwrap_or(expr)) {
             Some(Choice::Ternary {
@@ -353,7 +371,7 @@ impl Compiler {
                 }
                 let mut chosen = Vec::with_capacity(row.len());
                 for operand in std::iter::once(rest).chain(row.drain(1..).rev()) {
-                    let is_call = arm_is_operand
+                    let is_call = kind == ArmKind::Operand
                         && matches!(operand.peel_parens(), Expr::MethodCall { .. })
                         && Self::is_accessor_shaped_arg(operand);
                     let held = if is_call {
@@ -389,6 +407,10 @@ impl Compiler {
                         arm(self, &held);
                     } else {
                         self.code.emit(OpCode::ContainerizePair);
+                        if kind == ArmKind::ElementBind {
+                            self.emit_index_bind_sources(&Expr::Literal(Literal::NIL));
+                            self.code.emit(OpCode::IndexBindValue);
+                        }
                     }
                     to_end.push(self.code.emit(OpCode::Jump(0)));
                 }
@@ -1195,7 +1217,10 @@ impl Compiler {
                 .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             return true;
         }
-        self.compile_choice(target, false, |c, arm| c.compile_expr(&var_of(arm)))
+        self.is_container_choice(target)
+            && self.compile_choice(target, ArmKind::Other, |c, arm| {
+                c.compile_expr(&var_of(arm))
+            })
     }
 
     /// Whether `expr` is a scalar's symbolic name, `$::($n)`.

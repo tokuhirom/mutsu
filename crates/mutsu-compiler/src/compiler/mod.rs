@@ -2327,6 +2327,9 @@ pub struct Compiler {
     enclosing_decont_scalar_params: std::collections::HashSet<String>,
     /// The same for [`Self::nominal_scalar_params`].
     enclosing_nominal_scalar_params: std::collections::HashMap<String, String>,
+    /// The types in [`Self::rebindable_typed_params`] of the chunks around this
+    /// one: `my Int $x := 3; my &c = { $x := V }` checks `V`.
+    enclosing_rebindable_types: std::collections::HashMap<String, String>,
     /// READONLY `$` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
@@ -3112,6 +3115,7 @@ impl Compiler {
             nominal_scalar_params: std::collections::HashMap::new(),
             enclosing_decont_scalar_params: std::collections::HashSet::new(),
             enclosing_nominal_scalar_params: std::collections::HashMap::new(),
+            enclosing_rebindable_types: std::collections::HashMap::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,

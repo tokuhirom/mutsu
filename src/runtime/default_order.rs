@@ -31,6 +31,8 @@ impl Interpreter {
                         .into_iter()
                         .any(|name| self.has_user_method(class_name.as_str(), name))
                         && self.is_real_role_object(value)
+                    // Refused there.
+                    || self.is_outside_any(value)
             }
             ValueView::Pair(_, held) => self.holds_dispatched_order(held, depth - 1),
             ValueView::ValuePair(key, held) => {
