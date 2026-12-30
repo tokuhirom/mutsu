@@ -426,11 +426,14 @@ pub(crate) fn is_destructure_staging_temp(name: &str) -> bool {
 
 /// The Array `value`, assigned to an `@` variable, with what its holes read as
 /// in them (`@a[0]:delete; @d = @a`): the default of the source, which the
-/// default of the target must not replace once `value` carries that one.
+/// default of the target must not replace once `value` carries that one. The
+/// slots of a shaped array that have no value stay holes.
 // Cost: O(1) for an array without holes; else O(e), e = elements.
 fn settle_source_holes(value: Value) -> Value {
     let settled = match value.view() {
-        ValueView::Array(items, kind) if kind.is_real_array() && items.initialized.is_some() => {
+        ValueView::Array(items, kind)
+            if kind.is_real_array() && items.shape.is_none() && items.initialized.is_some() =>
+        {
             let mut data = (**items).clone();
             let default = data.default.clone();
             data.settle_for_list_assignment(kind);
