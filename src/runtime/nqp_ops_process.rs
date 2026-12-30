@@ -40,8 +40,7 @@ impl Interpreter {
             // capture object still gets the real stdout here, which is the
             // whole reason nqp code reaches for them (Test.rakumod unbuffers
             // the real streams so TAP output cannot be reordered).
-            // Cost: getstdout/getstderr/getstdin O(h), h = open IO handles (the handle table is scanned for the
-            // lowest id of that target). MoarVM: O(1) -- see #9134.
+            // Cost: getstdout/getstderr/getstdin O(1).
             "getstdout" => Ok(self.std_handle(IoHandleTarget::Stdout)),
             "getstderr" => Ok(self.std_handle(IoHandleTarget::Stderr)),
             "getstdin" => Ok(self.std_handle(IoHandleTarget::Stdin)),
@@ -88,8 +87,8 @@ impl Interpreter {
 
             // nqp::can($obj, $name) — int 0/1: does this object have a method
             // of that name (the low-level form of `$obj.^can($name)`).
-            // Cost: O(d + m), d = MRO length walked by collect_can_methods, m = size of matching method bodies it
-            // clones into Sub values. MoarVM: O(1) avg (method cache) -- see #9134.
+            // Cost: O(1) amortized for a class or an object of one (`collect_can_methods_memo`); O(d + m) for
+            // any other receiver, d = MRO length, m = size of the matching method bodies cloned into Sub values.
             "can" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 // A routine answers with the roles composed into it (ADR-11827).
@@ -109,7 +108,7 @@ impl Interpreter {
                         .map(|found| Value::int(i64::from(found.truthy()))),
                     );
                 }
-                let found = !self.collect_can_methods(&target, &name).is_empty();
+                let found = !self.collect_can_methods_memo(&target, &name).is_empty();
                 Ok(Value::int(i64::from(found)))
             }
 

@@ -346,7 +346,11 @@ impl Interpreter {
         // The same holds for the name's type record: an untyped `my $name`
         // in the body removes the record of the enclosing `my P $name`, and a
         // typed one replaces it, so the record is put back too (#21148).
+        // The readonly marker of a term the body declares is always its own.
         for &k in &code.my_declared_sym {
+            if k.as_str().starts_with(crate::term_names::TERM_PREFIX) {
+                push(&mut temporaries, crate::meta_ns::MetaNs::SigillessReadonly.key(k));
+            }
             if !code.free_var_syms.contains(&k) {
                 push(&mut temporaries, k);
                 push(&mut temporaries, crate::runtime::runtime_var_meta::type_meta_key_for_sym(k));

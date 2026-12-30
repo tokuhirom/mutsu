@@ -284,6 +284,24 @@ impl Interpreter {
             }
             _ => {}
         }
+        // `tap(&emit = -> $ { })`, `map(&mapper)`.
+        let callable = match op {
+            SupplyOp::Tap => Some("&emit"),
+            SupplyOp::Map => Some("&mapper"),
+            _ => None,
+        };
+        if let Some(param) = callable
+            && let Some(code) = args.iter().find(|a| !matches!(a.view(), ValueView::Pair(..)))
+            && let Err(e) = self.bind_callable_param(param, code)
+        {
+            return Some(Err(e));
+        }
+        if op == SupplyOp::Skip
+            && let Some(number) = args.first()
+            && self.type_matches_value("Code", number)
+        {
+            return Some(Err(self.typecheck_binding_parameter_failure("$number", "Int(Cool)", number)));
+        }
         if let Some(answer) = self.supply_head_tail_of_whatever(target, op, &args) {
             return Some(answer);
         }

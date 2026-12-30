@@ -1862,6 +1862,13 @@ impl Interpreter {
             // A readonly Scalar holds the itemized aggregate: the name owns a
             // container (so `.VAR` is `Scalar`), but cannot be assigned through.
             Some(crate::ast::ReadonlyKind::Alias)
+        } else if (is_vardecl || is_rebind)
+            && scalar_bind
+            && let ValueView::ContainerRef(cell) = raw_popped.view()
+        {
+            // `my $q := f($r)` for a `sub f($x) { $x }`: the read-only container
+            // of the parameter, which no element store fills either.
+            cell.readonly_kind()
         } else {
             None
         };
@@ -3205,7 +3212,12 @@ impl Interpreter {
             // chain env at all could hit it, which is why the same routine
             // behaved correctly with a signature of plain scalars (those take
             // the slot-only light call path).
-            let source_in_same_scope = code.locals.iter().any(|n| n == &resolved_source);
+            let source_in_same_scope = crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                code,
+                bind_source_slot,
+                &resolved_source,
+            )
+            .is_some();
             // A class/role body statement runs as its own chunk through
             // `run_nested`, which starts with an empty `call_frames`: the
             // enclosing scope's `my $z` is then visible only through `env`, so
@@ -3426,6 +3438,7 @@ impl Interpreter {
             // Only record if the source is also a local in the same code unit,
             // so cross-scope name collisions do not cause spurious propagation.
             if is_vardecl
+                && source_in_same_scope
                 && let Some(source_idx) = code.locals.iter().position(|n| n == &resolved_source)
                 && source_idx != idx
                 && !self.local_bind_pairs.contains(&(source_idx, idx))

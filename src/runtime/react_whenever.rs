@@ -410,6 +410,10 @@ impl Interpreter {
         // Keeping the conversion here means the subscription builder below only
         // has to handle the actual source kinds (Supply, Promise, and Channel).
         let supply_val = match supply_val.view() {
+            // The type object of a source has nothing to tap.
+            ValueView::Package(name) if crate::value::supply_class::is_supply_class(name) => {
+                return Err(RuntimeError::attributes_of_type_object(name.as_str()));
+            }
             ValueView::Instance { class_name, .. }
                 if class_name == crate::sym!("Supplier")
                     || class_name == crate::sym!("Supplier::Preserving")

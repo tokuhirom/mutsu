@@ -158,7 +158,8 @@ pub(crate) fn stacked_items(value: &Value, is_push: bool) -> Vec<Value> {
 }
 
 /// The elements of `arg`, the one argument of a `+values` slurpy, or `None`
-/// for an item, which is one element itself.
+/// for an item, which is one element itself. So is a `Set`, a `Bag` or a `Mix`,
+/// which is not `Iterable`.
 // Cost: O(n), n = its elements.
 fn hash_push_single_argument(arg: &Value) -> Option<Vec<Value>> {
     if matches!(arg.view(), ValueView::Scalar(_)) || arg.container_ref_is_itemized() {
@@ -193,9 +194,6 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
         | ValueView::GenericRange { .. }
-        | ValueView::Set(..)
-        | ValueView::Bag(..)
-        | ValueView::Mix(..)
         | ValueView::LazyList(_) => Some(crate::runtime::utils::value_to_list(&arg)),
         _ => None,
     }

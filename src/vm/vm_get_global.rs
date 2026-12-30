@@ -21,6 +21,9 @@ impl Interpreter {
         // `GetGlobalDeferred` hands a pending `HashEntryRef` bind token
         // over whole; every other value reads exactly like `GetGlobal`.
         let is_topic = code.const_sym(name_idx) == crate::symbol::wk::topic();
+        if !self.control.left_catches.is_empty() && name == "!" {
+            self.settle_resumed_error();
+        }
         if matches!(code.ops[*ip], OpCode::GetGlobalDeferred(..))
             && let Some(held) = if is_topic && self.topic_lives_in_env(code) {
                 self.env().get_sym(crate::symbol::wk::topic()).cloned()

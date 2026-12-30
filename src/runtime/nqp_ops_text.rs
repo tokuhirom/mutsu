@@ -124,11 +124,11 @@ impl Interpreter {
             // `is box_target` attribute, a `CStr` REPR's C string, or an
             // `is Str` subclass's payload (`runtime::box_native`). Any other
             // type is the plain Str.
-            // Cost: O(n), n = chars of $str (copied), plus O(d + a) into a user
-            // class, d = its MRO length (cached), a = its attributes (one
-            // `nqp::create`). MoarVM: O(1) -- see #9134.
+            // Cost: O(1) for a Str (shared), else O(n), n = chars of its string
+            // form; plus O(d + a) into a user class, d = its MRO length
+            // (cached), a = its attributes (one `nqp::create`).
             "box_s" => {
-                let boxed = Value::str(sarg(args, 0));
+                let boxed = super::nqp_ops_str::str_operand(args, 0);
                 match self.box_native_into_class(args.get(1), boxed.clone()) {
                     Some(result) => result,
                     None => Ok(boxed),
@@ -183,10 +183,11 @@ impl Interpreter {
                     args.get(1).unwrap_or(&nil),
                 )
             }
-            // Cost: O(m), m = chars of the element (copied). MoarVM: O(1) -- see #9134.
+            // Cost: O(1) for a Str element (shared); O(m) for anything else, m = chars of its string form.
             "atpos_s" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 match crate::runtime::nqp_backing::elem_at(&target, iarg(args, 1)) {
+                    Ok(Some(e)) if e.is_str_value() => Ok(e),
                     Ok(e) => Ok(Value::str(
                         e.map(|v| v.to_string_value()).unwrap_or_default(),
                     )),
@@ -223,8 +224,7 @@ impl Interpreter {
 /// native kind, then append it. The one implementation behind the table arm and the VM's
 /// direct form (`Interpreter::exec_nqp_push_typed_op`).
 // Cost: O(m) amortized, m = chars in a non-native numeric operand converted
-// for push_i/push_n; O(1) for an already-native operand. MoarVM: O(1) for
-// an already-native operand -- see #9134.
+// for push_i/push_n; O(1) for an already-native operand.
 pub(crate) fn nqp_push_typed(op: &str, target: &Value, val: &Value) -> Result<Value, RuntimeError> {
     let val = match op {
         "push_s" => nqp_native_str_operand(val)?,

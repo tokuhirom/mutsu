@@ -80,7 +80,8 @@ impl Interpreter {
     pub(super) fn add_subset_members(&self, package: &str, symbols: &mut ValueMap) {
         let is_global = Symbol::intern(package) == crate::symbol::wk::global_package();
         let registry = self.types.registry();
-        for name in registry.subsets.keys() {
+        let names = crate::runtime::accessors_stash_package::member_type_names(package, registry.subsets.keys());
+        for name in names {
             if name.contains('\0')
                 || registry.has_lexical_type_key_for(name)
                 || self.types.is_my_scoped_package_item(name)

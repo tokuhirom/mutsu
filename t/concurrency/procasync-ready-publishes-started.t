@@ -27,8 +27,8 @@ my $spawned = 0;
 
 for ^$rounds {
     my $p = Proc::Async.new($*EXECUTABLE, '-e', 'sleep');
-    $p.stdout.tap({ });
-    $p.stderr.tap({ });
+    $p.stdout.tap({;});
+    $p.stderr.tap({;});
     my $ready = $p.ready;
 
     # Wakes inside `.start`, while the spawn is still in flight.
