@@ -180,6 +180,9 @@ impl Compiler {
         self.code.emit(OpCode::Dup);
         self.code.emit(OpCode::DerefContainer);
         self.compile_expr(right);
+        if !dwim_left || dwim_right {
+            self.keep_operand_cell(right);
+        }
         // Only a right side that sets the length can be the longer one.
         // Its cycled steps apply the operator again, so keep the right side.
         let cycled_right = (dwim_left && !dwim_right).then(|| {

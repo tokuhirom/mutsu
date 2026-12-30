@@ -116,7 +116,7 @@ impl Interpreter {
                 // (ADR-0009 part B). It is therefore NOT recorded as a code block
                 // for `execute_regex_code_blocks` to replay on the winning path —
                 // that replay would run it a second time.
-                let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
+                let outcome = interp.in_rule_code(|vm| vm.eval_regex_inline_code(
                     code,
                     body.as_ref(),
                     *code_cache_id,
@@ -149,7 +149,7 @@ impl Interpreter {
             // special case either: `walk_seq_alternation` only evaluates that
             // branch once raku's cursor would enter it, so reaching this point
             // means the block really is on the cursor's path.
-            let outcome = interp.in_method_call(|vm| vm.eval_regex_inline_code(
+            let outcome = interp.in_rule_code(|vm| vm.eval_regex_inline_code(
                 code,
                 body.as_ref(),
                 *code_cache_id,
@@ -193,7 +193,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> Option<(usize, RegexCaptures)> {
         self.with_rule_self(code, chars, pos, pkg, |interp| {
-            interp.regex_var_decl_run(code, chars, pos, current_caps)
+            interp.in_rule_code(|interp| interp.regex_var_decl_run(code, chars, pos, current_caps))
         })
     }
 

@@ -1372,6 +1372,23 @@ impl Interpreter {
                         NativeBase::GrammarRule => {
                             self.native_grammar_builtin_rule_base(&invocant, &name)
                         }
+                        NativeBase::InheritedRule(scope) => self
+                            .call_grammar_rule_of(
+                                &invocant,
+                                Symbol::intern(&receiver_class),
+                                scope,
+                                Symbol::intern(&name),
+                                &args,
+                            )
+                            .transpose(),
+                        NativeBase::InheritedMethod(scope) => {
+                            let method = crate::qualified::qualified(scope, Symbol::intern(&name));
+                            Some(self.call_method_with_values(
+                                invocant.clone(),
+                                method.as_str(),
+                                args.clone(),
+                            ))
+                        }
                         NativeBase::Storage => {
                             self.native_storage_base_entry(&invocant, &name, &args)
                         }

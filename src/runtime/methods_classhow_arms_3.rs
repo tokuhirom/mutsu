@@ -244,6 +244,7 @@ impl Interpreter {
                 .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
                 .cloned()
                 .collect::<Vec<_>>();
+            self.refuse_boxed_array_element(base, &written)?;
             if base == "Hash" {
                 written = crate::runtime::hash_type_arguments::canonical_hash_arguments(written)?;
                 if written.is_empty() {

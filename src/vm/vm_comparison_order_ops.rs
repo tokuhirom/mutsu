@@ -400,6 +400,7 @@ impl Interpreter {
         {
             return self.cmp_undefined(left, right, None);
         }
+        self.refuse_outside_any("cmp", &left, &right)?;
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
         // Two pairs, objects of an `is Pair` class among them, compare by key
@@ -1068,6 +1069,7 @@ impl Interpreter {
             self.resolve_proxies_in_value(&right)?,
         );
         self.eval_binary_with_junctions(left, right, |interp, l, r| {
+            interp.refuse_unlikenable(&l, &r)?;
             interp.eqv_rakudo(&l, &r).map(Value::truth)
         })
     }
@@ -1111,6 +1113,7 @@ impl Interpreter {
             };
             let x = self.resolve_proxies_in_value(&x)?;
             let y = self.resolve_proxies_in_value(&y)?;
+            self.refuse_unlikenable(&x, &y)?;
             if !self.eqv_rakudo(&x, &y)? {
                 return Ok(Some(false));
             }

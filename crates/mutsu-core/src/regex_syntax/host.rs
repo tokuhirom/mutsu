@@ -21,7 +21,8 @@ pub trait RegexParseHost {
     fn current_package_sym(&self) -> Symbol;
     /// The current package's name (empty at the top level).
     fn current_package(&self) -> String;
-    /// Whether a token/rule/regex `name` resolves from the current package.
+    /// Whether a token/rule/regex `name` resolves from the current package, or
+    /// the package is a grammar with a method of that name.
     fn defines_token(&self, name: &str) -> bool;
     /// Whether the cursor of the current package has a rule `name` as a
     /// method, which is what an item of a character class (`<+name>`) calls.

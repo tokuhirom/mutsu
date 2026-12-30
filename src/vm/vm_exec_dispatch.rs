@@ -7872,15 +7872,7 @@ impl Interpreter {
                 {
                     return Err(self.assignment_ro_error_for(held));
                 }
-                let assigning = code.compound_store_at(*ip).is_some();
-                if self.hyper_names_operand(code, *ip) {
-                    self.at_operand_site(code, *ip, |vm| {
-                        vm.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)
-                    })?;
-                } else {
-                    self.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)?;
-                }
-                *ip += 1;
+                *ip += self.run_hyper_instruction(code, *ip, *op, *dwim_left, *dwim_right)?;
             }
 
             // -- HyperFuncOp --
