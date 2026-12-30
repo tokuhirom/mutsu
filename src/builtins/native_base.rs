@@ -76,6 +76,38 @@ fn answered_by_the_instance(method: &str) -> bool {
     )
 }
 
+/// Whether `payload` is a number or a text.
+// Cost: O(1).
+fn is_scalar_payload(payload: &Value) -> bool {
+    matches!(
+        payload.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Str(_)
+    )
+}
+
+/// The container methods that `Any` refuses on a defined value which is no
+/// container: the refusal names the class of the object, not of its payload.
+// Cost: O(1), one match on the name.
+fn refused_by_a_scalar(method: &str) -> bool {
+    matches!(
+        method,
+        "push"
+            | "append"
+            | "unshift"
+            | "prepend"
+            | "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "BIND-POS"
+    )
+}
+
 /// The coercer that answers the instance itself on a subclass of the payload's
 /// type (`MyInt.new(5).Int` is the `MyInt`, as Rakudo's `Int.Int` is `self`),
 /// next to `Numeric` and `Real` for a numeric payload.
@@ -234,6 +266,9 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
         return None;
     }
     let payload = subclass_payload(target)?;
+    if refused_by_a_scalar(method) && is_scalar_payload(&payload) {
+        return None;
+    }
     if by_the_instance && !stringifies_as_payload(&payload, method) {
         return None;
     }

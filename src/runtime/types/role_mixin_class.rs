@@ -918,6 +918,34 @@ impl crate::runtime::type_state::TypeState {
                 .any(|c| BASES.contains(&c.as_str()))
     }
 
+    /// Whether the type `name` is a role, no class of the name beside it, that
+    /// has a public attribute `attr` of its own or from a role it does.
+    // Cost: O(r * a), r = the roles it does, a = the attributes of one.
+    pub(crate) fn role_has_accessor(&self, name: &str, attr: &str) -> bool {
+        // The pun of a parameterized role is registered under its name.
+        if !name.contains('[') && self.user_declared_classes.contains(name) {
+            return false;
+        }
+        let registry = self.registry();
+        let mut open = vec![name.to_string()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(role) = open.pop() {
+            let role = role.split('[').next().unwrap_or(&role).to_string();
+            let Some(def) = registry.roles.get(role.as_str()) else {
+                continue;
+            };
+            if def.attributes.iter().any(|a| a.is_public && a.name == attr) {
+                return true;
+            }
+            if let Some(parents) = registry.role_parents.get(role.as_str())
+                && seen.insert(role)
+            {
+                open.extend(parents.iter().map(ToString::to_string));
+            }
+        }
+        false
+    }
+
     /// `role`'s one public attribute, which `$obj does R(value)`
     /// initializes; `None` when it has none or several.
     // Cost: O(a), a = the role's attributes.
