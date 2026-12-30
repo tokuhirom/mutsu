@@ -2450,6 +2450,16 @@ impl Interpreter {
                     let binding = wrap_in_binding_cell(self.locals[idx].clone());
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
+                } else if !rebound
+                    && code.local_slots_of(*sym).len() == 1
+                    && Self::binding_chain_readonly_kind(&self.locals[idx]).is_none()
+                    && let Some(kind) = self.source_readonly_kind(&s)
+                {
+                    // `my $z := $parameter`: the cell can be the container of
+                    // another, writable variable, so the binding says it.
+                    let binding = readonly_binding_of(self.locals[idx].clone(), kind);
+                    self.locals[idx] = binding.clone();
+                    self.env_mut().insert(s.clone(), binding);
                 }
                 continue;
             }
@@ -2607,6 +2617,16 @@ pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
         container,
     )))
+}
+
+/// A binding cell around `container` that refuses assignment for `kind`.
+// Cost: O(1).
+pub(super) fn readonly_binding_of(container: Value, kind: crate::ast::ReadonlyKind) -> Value {
+    let binding = wrap_in_binding_cell(container);
+    if let ValueView::ContainerRef(cell) = binding.view() {
+        cell.set_binding_decision(Some(kind));
+    }
+    binding
 }
 
 /// The key filter of a filtered (non-reflective) capture: whether the entry

@@ -113,7 +113,13 @@ impl Interpreter {
                 .is_none()
                 .then(|| named.clone())
         })?;
-        let cell = Self::bound_container(captured);
+        let decided = Self::binding_chain_readonly_kind(&captured).flatten();
+        let mut cell = Self::bound_container(captured);
+        if let Some(kind) = decided
+            && !cell.is_readonly_cell()
+        {
+            cell = super::vm_register_ops::readonly_binding_of(cell, kind);
+        }
         if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
             crate::value::name_container_cell(&cell, name);
         }
