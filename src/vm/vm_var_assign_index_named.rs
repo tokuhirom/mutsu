@@ -1447,7 +1447,11 @@ impl Interpreter {
                         .with_got(val.clone())
                         .into_error(crate::value::NativeNilStoreOp::Element(i))
                 })?;
-            if val.is_nil() { default } else { val }
+            if val.is_nil() {
+                self.list_element_nil(&container, &idx)?.unwrap_or(default)
+            } else {
+                val
+            }
         } else {
             val
         };
@@ -5089,7 +5093,11 @@ impl Interpreter {
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {
-            self.nested_store_nil_default(row, outer_positional)
+            let missing = match &row {
+                Some(row) => self.list_element_nil(row, &outer_idx)?,
+                None => None,
+            };
+            missing.unwrap_or_else(|| self.nested_store_nil_default(row, outer_positional))
         } else {
             val
         };
@@ -6842,7 +6850,12 @@ impl Interpreter {
         let val = if let Some(cell) = &bound_leaf_cell {
             self.element_store_through_cell(cell, val)?
         } else if val.is_nil() && !is_bind_value {
-            self.nested_store_nil_default(row, positional_flags[depth - 1])
+            let missing = match &row {
+                Some(row) => self.list_element_nil(row, &indices_val[depth - 1])?,
+                None => None,
+            };
+            missing
+                .unwrap_or_else(|| self.nested_store_nil_default(row, positional_flags[depth - 1]))
         } else {
             val
         };

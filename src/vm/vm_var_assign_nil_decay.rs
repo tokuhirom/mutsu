@@ -80,7 +80,50 @@ impl Interpreter {
             let base = crate::runtime::types::strip_type_smiley(&constraint).0;
             return Ok(Value::package(Symbol::intern(base)));
         }
-        Ok(self.typed_container_default(container))
+        Ok(self.element_store_default(container))
+    }
+
+    /// The value a `Nil` stored into an element of `container` becomes when
+    /// nothing declares another. An element of a List that takes a store is a
+    /// variable's container (`($s, 2)[0] = Nil`), which resets to `Any`; see
+    /// also `Self::list_element_nil`.
+    // Cost: O(1).
+    fn element_store_default(&mut self, container: &Value) -> Value {
+        if matches!(
+            container.view(),
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+            )
+        ) {
+            return Value::package(crate::symbol::wk::any());
+        }
+        self.typed_container_default(container)
+    }
+
+    /// What a `Nil` stored into the element `idx` of the List `container`
+    /// becomes when that stands for an element of another container that does
+    /// not exist yet (`my $l = (@d[4], 1); $l[0] = Nil`): the default there.
+    /// `None` for anything else.
+    // Cost: O(1), plus O(k) for such an element, k = length of its path.
+    pub(super) fn list_element_nil(
+        &mut self,
+        container: &Value,
+        idx: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::Int(at) = idx.view() else {
+            return Ok(None);
+        };
+        let item = container.with_deref(|list| match list.descalarize().view() {
+            ValueView::Array(items, kind) if !kind.is_real_array() => usize::try_from(at)
+                .ok()
+                .and_then(|at| items.get(at).cloned()),
+            _ => None,
+        });
+        match item {
+            Some(item) => self.missing_element_nil(&item),
+            None => Ok(None),
+        }
     }
 
     /// The elements a growing method (`push`, `append` ...) adds to the array
@@ -144,7 +187,7 @@ impl Interpreter {
                     Value::hash(ValueMap::default())
                 }
             });
-        self.typed_container_default(&row)
+        self.element_store_default(&row)
     }
 
     /// `@a = Nil` is a one-element *list* assignment whose single `Nil`
@@ -211,6 +254,7 @@ impl Interpreter {
         target: Option<&Value>,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        let value = settle_source_holes(value);
         let has_nil_elements = matches!(
             value.view(),
             ValueView::Array(items, kind)
@@ -378,4 +422,25 @@ pub(crate) fn itemize_elements_for_var_assign(name: &str, value: Value) -> Value
 /// with or without its sigil.
 pub(crate) fn is_destructure_staging_temp(name: &str) -> bool {
     crate::ast::signature_decl::is_staging_name(name)
+}
+
+/// The Array `value`, assigned to an `@` variable, with what its holes read as
+/// in them (`@a[0]:delete; @d = @a`): the default of the source, which the
+/// default of the target must not replace once `value` carries that one. The
+/// slots of a shaped array that have no value stay holes.
+// Cost: O(1) for an array without holes; else O(e), e = elements.
+fn settle_source_holes(value: Value) -> Value {
+    let settled = match value.view() {
+        ValueView::Array(items, kind)
+            if kind.is_real_array() && items.shape.is_none() && items.initialized.is_some() =>
+        {
+            let mut data = (**items).clone();
+            let default = data.default.clone();
+            data.settle_for_list_assignment(kind);
+            data.default = default;
+            Some(Value::array_with_kind(crate::gc::Gc::new(data), kind))
+        }
+        _ => None,
+    };
+    settled.unwrap_or(value)
 }
