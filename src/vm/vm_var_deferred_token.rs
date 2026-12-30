@@ -162,30 +162,34 @@ impl Interpreter {
 
     /// The captured variable `sym` was bound to an element that did not exist
     /// when this frame captured it. Once another closure has made the element,
-    /// the variable is its container here too.
+    /// the variable is its container here too. An element that a store into
+    /// the Hash or Array made (`%h<k> = 1`) is not the one it is bound to.
     // Cost: O(d), d = env tiers walked, for any other value; plus O(k), k =
     // length of the token's path.
     pub(super) fn settle_captured_element(&mut self, sym: Symbol) {
-        let token = match self.env().get_sym(sym) {
-            Some(held) if held.names_missing_element() => held.with_deref(Value::clone),
-            _ => return,
-        };
-        let made = token
-            .hash_entry_locate()
-            .and_then(|terminal| terminal.promote());
-        let Some(container) = made else {
+        if !self
+            .env()
+            .get_sym(sym)
+            .is_some_and(Value::names_missing_element)
+        {
+            return;
+        }
+        // The cell every block that captured the variable shares goes on as its
+        // binding cell; replacing it would cut this frame off from the others.
+        let shared = sym.with_str(|name| self.unit_lexical_slot(name, Some(sym)));
+        let Some(held) = shared.or_else(|| self.env().get_sym(sym).cloned()) else {
             return;
         };
-        // A variable that some block binds again keeps its binding cell, which
-        // all its blocks share.
-        let binding = self.env().get_sym(sym).and_then(Self::binding_cell_of);
-        match binding {
-            Some(cell) => {
-                cell.store(container);
+        let made = held
+            .with_deref(Value::clone)
+            .hash_entry_locate()
+            .filter(|terminal| terminal.peek().is_some_and(|made| made.is_container_ref()))
+            .and_then(|terminal| terminal.promote());
+        if let Some(container) = made {
+            if let ValueView::ContainerRef(cell) = held.view() {
+                Self::value_cell_of(&cell).store(container.clone());
             }
-            None => {
-                self.env_mut().insert_sym(sym, container);
-            }
+            self.env_mut().insert_sym(sym, container);
         }
     }
 
