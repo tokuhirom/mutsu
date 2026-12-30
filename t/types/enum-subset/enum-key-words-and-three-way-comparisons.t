@@ -42,12 +42,8 @@ is $o.key.^name, 'E', 'the key has its enum type';
 {
     my enum G <xx yy>;
     sub outer-yy { yy }
-    my $r = '';
-    for ^3 {
-        my enum H (yy => 42);
-        $r ~= outer-yy().Int ~ yy.Int ~ ' ';
-    }
-    is $r, '142 142 142 ', 'an inner enum with a key of the same name';
+    sub inner { my enum H (yy => 42); outer-yy().Int ~ yy.Int ~ ' ' }
+    is inner() x 3, '142 142 142 ', 'an inner enum with a key of the same name';
 }
 {
     sub call-it(&f) { my enum K (bb => 77); bb.Int + f() }

@@ -100,7 +100,7 @@ fn enum_bare_key_sym(name: crate::symbol::Symbol) -> crate::symbol::Symbol {
 /// made of the key `value`.
 // Cost: O(m), m = roles mixed in.
 fn is_mixed_in_key(bound: &Value, value: &Value) -> bool {
-    matches!(bound.view(), ValueView::Mixin(..)) && crate::value::peel_mixins(bound).0 == value
+    matches!(bound.view(), ValueView::Mixin(..)) && *crate::value::peel_mixins(bound).0 == *value
 }
 
 /// Whether `env` binds the bare name of the enum key `value` to that key with a
