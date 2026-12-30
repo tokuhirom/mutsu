@@ -328,6 +328,17 @@ impl LazyList {
             Some(crate::value::PipeAdaptor::Concat { parts, .. }) => {
                 parts.iter().all(Self::value_source_is_finite)
             }
+            Some(crate::value::PipeAdaptor::ArrayCells) => {
+                let array = spec.source.clone();
+                drop(spec);
+                let tail = array
+                    .with_array_inplace(|data, _| {
+                        let tail = data.lazy_tail.as_deref().filter(|tail| !tail.done)?;
+                        Some(tail.source.clone())
+                    })
+                    .flatten();
+                tail.is_none_or(|source| Self::value_source_is_finite(&source))
+            }
             _ => {
                 let source = spec.source.clone();
                 drop(spec);

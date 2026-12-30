@@ -152,7 +152,9 @@ impl Interpreter {
         let operand =
             crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
                 .unwrap_or(operand);
-        if let Some(cells) = Self::array_element_cells(&operand) {
+        if let Some(cells) = crate::vm::vm_array_lazy_tail::lazy_array_cells(&operand) {
+            self.stack[at] = cells;
+        } else if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
         }
     }

@@ -196,6 +196,9 @@ impl Interpreter {
             .registry()
             .class_level_attr_names
             .contains(method_sym.as_str())
+            // A CStruct's fields are read out of native memory on every entry
+            // (`seed_cstruct_fields_for_method`), which a replay skips.
+            || self.cstruct_class_name(cn).is_some()
         {
             return None;
         }

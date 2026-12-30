@@ -78,6 +78,8 @@ impl Compiler {
             || !makes_no_container(marks)
             || !custom_traits.is_empty()
             || is_native(type_constraint.as_deref())
+            // The value of a coercion type is made by the initializer.
+            || type_constraint.as_deref().is_some_and(|ty| ty.contains('('))
             || !name.starts_with(char::is_alphabetic)
         {
             return None;

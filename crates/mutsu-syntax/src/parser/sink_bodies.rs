@@ -279,6 +279,18 @@ pub(super) fn when_clause(stmt: &Stmt) -> Option<&[Stmt]> {
     }
 }
 
+/// Whether `stmt` is a `let`.
+// Cost: O(1).
+fn is_let(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Let { is_temp, .. } => !is_temp,
+        Stmt::Ast(node) => {
+            matches!(node.as_ref(), ParsedStmt::Temporize(saved) if !saved.is_temp)
+        }
+        _ => false,
+    }
+}
+
 /// What a nested body does with its last statement.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tail {
@@ -387,7 +399,11 @@ fn expr_body(expr: &Expr) -> Option<(&[Stmt], Tail)> {
         } if matches!(body.first(), Some(Stmt::SetLine(..))) => Some((body, Tail::Value)),
         Expr::DoStmt(stmt) => Some((std::slice::from_ref(stmt.as_ref()), Tail::Value)),
         Expr::PhaserExpr { kind, body } => Some((body, phaser_tail(kind))),
-        Expr::Gather(body) => Some((body, Tail::Sunk)),
+        // A `let` of the body asks for its value.
+        Expr::Gather(body) => {
+            let asks = body.iter().any(is_let);
+            Some((body, if asks { Tail::Value } else { Tail::Sunk }))
+        }
         Expr::Ast(node) => match node.as_ref() {
             ParsedExpr::Supply(body) => Some((body, Tail::Value)),
             _ => None,

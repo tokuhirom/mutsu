@@ -327,6 +327,11 @@ impl SharedPromise {
         if only_planned && state.status != "Planned" {
             return Err(state.status.clone());
         }
+        let value = if state.bare_result && status == "Kept" {
+            value.deitemize_element()
+        } else {
+            value
+        };
         state.status = status.to_string();
         state.keeper = keeper;
         state.keeper_yielded = false;
