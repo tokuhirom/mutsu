@@ -87,28 +87,41 @@ impl Interpreter {
     /// `registry_write_gen`) is a refcount bump instead of a full re-parse.
     /// Returns `None` when the code does not parse (not cached — the caller
     /// treats it as a no-op/no-match either way).
-    pub(in crate::runtime) fn parse_regex_code_cached(
-        &self,
-        code: &str,
-    ) -> Option<Arc<Vec<crate::ast::Stmt>>> {
-        self.parse_regex_code_cached_with_id(code).map(|(s, _)| s)
-    }
-
-    /// `parse_regex_code_cached`, additionally returning the entry's stable
-    /// compile-cache id (see `CachedCodeParse`). A caller that evaluates the
-    /// body in *this* interpreter passes the id to `eval_block_value_cached`,
-    /// so the body is compiled once per code string rather than once per
-    /// cursor position; a caller whose body runs once per resolution uses the
-    /// plain entry point.
+    ///
+    /// The entry comes with its stable compile-cache id (see
+    /// `CachedCodeParse`). A caller that evaluates the body in *this*
+    /// interpreter passes the id to `eval_block_value_cached`, so the body is
+    /// compiled once per code string rather than once per cursor position.
     pub(in crate::runtime) fn parse_regex_code_cached_with_id(
         &self,
         code: &str,
     ) -> Option<(Arc<Vec<crate::ast::Stmt>>, u64)> {
+        self.parse_regex_code_cached_among(code, None)
+    }
+
+    /// [`Self::parse_regex_code_cached_with_id`] of code that runs behind what
+    /// `caps` holds of the pattern's own declarations.
+    // Cost: O(1) expected on a hit, plus the scan of
+    // `regex_terms::live_terms`; a miss parses `code`.
+    pub(in crate::runtime) fn parse_regex_code_cached_among(
+        &self,
+        code: &str,
+        caps: Option<&RegexCaptures>,
+    ) -> Option<(Arc<Vec<crate::ast::Stmt>>, u64)> {
         use crate::runtime::regex_parse::REGEX_CODE_PARSE_CACHE;
+        let terms = super::regex_terms::live_terms(code, |key| {
+            caps.is_some_and(|caps| caps.regex_vars().contains_key(key))
+                || self.env.get(key).is_some()
+        });
+        // The same text is other code where a name of it is a term.
+        let key = match terms.is_empty() {
+            true => std::borrow::Cow::Borrowed(code),
+            false => std::borrow::Cow::Owned(format!("{code}\0{}", terms.join("\0"))),
+        };
         let cur_gen = self.types.registry_write_generation();
         if let Some(hit) = REGEX_CODE_PARSE_CACHE.with(|c| {
             c.borrow()
-                .get(code)
+                .get(key.as_ref())
                 .and_then(|(g, stmts, id)| (*g == cur_gen).then(|| (Arc::clone(stmts), *id)))
         }) {
             crate::vm::vm_stats::record_regex_code_parse(true);
@@ -119,12 +132,13 @@ impl Interpreter {
         // declared are known to its parse (#11616); a miss is cached per
         // registry generation, so the name scan is paid once per code string.
         let user_subs = self.collect_eval_user_sub_names();
-        let (stmts, _) = crate::parser::parse_regex_code_with_user_subs(code, &user_subs).ok()?;
+        let (stmts, _) = crate::parser::parse_regex_code_with_user_subs(code, &user_subs, &terms).ok()?;
+        super::regex_terms::note_declared(&stmts);
         let stmts = Arc::new(stmts);
         let id = crate::value::next_instance_id();
         REGEX_CODE_PARSE_CACHE.with(|c| {
             c.borrow_mut()
-                .insert(code.to_string(), (cur_gen, Arc::clone(&stmts), id));
+                .insert(key.into_owned(), (cur_gen, Arc::clone(&stmts), id));
         });
         Some((stmts, id))
     }
@@ -164,7 +178,7 @@ impl Interpreter {
                 interp.eval_block_value_cached_for_site(body)
             })
         } else {
-            let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
+            let (stmts, id) = self.parse_regex_code_cached_among(code, Some(caps))?;
             self.run_regex_sub_eval(env, None, |interp| {
                 interp.eval_block_value_cached(&stmts, id)
             })
@@ -346,7 +360,7 @@ impl Interpreter {
         let (stmts, code_cache_id) = if let Some(body) = parsed_body {
             (std::sync::Arc::clone(body), parsed_cache_id)
         } else {
-            let Some((stmts, code_cache_id)) = self.parse_regex_code_cached_with_id(code) else {
+            let Some((stmts, code_cache_id)) = self.parse_regex_code_cached_among(code, Some(caps)) else {
                 return InlineCodeOutcome {
                     value: None,
                     writes: ValueMap::default(),
