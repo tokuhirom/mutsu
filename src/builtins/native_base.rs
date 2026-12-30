@@ -228,8 +228,13 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
     if !matches!(target.view(), ValueView::Instance { .. }) {
         return None;
     }
+    let by_the_instance = answered_by_the_instance(method);
+    // Only a text method may still be the payload's.
+    if by_the_instance && !matches!(method, "Str" | "Stringy" | "gist" | "raku") {
+        return None;
+    }
     let payload = subclass_payload(target)?;
-    if answered_by_the_instance(method) && !stringifies_as_payload(&payload, method) {
+    if by_the_instance && !stringifies_as_payload(&payload, method) {
         return None;
     }
     if prints_the_instance(&payload, method)

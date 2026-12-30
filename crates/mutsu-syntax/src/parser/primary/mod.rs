@@ -1209,6 +1209,23 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
             };
         }
 
+        // `$x`, `@x`, `%x`: of the alternatives below only a declared term or
+        // circumfix is tried before the variable and can start with a sigil. A
+        // variable that does not parse goes through the whole table.
+        if let [
+            sigil @ (b'$' | b'@' | b'%'),
+            b'a'..=b'z' | b'A'..=b'Z' | b'_',
+            ..,
+        ] = input.as_bytes()
+        {
+            try_primary!(ident::declared_term_symbol(input));
+            try_primary!(ident::declared_circumfix_op(input));
+            try_primary!(match sigil {
+                b'$' => var::scalar_var(input),
+                b'@' => var::array_var(input),
+                _ => var::hash_var(input),
+            });
+        }
         if let Some(plain) = plain_number::plain_literal(input) {
             return numish_slang(input, Ok(plain));
         }
