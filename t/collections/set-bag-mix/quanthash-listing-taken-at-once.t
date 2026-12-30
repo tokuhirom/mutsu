@@ -4,7 +4,7 @@ use Test;
 # read one item at a time. What takes the whole listing at once holds plain
 # pairs; those of a SetHash are always linked.
 
-plan 17;
+plan 23;
 
 sub counts() { <a a>.BagHash }
 
@@ -72,4 +72,28 @@ sub counts() { <a a>.BagHash }
 {
     my $b = counts; my $l = $b.list; $b<a> = 9;
     is $l[0].value, 9, 'an item of the listing: linked';
+}
+{
+    my $b = counts; my @p = ($b.list[0],); $b<a> = 9;
+    is @p[0].value, 9, 'a list made of the only pair is no listing: linked';
+}
+{
+    my $b = counts; my $l = $b.list; $b<c>++; my @p = $l.list; $b<a> = 9;
+    is @p.first(*.key eq 'a').value, 2, 'a listing taken before a key was added';
+}
+{
+    my $b = counts; my $p = $b.list.rotate; $b<a> = 9;
+    is $p[0].value, 2, '.rotate';
+}
+{
+    my $b = counts; my @p = $b.pairs.List; $b<a> = 9;
+    is @p[0].value, 2, 'the List of .pairs';
+}
+{
+    my $b = counts; my $p = $b.pairs.Array; $b<a> = 9;
+    is $p[0].value, 2, 'the Array of .pairs';
+}
+{
+    my $s = <a b>.SetHash; my @p = $s.sort; $s<a>:delete;
+    is @p[0].value, False, '.sort of a SetHash: linked';
 }
