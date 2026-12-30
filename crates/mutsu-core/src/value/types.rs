@@ -106,6 +106,7 @@ pub fn parametric_role_arg_name(val: &Value) -> String {
             };
             format!(":{key}({inner})")
         }
+        ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList) => "List".to_string(),
         _ => what_type_name(val),
     }
 }

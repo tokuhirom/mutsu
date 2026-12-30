@@ -496,6 +496,7 @@ impl Interpreter {
         is_built: bool,
     ) -> Result<Value, RuntimeError> {
         if !is_parameterisation || role_args.is_empty() {
+            self.check_role_mixed_in_bare(&left, role_name)?;
             return self.compose_role_on_value_in_scope(left, role_name, role_args, false, is_built);
         }
         // The mixin, its pun class and the pun's parent composition each
