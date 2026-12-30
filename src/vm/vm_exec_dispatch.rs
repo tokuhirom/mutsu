@@ -774,6 +774,7 @@ impl Interpreter {
             OpCode::SetGlobalRaw { name_idx, .. }
             | OpCode::SetGlobal(name_idx, _)
             | OpCode::SetUpvalue { name_idx, .. } => {
+                self.settle_resumed_error();
                 if matches!(code.ops[*ip], OpCode::SetGlobal(..))
                     && let Some(done) =
                         self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
@@ -3852,6 +3853,20 @@ impl Interpreter {
                     && *ip > 0
                     && matches!(code.ops[*ip - 1], OpCode::ContainerizePair)
                     && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                    *ip += 1;
+                    return Ok(());
+                }
+                // `my $q := do { $x }`, `($x if 1).push(3)` in a closure: the
+                // name may find no variable, or another one.
+                if *slot == u32::MAX
+                    && *upvalue != u32::MAX
+                    && matches!(code.ops.get(next), Some(OpCode::CaptureVarCell))
+                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                    && !cell.is_readonly_cell()
+                    && !cell.with_deref(Value::is_proxy_value)
                 {
                     self.stack.pop();
                     self.stack.push(cell);

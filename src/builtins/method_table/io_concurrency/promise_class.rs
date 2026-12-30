@@ -65,7 +65,12 @@ const CLASS: RowFlags = RowFlags::OWNER_ONLY
 pub(super) static ROWS: &[MethodRow] = &[
     // `start(&code, :&catch, :$scheduler, |c)`: `|c` takes every other named
     // argument.
-    row!("start", 1, start, CLASS.or(RowFlags::ANY_NAMED)),
+    row!(
+        "start",
+        1,
+        start,
+        CLASS.or(RowFlags::ANY_NAMED).or(RowFlags::SLURPY)
+    ),
     row!("in", 1, in_row, CLASS, &["scheduler"]),
     row!("at", 1, at, CLASS, &["scheduler"]),
     row!("kept", 0, kept),

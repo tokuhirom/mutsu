@@ -642,6 +642,7 @@ impl Interpreter {
             data.value_type = map.value_type.clone();
             data.declared_type = map.declared_type.clone();
             data.original_keys = map.original_keys.clone();
+            crate::vm::settle_answered_entries(&mut data);
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
         }
         if let ValueView::Hash(map) = right.view()
@@ -663,6 +664,7 @@ impl Interpreter {
             data.value_type = map.value_type.clone();
             data.declared_type = map.declared_type.clone();
             data.original_keys = map.original_keys.clone();
+            crate::vm::settle_answered_entries(&mut data);
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
         }
         // At least one side is a (non-hash) Iterable: distribute element-wise,
@@ -900,6 +902,7 @@ impl Interpreter {
         if !original_keys.is_empty() {
             data.original_keys = Some(original_keys);
         }
+        crate::vm::settle_answered_entries(&mut data);
         Ok(Value::hash_with_data(Value::hash_arc(data)))
     }
 }

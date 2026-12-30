@@ -745,17 +745,16 @@ pub(super) fn stash_member_tail<'a>(key: &'a str, package: &str) -> Option<&'a s
     if kb.len() < needle_len {
         return None;
     }
-    (0..=kb.len() - needle_len).rev().find_map(|start| {
-        let mid = start + 2;
-        let end = mid + pb.len();
-        // The first byte rejects almost every offset before any slice compare.
-        (kb[start] == b':'
-            && pb.first().is_none_or(|b| kb[mid] == *b)
-            && kb[start + 1] == b':'
-            && &kb[mid..end] == pb
-            && &kb[end..end + 2] == b"::")
-            .then(|| &key[end + 2..])
-    })
+    // Most keys hold no `::` at all: go from one `:` to the one before it.
+    let mut end = kb.len() - needle_len + 1;
+    while let Some(start) = memchr::memrchr(b':', &kb[..end]) {
+        let tail = start + 2 + pb.len();
+        if kb[start + 1] == b':' && &kb[start + 2..tail] == pb && &kb[tail..tail + 2] == b"::" {
+            return Some(&key[tail + 2..]);
+        }
+        end = start;
+    }
+    None
 }
 
 /// The compilation unit an `EVAL ..., context => $ctx` should compile

@@ -314,13 +314,20 @@ impl Interpreter {
 /// `method emit(Supplier:D: \value)` signature would.
 // Cost: O(n), n = number of arguments.
 fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
-    match args.iter().find(|a| !a.is_string_pair_value()) {
+    let mut values = args.iter().filter(|a| !a.is_string_pair_value());
+    let first = values.next();
+    let more = values.count();
+    if more > 0 {
+        return Err(RuntimeError::new(
+            super::types::arity_message::too_many_positionals(2, 2, 2 + more),
+        ));
+    }
+    match first {
         // The value the variable holds now: `emit $r; $r = []` in a `supply`
         // block has emitted the old one, however late a stage delivers it.
         Some(v) => Ok(v.deref_container()),
-        None if args.is_empty() => Ok(Value::NIL),
         None => Err(RuntimeError::new(
-            "Too few positionals passed; expected 2 arguments but got 1",
+            super::types::arity_message::too_few_positionals(2, Some(2), 1),
         )),
     }
 }

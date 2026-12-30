@@ -2672,7 +2672,8 @@ pub(crate) struct ImportScopeSnapshot {
     /// The routine aliases (`Pkg::name`) imported while this scope was the
     /// innermost one, including re-imports of an alias an enclosing scope
     /// already had: the block's own `MY::` lists exactly these (#10626).
-    pub(crate) own_routine_imports: rustc_hash::FxHashSet<Symbol>,
+    /// Shared with the record a later run of the same `use` replays.
+    pub(crate) own_routine_imports: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
     /// Export tags inherited by local multis extending imported exported protos.
     pub(crate) imported_exported_proto_tags: std::sync::Arc<HashMap<Symbol, HashSet<String>>>,
     pub(crate) newline_mode: NewlineMode,

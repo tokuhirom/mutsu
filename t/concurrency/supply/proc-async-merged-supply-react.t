@@ -49,7 +49,7 @@ plan 17;
     my $p = $proc.start;
     my $err = '';
     try {
-        $s.tap({ });
+        $s.tap({;});
         CATCH { default { $err = $_ } }
     }
     isa-ok $err, X::Proc::Async::TapBeforeSpawn,

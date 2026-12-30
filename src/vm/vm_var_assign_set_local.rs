@@ -1862,6 +1862,13 @@ impl Interpreter {
             // A readonly Scalar holds the itemized aggregate: the name owns a
             // container (so `.VAR` is `Scalar`), but cannot be assigned through.
             Some(crate::ast::ReadonlyKind::Alias)
+        } else if (is_vardecl || is_rebind)
+            && scalar_bind
+            && let ValueView::ContainerRef(cell) = raw_popped.view()
+        {
+            // `my $q := f($r)` for a `sub f($x) { $x }`: the read-only container
+            // of the parameter, which no element store fills either.
+            cell.readonly_kind()
         } else {
             None
         };

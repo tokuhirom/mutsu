@@ -60,6 +60,19 @@ impl Interpreter {
         })
     }
 
+    /// The container that is item `at` of the immutable List `list`; `None`
+    /// for another value, or an item that is a plain value.
+    // Cost: O(1).
+    fn list_item_container(list: &Value, at: i64) -> Option<Value> {
+        list.with_deref(|held| match held.descalarize().view() {
+            ValueView::Array(items, kind) if kind.is_immutable_list() => items
+                .get(usize::try_from(at).ok()?)
+                .filter(|item| item.is_container_ref())
+                .cloned(),
+            _ => None,
+        })
+    }
+
     /// `$obj.a = value` for the accessor of an element store.
     // Cost: O(a) besides the assignment, a = the accessor's arguments.
     fn assign_accessor_itself(
@@ -297,6 +310,17 @@ impl Interpreter {
                 &index.to_string_value(),
                 &value,
             )
+        {
+            stored?;
+            return Ok(value);
+        }
+        // An element of a List is the container it was made from: `$o.m[0] = v`
+        // for a `method m { @!a[0, 1] }`.
+        if !is_bind
+            && positional
+            && let ValueView::Int(at) = index.view()
+            && let Some(element) = Self::list_item_container(&current, at)
+            && let Some(stored) = self.assign_lvalue_container(&element, value.clone())
         {
             stored?;
             return Ok(value);

@@ -936,13 +936,14 @@ impl Interpreter {
 
 /// A hash with the type, the default and the traits of `source` that holds
 /// `entries`.
-// Cost: O(1) besides the copy of `source`'s header.
+// Cost: O(n), n = entries, besides the copy of `source`'s header.
 fn hash_of_same_type(
     source: &crate::gc::Gc<crate::value::HashData>,
     entries: ValueMap,
 ) -> Value {
     let mut data = (**source).clone();
     data.map = entries;
+    crate::vm::settle_answered_entries(&mut data);
     Value::hash_with_data(crate::gc::Gc::new(data))
 }
 
