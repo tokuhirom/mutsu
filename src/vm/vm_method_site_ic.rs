@@ -98,7 +98,7 @@ pub(crate) struct KernelSiteEntry {
 /// call shape its op had when it was armed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MethodSiteIcArm {
-    key: (usize, u32),
+    pub(super) key: (usize, u32),
     pub(super) method: Symbol,
     pub(super) arity: usize,
     /// A `CallMethod` (not a `CallMethodMut`) site.
@@ -305,6 +305,13 @@ impl Interpreter {
         // instance, and a miss puts the container back.
         let mut held = None;
         if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value() {
+            // A type object (`vm_method_site_ic_type_object`). An optional
+            // call keeps its miss rule on the full path.
+            if !site_is_optional_call(code, ip)
+                && let Some(result) = self.try_type_object_site_ic(code, ip, key, method, arity)
+            {
+                return Some(result);
+            }
             if mutating {
                 return None;
             }
@@ -364,8 +371,13 @@ impl Interpreter {
         {
             return;
         }
-        let Some(crate::value::InstancePeek { class_name, .. }) = target.as_instance() else {
-            return;
+        let (class_name, type_object) = match target.as_instance() {
+            Some(crate::value::InstancePeek { class_name, .. }) => (class_name, false),
+            // A role punned in place is a class only while this call runs.
+            None => match target.view() {
+                ValueView::Package(name) if !self.types.is_role(name.as_str()) => (name, true),
+                _ => return,
+            },
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear_for_replay()
@@ -386,7 +398,11 @@ impl Interpreter {
             },
             _ => MethodSiteIcAction::Unplanned,
         };
-        self.install_method_site_ic(class_name, method, args.len(), action);
+        if type_object {
+            self.install_type_object_site_ic(class_name, method, args.len(), action);
+        } else {
+            self.install_method_site_ic(class_name, method, args.len(), action);
+        }
     }
 
     pub(super) fn method_site_ic_hit(
@@ -459,7 +475,7 @@ impl Interpreter {
     /// The plan replay of a site hit: the plain-method lane's per-call effects
     /// (`try_plain_method_early_lane`), then `run_method_call_plan`, inside
     /// the site's own frame of effects (`call_method_mut_site_around`).
-    fn run_method_site_ic_plan(
+    pub(super) fn run_method_site_ic_plan(
         &mut self,
         code: &CompiledCode,
         ip: usize,
