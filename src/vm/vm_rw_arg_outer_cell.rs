@@ -80,6 +80,21 @@ impl Interpreter {
             .filter(|v| v.is_container_ref())
     }
 
+    /// `$x := ...` in a method whose class declares `our $x`: the package
+    /// variable is bound to `container` as well.
+    // Cost: O(1), two table probes.
+    pub(super) fn bind_our_var_of_method_class(&mut self, name: Symbol, container: &Value) {
+        let Some(class) = self.types.method_class_stack_top_sym() else {
+            return;
+        };
+        let qualified = crate::qualified::qualified(class, name).as_str();
+        if self.has_our_var(qualified) {
+            self.set_our_var(qualified.to_string(), container.clone());
+            self.env_mut()
+                .insert(qualified.to_string(), container.clone());
+        }
+    }
+
     /// The container of the captured scalar `name_idx`, the source of a `:=`,
     /// when the name finds another variable: a `:=` looks its source up by
     /// name, and the caller can have a variable of that name

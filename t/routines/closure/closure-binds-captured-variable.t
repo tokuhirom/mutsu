@@ -3,7 +3,7 @@ use Test;
 # A variable that a closure or a nested routine binds another one to
 # (`my $w := $z`) can write it, so the two have one container for as long as
 # the closure lives (#25641).
-plan 26;
+plan 29;
 
 {
     sub mk { my $z = 1; -> { my $w := $z; $w++; $z } }
@@ -92,4 +92,21 @@ plan 26;
     my &c = { my $w := $z; $w = 6; $z };
     is c(), 6, 'a closure called in the frame of the variable';
     is $z, 6, '... writes the variable of that frame';
+}
+
+# An `our` variable that a method binds.
+{
+    my $var = 42;
+    my class K {
+        our $x;
+        method bind { $x := $var }
+        method get { $x }
+        method set($new) { $x = $new }
+    }
+    K.bind;
+    is K.get, 42, 'an `our` variable of a class';
+    $var = 23;
+    is K.get, 23, '... follows the variable it is bound to';
+    K.set(19);
+    is $var, 19, '... and writes it';
 }

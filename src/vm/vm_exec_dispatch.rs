@@ -2036,6 +2036,11 @@ impl Interpreter {
                 {
                     self.env_mut().insert_sym(alias_key, Value::NIL);
                 }
+                // The captured source of the bind came as its cell
+                // (`hidden_bind_source`).
+                if is_rebind && bind_source.is_none() && val.is_container_ref() {
+                    self.bind_our_var_of_method_class(name_sym, &val);
+                }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
                     let mut seen = std::collections::HashSet::new();
@@ -2339,15 +2344,7 @@ impl Interpreter {
                         // for bare "x" in class K) so GetGlobal fallback can find
                         // the binding. Only match the exact class from the method
                         // class stack to avoid clobbering unrelated package vars.
-                        if let Some(method_class) = self.types.method_class_stack_top_sym() {
-                            let qualified =
-                                crate::qualified::qualified(method_class, name_sym).as_str();
-                            if self.has_our_var(qualified) {
-                                self.set_our_var(qualified.to_string(), container.clone());
-                                self.env_mut()
-                                    .insert(qualified.to_string(), container.clone());
-                            }
-                        }
+                        self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
                             self.lexicals.unmark_readonly_sym(name_sym);
                             self.topic_state.given_topic_rebound = true;
