@@ -7,8 +7,11 @@ general assignment, and a compiled method stopped at it. mutsu now remembers
 which kinds of values such an attribute takes, so the store costs about the
 same as one into an `Int` attribute.
 
-A setter of one attribute, microseconds a call: `UInt` 3.7 → 1.8, `Numeric`
-3.7 → 1.6, `Cool` 3.1 → 1.4. After another method call in the same method,
-where the compiled method used to stop every time: 3.9 → 1.6.
+A setter of one attribute, microseconds a call: `UInt` 2.3 → 0.35, `Numeric`
+2.3 → 0.31, `Int:D` 2.1 → 0.34. After another method call in the same method,
+where the compiled method used to stop every time: 3.2 → 0.50.
 
 Attributes of a `subset` type still take the general assignment.
+
+A compiled method also takes an enum value as an argument now; it used to stop
+there every time.

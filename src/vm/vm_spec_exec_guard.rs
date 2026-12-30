@@ -223,6 +223,10 @@ impl Interpreter {
         i: u16,
         arg: &Value,
     ) -> Option<Value> {
+        // An enum value is as immutable as the number behind it.
+        if matches!(arg.view(), ValueView::Enum { .. }) {
+            return Some(arg.clone());
+        }
         if !matches!(
             arg.view(),
             ValueView::Array(
