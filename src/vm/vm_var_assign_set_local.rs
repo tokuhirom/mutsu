@@ -1234,6 +1234,11 @@ impl Interpreter {
         bind_source_slot: Option<u32>,
         source: &str,
     ) -> Option<String> {
+        // The type of a term is checked when it is bound; its container has
+        // the type of the variable it belongs to.
+        if source.starts_with('\\') {
+            return None;
+        }
         match crate::vm::vm_local_cell_adoption::bind_source_local_slot(
             code,
             bind_source_slot,
@@ -4368,11 +4373,14 @@ impl Interpreter {
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
             // reach it by slot or upvalue, so the env mirror is skipped.
         } else if !is_bind
-            && (code.is_routine || code.declared_in_routine)
+            && (code.is_routine
+                || code.declared_in_routine
+                || code.hiding_block_slots.contains(&(idx as u32)))
             && (is_vardecl || code.declares_slot(idx))
         {
             // A variable the running routine declares itself is its own
-            // binding: never the compunit's same-named variable (#19887).
+            // binding: never the compunit's same-named variable (#19887). Nor
+            // is one that hides it (`where { do { my @e = 3 }; ... }`).
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), val.clone());
         } else {
             self.set_env_with_main_alias_sym(name, code.locals_sym.get(idx).copied(), val.clone());
@@ -4548,15 +4556,7 @@ impl Interpreter {
     // Cost: O(1); O(d) for a name that was an env key, d = the chain's depth.
     pub(super) fn drop_outlived_env_cell(&mut self, code: &CompiledCode, slot: usize) {
         if let Some(sym) = code.locals_sym.get(slot).copied()
-            && crate::symbol::maybe_env_key(sym)
-            && matches!(
-                self.env().get_sym(sym).map(Value::view),
-                Some(
-                    ValueView::ContainerRef(_)
-                        | ValueView::Proxy { .. }
-                        | ValueView::HashEntryRef { .. }
-                )
-            )
+            && self.env_holds_container(sym)
         {
             if self
                 .lexicals
@@ -4568,6 +4568,20 @@ impl Interpreter {
                 self.env_mut().insert_sym(sym, Value::NIL);
             }
         }
+    }
+
+    /// Whether the env entry of `sym` is a container.
+    // Cost: as `drop_outlived_env_cell`.
+    fn env_holds_container(&self, sym: Symbol) -> bool {
+        crate::symbol::maybe_env_key(sym)
+            && matches!(
+                self.env().get_sym(sym).map(Value::view),
+                Some(
+                    ValueView::ContainerRef(_)
+                        | ValueView::Proxy { .. }
+                        | ValueView::HashEntryRef { .. }
+                )
+            )
     }
 
     // Cost: O(1) amortized: the slot lookups and the `state`-name test are hash probes
@@ -4651,9 +4665,13 @@ impl Interpreter {
         // A scalar declaration whose slot is its variable's only home keeps
         // nothing in env and no per-scope bookkeeping: see
         // `env_free_decl_slot`.
-        if let Some(slot) =
-            self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot)
-        {
+        // One that hides a variable whose cell the env holds goes the long way,
+        // which notes the cell for the scope to put back.
+        let env_free_slot =
+            self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot);
+        let hides_cell =
+            env_free_slot.is_some() && shadows_by_name && self.env_holds_container(name_sym);
+        if !hides_cell && let Some(slot) = env_free_slot {
             self.drop_outlived_env_cell(code, slot);
             // An untyped declaration still drops a stale same-named constraint.
             if !type_follows {
@@ -4825,6 +4843,12 @@ impl Interpreter {
                     }
                 }
             }
+        }
+        // The declaration's own store must not reach the hidden variable.
+        if let Some(slot) = env_free_slot.or(local_slot.map(|slot| slot as usize))
+            && (hides_cell || shadows_by_name && !already_loop_local)
+        {
+            self.drop_outlived_env_cell(code, slot);
         }
         // Pre-initialize the variable in the env with a default value so that
         // closures created during the RHS expression can capture it.

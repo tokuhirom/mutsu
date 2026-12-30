@@ -26,7 +26,7 @@ pub(super) const CODE_RAN_VAR: &str = "\u{0}code-ran";
 /// included.
 // Cost: O(s), s = the statements of the scope.
 // ast-walkers: allow -- the declarations of one scope; must not enter nested blocks
-fn for_each_declared_variable(stmts: &[Stmt], found: &mut dyn FnMut(String)) {
+pub(super) fn for_each_declared_variable(stmts: &[Stmt], found: &mut dyn FnMut(String)) {
     for stmt in stmts {
         match stmt {
             Stmt::DestructureGroup(parts) | Stmt::TermDeclGroup(parts) => {
