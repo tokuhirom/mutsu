@@ -1612,6 +1612,7 @@ impl Interpreter {
             decl_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .unwrap_or_else(crate::runtime::resolution::next_decl_order),
             scope_depth: crate::runtime::compile_time_use::parse_scope_depth(custom_traits),
+            is_multi_rule: false,
             parse_order: crate::runtime::compile_time_use::parse_decl_order(custom_traits)
                 .or_else(|| crate::runtime::compile_time_use::parse_scope_order(custom_traits)),
             compiled: Default::default(),
@@ -2997,6 +2998,7 @@ impl Interpreter {
                 // the entry's clone (`adopt_scope_proto_cell`, #20889). The
                 // parse stamps a depth on candidates only, so 1 marks it.
                 scope_depth: u32::from(self.enclosing_routine_exists()),
+                is_multi_rule: false,
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
@@ -3094,6 +3096,7 @@ impl Interpreter {
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
                 scope_depth: 0,
+                is_multi_rule: false,
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(

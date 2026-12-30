@@ -314,6 +314,7 @@ impl Interpreter {
             source_line,
             decl_order: crate::runtime::resolution::next_decl_order(),
             scope_depth: 0,
+            is_multi_rule: false,
             parse_order: None,
             compiled: Default::default(),
             dispatchee_host: Default::default(),
