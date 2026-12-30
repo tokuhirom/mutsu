@@ -5,7 +5,12 @@ impl Interpreter {
     // Cost: the body's run.
     fn run_gather_body(&mut self, list: &LazyList) -> Result<(), RuntimeError> {
         match (&list.compiled_code, &list.compiled_fns) {
-            (Some(code), Some(fns)) => self.run_compiled_block_raw(code, fns),
+            (Some(code), Some(fns)) => {
+                let let_mark = self.control.let_saves_len();
+                let run = self.run_compiled_block_raw(code, fns);
+                self.settle_gather_let_saves(code, let_mark, run.is_ok(), None);
+                run
+            }
             _ => Ok(()),
         }
     }

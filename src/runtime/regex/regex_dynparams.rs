@@ -78,14 +78,25 @@ pub(crate) fn note_token_def_params(param_defs: &[ParamDef]) {
     if param_defs
         .iter()
         .any(|pd| {
-            !pd.named && !pd.slurpy && is_dynamic_var_name(&pd.name) || is_slurpy_hash(pd)
+            !pd.named && !pd.slurpy && is_dynamic_var_name(&pd.name)
+                || is_slurpy_hash(pd)
+                || is_term_param(pd)
         })
     {
         ANY_DYNAMIC_TOKEN_PARAM.store(true, Ordering::Relaxed);
     }
+    for pd in param_defs.iter().filter(|pd| is_term_param(pd)) {
+        super::regex_terms::note_term(&pd.name);
+    }
     if param_defs.iter().any(is_defaulted_lexical_param) {
         ANY_DEFAULTED_TOKEN_PARAM.store(true, Ordering::Relaxed);
     }
+}
+
+/// Whether `pd` declares a term for the rule's code (`\x`, `+x`, `|c`).
+// Cost: O(1).
+pub(super) fn is_term_param(pd: &ParamDef) -> bool {
+    pd.sigilless && !pd.name.is_empty()
 }
 
 /// Set the first time a rule whose declaration mentions `&?ROUTINE` is
@@ -433,6 +444,7 @@ impl Interpreter {
                     self.env.insert(key, value);
                 }
             }
+            self.install_term_params(name, pkg, arg_values, &mut saved);
         }
         // An opaque argument (a closure, an object — see
         // [`regex_param_value_is_opaque`]) must stay *that* value when the
@@ -524,6 +536,52 @@ impl Interpreter {
         (!saved.is_empty()).then_some(saved)
     }
 
+    /// Bind the sigilless parameters of the rule `name`, the terms its code
+    /// reads, as a routine's call binds them. The first candidate whose
+    /// signature accepts the arguments decides.
+    // Cost: O(c * p), c = the rule's candidates, p = their parameters, plus
+    // what the binding of one with a sigilless parameter runs.
+    fn install_term_params(
+        &mut self,
+        name: &str,
+        pkg: Symbol,
+        args: &[Value],
+        saved: &mut SavedDynParams,
+    ) {
+        for def in self.resolve_token_defs_in_pkg(name, pkg) {
+            if !def.param_defs.iter().any(is_term_param) {
+                continue;
+            }
+            let env = self.env.clone();
+            let accepted = accepted_args(&def.param_defs, args);
+            let bound =
+                self.bind_function_args_values(&def.param_defs, &def.params, &accepted);
+            let bound_env = std::mem::replace(&mut self.env, env);
+            if bound.is_err() {
+                continue;
+            }
+            for pd in def.param_defs.iter().filter(|pd| is_term_param(pd)) {
+                let key = Symbol::intern(&pd.storage_name());
+                for key in [
+                    key,
+                    crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(key),
+                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(key),
+                ] {
+                    saved.push((key.resolve(), self.env.get_sym(key).cloned()));
+                    match bound_env.get_sym(key).cloned() {
+                        Some(value) => {
+                            self.env.insert_sym(key, value);
+                        }
+                        None => {
+                            self.env.remove_sym(key);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     /// Bind the parameters of the start rule `name` to `args`, or to their
     /// defaults, for the code of its pattern, which runs in this env. The
     /// first candidate whose signature accepts the arguments decides.
@@ -540,7 +598,8 @@ impl Interpreter {
             let saved: SavedDynParams = def
                 .param_defs
                 .iter()
-                .map(|pd| (pd.name.clone(), self.env.get(&pd.name).cloned()))
+                .map(|pd| pd.storage_name().into_owned())
+                .map(|key| (key.clone(), self.env.get(&key).cloned()))
                 .collect();
             if self
                 .bind_function_args_values(

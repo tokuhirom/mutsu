@@ -218,6 +218,11 @@ impl Interpreter {
             // A `NaN` is unordered.
             return Ok(order.map_or(Value::NIL, runtime::make_order));
         }
+        if !self.plain_infix_override("infix:<<=>>>")
+            && let Some(order) = self.core_moment_order(&left, &right)
+        {
+            return Ok(order.map_or(Value::NIL, runtime::make_order));
+        }
         self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // `<=>` is numeric (unlike generic `cmp`): a bare numeric type object
             // operand throws X::Numeric::Uninitialized, matching rakudo.

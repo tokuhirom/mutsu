@@ -384,7 +384,7 @@ impl Interpreter {
         let attr_constraint = self
             .scalar_attr_store_constraint(name, None)
             .or_else(|| self.self_attr_bound_cell_constraint(name))
-            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
+            .filter(|tc| !val.is_nil() || self.constraint_checks_nil(tc));
         if let Some(constraint) = self
             .slot_type_constraint(code, idx, name, code.local_sym(idx))
             .or(attr_constraint)
@@ -401,6 +401,12 @@ impl Interpreter {
             // A native variable takes the native value an object boxes.
             if let Some(held) = self.types.native_value_in_object(&constraint, &val) {
                 val = held;
+            }
+            // A native slot holds no type object to reset to.
+            if !self.vardecl_context().get()
+                && let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val)
+            {
+                return Err(refused);
             }
             if val.is_nil() {
                 // Assigning Nil to a typed variable resets it to the type object

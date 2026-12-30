@@ -158,7 +158,11 @@ impl Interpreter {
         if !is_list || crate::builtins::method_table::native_array_result::is_native_array(&list) {
             return Ok(list);
         }
-        let cells = if Self::promotable_array_len(&list).is_some()
+        // An array with an unread tail (`my @a = 1..Inf`) has containers only
+        // for the elements read so far: its lazy view pulls the others.
+        let cells = if let Some(view) = Self::lazy_array_view(&list) {
+            view
+        } else if Self::promotable_array_len(&list).is_some()
             && !crate::value::shaped_array::shaped_array_has_rows(&list)
         {
             let mode = crate::value::PositionalMode::Values;

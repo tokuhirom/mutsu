@@ -278,7 +278,7 @@ mod routine_lower;
 mod routine_origins;
 mod routine_source;
 mod routine_traits;
-mod shadowed_terms;
+pub(crate) mod shadowed_terms;
 mod signature_decl;
 mod signature_decl_origins;
 mod signature_decl_traits;

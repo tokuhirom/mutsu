@@ -253,7 +253,24 @@ impl Compiler {
     /// restored into the outer variable.
     // Cost: O(n), n = size of the part of `stmts` in the block's own scope.
     fn in_block_local_scope(&mut self, stmts: &[Stmt], compile: impl FnOnce(&mut Self)) {
-        let scope = Self::branch_declares_block_local(stmts).then(|| {
+        let takes_back = self.branch_takes_names_back(stmts);
+        self.in_block_local_scope_if(takes_back, compile);
+    }
+
+    /// Run `compile`, which compiles the block `stmts` with a scope for its
+    /// slots, in one that also takes back a constant that hides a variable of
+    /// a scope around this chunk: a constant is stored under its name.
+    // Cost: O(n), n = size of the part of `stmts` in the block's own scope.
+    pub(super) fn in_constant_scope(&mut self, stmts: &[Stmt], compile: impl FnOnce(&mut Self)) {
+        let hides = super::body_scans::own_constant_names(stmts)
+            .iter()
+            .any(|name| self.enclosing_scope_may_declare(name));
+        self.in_block_local_scope_if(hides, compile);
+    }
+
+    // Cost: O(1) plus `compile`.
+    fn in_block_local_scope_if(&mut self, scoped: bool, compile: impl FnOnce(&mut Self)) {
+        let scope = scoped.then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,
                 succeed_boundary: false,

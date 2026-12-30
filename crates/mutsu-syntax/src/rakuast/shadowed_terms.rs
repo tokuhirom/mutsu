@@ -210,6 +210,30 @@ impl<'ast> Visit<'ast> for Facts {
     }
 }
 
+/// The terms the statement `stmt` of the parser declares in its own scope:
+/// `my \x`, the `\x` of a `my (...)`, a `constant`.
+// Cost: O(d), d = the names it declares.
+pub(crate) fn declared_terms(stmt: &Stmt) -> Vec<&str> {
+    match stmt {
+        Stmt::Ast(node) => match node.as_ref() {
+            ParsedStmt::SigillessDecl(source) => vec![source.name.as_str()],
+            ParsedStmt::SignatureDecl(source) => {
+                let sigilless = source.vars.iter().filter(|var| var.sigilless);
+                sigilless.map(|var| var.name.as_str()).collect()
+            }
+            _ => Vec::new(),
+        },
+        Stmt::VarDecl {
+            name,
+            constant: Some(crate::ast::ConstantSigil::Term),
+            ..
+        } => {
+            vec![name.as_str()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Whether the unit being lowered declares a package named `name`.
 /// A declared `class Nil` makes `Nil` that type, not the setting's `Nil` term.
 // Cost: O(k), k = length of `name`.

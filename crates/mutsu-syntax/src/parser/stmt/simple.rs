@@ -163,6 +163,9 @@ pub(in crate::parser) use module_exports::{
 };
 pub use module_exports::{register_loaded_unit_facts, register_module_exports_with_tags};
 pub use pragma_preseed::CallerOperators;
+/// Crate-wide for the compiler's `is_definite_return_spec` too: an imported
+/// `constant` may be a type alias the parser cannot see through (#11706).
+pub use pragma_preseed::{MATH_CONSTANTS, is_imported_value_term, names_math_constant};
 pub(in crate::parser) use pragma_preseed::{
     allows_augment, cached_type_names, current_attributes_pragma, current_variables_pragma,
     fatal_pragma, has_type_in_package, imported_type_constant_names, imported_value_term_names,
@@ -186,9 +189,6 @@ pub use pragma_preseed::{
     has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
     term_keywords_shadowable, visible_user_infix_subs,
 };
-/// Crate-wide for the compiler's `is_definite_return_spec` too: an imported
-/// `constant` may be a type alias the parser cannot see through (#11706).
-pub use pragma_preseed::{is_imported_value_term, names_math_constant};
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
 /// registry too (#8022), and has no interpreter to consult instead. Same for

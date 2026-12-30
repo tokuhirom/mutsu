@@ -775,7 +775,7 @@ impl Interpreter {
                 .then(|| self.self_attr_bound_cell_constraint(&name))
                 .flatten()
         })
-        .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
+        .filter(|tc| !val.is_nil() || self.constraint_checks_nil(tc));
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();
@@ -806,6 +806,12 @@ impl Interpreter {
                 .types
                 .native_value_in_object(&constraint, &val)
                 .unwrap_or(val);
+            // A native slot holds no type object to reset to.
+            if !self.vardecl_context().get()
+                && let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val)
+            {
+                return Err(refused);
+            }
             let checked = if val.is_nil() {
                 if constraint == "Mu" {
                     val
@@ -1340,7 +1346,7 @@ impl Interpreter {
                 .env()
                 .get_sym(sym)
                 .is_some_and(|named| named.same_binding(&bound));
-            if bound.is_container_ref() && !named_here {
+            if bound.is_container_ref() && (!named_here || scalar_bind_source) {
                 self.stack.pop();
                 let argument = if super::vm_check_read_only_binding::boxes_bare_object(&bound) {
                     bound.deref_container()
