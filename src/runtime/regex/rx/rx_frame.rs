@@ -137,6 +137,8 @@ pub(super) struct ProtoChoice {
     pub(super) window: Option<usize>,
     /// The call site is ratcheted: a candidate keeps only its first end.
     pub(super) commit: bool,
+    /// The arguments of the call, for a candidate that redispatches.
+    pub(super) args: Option<Rc<Vec<Value>>>,
 }
 
 /// A point to resume from on failure.

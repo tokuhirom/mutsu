@@ -62,6 +62,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
+        target_slot: Option<u32>,
         positional_flags: &[bool],
     ) -> Option<Result<(), RuntimeError>> {
         let depth = positional_flags.len();
@@ -71,7 +72,12 @@ impl Interpreter {
         // By the constant pool's symbol, neither copied nor re-hashed: this
         // probe runs on EVERY element store and delete (#8069 measured the
         // owned copy it once made; the by-text slot probe re-hashed the name).
-        let slot = *code.local_slots_of(code.const_sym(name_idx)).first()? as usize;
+        // The slot the compiler resolved comes first: the name may be that of
+        // an outer variable too (`-> $e is rw { my $e; $e[0] = 7 }`).
+        let slot = match target_slot {
+            Some(slot) => slot as usize,
+            None => *code.local_slots_of(code.const_sym(name_idx)).first()? as usize,
+        };
         let token = self.locals.get(slot)?.clone();
         // The element was made since, through another reference to it: the
         // variable takes the element's container, which the store then finds.

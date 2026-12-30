@@ -369,7 +369,9 @@ impl Interpreter {
         attr: &str,
         type_constraint: Option<&str>,
     ) {
-        let ty = type_constraint.filter(|tc| !matches!(*tc, "Mu" | "Any"));
+        // The registry keeps the `:D` / `:U` of the declaration apart.
+        let ty = type_constraint.map(|tc| self.attribute_reported_constraint(class, attr, tc));
+        let ty = ty.as_deref().filter(|tc| !matches!(*tc, "Mu" | "Any"));
         let name = || format!("$!{attr}");
         if let Some((pred, scope)) = self.class_attr_where_constraint(class, attr, '$') {
             let check = crate::value::CellWhere {

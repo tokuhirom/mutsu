@@ -50,6 +50,8 @@ pub(super) struct ResolvedCall {
     pub(super) verdict: CallTarget,
     /// The evaluated arguments of a call with arguments.
     pub(super) args: Option<Vec<Value>>,
+    /// The arguments as given, when `args` has defaults filled in.
+    pub(super) given: Option<Vec<Value>>,
     /// The binding window installed for a frame's callee. The caller owns its
     /// uninstall from here on.
     pub(super) window: Option<CallWindow>,
@@ -168,9 +170,15 @@ impl Interpreter {
             let values = evaluated?;
             Some(self.mark_rw_regex_args(spec, pkg, values))
         };
-        let args = self
-            .rule_args_with_defaults(spec, pkg, args.as_deref().unwrap_or(&[]), (chars, pos))
-            .or(args);
+        let (args, given) = match self.rule_args_with_defaults(
+            spec,
+            pkg,
+            args.as_deref().unwrap_or(&[]),
+            (chars, pos),
+        ) {
+            Some(completed) => (Some(completed), Some(args.unwrap_or_default())),
+            None => (args, None),
+        };
         // A planned argument-less site (ADR-22757 R1) knows its target and
         // whether the callee needs a window.
         let planned = match (&args, site) {
@@ -263,6 +271,7 @@ impl Interpreter {
         Some(ResolvedCall {
             verdict,
             args,
+            given,
             window,
         })
     }

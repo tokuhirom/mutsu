@@ -4,7 +4,6 @@
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
 use super::*;
-use crate::vm::vm_method_frame_plan::LocalInit;
 
 impl Interpreter {
     /// The method call at body op `at` through its site's call plan, as the
@@ -139,6 +138,9 @@ impl Interpreter {
                 }
             }
         };
+        if Self::refuses_ref_call(run.body, at, &plan.def) {
+            return None;
+        }
         // A callee that reads its arguments' sources binds to the caller's
         // variables by name: only a frame has them.
         if n > 0 && !plan.arg_sources_unread && !self.spec_arg_sources_ok(run.body, at, &plan) {
@@ -185,6 +187,45 @@ impl Interpreter {
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         self.spec_call_answer(replay, stack)
+    }
+
+    /// `SOp::AggAccessor` on a receiver whose `method` is no generated
+    /// accessor the lane holds: a class-scoped attribute's value, else the
+    /// call of the user's method, which never sees the request for a
+    /// container (`plain_method_lane_key`). `None` before the callee ran: the
+    /// body may make no call yet, or the method hands out a container
+    /// (`refuses_ref_call`).
+    // Cost: O(1) beyond the callee.
+    pub(super) fn spec_ref_call(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, method): (u16, Symbol),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        if let Some(v) = self.spec_class_scoped_read(stack.peek(0)?, method) {
+            stack.set_top(v)?;
+            return Some(Step::Next);
+        }
+        if !run.spec.calls() {
+            run.spec
+                .accessor_calls
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            return None;
+        }
+        self.spec_call(run, (at, 0, method), stack, stores, effected)
+    }
+
+    /// Whether the call at body op `at` is asked for a container that `def`
+    /// may hand out: the frame makes that call.
+    // Cost: O(1).
+    fn refuses_ref_call(body: &CompiledCode, at: u16, def: &crate::runtime::MethodDef) -> bool {
+        (def.is_rw || def.is_raw)
+            && matches!(
+                usize::from(at).checked_sub(1).and_then(|k| body.ops.get(k)),
+                Some(OpCode::MarkAccessorRefContext)
+            )
     }
 
     /// Run the call of `method` on the operands on top of `stack` (the
@@ -264,22 +305,8 @@ impl Interpreter {
         if let Some(v) = read() {
             return Some(v);
         }
-        let (bare, is_private, _) = body.local_attr_key(idx)?;
-        let plan = run.target.def.frame_plan(run.target.owner, run.cc);
-        let keys = match plan.locals.get(idx)? {
-            LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
-            // An aggregate stored under another key (its sigil's, or its
-            // owner's) shares its bare name, which `fill_attr_site` refuses.
-            LocalInit::AttrPublic { bare } | LocalInit::AttrAggregate { bare, .. } => {
-                [*bare, *bare]
-            }
-            _ => return None,
-        };
-        {
-            let map = attributes.as_map();
-            let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
-            super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
-        }
+        let (def, owner) = (run.target.def, run.target.owner);
+        super::vm_attr_site::warm_attr_site((def, run.cc, owner), body, idx, &attributes.as_map())?;
         read()
     }
 

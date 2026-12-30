@@ -1286,9 +1286,11 @@ impl Compiler {
                     c.compile_expr(value);
                 }
             });
+            let target_slot = self.local_map.get(&var_name).copied();
             let name_idx = self.variable_name_constant(&var_name);
             self.code.emit(OpCode::MultiDimIndexAssign {
                 name_idx,
+                target_slot,
                 ndims: dimensions.len() as u32,
                 is_positional,
             });
@@ -1309,9 +1311,11 @@ impl Compiler {
             self.compile_dimension_store_operands(&prefix, dimensions, value, |c| {
                 c.compile_expr(value);
             });
+            let target_slot = self.local_map.get(&name).copied();
             let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::MultiDimIndexAssignNested {
                 name_idx,
+                target_slot,
                 prefix_depth: chain.len() as u32,
                 prefix_flags_idx,
                 ndims: dimensions.len() as u32,

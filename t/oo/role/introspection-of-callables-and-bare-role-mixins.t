@@ -4,8 +4,14 @@ use Test;
 # need arguments mixed in without any.
 # Each expected text is what Rakudo prints.
 
-plan 16;
+plan 20;
 
+is do { (\(Mu) ~~ :($a), \(any(1, 2)) ~~ :($a), \(1, Mu) ~~ :($a, $b), \(Mu) ~~ :(Any $a)).join(' ') }, 'True True True False',
+    '\\(Mu) ~~ :($a), \\(any(1, 2)) ~~ :($a), \\(1, Mu) ~~ :($a, $b), \\(Mu) ~~ :(Any $a)';
+is do { my $s = (-> $a { }).signature; (\(Mu) ~~ $s, \(any(1, 2)) ~~ $s).join(' ') }, 'True True',
+    '\\(Mu) ~~ $s, \\(any(1, 2)) ~~ $s';
+is do { my sub f($a) { }; my sub g(Int $a) { }; my sub h(:$b) { }; (\(any(1, 2)) ~~ &f.signature, \(Mu) ~~ &f.signature, \(any(1, 2)) ~~ &g.signature, \(:b(any(1, 2))) ~~ &h.signature, \(:b(Mu)) ~~ &h.signature).join(' ') }, 'True False True True False',
+    '\\(any(1, 2)) ~~ &f.signature, \\(Mu) ~~ &f.signature, \\(any(1, 2)) ~~ &g.signature, \\(:b(any(1, 2))) ~~ &h.signature, \\(:b(Mu)) ~~ &h.signature';
 is do { my role R[::T] { }; my role Q[$x = 3] { method x { $x } }; ((5 but Q).x).join(' ') }, '3',
     '(5 but Q).x';
 is do { my role R[$x] { }; (R[(1,2)].^name, R[[1,2]].^name).join(' ') }, 'R[List] R[Array]',
@@ -30,6 +36,7 @@ is do { (\(1) ~~ :($a, $b?), \(1) ~~ :($a, $b), \("x") ~~ :(Int $a), \(1, :b) ~~
     '\\(1) ~~ :($a, $b?), \\(1) ~~ :($a, $b), \\("x") ~~ :(Int $a), \\(1, :b) ~~ :($a, :$b), \\(1, :c) ~~ :($a, :$b)';
 is do { my $m = 'abc' ~~ /b/; ($m.invert.elems, $m[*-1].exception.message).join(' ') }, '0 Effective index out of range. Is: -1, should be in 0..^Inf',
     '$m.invert.elems, $m[*-1].exception.message';
+throws-like { my role K[:$z!] { }; 5 but K }, X::Role::Parametric::NoSuchCandidate, 'my role K[:$z!] { }; 5 but K is refused';
 throws-like { my role R[::T] { }; 5 but R }, X::Role::Parametric::NoSuchCandidate, 'my role R[::T] { }; 5 but R is refused';
 throws-like { EVAL q[my role R[::T] { }; my class C does R { }; 1] }, X::Role::Parametric::NoSuchCandidate, 'EVAL q[my role R[::T] { }; my class C does R { }; 1] is refused';
 throws-like { (-> $x { }).Capture }, X::Cannot::Capture, '(-> $x { }).Capture is refused';

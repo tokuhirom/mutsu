@@ -514,7 +514,7 @@ impl Interpreter {
             if vivifies {
                 let held = base.clone().itemize_for_element_store();
                 self.set_env_with_main_alias(&name, held.clone());
-                self.update_local_if_exists(code, &name, &held);
+                self.update_resolved_local(code, slot, &name, &held);
             }
             let old = match base.view() {
                 ValueView::Hash(map) => map.get(&idx_val.to_string_value()).cloned(),
@@ -570,7 +570,7 @@ impl Interpreter {
             {
                 let fresh = Self::fresh_autoviv_container(is_positional);
                 self.set_env_with_main_alias(&name, fresh.clone());
-                self.update_local_if_exists(code, &name, &fresh);
+                self.update_resolved_local(code, slot, &name, &fresh);
                 Some(fresh)
             }
             other => other,
@@ -1630,7 +1630,7 @@ impl Interpreter {
             if gate_slot.is_none()
                 && let Some(val) = self.env().get_sym(name_sym).cloned()
             {
-                self.update_local_if_exists(code, &name, &val);
+                self.update_resolved_local(code, slot, &name, &val);
             }
             // Inside a critical section, propagate the whole mutated aggregate to
             // the shared store: the COW element write above landed only in this
@@ -1703,7 +1703,7 @@ impl Interpreter {
                 } else {
                     self.env_mut().insert(name.clone(), new_container);
                     if let Some(val) = self.env().get(&name).cloned() {
-                        self.update_local_if_exists(code, &name, &val);
+                        self.update_resolved_local(code, slot, &name, &val);
                     }
                 }
             }
