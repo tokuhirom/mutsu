@@ -140,7 +140,9 @@ fn prefix_call_operand(input: &str) -> PResult<'_, Option<Expr>> {
 /// operator, so `lazy 3,4,5` must wrap the *entire* list `(3,4,5)` rather
 /// than just the first term (which `expression_no_sequence` alone would
 /// parse, leaving the trailing `,4,5` to be misread as siblings by whatever
-/// list the prefix expression itself sits in).
+/// list the prefix expression itself sits in). A list infix is looser still:
+/// `lazy 0, 1 X+ 2` is `lazy ((0, 1) X+ 2)`.
+// Cost: O(n), n = length of the operand.
 fn parse_prefix_listop_operand(input: &str) -> PResult<'_, Expr> {
     // The sequence operators are looser than comma, so `lazy 1, 2 ... 100`
     // takes the WHOLE sequence as the operand (`lazy ((1, 2) ... 100)`), not
@@ -164,12 +166,12 @@ fn parse_prefix_listop_operand(input: &str) -> PResult<'_, Expr> {
     loop {
         let (r2, _) = ws(r)?;
         if !r2.starts_with(',') {
-            return Ok((r2, Expr::ArrayLiteral(items)));
+            return Ok((r2, crate::rakuast::list_infix::finalize_paren_list(items)));
         }
         let (r2, _) = parse_char(r2, ',')?;
         let (r2, _) = ws(r2)?;
         if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
-            return Ok((r2, Expr::ArrayLiteral(items)));
+            return Ok((r2, crate::rakuast::list_infix::finalize_paren_list(items)));
         }
         let (r2, next) = expression_no_sequence(r2)?;
         items.push(next);

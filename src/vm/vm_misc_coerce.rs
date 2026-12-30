@@ -297,18 +297,10 @@ impl Interpreter {
         if !lazy_match {
             self.reify_nested_for_text(&val)?;
         }
-        // Mu itself has no Str candidate — stringifying it is a hard
-        // error (Rakudo dies with `Cannot resolve caller prefix:<~>(Mu:U)`).
-        // Tag-probed: `~$match` lands here per capture and a `view()` would
-        // materialize a lazy Match.
-        if val.is_package_value()
-            && let ValueView::Package(name) = val.view()
-            && name.as_str() == "Mu"
-        {
-            return Err(RuntimeError::new(format!(
-                "Cannot resolve caller prefix:<~>({}:U); none of these signatures matches:\n    (\\a)",
-                name.resolve()
-            )));
+        // `prefix:<~>` takes an `Any`. A lazy Match is one, and a look at it
+        // would materialize it.
+        if !lazy_match {
+            self.refuse_prefix_outside_any("prefix:<~>", &val)?;
         }
         if !lazy_match && Self::is_buf_value(&val) {
             let s = crate::vm::vm_coerce_concat_ops::concat_operand_stringy(val)?;
