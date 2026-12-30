@@ -358,7 +358,8 @@ impl Compiler {
                 continue;
             }
             if out_of_band_ok
-                && let Some((key, value, kind)) = self.out_of_band_method_named_arg(arg)
+                && let Some((key, value, kind)) =
+                    self.out_of_band_method_named_arg(arg, &args[i + 1..])
             {
                 let arg_esc = esc
                     && (Self::is_closure_literal_arg(value)

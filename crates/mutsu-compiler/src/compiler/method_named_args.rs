@@ -42,17 +42,20 @@ impl Compiler {
     ///   `MakeNamedArg` paired the value as it was);
     /// - a plain lexical scalar (or the topic) whose argument travels lazily
     ///   (#19384): the Pair of the `WrapVarRef`-tagged value, which the site
-    ///   resolves as before (`vm_lazy_named_args`);
+    ///   resolves as before (`vm_lazy_named_args`). The site reads a local of
+    ///   this frame again there; for a variable of an enclosing scope it has
+    ///   the value read here, so none of the arguments `later` may write one;
     /// - a readonly parameter: the Pair of its readonly binding container.
     ///
     /// Any other variable value keeps the in-band op (its Pair captures the
     /// container eagerly), and so do the element, declaration and
     /// sigilless-term shapes. A lexical `&infix:<=>>` keeps it too.
-    // Cost: O(1), plus O(o) for the lexical-operator check, o = lexical infix
-    // operators in scope.
+    // Cost: O(l), l = `later`, plus O(o) for the lexical-operator check, o =
+    // lexical infix operators in scope.
     pub(super) fn out_of_band_method_named_arg<'a>(
         &self,
         arg: &'a Expr,
+        later: &[Expr],
     ) -> Option<(String, &'a Expr, MethodNamedValue)> {
         let peeled = Self::peel_assign_parens(arg);
         let Expr::Binary {
@@ -83,7 +86,9 @@ impl Compiler {
             Expr::Var(_) if self.is_readonly_param_operand(right) => MethodNamedValue::Readonly,
             Expr::Var(name)
                 if Self::lazy_named_arg_value_addr(peeled) != 0
-                    && (self.local_map.contains_key(name) || name == "_") =>
+                    && (self.local_map.contains_key(name)
+                        || name == "_"
+                        || later.iter().all(Self::cannot_write_variables)) =>
             {
                 MethodNamedValue::LazyVar
             }

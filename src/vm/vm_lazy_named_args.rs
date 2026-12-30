@@ -159,9 +159,11 @@ impl Interpreter {
 
     /// The value the eager cell of `varref`'s variable would hold, read from
     /// the variable's own slot of this frame, or for a topic `$_` with no slot
-    /// here from the env as its `GetGlobal` read it; `None` when the variable
-    /// is not a plain local here (a `:=` alias, a captured outer variable),
-    /// where only the cell capture knows its container.
+    /// here from the env as its `GetGlobal` read it. For any other variable of
+    /// an enclosing scope it is `read`, the value the site's operand read: no
+    /// argument after it can write a variable (`out_of_band_method_named_arg`).
+    /// `None` for a `:=` alias, where only the cell capture knows its
+    /// container.
     ///
     /// A slot that already holds a container hands it on as the eager capture
     /// does. A plain scalar value is handed on as it is: the constructor
@@ -172,7 +174,9 @@ impl Interpreter {
     // sigilless or `:=` binding.
     fn lazy_named_current_value(&self, code: &CompiledCode, varref: &Value) -> Option<Value> {
         let (name, _, _) = varref.as_varref()?;
-        self.lazy_named_current_value_of(code, name.as_str(), varref.varref_slot())
+        // An argument that travelled as a Pair says nothing of the arguments
+        // after it, so an enclosing scope's variable takes its cell.
+        self.lazy_named_current_value_of(code, name.as_str(), varref.varref_slot(), None)
     }
 
     /// [`Self::lazy_named_current_value`] for the variable `name` the
@@ -183,6 +187,7 @@ impl Interpreter {
         code: &CompiledCode,
         name: &str,
         slot: Option<u32>,
+        read: Option<&Value>,
     ) -> Option<Value> {
         if crate::env::sigilless_meta_keys_possible() && self.resolve_alias_root(name) != name {
             return None;
@@ -205,7 +210,7 @@ impl Interpreter {
             // A topic with no slot here is read by name, as its `GetGlobal`
             // read it; a topic only the full read answers takes its cell.
             None if name == "_" => self.topic_read_shortcut(code)?,
-            None => return None,
+            None => read.filter(|value| !value.is_varref())?.clone(),
         };
         // The topic bound to a bare List/Array/Hash (or a Seq) aliases the
         // value itself: the eager capture hands it on unboxed
