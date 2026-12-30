@@ -5017,6 +5017,9 @@ struct PromiseState {
     /// nqp::ctx)` gave this promise: a Hash from name to container. Code whose
     /// `$*PROMISE` is this promise finds them behind its own.
     dynamic_scope: Option<Value>,
+    /// Whether the result is handed out without the container it came in, as
+    /// `Supply.Promise` does with the last value emitted.
+    bare_result: bool,
 }
 
 #[derive(Debug, Clone)]
