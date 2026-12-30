@@ -273,6 +273,11 @@ impl Interpreter {
         compiler.enclosing_package = package.enclosing_package;
         compiler.set_current_package(package.scope);
         compiler.current_distribution = package.distribution;
+        if !is_eval_unit {
+            // A regex code block, a `where` clause: nothing here tells which
+            // variables the scopes around it declare (#25660).
+            compiler.set_detached_from_scopes();
+        }
         compiler
     }
 

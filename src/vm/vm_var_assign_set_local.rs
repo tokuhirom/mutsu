@@ -4540,6 +4540,8 @@ impl Interpreter {
                         | ValueView::HashEntryRef { .. }
                 )
             )
+            // The entry is the enclosing variable's, which this one hides.
+            && !code.hiding_block_slots.contains(&(slot as u32))
         {
             if self
                 .lexicals

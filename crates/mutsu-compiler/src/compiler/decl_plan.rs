@@ -31,6 +31,9 @@ impl Compiler {
     /// when registration runs.
     pub(super) fn new_decl_chunk_compiler(&self) -> Compiler {
         let mut chunk_compiler = Compiler::new();
+        // The chunk's names for the variables around the declaration have no
+        // slots, nor does it know which ones there are.
+        chunk_compiler.set_detached_from_scopes();
         self.nest_static_info(&mut chunk_compiler, "");
         // A declaration chunk (a class body) belongs to this compilation
         // unit, so it shares the unit's fold state: its `use` has to disable

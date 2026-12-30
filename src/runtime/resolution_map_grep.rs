@@ -595,6 +595,7 @@ impl Interpreter {
                 .or_else(crate::unit_source_file::current),
         );
         let mut compiler = crate::compiler::Compiler::new();
+        compiler.set_detached_from_scopes();
         compiler.lexically_in_routine = lexically_in_routine;
         compiler.seed_prebound_placeholders(&data.params);
         compiler.seed_inline_callback_params(
