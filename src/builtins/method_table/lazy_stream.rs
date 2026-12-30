@@ -234,7 +234,7 @@ fn pairup(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> 
 // Cost: O(1).
 fn supply(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
     (args.is_empty() && !target.is_range())
-        .then(|| Interpreter::make_elements_supply(target.clone()))
+        .then(|| Interpreter::make_elements_supply(target.clone(), true))
 }
 
 // Cost: O(1).

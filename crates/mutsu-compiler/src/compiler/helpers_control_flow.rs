@@ -1470,6 +1470,8 @@ impl Compiler {
     /// TryCatch opcode. This region *traps*: an exception that no handler
     /// matched is swallowed into `$!`.
     pub(super) fn compile_try(&mut self, body: &[Stmt], catch: &Option<Vec<Stmt>>) {
+        let assigned = self.declare_ahead_of_try(body);
+        let body = assigned.as_deref().unwrap_or(body);
         // The source block belonging to `try { ... }` is a genuine anonymous
         // Raku callframe, just like a standalone bare block.  The TryCatch
         // boundary carries that fact to the VM so a backtrace captured in the
@@ -1575,9 +1577,11 @@ impl Compiler {
             self.mark_scope_no_block();
         }
         let hands_over_scope = std::mem::take(&mut self.next_try_hands_over_scope);
-        let mut saved = self.push_dynamic_scope_lexical();
-        if is_try_block {
-            self.open_own_match_var(&mut saved, body);
+        // `try my $x = 9` is a statement of the scope around it, so what it
+        // declares is that scope's (#25663).
+        let mut saved = (!traps || is_try_block).then(|| self.push_dynamic_scope_lexical());
+        if is_try_block && let Some(saved) = &mut saved {
+            self.open_own_match_var(saved, body);
         }
         // Detect duplicate CATCH/CONTROL phasers in the same block: Raku
         // requires at most one of each per block (X::Phaser::Multiple).
@@ -1600,7 +1604,9 @@ impl Compiler {
                 user_throw: false,
                 list_arg: false,
             });
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         // Separate CATCH/CONTROL blocks from body. Also track, in the
@@ -1636,13 +1642,17 @@ impl Compiler {
         if let Some(ref catch_body) = catch_stmts
             && self.emit_block_placeholder_die(catch_body)
         {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         if let Some(ref control_body) = control_stmts
             && self.emit_block_placeholder_die(control_body)
         {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
             return;
         }
         let has_explicit_catch = catch_stmts.is_some();
@@ -2011,9 +2021,11 @@ impl Compiler {
             self.code.patch_block_local_body_end(idx);
         }
         if hands_over_scope {
-            self.open_region_scope = Some(saved);
+            self.open_region_scope = saved;
         } else {
-            self.pop_dynamic_scope_lexical(saved);
+            if let Some(saved) = saved {
+                self.pop_dynamic_scope_lexical(saved);
+            }
         }
     }
 
