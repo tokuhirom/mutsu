@@ -1548,6 +1548,22 @@ pub enum HeldCells {
 /// The '#' keeps it distinct from a user variable.
 pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_#";
 
+/// Which `succeed` signals an [`OpCode::SucceedBarrier`] stops. A block with a
+/// `when`/`default` among its own statements is also what a `succeed` leaves
+/// that some code it runs raises outside of any clause: in a loop, a closure or
+/// a routine (#25675).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum SucceedReach {
+    /// The end of a clause only.
+    Clause,
+    /// Such a `succeed` too.
+    Calls,
+    /// Such a `succeed`, for a body whose own caller or loop takes the end of
+    /// a clause: it goes on as that.
+    CallsOfBody,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -3943,7 +3959,13 @@ pub enum OpCode {
     /// `has_value`: the block stands where its value is wanted (`do if`), so a
     /// succeed leaves the clause's value on the stack (#23983). Otherwise it
     /// leaves nothing.
-    SucceedBarrier { body_end: u32, has_value: bool },
+    ///
+    /// `reach`: which signals stop here.
+    SucceedBarrier {
+        body_end: u32,
+        has_value: bool,
+        reach: SucceedReach,
+    },
     /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
     /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
     /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
