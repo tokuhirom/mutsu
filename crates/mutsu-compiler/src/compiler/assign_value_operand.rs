@@ -41,6 +41,37 @@ impl Compiler {
         self.assign_value_only = false;
     }
 
+    /// Whether the `nqp::` op `op` is an arithmetic or a comparison op on
+    /// native operands, which reads them only for their values.
+    // Cost: O(|op|).
+    pub(super) fn nqp_op_reads_values(op: &str) -> bool {
+        let name = ["_i", "_n", "_s"]
+            .iter()
+            .find_map(|kind| op.strip_suffix(kind));
+        matches!(
+            name,
+            Some(
+                "islt"
+                    | "isle"
+                    | "isgt"
+                    | "isge"
+                    | "iseq"
+                    | "isne"
+                    | "cmp"
+                    | "add"
+                    | "sub"
+                    | "mul"
+                    | "div"
+                    | "mod"
+                    | "neg"
+                    | "abs"
+                    | "bitand"
+                    | "bitor"
+                    | "bitxor"
+            )
+        )
+    }
+
     /// Compile a condition whose value is tested and then dropped.
     // Cost: that of `compile_condition_expr`.
     pub(super) fn compile_tested_condition(&mut self, cond: &Expr) {

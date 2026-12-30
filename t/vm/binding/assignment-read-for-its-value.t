@@ -1,10 +1,11 @@
 use Test;
+use nqp;
 
 # An assignment used as a condition or as an operand of an arithmetic or a
 # comparison operator: `while ($i = $i + 1) < $n`. Its variable must hold the
 # value for every reader, and an assignment used as a container still is one.
 
-plan 34;
+plan 36;
 
 sub count($n) { my $i = 0; my $s = 0; while ($i = $i + 1) < $n { $s += $i }; "$i $s" }
 is (^4).map({ count(2000) }).unique.join('|'), '2000 1999000', 'an assignment in a condition';
@@ -50,3 +51,21 @@ is modifier(), '5 10', 'a statement modifier';
 { my $x = 1; my $y := ($x = 5); $y++; is $x, 6, 'bound' }
 { my $x = 1; if ($x = 5) -> $y is rw { $y++ }; is $x, 6, 'a pointy if' }
 { my $x = 1; if ($x = 0) { } else { $x++ }; is $x, 1, 'an else branch' }
+
+# The same with nqp ops.
+sub nqp-count(int $n) {
+    my int $i = 0;
+    my int $s = 0;
+    nqp::while(nqp::islt_i(($i = nqp::add_i($i, 1)), $n), ($s = nqp::add_i($s, $i)));
+    "$i $s"
+}
+is (^4).map({ nqp-count(2000) }).unique.join('|'), '2000 1999000', 'an nqp loop';
+sub nqp-find(\h, $n) {
+    my int $j = -1;
+    my int $e = h.elems;
+    nqp::while(
+      nqp::islt_i(($j = nqp::add_i($j, 1)), $e) && nqp::eqaddr(h.AT-POS($j) cmp $n, Order::Less),
+      nqp::null);
+    $j
+}
+is (^300).map({ nqp-find([1, 3, 5, 7], $_ % 9) }).unique.join(' '), '0 1 2 3 4', 'an nqp search';
