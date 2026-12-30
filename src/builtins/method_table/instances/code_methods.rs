@@ -258,6 +258,30 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     MethodRow {
         owner: "Block",
+        name: "has-loop-phasers",
+        arity: 0,
+        handler: Handler::Interp(block_has_loop_phasers),
+        flags: NULLARY,
+        named: &[],
+    },
+    MethodRow {
+        owner: "WhateverCode",
+        name: "has-phasers",
+        arity: 0,
+        handler: Handler::Pure(no_phasers),
+        flags: NULLARY,
+        named: &[],
+    },
+    MethodRow {
+        owner: "WhateverCode",
+        name: "has-loop-phasers",
+        arity: 0,
+        handler: Handler::Pure(no_phasers),
+        flags: NULLARY,
+        named: &[],
+    },
+    MethodRow {
+        owner: "Block",
         name: "fire_phasers",
         arity: 1,
         handler: Handler::Interp(block_fire_phasers),
@@ -317,7 +341,9 @@ fn block_why(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>
 fn phaser_holder(target: &Value) -> Option<Option<crate::gc::Gc<crate::value::SubData>>> {
     match target.view() {
         ValueView::Sub(data) => Some(Some(data.clone())),
-        ValueView::Routine { .. } => Some(None),
+        ValueView::Routine { .. } | ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => {
+            Some(None)
+        }
         ValueView::Instance { attributes, .. } => {
             match attributes
                 .as_map()
@@ -398,6 +424,28 @@ fn block_has_phasers(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<
         None => return Some(Ok(Value::FALSE)),
     };
     Some(Ok(Value::truth(Interpreter::block_has_phaser(&data, None))))
+}
+
+/// `Block.has-loop-phasers`: whether the block carries a phaser a loop runs.
+// Cost: as `Interpreter::block_has_phaser`.
+fn block_has_loop_phasers(
+    _: &mut Interpreter,
+    target: &Value,
+    _: &[Value],
+    _: Named<'_>,
+) -> Answer {
+    let has = phaser_holder(target)?.is_some_and(|data| {
+        ["FIRST", "NEXT", "LAST"]
+            .iter()
+            .any(|name| Interpreter::block_has_phaser(&data, Some(name)))
+    });
+    Some(Ok(Value::truth(has)))
+}
+
+/// `WhateverCode.has-phasers` / `.has-loop-phasers`: an expression has none.
+// Cost: O(1).
+fn no_phasers(_: &Value, _: &[Value]) -> Result<Value, RuntimeError> {
+    Ok(Value::FALSE)
 }
 
 /// `Routine.yada`.

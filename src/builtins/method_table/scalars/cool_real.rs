@@ -162,6 +162,8 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
             Some(number) => number,
             None => return Some(Err(crate::builtins::methods_0arg::str_numeric_error(&s))),
         },
+        ValueView::Bool(b) => Value::int(i64::from(b)),
+        ValueView::Enum { value, .. } => value.to_value(),
         _ => scale_arg.clone(),
     };
     let scale_val = unwrap_allomorph(&scale_number);

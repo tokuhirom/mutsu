@@ -24,7 +24,7 @@ use super::super::regex_atom_leaf::VarInterpTarget;
 use super::super::regex_grammar_cursor::RuleSelf;
 use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pattern};
 use super::super::regex_match_delta::group_merge_delta;
-use super::super::regex_rule_dispatch::{RuleDispatch, RunningRule};
+use super::super::regex_rule_dispatch::{RuleDispatches, RunningRule};
 use super::super::regex_zero_width_iter::zero_width_iter_counts;
 use super::rx_call::{CallTarget, ResolvedCall, subject_has_no_marks};
 use super::rx_entry::{
@@ -117,12 +117,12 @@ impl Interpreter {
         // The built invocant of `.parse`'s start rule, when this run is the
         // start rule's own (#10848): its root frame's code blocks run on it.
         let root_rule = self.regex_state.take_rx_start_rule();
-        let root_dispatch = match &root_rule {
-            Some(rule) if root.redispatches => {
-                Some(RefCell::new(RuleDispatch::Called(rule.args.clone())))
-            }
-            _ => None,
-        };
+        let mut dispatches = RuleDispatches::default();
+        if root.redispatches
+            && let Some(rule) = &root_rule
+        {
+            dispatches.enter(None, rule.args.clone());
+        }
         // The register window and package of the frame being run.
         let mut base = 0usize;
         let mut pkg = root_pkg;
@@ -299,7 +299,6 @@ impl Interpreter {
                     proto: $proto,
                     depth,
                     cursor: RefCell::new(None),
-                    dispatch: None,
                     window: $window,
                     cand_window: $cand_window,
                     interp: $interp,
@@ -339,16 +338,10 @@ impl Interpreter {
         // the rule's invocation lent to it.
         macro_rules! with_rule_dispatch {
             ($program:expr, $op:expr) => {{
-                let called = if FRAMES { frame } else { None }.map(|f| &frames[f as usize]);
-                let slot = if !$program.redispatches {
-                    None
-                } else {
-                    match called {
-                        Some(f) => f.dispatch.as_deref(),
-                        None => root_dispatch.as_ref(),
-                    }
-                };
-                if let Some(slot) = slot {
+                let redispatches = $program.redispatches;
+                if redispatches {
+                    let running = if FRAMES { frame } else { None };
+                    let called = running.map(|f| &frames[f as usize]);
                     let rule = RunningRule {
                         name: running_rule!(),
                         sym: called
@@ -358,11 +351,11 @@ impl Interpreter {
                         grammar: pkg,
                         entry: called.map_or(start, |f| f.entry_pos),
                     };
-                    self.lend_rule_dispatch(&mut slot.borrow_mut(), rule, chars);
+                    self.lend_rule_dispatch(dispatches.of(running), rule, chars);
                 }
                 let result = $op;
-                if let Some(slot) = slot {
-                    self.reclaim_rule_dispatch(&mut slot.borrow_mut());
+                if redispatches {
+                    self.reclaim_rule_dispatch(dispatches.of(if FRAMES { frame } else { None }));
                 }
                 result
             }};
@@ -371,11 +364,8 @@ impl Interpreter {
         // code may redispatch.
         macro_rules! keep_call_args {
             ($args:expr) => {
-                if let Some(entered) = frames.last_mut()
-                    && entered.program.redispatches
-                {
-                    let args: Vec<crate::value::Value> = $args;
-                    entered.dispatch = Some(Box::new(RefCell::new(RuleDispatch::Called(args))));
+                if cur.get().redispatches {
+                    dispatches.enter(frame, $args);
                 }
             };
         }
@@ -915,8 +905,8 @@ impl Interpreter {
                                         }
                                     }
                                     CallTarget::Proto(cands) => {
-                                        let given: Option<Rc<[crate::value::Value]>> =
-                                            given.or(call_args).map(Rc::from);
+                                        let given: Option<Rc<Vec<crate::value::Value>>> =
+                                            given.or(call_args).map(Rc::new);
                                         self.ltm_rank_proto(
                                             &cands, chars, pos, ltm_order, proto_rank,
                                             Some(&mut *ltm_memo),
@@ -981,7 +971,7 @@ impl Interpreter {
                                                     false,
                                                     called.clone()
                                                 );
-                                                keep_call_args!(given.as_deref().unwrap_or_default().to_vec());
+                                                keep_call_args!(given.as_deref().cloned().unwrap_or_default());
                                                 continue 'run;
                                             }
                                         }
@@ -1658,7 +1648,7 @@ impl Interpreter {
                                     false,
                                     called
                                 );
-                                keep_call_args!(args.as_deref().unwrap_or_default().to_vec());
+                                keep_call_args!(args.as_deref().cloned().unwrap_or_default());
                             }
                             None => {
                                 pc = to_pc;
@@ -1695,7 +1685,7 @@ impl Interpreter {
                                 false,
                                 called
                             );
-                            keep_call_args!(args.as_deref().unwrap_or_default().to_vec());
+                            keep_call_args!(args.as_deref().cloned().unwrap_or_default());
                             continue 'run;
                         }
                         None => {

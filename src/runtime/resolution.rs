@@ -203,6 +203,8 @@ impl Interpreter {
         multi: bool,
     ) {
         let key = dispatch_key::qualified_intern(package, name);
+        def.is_multi_rule = multi;
+        crate::runtime::rule_home::note_rule(name, multi);
         // Stamp declaration order: grammar bodies register their `token`s
         // top-to-bottom, so a monotonic counter captures declaration order,
         // which is Rakudo's tie-break for an equal-length LTM tie between
@@ -285,23 +287,16 @@ impl Interpreter {
                     .iter()
                     .map(|d| token_def_identity(d.name.as_str(), token_name))
                     .collect();
-                let token_sym = Symbol::intern(token_name);
-                let mut before = 0;
-                for ancestor in self.types.mro_readonly(pkg) {
-                    if ancestor != pkg {
-                        before = defs.len();
-                        self.types.collect_token_defs_for_scope_dedup(
-                            &ancestor, token_name, &mut defs, &mut seen,
-                        );
+                let mro = self.types.rule_scopes(pkg, Symbol::intern(token_name));
+                for ancestor in &mro {
+                    if ancestor == pkg {
+                        continue; // already checked
                     }
-                    if defs.len() == before
-                        && self
-                            .types
-                            .scope_has_public_method(Symbol::intern(&ancestor), token_sym)
-                    {
-                        break; // it overrides the rules behind it (#25591)
-                    }
+                    self.types.collect_token_defs_for_scope_dedup(
+                        ancestor, token_name, &mut defs, &mut seen,
+                    );
                 }
+                self.types.settle_rule_defs(&mro, token_name, &mut defs);
             }
             return if defs.is_empty() { None } else { Some(defs) };
         }
@@ -312,19 +307,11 @@ impl Interpreter {
         let mut defs = Vec::new();
         // Check current package and its MRO, merging proto candidates.
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let scopes_to_check = self.types.mro_readonly(&self.current_package());
-        let name_sym = Symbol::intern(name);
+        let scopes_to_check = self.types.rule_scopes(&self.current_package(), Symbol::intern(name));
         for scope in &scopes_to_check {
-            let before = defs.len();
             self.types.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
-            if defs.len() == before
-                && self
-                    .types
-                    .scope_has_public_method(Symbol::intern(scope), name_sym)
-            {
-                break; // a method overrides the rules behind it (#25591)
-            }
         }
+        self.types.settle_rule_defs(&scopes_to_check, name, &mut defs);
         // A `my token` declared in a package body is registered under that
         // package, but a method call does not switch `current_package`, so a
         // method of the package (or of a class nested in it) would miss it.
@@ -363,38 +350,16 @@ impl Interpreter {
     // its package's), one `proto_tokens` probe per ancestor.
     pub(super) fn has_proto_token_uncached(&self, name: &str) -> bool {
         if crate::qualified::is_qualified_str(name) {
-            if self.types.routines().proto_tokens.contains(name) {
-                return true;
-            }
-            // Walk MRO for qualified names
-            if let Some((pkg, token_name)) =
-                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            {
-                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
-                for ancestor in self.types.mro_readonly(pkg) {
-                    if ancestor == pkg {
-                        continue;
-                    }
-                    if self.types.routines().proto_tokens.contains(
-                        &crate::qualified::qualified_text(&ancestor, token_name)
-                            .as_str()
-                            .to_string(),
-                    ) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            let split = crate::qualified::split_qualified(crate::qualified::known_symbol(name));
+            return split.is_some_and(|(pkg, rule)| {
+                let mro = self.types.mro_readonly(pkg.as_str());
+                self.types.nearest_rule_is_proto(&mro, rule.as_str()) == Some(true)
+            });
         }
         // Check current package MRO
-        for scope in self.types.mro_readonly(&self.current_package()) {
-            if self.types.routines().proto_tokens.contains(
-                &crate::qualified::qualified_text(&scope, name)
-                    .as_str()
-                    .to_string(),
-            ) {
-                return true;
-            }
+        let mro = self.types.mro_readonly(&self.current_package());
+        if let Some(is_proto) = self.types.nearest_rule_is_proto(&mro, name) {
+            return is_proto;
         }
         self.types.routines()
             .proto_tokens

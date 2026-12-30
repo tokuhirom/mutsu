@@ -88,7 +88,14 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        self.call_grammar_rule_of(target, class_name, class_name, method, args)
+        if let Some(result) = self.call_grammar_rule_of(target, class_name, class_name, method, args)? {
+            return Ok(Some(result));
+        }
+        // `self.alpha`: the built-in rules are methods of every cursor.
+        if args.is_empty() && super::regex_builtin_rule::is_builtin_rule_name(method.as_str()) {
+            return Ok(self.grammar_builtin_rule_on_cursor(target, method.as_str()));
+        }
+        Ok(None)
     }
 
     /// [`Self::call_grammar_token_as_method`] for the rule `method` that

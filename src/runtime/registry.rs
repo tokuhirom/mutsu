@@ -1291,15 +1291,20 @@ impl Registry {
     }
 
     /// Whether `owner` itself declares a public method `name` that is no stub.
+    /// Seen from a descendant (`is_ancestor`), a submethod is none.
     // Cost: O(c), c = the owner's candidates of the name.
-    pub(crate) fn has_implemented_public_method(&self, owner: Symbol, name: Symbol) -> bool {
+    pub(crate) fn has_implemented_public_method(&self, owner: Symbol, name: Symbol, is_ancestor: bool) -> bool {
         self.method_entries
             .get(&MethodEntryKey { owner, name })
             .is_some_and(|entry| {
                 entry
                     .user_candidates
                     .iter()
-                    .any(|d| !d.is_private && !crate::runtime::registration::is_stub_method_def(d))
+                    .any(|d| {
+                        !d.is_private
+                            && !(is_ancestor && d.is_my)
+                            && !crate::runtime::registration::is_stub_method_def(d)
+                    })
             })
     }
 
@@ -2635,6 +2640,7 @@ mod tests {
             source_line: None,
             decl_order: 0,
             scope_depth: 0,
+            is_multi_rule: false,
             parse_order: None,
             compiled: Default::default(),
             dispatchee_host: Default::default(),

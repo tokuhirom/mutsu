@@ -13,13 +13,40 @@ use super::super::*;
 use crate::runtime::{MethodDispatchFrame, NativeBase};
 
 /// A rule invocation's dispatcher.
-pub(crate) enum RuleDispatch {
+pub(super) enum RuleDispatch {
     /// No code of the rule ran yet: the arguments the rule was called with.
     Called(Vec<Value>),
     /// The candidates left.
     Open(Box<MethodDispatchFrame>),
     /// The rule overrides nothing, or is no grammar's.
     None,
+}
+
+/// The dispatchers of the rule invocations of one run whose code may
+/// redispatch, innermost last. They are kept beside the frame arena, so that
+/// the frames of all other rules do not pay for them.
+#[derive(Default)]
+pub(super) struct RuleDispatches(Vec<(Option<u32>, RuleDispatch)>);
+
+impl RuleDispatches {
+    /// The rule running in `frame` (`None`: the run's own pattern) was called
+    /// with `args`. What a frame given up before left under that number goes.
+    // Cost: O(1) amortized.
+    #[cold]
+    pub(super) fn enter(&mut self, frame: Option<u32>, args: Vec<Value>) {
+        while self.0.last().is_some_and(|(held, _)| *held >= frame) {
+            self.0.pop();
+        }
+        self.0.push((frame, RuleDispatch::Called(args)));
+    }
+
+    /// The dispatcher of the rule running in `frame`, when it has one.
+    // Cost: O(d), d = the redispatching rules entered after it.
+    #[cold]
+    pub(super) fn of(&mut self, frame: Option<u32>) -> Option<&mut RuleDispatch> {
+        let at = self.0.iter().rposition(|(held, _)| *held == frame)?;
+        Some(&mut self.0[at].1)
+    }
 }
 
 /// The rule whose code is about to run.
@@ -62,12 +89,14 @@ impl Interpreter {
     /// runs; [`Self::reclaim_rule_dispatch`] takes it back.
     // Cost: O(1); the first time for an invocation also O(d), d = MRO depth,
     // and a cursor.
+    #[cold]
     pub(super) fn lend_rule_dispatch(
         &mut self,
-        slot: &mut RuleDispatch,
+        slot: Option<&mut RuleDispatch>,
         rule: RunningRule<'_>,
         chars: &[char],
     ) {
+        let Some(slot) = slot else { return };
         self.regex_state.rule_dispatch = match std::mem::replace(slot, RuleDispatch::None) {
             RuleDispatch::Called(args) => self.open_rule_dispatch(rule, args, chars).map(Box::new),
             RuleDispatch::Open(frame) => Some(frame),
@@ -77,8 +106,11 @@ impl Interpreter {
 
     /// Put the dispatcher the op was lent back into `slot`.
     // Cost: O(1).
-    pub(super) fn reclaim_rule_dispatch(&mut self, slot: &mut RuleDispatch) {
-        if let Some(frame) = self.regex_state.rule_dispatch.take() {
+    #[cold]
+    pub(super) fn reclaim_rule_dispatch(&mut self, slot: Option<&mut RuleDispatch>) {
+        if let Some(slot) = slot
+            && let Some(frame) = self.regex_state.rule_dispatch.take()
+        {
             *slot = RuleDispatch::Open(frame);
         }
     }
@@ -130,7 +162,7 @@ impl Interpreter {
             if self.types.scope_has_rule(scope, name_sym) {
                 return Some(NativeBase::InheritedRule(scope));
             }
-            if self.types.scope_has_public_method(scope, name_sym) {
+            if self.types.scope_has_public_method(scope, name_sym, true) {
                 return Some(NativeBase::InheritedMethod(scope));
             }
         }

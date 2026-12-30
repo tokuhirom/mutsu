@@ -14,13 +14,16 @@ impl Interpreter {
     // Cost: O(d), d = MRO depth.
     fn grammar_method_replaces_rule(&self, name: &str) -> bool {
         let name = Symbol::intern(name);
-        let mro = self
-            .types
-            .mro_readonly(&Interpreter::current_package(self));
+        let grammar = Interpreter::current_package(self);
+        let mro = self.types.mro_readonly(&grammar);
         mro.iter().any(|scope| scope.as_str() == "Grammar")
             && mro
                 .iter()
-                .any(|scope| self.types.scope_has_public_method(Symbol::intern(scope), name))
+                .any(|scope| {
+                    let is_ancestor = scope.as_str() != grammar;
+                    self.types
+                        .scope_has_public_method(Symbol::intern(scope), name, is_ancestor)
+                })
     }
 }
 

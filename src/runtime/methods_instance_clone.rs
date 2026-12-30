@@ -2,6 +2,21 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// Whether an instance of `class` may have attributes no declaration shows:
+    /// a built-in class, or one that inherits from such a class.
+    // Cost: O(d), d = MRO depth.
+    fn may_hide_attributes(&mut self, class: Symbol) -> bool {
+        let mro = self.types.class_mro(class.as_str());
+        mro.iter().any(|ancestor| {
+            !matches!(ancestor.as_str(), "Any" | "Mu")
+                && !self
+                    .types
+                    .user_declared_classes
+                    .contains(ancestor.as_str())
+                && !self.types.has_role(ancestor.as_str())
+        })
+    }
+
     /// The native attribute-copying clone of an `Instance` value, with `:attr(v)`
     /// twiddle args applied. Shared between the direct `.clone` dispatch arm and
     /// the `callsame` base candidate of a user `clone` override
@@ -86,7 +101,9 @@ impl Interpreter {
                 // A twiddle goes by the accessor: `has $!a is built` has none.
                 && (is_public(key)
                     || sigil_of(key).is_none()
-                        && self.types.is_attribute_buildable(&cn, key))
+                        && self.types.is_attribute_buildable(&cn, key)
+                        && (attrs.contains_key(key.as_str())
+                            || self.may_hide_attributes(class_name)))
             {
                 let sigil = sigil_of(key).unwrap_or('$');
                 // A container the declaration names (`has @.b is buf8`) takes

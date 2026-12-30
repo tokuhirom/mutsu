@@ -293,14 +293,12 @@ impl Interpreter {
                 || self.types.routines().has_proto("", name);
         }
         for scope in self.qualified_name_scopes(pkg) {
-            for owner in self.types.mro_readonly(scope.as_str()) {
-                let token_marker =
-                    crate::runtime::dispatch_key::with_qualified(&owner, name, |key| {
-                        self.types.routines().proto_tokens.contains(key)
-                    });
-                if token_marker || self.types.routines().has_proto(&owner, name) {
-                    return true;
-                }
+            let mro = self.types.mro_readonly(scope.as_str());
+            if let Some(is_proto) = self.types.nearest_rule_is_proto(&mro, name) {
+                return is_proto;
+            }
+            if mro.iter().any(|owner| self.types.routines().has_proto(owner, name)) {
+                return true;
             }
         }
         crate::runtime::dispatch_key::with_qualified("GLOBAL", name, |key| {
@@ -324,22 +322,11 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
-            let token_sym = Symbol::intern(token_name);
-            let mut before = 0;
-            for ancestor in self.types.mro_readonly(qual_pkg) {
+            for ancestor in self.types.rule_scopes(qual_pkg, Symbol::intern(token_name)) {
                 if ancestor != qual_pkg {
-                    before = out.len();
                     self.collect_token_patterns_for_scope_dedup(
                         &ancestor, token_name, &mut out, &mut seen,
                     );
-                }
-                // A method overrides the rules of the scopes behind it (#25591).
-                if out.len() == before
-                    && self
-                        .types
-                        .scope_has_public_method(Symbol::intern(&ancestor), token_sym)
-                {
-                    break;
                 }
             }
             // Ancestors dispatch nested calls through the receiver's MRO;
@@ -347,6 +334,7 @@ impl Interpreter {
             for entry in out.iter_mut().skip(own) {
                 entry.1 = qual_pkg_sym;
             }
+            self.settle_rule_patterns(qual_pkg_sym, token_name, &mut out);
         }
         out
     }
@@ -385,6 +373,7 @@ impl Interpreter {
                 }
                 None => self.full_mro_token_walk(name, pkg),
             };
+            self.settle_rule_patterns(pkg, name, &mut out);
             let mut seen: std::collections::HashSet<Option<String>> =
                 std::collections::HashSet::new();
             if !out.is_empty() {
