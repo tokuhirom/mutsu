@@ -37,6 +37,41 @@ impl Interpreter {
         Some(ParkedLevels { tail, current })
     }
 
+    /// [`Self::installing_env_mut`] for an activation of nesting level `level`,
+    /// whose call frames may be parked.
+    // Cost: O(h), h = hooks running at once.
+    pub(super) fn installing_env_at_level_mut(
+        &mut self,
+        level: usize,
+        base: usize,
+        depth: usize,
+    ) -> Option<&mut crate::env::Env> {
+        if level >= self.control.nested_run_frames.len() {
+            return self.installing_env_mut(base, depth);
+        }
+        self.control.nested_run_frames[level]
+            .get_mut(depth)
+            .filter(|frame| frame.saved_locals_base.as_ref().map(|c| c.base()) == Some(base))
+            .map(|frame| &mut frame.saved_env)
+    }
+
+    /// The environment of the block that the innermost activation of nesting
+    /// level `level` runs in a nested run (an `EVAL`, the block of a `.map`):
+    /// the first call that left the block put it aside. The live environment
+    /// when no call did.
+    // Cost: O(d), d = nesting levels above `level`.
+    pub(super) fn env_run_by_level_mut(&mut self, level: usize) -> &mut crate::env::Env {
+        let parked = &mut self.control.nested_run_frames;
+        let above = (level + 1..parked.len()).find(|&at| !parked[at].is_empty());
+        if let Some(at) = above {
+            return &mut self.control.nested_run_frames[at][0].saved_env;
+        }
+        if level < self.control.nested_run_frames.len() && !self.call_frames.is_empty() {
+            return &mut self.call_frames[0].saved_env;
+        }
+        self.env_mut()
+    }
+
     /// Undo [`Self::enter_nesting_level`].
     // Cost: O(d), d = the levels it set aside.
     pub(super) fn leave_nesting_level(&mut self, parked: ParkedLevels) {

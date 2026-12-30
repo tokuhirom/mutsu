@@ -774,6 +774,7 @@ impl Interpreter {
             OpCode::SetGlobalRaw { name_idx, .. }
             | OpCode::SetGlobal(name_idx, _)
             | OpCode::SetUpvalue { name_idx, .. } => {
+                self.settle_resumed_error();
                 if matches!(code.ops[*ip], OpCode::SetGlobal(..))
                     && let Some(done) =
                         self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
