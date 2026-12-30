@@ -44,7 +44,7 @@ impl Interpreter {
             cf.package_sym(),
             short_name_sym,
         );
-        let callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
+        let callable_id = self.frame_callable_id(cf, callable_key);
         if callable_id != 0 {
             self.env_mut().set_callable_id(callable_id);
         }

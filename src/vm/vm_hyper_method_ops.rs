@@ -1268,9 +1268,11 @@ impl Interpreter {
             // `uint8` elements wrap where they are stored.
             Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
             let untouched = !rows && same_elements(&items, existing.iter());
-            if !untouched {
-                self.check_rewritten_elements(&target, existing.iter(), &mut items)?;
-            }
+            let refused = if untouched {
+                None
+            } else {
+                self.check_rewritten_elements(&target, existing.iter(), &mut items)?
+            };
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
                 .then(|| crate::value::shaped_array::replace_shaped_leaves(&target, &items));
@@ -1317,6 +1319,9 @@ impl Interpreter {
                     overwrite_array_items_by_identity_for_vm(&existing, items.clone(), kind,)
                 );
             }
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
         }
         // Hash target: write any in-place per-value mutation back to the
         // original variable (e.g. `%h>>++` increments the stored values). The
@@ -1331,7 +1336,7 @@ impl Interpreter {
             })
         {
             let held = keys.iter().filter_map(|key| existing.get(key));
-            self.check_rewritten_elements(&target, held, &mut items)?;
+            let refused = self.check_rewritten_elements(&target, held, &mut items)?;
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
                 map.insert(key.clone(), item.clone());
@@ -1352,6 +1357,9 @@ impl Interpreter {
                 self.write_back_hyper_target_var(code, var, new_hash.item());
             } else {
                 self.overwrite_hash_bindings_by_identity(&existing, new_hash);
+            }
+            if let Some(refused) = refused {
+                return Err(refused);
             }
         }
         // Preserve the container type of the target for QuantHash types: pair
@@ -2119,6 +2127,10 @@ impl Interpreter {
     /// Checks the elements that a hyper method changed against the element type
     /// of the container `target` they go back into, and converts those of a
     /// coercion type. `held` lists what the container holds now.
+    ///
+    /// Answers the refusal of the first element that has the wrong type. That
+    /// element and the ones after it are then as `held`: the caller stores
+    /// `items`, whose first elements were stepped, and dies.
     // Cost: O(1) for an untyped container; else O(n) and one type check per
     // changed element, n = elements.
     pub(crate) fn check_rewritten_elements<'v>(
@@ -2126,25 +2138,32 @@ impl Interpreter {
         target: &Value,
         held: impl Iterator<Item = &'v Value>,
         items: &mut [Value],
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<RuntimeError>, RuntimeError> {
         let Some(ty) = self
             .bound_container_element_constraint(Some(target))
             .filter(|ty| !crate::runtime::native_types::is_native_array_element_type(ty))
         else {
-            return Ok(());
+            return Ok(None);
         };
-        let held: Vec<u64> = held.map(Value::nanbox_bits).collect();
-        for (at, item) in items.iter_mut().enumerate() {
-            if held.get(at) == Some(&item.nanbox_bits()) || item.is_container_ref() || item.is_nil()
-            {
+        let held: Vec<&Value> = held.collect();
+        for at in 0..items.len() {
+            let item = &items[at];
+            let kept = held
+                .get(at)
+                .is_some_and(|old| old.nanbox_bits() == item.nanbox_bits());
+            if kept || item.is_container_ref() || item.is_nil() {
                 continue;
             }
             if !self.declared_type_accepts(&ty, item)? {
-                return Err(self.element_refusal(Some(target), None, &ty, item, false, None));
+                let refused = self.element_refusal(Some(target), None, &ty, item, false, None);
+                for (item, old) in items.iter_mut().zip(&held).skip(at) {
+                    item.clone_from(old);
+                }
+                return Ok(Some(refused));
             }
-            *item = self.coerced_element(&ty, item.clone())?;
+            items[at] = self.coerced_element(&ty, items[at].clone())?;
         }
-        Ok(())
+        Ok(None)
     }
 
     /// `items` as the elements of an array whose element type is `of`: a

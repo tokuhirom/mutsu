@@ -167,7 +167,7 @@ impl Interpreter {
                 fn_package_sym,
                 fn_name_sym,
             );
-            let resolved_callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
+            let resolved_callable_id = self.frame_callable_id(cf, callable_key);
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
             if resolved_callable_id != 0 {
