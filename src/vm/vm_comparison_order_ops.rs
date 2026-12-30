@@ -4,6 +4,7 @@ use super::vm_comparison_ops::{
     is_neg_inf, is_pos_inf, is_range_value, is_rationalish, range_cmp, range_cmp_parts,
     value_to_f64,
 };
+use super::vm_mu_operands::of_one_class;
 use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::version_operands;
 use super::*;
@@ -1069,7 +1070,10 @@ impl Interpreter {
             self.resolve_proxies_in_value(&right)?,
         );
         self.eval_binary_with_junctions(left, right, |interp, l, r| {
-            interp.refuse_unlikenable(&l, &r)?;
+            // The comparison itself asks two objects of one class.
+            if !of_one_class(&l, &r) {
+                interp.refuse_unlikenable(&l, &r)?;
+            }
             interp.eqv_rakudo(&l, &r).map(Value::truth)
         })
     }
@@ -1113,7 +1117,9 @@ impl Interpreter {
             };
             let x = self.resolve_proxies_in_value(&x)?;
             let y = self.resolve_proxies_in_value(&y)?;
-            self.refuse_unlikenable(&x, &y)?;
+            if !of_one_class(&x, &y) {
+                self.refuse_unlikenable(&x, &y)?;
+            }
             if !self.eqv_rakudo(&x, &y)? {
                 return Ok(Some(false));
             }
