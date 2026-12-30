@@ -88,16 +88,22 @@ impl Interpreter {
         let threads = |name: &str| {
             crate::runtime::call_helpers::named_value(&args, name)
                 .filter(crate::runtime::types::value_is_defined)
-                .map(|v| crate::runtime::to_int(&v))
+                // `*` and `Inf`: as many as it takes.
+                .map(|v| match crate::runtime::to_float_value(&v) {
+                    _ if matches!(v.view(), ValueView::Whatever) => f64::INFINITY,
+                    Some(number) => number,
+                    None => 0.0,
+                })
         };
         if let Some(most) = threads("max_threads") {
-            let initial = threads("initial_threads").unwrap_or(0);
+            let initial = threads("initial_threads").unwrap_or(0.0);
             if initial > most {
                 return Err(RuntimeError::new(format!(
                     "Initial thread pool threads ({initial}) must be less than or equal to maximum threads ({most})"
                 )));
             }
-            attrs.insert(MAX_THREADS.to_string(), Value::int(most));
+            let most = if most.is_finite() { Value::int(most as i64) } else { Value::num(most) };
+            attrs.insert(MAX_THREADS.to_string(), most);
         }
         Ok(Value::make_instance(c.class_name, attrs))
     }

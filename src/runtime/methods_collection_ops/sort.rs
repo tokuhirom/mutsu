@@ -397,6 +397,31 @@ fn extract_keys(
         .collect()
 }
 
+/// Whether a `.map` of a key block with this body runs what calls of the
+/// block run, as far as the body shows: a `.map` runs `FIRST`, `NEXT` and
+/// `LAST` phasers, and flattens the Slip of a `|...` or of an `if` that is
+/// false, after which the block would have to run again.
+// Cost: O(s), s = the body's top-level statements.
+fn maps_one_to_one(body: &[Stmt]) -> bool {
+    use crate::ast::PhaserKind;
+    !body.iter().any(|stmt| {
+        matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: PhaserKind::First | PhaserKind::Next | PhaserKind::Last,
+                ..
+            }
+        )
+    }) && !match body.last() {
+        Some(Stmt::If { else_branch, .. }) => else_branch.is_empty(),
+        Some(Stmt::Expr(Expr::Grouped(inner))) => {
+            matches!(&**inner, Expr::DoStmt(stmt) if matches!(&**stmt, Stmt::If { .. }))
+        }
+        Some(Stmt::Expr(Expr::Unary { op, .. })) => matches!(op, TokenKind::Pipe),
+        _ => false,
+    }
+}
+
 /// Extract all sort keys with a single `.map` over `items`.
 ///
 /// A 1-arity sort callable is a *key extractor*, so key extraction is exactly a
@@ -434,7 +459,9 @@ pub(crate) fn sort_keys_batched(
     let ValueView::Sub(data) = callable.view() else {
         return Ok(None);
     };
-    if crate::runtime::resolution_map_grep::sub_declares_return(&data) {
+    if crate::runtime::resolution_map_grep::sub_declares_return(&data)
+        || !maps_one_to_one(&data.body)
+    {
         return Ok(None);
     }
     let items_for_map = items

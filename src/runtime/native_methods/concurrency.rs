@@ -462,14 +462,31 @@ impl Interpreter {
             return Err(RuntimeError::new(arity_message::too_many_positionals(2, 2, 2 + more)));
         }
         let permits = permits.deref_container();
-        let count = match permits.descalarize().view() {
+        // An object of a subclass of `Int`, `<3>` and `3 but role { }` are
+        // read by the Int in them.
+        let mut number = permits.descalarize().clone();
+        loop {
+            number = match number.view() {
+                ValueView::Mixin(inner, _) => Value::clone(inner.as_ref()),
+                _ => match crate::value::numeric_payload::numeric_subclass_payload(&number) {
+                    Some(payload) => payload,
+                    None => break,
+                },
+            };
+        }
+        let count = match number.view() {
             ValueView::Int(count) => count,
             ValueView::Bool(b) => i64::from(b),
-            ValueView::Enum { .. } => crate::runtime::to_int(&permits),
+            ValueView::Enum { .. } => crate::runtime::to_int(&number),
+            ValueView::Package(name) => {
+                return Err(RuntimeError::new(format!(
+                    "Cannot unbox a type object ({name}) to int."
+                )));
+            }
             _ => {
                 return Err(RuntimeError::new(format!(
                     "This type cannot unbox to a native integer: P6opaque, {}",
-                    crate::runtime::value_type_name(&permits)
+                    crate::value::what_type_name(&permits)
                 )));
             }
         };

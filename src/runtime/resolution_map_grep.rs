@@ -1405,7 +1405,15 @@ impl Interpreter {
                     }
                     drop(_readonly_guard);
                     if has_next_phaser {
-                        vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next)?;
+                        match vm.run_block_loop_phasers(&data, crate::ast::PhaserKind::Next) {
+                            Err(e) if e.is_own_last() => {
+                                vm.async_state.map_grep_last_depth =
+                                    Some(crate::runtime::loop_handler_depth::loop_handler_depth());
+                                by_last = true;
+                                break;
+                            }
+                            run => run?,
+                        }
                     }
                     i += arity;
                 }
