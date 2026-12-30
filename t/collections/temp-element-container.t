@@ -3,7 +3,7 @@ use Test;
 # `temp` and `let` of an element save the element's container: a container
 # stored in its place meanwhile stays.
 
-plan 18;
+plan 22;
 
 { my @a = 1, 2; { temp @a[0] = 9; @a = 5, 6; }; is-deeply @a, [5, 6], 'an assignment of the array is kept'; }
 { my @a = 1, 2; { let @a[0] = 9; @a = 5, 6; Nil }; is-deeply @a, [5, 6], '... after a let that is undone'; }
@@ -22,3 +22,7 @@ plan 18;
 { my int @a = 1, 2; { temp @a[0] = 9; @a[1] = 3; }; is-deeply @a.List, (1, 3), 'a native array'; }
 { my @a[2] = 1, 2; { temp @a[0] = 9; @a[1] = 3; }; is-deeply @a.List, (1, 3), 'a shaped array'; }
 { my %h = a => 1; { temp %h<a> = 9; }; my %c = %h; %c<a> = 5; is-deeply %h, {a => 1}, 'a copy made afterwards is a copy'; }
+
+# An element of a List is a value, however the subscript names it.
+{ my @a := 1, 2, 3; dies-ok { temp @a[*-1] = 9 }, 'a value of a List, counted from the end'; is-deeply @a, (1, 2, 3), '... stays'; }
+{ my $x = 3; my @a := 1, 2, $x; { temp @a[*-1] = 9; is $x, 9, 'a variable in a List'; }; is $x, 3, '... gets its value back'; }
