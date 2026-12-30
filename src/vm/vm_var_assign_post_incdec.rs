@@ -216,8 +216,15 @@ impl Interpreter {
         {
             let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
             let new_val = self.apply_compound_base_op(op, old, rhs)?;
-            let cell = self.materialize_entry_cell(&terminal, new_val.clone())?;
-            self.set_env_with_main_alias_sym(name, Some(name_sym), Value::container_ref(cell));
+            if !self.materialize_entry_in_captured_cell(
+                name,
+                name_sym,
+                &terminal,
+                new_val.clone(),
+            )? {
+                let cell = self.materialize_entry_cell(&terminal, new_val.clone())?;
+                self.set_env_with_main_alias_sym(name, Some(name_sym), Value::container_ref(cell));
+            }
             self.stack.push(new_val);
             return Ok(());
         }

@@ -295,6 +295,12 @@ impl Interpreter {
             self.stack[at] = held.into_container_ref();
             return;
         }
+        // One that was made since: the subscript goes on from what it holds.
+        if held.is_hash_entry_ref_value() {
+            let at = self.stack.len() - 1;
+            self.stack[at] = held.hash_entry_read();
+            return;
+        }
         let undefined = self.roots_deferred_element(&held);
         if !undefined && !self.variable_is_its_element(code, ip, &held.deref_container()) {
             return;

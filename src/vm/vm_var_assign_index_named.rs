@@ -227,6 +227,9 @@ impl Interpreter {
             // Its bind source belonged to the binding frame; a lexical with
             // the same name in this frame can be a different array or hash.
             !crate::value::is_attr_twigil_sym(original_var_sym)
+                // The tag of a bound element (`my $x := %h<k>`) is no variable:
+                // it keeps what the bind saw, and `$x` holds the container.
+                && !target.starts_with("__mutsu_bind_index_ref_")
                 && (self.env().get(target).is_some()
                     || self.find_local_slot(code, target).is_some()
                     || self.module_scope_lexical(target).is_some())

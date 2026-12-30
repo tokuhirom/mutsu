@@ -412,7 +412,7 @@ impl TrirCompiler<'_> {
         }
         let got = self.compile_expr(expr)?;
         self.coerce(got, TrKind::Obj)?;
-        self.itemize_assigned(got, expr);
+        // The store itemizes: what a `Nil` resets to is the variable's to say.
         let idx = self.outer(name);
         self.outers[idx as usize].written = true;
         self.ops.push(TrOp::StoreOuter(idx));

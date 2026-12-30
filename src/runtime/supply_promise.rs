@@ -1569,10 +1569,7 @@ pub(crate) fn quit_reason_of(err: &RuntimeError) -> Value {
     if err.is_return() {
         return RuntimeError::controlflow_return(true).exception_value();
     }
-    err.exception
-        .as_deref()
-        .cloned()
-        .unwrap_or_else(|| Value::str(err.message.to_string()))
+    err.exception_value()
 }
 
 /// `Some(supplier_id)` when `emitter` is a `Supplier` instance carrying a

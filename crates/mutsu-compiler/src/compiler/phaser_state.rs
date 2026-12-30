@@ -285,7 +285,7 @@ impl VisitMut for MarkSites<'_> {
         // `once EXPR` is `state $once = do EXPR` under a name of its own.
         let site = self.site();
         let value = Expr::DoBlock {
-            body: std::mem::take(body),
+            body: super::sunk_tail::valued_loop(body).unwrap_or_else(|| std::mem::take(body)),
             label: None,
             origin: DoBlockOrigin::Desugar,
         };
