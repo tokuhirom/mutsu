@@ -149,6 +149,43 @@ impl Interpreter {
             }
         }
 
+        /// File each of `elements` under `path`, whose bucket is made even
+        /// when there is none.
+        fn file_slip(
+            buckets: &mut ValueMap,
+            path: &[Value],
+            elements: &[Value],
+            by_object: bool,
+        ) -> Result<bool, RuntimeError> {
+            if elements.is_empty() {
+                if insert_nested_bucket(buckets, path, Value::NIL, by_object)? {
+                    drop_last_of_bucket(buckets, path, by_object);
+                }
+                return Ok(true);
+            }
+            let mut filed = true;
+            for element in elements {
+                filed &= insert_nested_bucket(buckets, path, element.clone(), by_object)?;
+            }
+            Ok(filed)
+        }
+
+        /// Take the last item out of the bucket under `path`.
+        // Cost: O(d), d = levels of the path.
+        fn drop_last_of_bucket(buckets: &mut ValueMap, path: &[Value], by_object: bool) {
+            let [first, rest @ ..] = path else { return };
+            let Some(entry) = buckets.get_mut(&bucket_key(first, by_object)) else {
+                return;
+            };
+            if rest.is_empty() {
+                entry.with_array_mut(|values, _| crate::gc::Gc::make_mut(values).pop());
+            } else {
+                entry.with_hash_mut(|map| {
+                    drop_last_of_bucket(&mut crate::gc::Gc::make_mut(map).map, rest, by_object);
+                });
+            }
+        }
+
         // Extract variable names from arg_sources for :into writeback
         let arg_sources = self.dispatch.take_pending_call_arg_sources();
         let mut mapper: Option<Value> = None;
@@ -444,8 +481,13 @@ impl Interpreter {
                     let bucket = buckets.get(&bucket_key(first, keep_object_keys));
                     self.check_classify_bucket(target, bucket, path, &mapped_item)?;
                 }
-                let filed =
-                    insert_nested_bucket(&mut buckets, path, mapped_item.clone(), keep_object_keys)?;
+                // A Slip of the `:as` mapper is pushed one element at a time.
+                let slipped = as_mapper.is_some().then(|| mapped_item.view());
+                let filed = if let Some(ValueView::Slip(elements)) = slipped {
+                    file_slip(&mut buckets, path, &elements, keep_object_keys)?
+                } else {
+                    insert_nested_bucket(&mut buckets, path, mapped_item.clone(), keep_object_keys)?
+                };
                 if !filed {
                     let type_name = if into_target.is_none() { "Hash[Mu,Mu,Any]" } else { "Hash" };
                     crate::builtins::method_table::mutating::hash::warn_trailing_item(self, type_name, true)?;
@@ -541,8 +583,16 @@ impl Interpreter {
         if let Some(held) = bucket {
             let is_bucket =
                 held.with_deref(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_)));
-            if !is_bucket && path.len() == 1 && crate::runtime::types::value_is_defined(held) {
-                self.call_method_with_values(held.deref_container(), "push", vec![item.clone()])?;
+            if !is_bucket && crate::runtime::types::value_is_defined(held) {
+                let held = held.deref_container();
+                if path.len() == 1 {
+                    self.call_method_with_values(held, "push", vec![item.clone()])?;
+                } else {
+                    return Err(RuntimeError::new(format!(
+                        "Type {} does not support associative indexing.",
+                        crate::runtime::value_type_name(&held)
+                    )));
+                }
             }
             return Ok(());
         }

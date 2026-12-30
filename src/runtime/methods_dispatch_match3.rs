@@ -72,6 +72,13 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         let args = self.loop_callback(args);
+        // The matcher is judged by the call, not as the Seq is read.
+        if args
+            .first()
+            .is_some_and(|matcher| matches!(matcher.view(), ValueView::Bool(_)))
+        {
+            return Some(Err(RuntimeError::match_bool(".grep")));
+        }
         // `Supply.grep` on a *live* (Supplier-backed) supply must stay
         // live: register a filter transform tap that forwards matching
         // values to a derived supply. A materialized supply

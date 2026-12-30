@@ -13,16 +13,9 @@ fn mapped_hash(src: &Gc<HashData>, result: ValueMap) -> Gc<HashData> {
     let mut data = HashData::from(result);
     data.key_type = src.key_type.clone();
     data.original_keys = src.original_keys.clone();
-    // The copy of a `Map` is a `Map`, and one of a typed hash keeps its type
-    // when every mapped value fits it.
-    if is_map(src) {
-        data.declared_type = src.declared_type.clone();
-    } else if let Some(value_type) = &src.value_type
-        && data.map.values().all(|v| v.isa_check(value_type))
-    {
-        data.value_type = src.value_type.clone();
-        data.declared_type = src.declared_type.clone();
-    }
+    // The copy of a `Map` is a `Map`, and one of a typed hash keeps its type.
+    data.value_type = src.value_type.clone();
+    data.declared_type = src.declared_type.clone();
     Value::hash_arc(data)
 }
 
@@ -599,7 +592,7 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                Ok(Value::hash_with_data(mapped_hash(&map, result)))
+                self.checked_mapped_hash(&map, result)
             }
             // Single non-iterable value: try the block on it directly
             _ => self.duckmap_element(block, target, false, ElementSlot::Value),
@@ -683,6 +676,40 @@ impl Interpreter {
             .map(|v| v.deref_container())
     }
 
+    /// The hash that `deepmap` and its like answer for the hash `src`. A value
+    /// that the type of `src` does not take is refused.
+    // Cost: O(n), n = entries; a type check for each one of a typed hash.
+    fn checked_mapped_hash(
+        &mut self,
+        src: &Gc<HashData>,
+        result: ValueMap,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(of) = src.value_type.as_deref() {
+            self.check_mapped_values(of, result.values())?;
+        }
+        Ok(Value::hash_with_data(mapped_hash(src, result)))
+    }
+
+    /// Refuses the first of `values` that a hash of `of` cannot hold, as an
+    /// assignment to one of its elements does.
+    // Cost: O(n) type checks, n = values; O(1) for an untyped hash.
+    pub(crate) fn check_mapped_values<'v>(
+        &mut self,
+        of: &str,
+        values: impl Iterator<Item = &'v Value>,
+    ) -> Result<(), RuntimeError> {
+        if matches!(of, "" | "Any" | "Mu") {
+            return Ok(());
+        }
+        for value in values {
+            let value = value.deref_container();
+            if !value.isa_check(of) && !self.declared_type_accepts(of, &value)? {
+                return Err(self.typecheck_assignment_failure(of, &value, None));
+            }
+        }
+        Ok(())
+    }
+
     /// Inner recursive helper. `itemize_result` is true for nested calls
     /// so that sublists get wrapped in Scalar containers.
     fn deepmap_iterate_inner(
@@ -741,6 +768,7 @@ impl Interpreter {
                         let slot = ElementSlot::of_item(&live, idx);
                         if kind.is_real_array() {
                             self.deepmap_leaf_call(block, item, slot)
+                                .map(crate::builtins::method_table::nil_to_any)
                         } else {
                             self.call_on_element(block, item, slot)
                         }
@@ -855,7 +883,7 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                let hash = Value::hash_with_data(mapped_hash(&map, result));
+                let hash = self.checked_mapped_hash(&map, result)?;
                 // A descended-into Hash is itemized in its parent exactly like a
                 // descended-into sublist (the `Array`/`Seq` arms above already
                 // honour `itemize_result`; this arm silently dropped it).
@@ -889,6 +917,9 @@ impl Interpreter {
         block: &Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
+        if crate::builtins::methods_0arg::is_value_lazy(target) {
+            return Err(RuntimeError::cannot_lazy_action("nodemap"));
+        }
         if let Some(list) = range_as_list(target) {
             return self.nodemap_iterate(block, &list);
         }
@@ -960,7 +991,7 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                Ok(Value::hash_with_data(mapped_hash(&map, result)))
+                self.checked_mapped_hash(&map, result)
             }
             // A single value is a one-element list for nodemap (rakudo:
             // `5.nodemap(*+1)` is `(6,)`), also for a RakuAST node.
@@ -1060,7 +1091,7 @@ impl Interpreter {
                         for (k, v) in &hash_entries(&map) {
                             result.insert(k.clone(), self.duckmap_element(block, v, true, ElementSlot::of_key(&map, k))?);
                         }
-                        let hash = Value::hash_with_data(mapped_hash(&map, result));
+                        let hash = self.checked_mapped_hash(&map, result)?;
                         if itemize {
                             Ok(Value::scalar(hash))
                         } else {
@@ -1077,8 +1108,8 @@ impl Interpreter {
 
 /// `deepmap`/`duckmap` on a receiver that is not an aggregate answer a
 /// one-item list (Rakudo's `Any.deepmap` is `self.list.deepmap`):
-/// `42.deepmap(* + 1)` is `(43)`.
-// Cost: O(1).
+/// `42.deepmap(* + 1)` is `(43)`, and a Slip the block answered is flattened.
+// Cost: O(k), k = elements of a Slip; else O(1).
 pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
     let target = target.descalarize();
     let aggregate = matches!(
@@ -1098,7 +1129,9 @@ pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
     if aggregate {
         mapped
     } else {
-        Value::array(vec![mapped])
+        let mut items = Vec::with_capacity(1);
+        push_duckmapped(&mut items, mapped);
+        Value::array(items)
     }
 }
 

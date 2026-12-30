@@ -48,6 +48,16 @@ pub fn quanthash_typed_pair(elem: Value, v: Value) -> Value {
     Value::value_pair(elem.deitemize_element(), v)
 }
 
+/// The value of a set's pairs: `True`, which a `SetHash` holds in a container.
+// Cost: O(1).
+pub fn set_pair_value(mutable: bool) -> Value {
+    if mutable {
+        Value::scalar(Value::TRUE)
+    } else {
+        Value::TRUE
+    }
+}
+
 /// Merge a source QuantHash's recorded original keys into an accumulator
 /// (set-operator results keep the element objects of both operands; extra
 /// entries for keys dropped from the result are harmless — `typed_key` only

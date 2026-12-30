@@ -92,12 +92,18 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             excl_start,
             excl_end,
         } => generic_range_to_list(val, start, end, excl_start, excl_end),
-        ValueView::Set(items, _) => items
-            .iter()
-            .map(|s| {
-                crate::value::quanthash_keys::quanthash_typed_pair(items.typed_key(s), Value::TRUE)
-            })
-            .collect(),
+        ValueView::Set(items, mutable) => {
+            let present = crate::value::quanthash_keys::set_pair_value(mutable);
+            items
+                .iter()
+                .map(|s| {
+                    crate::value::quanthash_keys::quanthash_typed_pair(
+                        items.typed_key(s),
+                        present.clone(),
+                    )
+                })
+                .collect()
+        }
         ValueView::Bag(items, _) => items
             .iter()
             .map(|(k, v)| {
