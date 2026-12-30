@@ -59,16 +59,17 @@ impl Interpreter {
             let _guard = LaneGuard::node(container_node_addr(local)?)?;
             plain_array_node(local)?
         };
-        let (contents, step) = if let Some(contents) = plain_list_contents(stack.peek(0)?, &old) {
-            stack.pop()?;
-            (contents, Step::Next)
-        } else {
-            let to = (stores, effected);
-            match self.spec_reified_contents(run, at, stack, Some(&old), to)? {
-                Ok(contents) => (contents, self.spec_after_reify()),
-                Err(e) => return Some(Step::Err(e)),
-            }
-        };
+        let (contents, step) =
+            if let Some(contents) = plain_list_contents(stack.peek(0)?, Some(&old)) {
+                stack.pop()?;
+                (contents, Step::Next)
+            } else {
+                let to = (stores, effected);
+                match self.spec_reified_contents(run, at, stack, Some(&old), to)? {
+                    Ok(contents) => (contents, self.spec_after_reify()),
+                    Err(e) => return Some(Step::Err(e)),
+                }
+            };
         if let ValueView::Array(new, _) = contents.view()
             && !crate::gc::Gc::ptr_eq(&new, &old)
         {
@@ -152,17 +153,20 @@ impl Interpreter {
     }
 }
 
-/// What a store into the untyped Array `old` takes from `v` without running
+/// What a store into the untyped Array `old`, or into a new one, takes from `v` without running
 /// code: a plain scalar, or the elements of a plain Array or List.
 // Cost: O(n), n = elements.
-fn plain_list_contents(v: &Value, old: &crate::gc::Gc<ArrayData>) -> Option<Value> {
+pub(super) fn plain_list_contents(
+    v: &Value,
+    old: Option<&crate::gc::Gc<ArrayData>>,
+) -> Option<Value> {
     if v.is_inert_scalar_store_payload() && !v.is_nil() && !matches!(v.view(), ValueView::Slip(_)) {
         return Some(Value::real_array(vec![v.clone()]));
     }
     let ValueView::Array(items, ArrayKind::Array | ArrayKind::List) = v.view() else {
         return None;
     };
-    if crate::gc::Gc::ptr_eq(&items, old) {
+    if old.is_some_and(|old| crate::gc::Gc::ptr_eq(&items, old)) {
         return Some(v.clone());
     }
     let source = private_source(&items);
@@ -173,6 +177,6 @@ fn plain_list_contents(v: &Value, old: &crate::gc::Gc<ArrayData>) -> Option<Valu
     let private = untyped_source(&private).unwrap_or(private);
     let contents = crate::value::array_coerce::coerce_finite_to_array(private);
     let plain = matches!(contents.view(), ValueView::Array(new, ArrayKind::Array)
-        if list_assign_plain(&new, Some(old)));
+        if list_assign_plain(&new, old));
     plain.then_some(contents)
 }

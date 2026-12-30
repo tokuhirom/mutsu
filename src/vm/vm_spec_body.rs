@@ -432,7 +432,7 @@ impl SpecBody {
                         body,
                         i,
                         (&declared, &arrays, &hashes),
-                        (&plan, inv_offset, target.receiver),
+                        (&plan, inv_offset, target.receiver, def),
                     ) =>
                 {
                     width = w;
@@ -479,6 +479,7 @@ impl SpecBody {
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::TagContainerRef(..)
+                | OpCode::ForLoop(_)
                 | OpCode::MarkAccessorRefContext
                 | OpCode::MarkValuesReadContext
                 | OpCode::CallMethod { .. }
@@ -861,8 +862,9 @@ impl SpecBody {
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 OpCode::HyperMethodCall { .. }
-                    if let Some(s) = super::vm_spec_hyper::hyper_shape(body, &body.ops[i]) =>
+                    if let Some((s, w)) = super::vm_spec_hyper::hyper_shape(body, i) =>
                 {
+                    width = w;
                     s
                 }
                 OpCode::SlipPositionals

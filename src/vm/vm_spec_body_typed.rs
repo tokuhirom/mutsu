@@ -27,6 +27,19 @@ pub(super) fn value_decides_type(constraint: &str) -> bool {
             && !crate::runtime::native_types::is_atomic_int_target_type(root))
 }
 
+/// Whether `constraint` is `UInt`, whose check a compiled store asks each value
+/// itself (`spec_uint_check`).
+// Cost: O(1).
+pub(super) fn is_uint(constraint: &str) -> bool {
+    matches!(constraint, "UInt" | "UInt:D" | "UInt:_")
+}
+
+/// Whether a compiled store checks a value for `constraint`.
+// Cost: O(|constraint|).
+fn checks_store(constraint: &str) -> bool {
+    is_uint(constraint) || !value_decides_type(constraint)
+}
+
 /// What the compiler knows of the body's `my` scalars while it compiles one
 /// op.
 pub(super) struct TypedScope<'a> {
@@ -240,7 +253,7 @@ pub(super) fn typed_op(
             if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: true, .. })
                 if sc.typed.contains(slot)) =>
         {
-            if value_decides_type(body.constants.get(*tc as usize)?.as_str()?) {
+            if !checks_store(body.constants.get(*tc as usize)?.as_str()?) {
                 return None;
             }
             let memo = sc.next_memo()?;
@@ -251,13 +264,13 @@ pub(super) fn typed_op(
             typechecked: true,
             ..
         } if sc.typed.contains(slot) => (SOp::LocalSet(local_index(sc.declared, *slot)?), 1),
-        // `$x = e` on a `my T $x` of the body: the declaration's check, then
-        // the store (the readonly check of a `my` never fails).
-        OpCode::CheckReadOnly(_)
+        // `$x = e` and `$x OP= e` on a `my T $x` of the body: the declaration's
+        // check, then the store (the readonly check of a `my` never fails).
+        OpCode::CheckReadOnly(_) | OpCode::CheckReadOnlyModify(_)
             if let Some(OpCode::SetLocal(idx)) = next
                 && let Some(tc) = scalar_decl_type(body, sc, *idx) =>
         {
-            if value_decides_type(body.constants.get(tc as usize)?.as_str()?) {
+            if !checks_store(body.constants.get(tc as usize)?.as_str()?) {
                 return None;
             }
             let memo = sc.next_memo()?;
@@ -265,7 +278,10 @@ pub(super) fn typed_op(
         }
         OpCode::SetLocal(idx)
             if at > 0
-                && matches!(body.ops.get(at - 1), Some(OpCode::CheckReadOnly(_)))
+                && matches!(
+                    body.ops.get(at - 1),
+                    Some(OpCode::CheckReadOnly(_) | OpCode::CheckReadOnlyModify(_))
+                )
                 && scalar_decl_type(body, sc, *idx).is_some() =>
         {
             (SOp::LocalSet(local_index(sc.declared, *idx)?), 1)
@@ -281,6 +297,13 @@ pub(super) fn typed_op(
             },
             1,
         ),
+        // `my @x = |e`.
+        OpCode::MakeListSlip(0)
+            if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: false, .. })
+                if sc.arrays.contains(slot)) =>
+        {
+            (SOp::SlipList, 1)
+        }
         // `@x = e` on a `my @x` of the body (the readonly check of a `my`
         // never fails).
         OpCode::CheckReadOnly(_)
@@ -372,7 +395,11 @@ pub(super) fn typed_op(
             if super::vm_spec_attr_step::stores_attribute(cc, body, *slot) {
                 return Some((SOp::AttrMeta(*slot, seed), 1));
             }
-            (SOp::LocalMeta(sc.plain_local(*slot)?, seed), 1)
+            let k = match scalar_decl_type(body, sc, *slot) {
+                Some(_) => local_index(sc.declared, *slot)?,
+                None => sc.plain_local(*slot)?,
+            };
+            (SOp::LocalMeta(k, seed), 1)
         }
         // The same on an element read before it (`%h{$k} += e`).
         OpCode::MetaAssignIdentity(identity) => (SOp::MetaSeed(StepSeed::of(*identity)?), 1),

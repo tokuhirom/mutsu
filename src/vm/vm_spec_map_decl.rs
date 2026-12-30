@@ -15,16 +15,16 @@
 //! yet included, leaves the statement to the frame, which starts it over:
 //! the block had no effect.
 
-use super::vm_method_frame_plan::MethodFramePlan;
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
-use super::vm_spec_loop_source::{loop_item, plain_array_source};
+use super::vm_spec_loop_source::{array_item, loop_item, plain_array_source};
 use super::vm_spec_map_capture::{MapCapture, map_captures};
 use super::vm_spec_map_key::{MapVerb, by_key, plain_key};
 use super::vm_spec_map_list::ListStep;
 use super::vm_spec_map_shape::{
     MapEnd, after_containerize, item_end, map_block, map_end, map_value, pair_block, plain_call,
+    reads_rows,
 };
 use super::vm_spec_ops::{KeyFrom, SpecBody};
 use super::vm_spec_run::SpecStores;
@@ -74,6 +74,8 @@ struct BlockStage {
     /// The block takes no value but a plain scalar: it is a `{ $_ }` or a
     /// WhateverCode, whose element could be a regex or a list to itemize.
     plain_only: bool,
+    /// ... or a list, which the block only reads (`*.[0]`).
+    rows: bool,
     /// What the block captures, by upvalue index.
     captures: Box<[MapCapture]>,
 }
@@ -86,7 +88,7 @@ pub(super) fn map_decl_shape(
     body: &CompiledCode,
     at: usize,
     (declared, arrays, hashes): (&[u32], &[u32], &[u32]),
-    frame: (&MethodFramePlan, usize, bool),
+    frame: super::vm_spec_map_capture::CapturedFrom<'_>,
 ) -> Option<(SpecMap, usize)> {
     // `.kv.map(-> $k, $v { ... })` hands the block both at once.
     let kv = plain_call(body, at, 0) == Some(crate::sym!("kv"))
@@ -130,6 +132,7 @@ pub(super) fn map_decl_shape(
         next = call + 1;
         stages.push(Stage::Block(BlockStage {
             plain_only: block.is_topic_param_code() || block.is_whatever_code,
+            rows: arity == 1 && verb == MapVerb::Map && reads_rows(&block),
             captures: map_captures((body, &block), declared, frame)?,
             block,
             kv: arity == 2,
@@ -182,6 +185,22 @@ pub(super) fn upvalue_index_op(op: &OpCode, declared: &[u32], params: usize) -> 
         },
         _ => return None,
     })
+}
+
+/// The most numbers of a Range the tier makes a list of.
+const MAX_SPAN: i64 = 1 << 16;
+
+/// The numbers of a Range of Ints with both ends, at most [`MAX_SPAN`].
+// Cost: O(n), n = the numbers.
+fn span_numbers(list: &Value) -> Option<Vec<Value>> {
+    let (first, end) = match list.view() {
+        ValueView::Range(a, b) => (a, b.checked_add(1)?),
+        ValueView::RangeExcl(a, b) => (a, b),
+        ValueView::RangeExclStart(a, b) => (a.checked_add(1)?, b.checked_add(1)?),
+        ValueView::RangeExclBoth(a, b) => (a.checked_add(1)?, b),
+        _ => return None,
+    };
+    (end.checked_sub(first)? <= MAX_SPAN).then(|| (first..end).map(Value::int).collect())
 }
 
 impl SpecMap {
@@ -262,8 +281,13 @@ impl Interpreter {
         let map = run.spec.maps.get(usize::from(m))?;
         let list = stack.peek(0)?;
         let (first, rest) = map.stages.split_first()?;
+        // `(1 ..^ $n).map({ ... })`: the numbers themselves.
+        let numbers = match first {
+            Stage::Block(BlockStage { kv: false, .. }) => span_numbers(list),
+            _ => None,
+        };
         let takes = match first {
-            Stage::Block(_) => plain_array_source(list),
+            Stage::Block(_) => numbers.is_some() || plain_array_source(list),
             Stage::List(step) => step.takes(list),
         };
         if !takes || !self.list_map_is_builtin(list, map) {
@@ -280,6 +304,9 @@ impl Interpreter {
         let pairs = |after: usize| after == 0 && matches!(map.end, MapEnd::HashDecl(_));
         let mut out = match first {
             Stage::List(step) => step.run(source)?,
+            Stage::Block(block) if let Some(numbers) = &numbers => {
+                self.run_map_stage(run, block, numbers, pairs(rest.len()), (locals, stores))?
+            }
             Stage::Block(block) => {
                 let ValueView::Array(items, _) = source.view() else {
                     return None;
@@ -327,6 +354,9 @@ impl Interpreter {
         let cc = &stage.block;
         // The arguments of the block for element `i`.
         let pair = |i: usize, item: &Value| -> Option<[Value; 2]> {
+            if stage.rows && !item.is_inert_scalar_store_payload() {
+                return Some([Value::NIL, array_item(item, true)?]);
+            }
             let v = loop_item(item).filter(|v| !v.is_nil()).filter(|v| {
                 !(stage.plain_only || stage.verb != MapVerb::Map)
                     || v.is_inert_scalar_store_payload()
@@ -346,7 +376,7 @@ impl Interpreter {
         let upvalues = stage
             .captures
             .iter()
-            .map(|c| c.value(run, stores, locals).map(Some))
+            .map(|c| c.value(self, (run, stores, locals)).map(Some))
             .collect::<Option<Vec<Option<Value>>>>()?;
         let mut out = Vec::with_capacity(match stage.verb {
             MapVerb::First => 1,
