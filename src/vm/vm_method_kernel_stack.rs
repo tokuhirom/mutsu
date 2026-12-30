@@ -162,6 +162,28 @@ pub(super) fn join_depths(
     *live
 }
 
+/// Whether the call on the local read at `body.ops[i]` is asked for its
+/// container by a marker a kernel may pass over. A kernel stores nothing an
+/// accessor reads back, so no later operand writes what an earlier one read,
+/// and the value serves as well as the container would. Not for a call that
+/// ends the body, whose container may be the answer.
+// Cost: O(1).
+pub(super) fn marked_read(body: &CompiledCode, i: usize, phase_step: bool) -> bool {
+    match body.ops.get(i + 1) {
+        Some(OpCode::MarkAccessorRefContext) => {
+            phase_step
+                || !matches!(
+                    body.ops.get(i + 3),
+                    None | Some(OpCode::Return | OpCode::Jump(_))
+                )
+        }
+        // `max`/`min`, the only call a kernel makes that takes the request,
+        // reads its value.
+        Some(OpCode::MarkRwArgRefContext { .. }) => phase_step,
+        _ => false,
+    }
+}
+
 /// The method name of a zero-argument, unmodified call on the value local
 /// `slot` pushes at `body.ops[i]`, with whether it is a `CallMethodMut` (a
 /// call on the variable, which only `self` may take here). `.sqrt` is the

@@ -55,6 +55,7 @@ mod regex_ltm_rank;
 mod regex_ltm_roots;
 pub(crate) mod regex_ltm_run_memo;
 mod regex_match_at;
+pub(crate) mod regex_rule_dispatch;
 mod regex_object_text;
 mod regex_match_atom_simple;
 mod regex_match_core;

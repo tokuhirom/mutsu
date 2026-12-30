@@ -1318,7 +1318,8 @@ impl Interpreter {
             && matches!(target.view(), ValueView::Package(_) | ValueView::Nil)
         {
             let mut place =
-                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code);
+                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code)
+                    .in_slot(target_slot);
             if let Some(result) =
                 crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
             {
@@ -1381,6 +1382,7 @@ impl Interpreter {
         {
             let mut place =
                 crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code)
+                    .in_slot(target_slot)
                     .with_arg_sources(
                         arg_sources
                             .as_ref()
@@ -1414,7 +1416,8 @@ impl Interpreter {
         // dispatch below, as before.
         if self.shared_array_lane_applies(target_name, &target) {
             let mut place =
-                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code);
+                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code)
+                    .in_slot(target_slot);
             if let Some(result) =
                 crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
             {
@@ -1515,7 +1518,8 @@ impl Interpreter {
                             target_name,
                             &target,
                             code,
-                        ),
+                        )
+                        .in_slot(target_slot),
                     }
                     .with_arg_sources(
                         arg_sources

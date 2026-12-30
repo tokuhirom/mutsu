@@ -322,13 +322,12 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
-            for ancestor in self.types.mro_readonly(qual_pkg) {
-                if ancestor == qual_pkg {
-                    continue;
+            for ancestor in self.types.rule_scopes(qual_pkg, Symbol::intern(token_name)) {
+                if ancestor != qual_pkg {
+                    self.collect_token_patterns_for_scope_dedup(
+                        &ancestor, token_name, &mut out, &mut seen,
+                    );
                 }
-                self.collect_token_patterns_for_scope_dedup(
-                    &ancestor, token_name, &mut out, &mut seen,
-                );
             }
             // Ancestors dispatch nested calls through the receiver's MRO;
             // their declaration package remains unchanged for embedded code.

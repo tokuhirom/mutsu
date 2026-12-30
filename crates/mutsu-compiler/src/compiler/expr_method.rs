@@ -1,5 +1,5 @@
 use super::*;
-use crate::opcode::SubscriptKind;
+use crate::opcode::{HyperTargetVar, SubscriptKind};
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -1551,23 +1551,27 @@ impl Compiler {
         // hyper (`@a>>++`) writes back precisely to that binding rather than to
         // every Arc-identity-sharing binding (which corrupts COW copies like
         // `my @x = @a`).
-        let target_name_idx = match target {
-            Expr::ArrayVar(n) => Some(self.code.add_constant(Value::str(format!("@{}", n)))),
-            Expr::HashVar(n) => Some(self.code.add_constant(Value::str(format!("%{}", n)))),
+        let target_var = match target {
+            Expr::ArrayVar(n) => Some(format!("@{}", n)),
+            Expr::HashVar(n) => Some(format!("%{}", n)),
             // A scalar holding a QuantHash (`$b>>--`, `$b := <...>.BagHash`) also
             // needs its name for precise weight writeback. The `@`/`%` writeback
             // paths below are sigil-guarded so a bare scalar name only drives the
             // QuantHash postfix path, leaving Array/Hash behavior unchanged.
-            Expr::Var(n) => Some(self.code.add_constant(Value::str(n.clone()))),
+            Expr::Var(n) => Some(n.to_string()),
             _ => None,
-        };
+        }
+        .map(|name| HyperTargetVar {
+            slot: self.local_map.get(&name).copied(),
+            name_idx: self.code.add_constant(Value::str(name)),
+        });
         self.note_hyper_coercion_receiver(name.resolve().as_ref(), args, target);
         self.code.emit(OpCode::HyperMethodCall {
             name_idx,
             arity,
             modifier_idx,
             quoted,
-            target_name_idx,
+            target_var,
             arg_sources_idx,
         });
         self.mark_bare_args_site_of_unknown_callee(args);

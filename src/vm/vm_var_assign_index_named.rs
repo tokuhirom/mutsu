@@ -4421,6 +4421,7 @@ impl Interpreter {
         if let Some(result) = self.try_deferred_token_index_assign(
             code,
             name_idx,
+            target_slot,
             &[inner_positional, outer_positional],
         ) {
             return result;
@@ -6396,7 +6397,7 @@ impl Interpreter {
         };
         if !flags_for_token.is_empty()
             && let Some(result) =
-                self.try_deferred_token_index_assign(code, name_idx, &flags_for_token)
+                self.try_deferred_token_index_assign(code, name_idx, target_slot, &flags_for_token)
         {
             return result;
         }
@@ -6746,6 +6747,7 @@ impl Interpreter {
             && self.bind_shaped_multidim_leaf(
                 code,
                 &var_name,
+                target_slot,
                 &indices_val,
                 &val_unitemized,
                 bind_cell.as_ref(),
