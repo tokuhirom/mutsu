@@ -52,7 +52,8 @@ impl Interpreter {
     /// pattern's `:my \nn = $p` (#25706).
     // Cost: O(1), plus the read-only lookup of the variable.
     fn term_names_writable(&self, name: &str) -> bool {
-        if !self.lexicals.sigilless_alias_seen {
+        // Anywhere else the link can be that of a caller's term of the name.
+        if !self.regex_state.in_regex_code_block || !self.lexicals.sigilless_alias_seen {
             return false;
         }
         match self
