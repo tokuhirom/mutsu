@@ -644,6 +644,9 @@ pub(crate) struct ResolutionCaches {
     /// repeated calls hand back the same Method objects (`.^lookup`'s twin;
     /// see `collect_can_methods_memo`). Cleared with `classhow_lookup_cache`.
     pub(crate) classhow_can_cache: rustc_hash::FxHashMap<(Symbol, Symbol), Vec<Value>>,
+    /// `(class, method)` pairs whose calls on an instance go to the class's
+    /// `FALLBACK` (`vm_fallback_lane`). Cleared with `classhow_can_cache`.
+    pub(crate) fallback_sites: rustc_hash::FxHashSet<(Symbol, Symbol)>,
     /// Memoized `(class, method) -> can this name's deferral frame be built
     /// after the call has started` (see `method_dispatch_lazy`). Structural,
     /// cleared with `dispatch_multi_candidate`.

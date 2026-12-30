@@ -34,6 +34,13 @@ fn undefined_real(value: &Value) -> Option<Symbol> {
     }
 }
 
+/// Whether `name` is a type of the program: a class, an enum or a subset.
+// Cost: O(1).
+fn is_program_type(name: Symbol) -> bool {
+    let name = name.as_str();
+    crate::builtin_types::catalog::builtin_type_info(name).is_none() && !name.contains('[')
+}
+
 /// Whether `value` is a `List`, an `Array` or a `Slip`.
 // Cost: O(1).
 fn is_list(value: &Value) -> bool {
@@ -109,13 +116,25 @@ impl Interpreter {
             return Err(err);
         }
         if start == Start::UndefinedReal
-            && let Some(name) = undefined_real(&left)
+            && let Some(name) = self.undefined_real_type(&left)
             && (right.is_numeric() || matches!(right.view(), ValueView::Bool(_)))
             && !open(&right)
         {
             return Err(RuntimeError::numeric_uninitialized(name.as_str()));
         }
         Ok(settled_range(left, right, excludes_min, excludes_max))
+    }
+
+    /// [`undefined_real`], and a type of the program that is a `Real` one: an
+    /// enum, a class that inherits from `Int`, or a subset of either.
+    // Cost: O(1); O(d) for a type of the program, d = its MRO depth.
+    fn undefined_real_type(&mut self, value: &Value) -> Option<Symbol> {
+        undefined_real(value).or_else(|| match value.view() {
+            ValueView::Package(name) if is_program_type(name) => {
+                self.type_matches_value("Real", value).then_some(name)
+            }
+            _ => None,
+        })
     }
 
     /// The start of a Range, and what it asks of the end.
@@ -125,7 +144,7 @@ impl Interpreter {
             let number = crate::runtime::coerce_to_numeric(Value::str(left.to_string_value()));
             return Ok((number, Start::Real));
         }
-        if undefined_real(&left).is_some() {
+        if self.undefined_real_type(&left).is_some() {
             return Ok((left, Start::UndefinedReal));
         }
         if self.is_list_end(&left) {
@@ -175,7 +194,7 @@ impl Interpreter {
             }
             ValueView::Nil => self.numify_undefined_operand(right, "Numeric", None),
             ValueView::Package(name) => {
-                if undefined_real(&right).is_some() {
+                if self.undefined_real_type(&right).is_some() {
                     return Err(RuntimeError::numeric_uninitialized(name.as_str()));
                 }
                 if name != crate::sym!("Complex") && self.type_matches_value("Cool", &right) {

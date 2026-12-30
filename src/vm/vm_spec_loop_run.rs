@@ -358,7 +358,9 @@ impl Interpreter {
                 ((start < end).then(|| Value::int(start)), (start, end))
             }
             LoopSource::Array => {
-                if !plain_array_source(top) {
+                // (An itemized list, as a call may answer, is one item.)
+                let itemized = matches!(top.view(), ValueView::Array(_, k) if k.is_itemized());
+                if itemized || !plain_array_source(top) {
                     return None;
                 }
                 let first = match super::vm_for_loop_items::for_live_array_item(top, 0) {

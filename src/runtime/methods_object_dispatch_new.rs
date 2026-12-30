@@ -499,7 +499,13 @@ impl Interpreter {
                 | ValueView::Mix(..)
         ) {
             let class = self.dispatch_owner_name(&target);
-            if matches!(class, "List" | "Map" | "Set" | "Bag" | "Mix") {
+            if matches!(class, "Set" | "Bag" | "Mix") {
+                // `Set[Int].new(1).new("a")` checks its elements too.
+                let class = crate::value::quanthash_render::quanthash_type_name(&target)
+                    .unwrap_or(std::borrow::Cow::Borrowed(class));
+                return self.dispatch_new(Value::package(Symbol::intern(&class)), args);
+            }
+            if matches!(class, "List" | "Map") {
                 return self.dispatch_new(Value::package(Symbol::intern(class)), args);
             }
         }
