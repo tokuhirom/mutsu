@@ -1234,7 +1234,7 @@ pub(crate) struct CatchHandlerEntry {
     /// The routine a `return` in the handler targets: the one running when the
     /// region was entered. An inline run raises that `return` at the throw
     /// site, below routines that must not take it as their own.
-    pub return_target: Option<u64>,
+    pub return_target: Option<crate::routine_frame::ExitTarget>,
     /// The package the installing frame ran in. The handler resolves its
     /// unqualified routine names there (a module-private helper the handler
     /// calls), not in the package of the code that threw.

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::env_capture_view::CaptureView;
+use crate::routine_frame::ExitTarget;
 use crate::symbol::Symbol;
 use crate::value::Value;
 use crate::value::ValueMap;
@@ -605,17 +606,18 @@ pub struct FrameIds {
     /// The invocation id of the running callable (routine, method, block or
     /// closure). `return`, `leave`, `once` and flip-flops key on it.
     callable_id: Option<std::num::NonZeroI64>,
-    /// For a running block: `(block id, routine id)`, the routine its `return`
-    /// targets. Tagged with the block's id so a routine called from inside the
-    /// block, which rebinds `callable_id`, no longer matches it (see
-    /// `runtime::return_target`).
-    block_return: Option<(std::num::NonZeroU64, u64)>,
+    /// What a `return` here leaves, when that is not told by `callable_id`:
+    /// `(routine id, invocation)`, the parts of an [`ExitTarget`]. For a
+    /// running block it is the routine around it; for a routine whose body
+    /// creates blocks, its own activation. Binding a `callable_id` drops it, so
+    /// a routine called from inside a block does not inherit the block's.
+    exit: Option<(std::num::NonZeroU64, u64)>,
 }
 
 impl FrameIds {
     pub const NONE: FrameIds = FrameIds {
         callable_id: None,
-        block_return: None,
+        exit: None,
     };
 }
 
@@ -1396,37 +1398,34 @@ impl Env {
         self.frame_ids.callable_id.map(std::num::NonZeroI64::get)
     }
 
-    /// Bind the running callable's invocation id -- see [`FrameIds`].
+    /// Bind the running callable's invocation id -- see [`FrameIds`]. What a
+    /// `return` leaves is that callable until [`Self::set_exit_target`] says
+    /// otherwise.
     // Cost: O(1).
     #[inline]
     pub fn set_callable_id(&mut self, id: i64) {
         // Ids count up from 1 (`value::next_instance_id`), so 0 means
         // "none", as it always did to the readers.
         self.frame_ids.callable_id = std::num::NonZeroI64::new(id);
+        self.frame_ids.exit = None;
     }
 
-    /// The `(block id, routine id)` return-target record of a running block
-    /// -- see [`FrameIds::block_return`].
+    /// The recorded target of a `return` -- see [`FrameIds::exit`].
     // Cost: O(1).
     #[inline]
-    pub fn block_return(&self) -> Option<(u64, u64)> {
-        self.frame_ids
-            .block_return
-            .map(|(owner, target)| (owner.get(), target))
+    pub fn exit_target(&self) -> Option<ExitTarget> {
+        self.frame_ids.exit.map(|(routine, invocation)| ExitTarget {
+            routine: routine.get(),
+            invocation,
+        })
     }
 
+    /// Record what a `return` leaves. Follows [`Self::set_callable_id`].
     // Cost: O(1).
     #[inline]
-    pub fn set_block_return(&mut self, block_id: u64, target: u64) {
-        self.frame_ids.block_return =
-            std::num::NonZeroU64::new(block_id).map(|owner| (owner, target));
-    }
-
-    /// Put back a record [`Self::block_return`] answered before.
-    // Cost: O(1).
-    pub fn restore_block_return(&mut self, record: Option<(u64, u64)>) {
-        self.frame_ids.block_return = record.and_then(|(owner, target)| {
-            std::num::NonZeroU64::new(owner).map(|owner| (owner, target))
+    pub fn set_exit_target(&mut self, target: Option<ExitTarget>) {
+        self.frame_ids.exit = target.and_then(|target| {
+            std::num::NonZeroU64::new(target.routine).map(|routine| (routine, target.invocation))
         });
     }
 
@@ -3804,14 +3803,14 @@ mod tests {
         let mut root = Env::new();
         root.insert("$a".into(), Value::int(1));
         root.set_callable_id(7);
-        root.set_block_return(7, 3);
+        root.set_exit_target(Some(ExitTarget::innermost(3)));
         let mut leaf = scoped_with(root, &[("$b", 2)]);
         assert_eq!(leaf.callable_id(), Some(7));
-        assert_eq!(leaf.block_return(), Some((7, 3)));
+        assert_eq!(leaf.exit_target(), Some(ExitTarget::innermost(3)));
         leaf.set_callable_id(9);
         let flat = leaf.flattened();
         assert_eq!(flat.callable_id(), Some(9));
-        assert_eq!(flat.block_return(), Some((7, 3)));
+        assert_eq!(flat.exit_target(), None, "a new callable leaves itself");
         let keep = |_: Symbol, _: &Value| true;
         let capture = leaf
             .layered_capture(&keep, &[], None)

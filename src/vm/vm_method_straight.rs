@@ -222,7 +222,7 @@ impl Interpreter {
                 self.exec_one_ladder_polled(cc, &mut ip, compiled_fns, polls, entry_given_depth)
             };
             if let Err(e) = step {
-                raised = Some(if e.is_fail() && e.fail_target_callable_id().is_none() {
+                raised = Some(if e.is_fail() && e.fail_target().is_none() {
                     Ok(self.fail_error_to_failure_value(&e))
                 } else {
                     Err(e)
@@ -343,7 +343,7 @@ impl Interpreter {
             }
         }
         let outcome = match raised {
-            Some(e) if e.is_fail() && e.fail_target_callable_id().is_none() => {
+            Some(e) if e.is_fail() && e.fail_target().is_none() => {
                 Ok(self.fail_error_to_failure_value(&e))
             }
             Some(e) => Err(e),

@@ -679,7 +679,7 @@ impl Interpreter {
         // past any intervening routine boundary to the frame this id names,
         // instead of being caught by the first one it reaches.
         if let Some(target_id) = code.eval_context_target_callable_id {
-            err.set_return_target_callable_id(Some(target_id));
+            err.set_return_target(Some(crate::routine_frame::ExitTarget::innermost(target_id)));
         }
         Err(err)
     }

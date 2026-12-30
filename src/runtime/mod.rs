@@ -650,7 +650,7 @@ pub(crate) enum EvalContextRoutineState {
     /// an enclosing routine exists, same as the ambient (no-`context`)
     /// classification. The payload is that routine's registration clone id
     /// (`Interpreter::registration_clone_id`, the same identity space
-    /// `RuntimeError::return_target_callable_id` compares against) when one
+    /// `RuntimeError::return_target` compares against) when one
     /// resolves — `None` for a nameless routine frame (e.g. an anonymous sub
     /// with no `__mutsu_callable_id` registration), which cannot be targeted
     /// this way and falls back to the pre-Slice-4 first-boundary-catches
