@@ -128,6 +128,7 @@ const IS_NEVER_ARRAY_SHARE_SOURCE_KINDS: u128 = kind_mask(&[
     Kind::RangeExclBoth,
     Kind::Instance,
     Kind::InstanceItemized,
+    Kind::Enum,
 ]);
 
 /// Borrow the pointee of an `Arc`-kind word.
