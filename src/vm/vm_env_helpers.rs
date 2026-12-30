@@ -2797,6 +2797,7 @@ impl Interpreter {
                     // No baked slot (a captured-outer free-var write, …): resolve
                     // the owning slot by name within this frame's code.
                     self.slot_of_written_name(code, &source)
+                        .filter(|&slot| !self.slot_alone_holds_container(code, slot))
                 };
                 if let Some(slot) = slot {
                     if baked_raw.is_some() {
@@ -2990,6 +2991,17 @@ impl Interpreter {
         }
     }
 
+    /// Whether `slot` holds the container a `:=` declaration seated there and
+    /// is the variable's only home: no closure, named sub or reflective lookup
+    /// reaches the name. A pending write of that name is then one to another
+    /// variable, the callee's own of the same name, and the env entry it left
+    /// is not this variable's.
+    // Cost: O(1) expected (hash-set probes).
+    fn slot_alone_holds_container(&self, code: &CompiledCode, slot: usize) -> bool {
+        self.locals.get(slot).is_some_and(Value::is_container_ref)
+            && self.env_free_scalar_bind_static(code, slot).is_some()
+    }
+
     /// Apply the pending caller-var writeback for `code.locals[slot]`, if its
     /// name is pending and this frame owns it (see
     /// [`Self::apply_pending_caller_var_writeback`]).
@@ -3018,6 +3030,11 @@ impl Interpreter {
         if self.coherence.pending_caller_var_writeback.contains(&sym)
             && !self.locals[slot].is_nil()
             && self.env().overlay_get_sym(sym).is_some_and(Value::is_nil)
+        {
+            return;
+        }
+        if self.coherence.pending_caller_var_writeback.contains(&sym)
+            && self.slot_alone_holds_container(code, slot)
         {
             return;
         }
