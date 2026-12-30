@@ -1137,10 +1137,14 @@ impl Interpreter {
         let stack_base = self.stack.len();
         let topic_before = self.topic_state.last_topic_value.clone();
         let end_phaser_mark_before = self.control.end_phaser_capture_mark();
+        // What the body's own `temp` and `let` save is above this mark.
+        let let_mark = self.control.let_saves_len();
         // If ENTER died, skip the body but still run LEAVE phasers
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
+            let saves = std::mem::take(&mut self.async_state.gather_resume_kept.let_saves);
+            self.resume_let_saves(&saves);
             self.reenter_suspended_block(code, &facts);
             self.as_resumable_construct(|vm| {
                 vm.run_range(code, resume_ip, queue_start, compiled_fns)
@@ -1182,6 +1186,17 @@ impl Interpreter {
                 || matches!(&body_result, Err(e) if e.is_return() && !kind.routine_body
             || self.return_passes_through_innermost_routine(e));
 
+        // `temp` and `let` end with the body: the phasers of the exit see what
+        // the variables get back.
+        if !suspended && self.control.let_saves_len() > let_mark {
+            let success = crate::vm::vm_misc_block::should_run_success_queue(
+                &body_result,
+                body_value.clone(),
+            );
+            loan_env!(self, resolve_let_saves_on_success(let_mark, success));
+            self.apply_pending_rw_writeback(code);
+        }
+
         // Set $! before LEAVE/UNDO phasers run so they can see the exception
         if let Err(ref e) = body_result
             && crate::vm::vm_misc_block::is_exceptional_block_exit(e)
@@ -1204,9 +1219,13 @@ impl Interpreter {
         let mut queue_res = if compunit_superseded || suspended {
             Ok(())
         } else if !ran_undo {
-            self.run_leave_queue_guarded(code, keep_start, undo_start, compiled_fns)
+            self.run_take_deferring_handler(|vm| {
+                vm.run_leave_queue_guarded(code, keep_start, undo_start, compiled_fns)
+            })
         } else {
-            self.run_leave_queue_guarded(code, undo_start, post_start, compiled_fns)
+            self.run_take_deferring_handler(|vm| {
+                vm.run_leave_queue_guarded(code, undo_start, post_start, compiled_fns)
+            })
         };
         // LEAVE phasers a `use` attached to the scope this block is the body of
         // (`runtime::attach_target`) run here, still inside the block: the
@@ -1732,7 +1751,11 @@ impl Interpreter {
         if let Err(e) = body_result {
             return Err(match suspension {
                 Some(suspension) => {
-                    self.suspend_block(code, *ip, queue_start, e, suspension, &block_declared)
+                    let saves = self.suspend_let_saves(let_mark);
+                    let e =
+                        self.suspend_block(code, *ip, queue_start, e, suspension, &block_declared);
+                    self.keep_region_saves(code, *ip, saves);
+                    e
                 }
                 None => e,
             });

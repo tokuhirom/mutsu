@@ -104,6 +104,19 @@ impl Interpreter {
     ) -> RuntimeError {
         let saves = self.suspend_let_saves(mark);
         let e = self.park_try_catch_gather_suspend(code, region.start, region.end, e, body_stack);
+        self.keep_region_saves(code, region.start, saves);
+        e
+    }
+
+    /// Hand `saves` to the continuation parked for the region at `region_ip`,
+    /// or back to the region around when it has none.
+    // Cost: O(s), s = the saves.
+    pub(super) fn keep_region_saves(
+        &mut self,
+        code: &CompiledCode,
+        region_ip: usize,
+        saves: Vec<crate::runtime::LetSaveEntry>,
+    ) {
         if let Some(ForLoopResumeState::TryCatch {
             code_id,
             loop_ip,
@@ -111,13 +124,12 @@ impl Interpreter {
             ..
         }) = &mut self.async_state.gather_for_loop_resume
             && *code_id == code.ops.as_ptr() as usize
-            && *loop_ip == region.start
+            && *loop_ip == region_ip
         {
             kept.let_saves = saves;
         } else {
             self.resume_let_saves(&saves);
         }
-        e
     }
 
     /// Give a region that is entered again the saves
