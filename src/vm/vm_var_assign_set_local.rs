@@ -2801,7 +2801,14 @@ impl Interpreter {
         // and one free on every typed store (`my int $i = nqp::add_i($i, 1)`
         // paid both per iteration). The attribute fallback still owns its
         // string — it is built, not stored.
-        let declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+        let mut declared = self.slot_type_constraint_value(code, idx, name, name_sym);
+        if declared.is_none()
+            && (is_bind || is_rebind || scalar_bind)
+            && !is_vardecl
+            && code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+        {
+            declared = self.rebound_declared_type(name).map(Value::str);
+        }
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,

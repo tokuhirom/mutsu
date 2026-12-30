@@ -1876,6 +1876,11 @@ impl Interpreter {
                         !raw_mode && !is_bind_ctx && !is_rebind && !fresh_binding_decl,
                     )
                 };
+                let scalar_constraint = scalar_constraint.or_else(|| {
+                    ((is_bind_ctx || is_rebind) && !self.vardecl_context().get())
+                        .then(|| self.rebound_declared_type(&name))
+                        .flatten()
+                });
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the

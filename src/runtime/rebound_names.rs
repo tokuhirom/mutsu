@@ -58,6 +58,16 @@ impl Interpreter {
                 .is_some_and(|sym| self.bound_to_other_container(sym))
     }
 
+    /// The type the scalar `name` was declared with, when it is bound to
+    /// another container: a store goes by that container, a further `:=` by
+    /// the declaration.
+    // Cost: as `scalar_is_rebound`, plus one env probe for a rebound name.
+    pub(crate) fn rebound_declared_type(&self, name: &str) -> Option<String> {
+        self.scalar_is_rebound(name)
+            .then(|| self.var_declared_type_constraint(name))
+            .flatten()
+    }
+
     /// [`Self::scalar_is_rebound`] for the variable `name` of `code`'s slot
     /// `slot`, whose locals are the live ones.
     // Cost: O(|name|) for the lookup, then O(c), c = binding cells in front of
