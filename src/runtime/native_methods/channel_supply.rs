@@ -266,7 +266,7 @@ impl Interpreter {
     /// `X::AdHoc.new(payload => $cause)` whatever the cause is. A string cause
     /// was already made an `X::AdHoc` by `Channel.fail`.
     // Cost: O(1) plus the cause's `message`.
-    fn channel_quit_reason(&mut self, reason: Value) -> Value {
+    pub(crate) fn channel_quit_reason(&mut self, reason: Value) -> Value {
         if let ValueView::Instance { class_name, .. } = reason.view()
             && class_name == crate::sym!("X::AdHoc")
         {
