@@ -1325,9 +1325,12 @@ impl Interpreter {
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
             && (!var_name.starts_with('%')
-                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target))
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target)
+                || (is_positional && self.is_hash_object_without_positions(&target)))
             && crate::runtime::types::value_is_defined(&target)
-            && let Some(err) = if is_positional && is_keyed_container(&target) {
+            && let Some(err) = if is_positional
+                && (is_keyed_container(&target) || self.is_hash_object_without_positions(&target))
+            {
                 // A Hash or a QuantHash is not Positional: index 0 is the
                 // variable that holds it.
                 Some(RuntimeError::assignment_ro_value(target.clone()))

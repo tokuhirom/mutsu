@@ -514,6 +514,24 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Whether `target` is an `is Hash` object whose class serves no position:
+    /// index 0 is then the variable that holds it.
+    // Cost: O(1) amortized (memoized class probes).
+    pub(super) fn is_hash_object_without_positions(&mut self, target: &Value) -> bool {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return false;
+        };
+        attributes.contains_key(crate::symbol::wk::hash_storage())
+            && !["AT-POS", "ASSIGN-POS"]
+                .into_iter()
+                .any(|method| self.has_user_method_including_role(class_name.as_str(), method))
+    }
+
     /// `Any.AT-POS` and `Any.EXISTS-POS` of an `is Hash` instance: a hash is no
     /// `Positional`, so index 0 is the object itself. `None` for any other
     /// method, and for a class with its own.

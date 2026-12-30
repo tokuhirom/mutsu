@@ -151,12 +151,16 @@ impl Interpreter {
         let (slot, payload) = match base {
             "Int" | "Num" | "Rat" | "FatRat" | "Complex" => {
                 if let Some(refused) = self.native_ctor_refusal(base, args) {
-                    return Err(refused);
+                    return Err(super::methods_signature_errors::no_match_of_subclass(
+                        refused, class, base, args,
+                    ));
                 }
                 let built = self
                     .dispatch_new(Value::package(Symbol::intern(base)), positional())
                     .map_err(|err| {
-                        super::methods_signature_errors::no_match_of_subclass(err, class, base, args)
+                        super::methods_signature_errors::no_match_of_subclass(
+                            err, class, base, args,
+                        )
                     })?;
                 let slot = match base {
                     "Int" => INT_PAYLOAD,

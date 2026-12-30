@@ -97,7 +97,14 @@ fn is_scalar_payload(payload: &Value) -> bool {
 fn refused_by_a_scalar(method: &str) -> bool {
     matches!(
         method,
-        "push" | "append" | "unshift" | "prepend" | "AT-KEY" | "ASSIGN-KEY" | "BIND-KEY" | "BIND-POS"
+        "push"
+            | "append"
+            | "unshift"
+            | "prepend"
+            | "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "BIND-POS"
     )
 }
 

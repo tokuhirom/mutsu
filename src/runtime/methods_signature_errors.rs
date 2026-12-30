@@ -372,6 +372,9 @@ pub(super) fn no_match_of_subclass(
     base: &str,
     args: &[Value],
 ) -> RuntimeError {
+    if err.message.starts_with("Default constructor for '") {
+        return super::methods_object_dispatch_new::constructor_positional_error(class.as_str());
+    }
     if !err.message.starts_with("Cannot resolve caller new(") {
         return err;
     }

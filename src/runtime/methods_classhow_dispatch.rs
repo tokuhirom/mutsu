@@ -277,10 +277,14 @@ impl Interpreter {
                 Ok(how) => how,
                 Err(err) => return Some(Err(err)),
             };
-            return Some(Err(crate::runtime::did_you_mean::method_not_found(
-                method,
-                &how_class_name(&how),
-            )));
+            // A type made by `Metamodel::EnumHOW.new_type` is registered as a
+            // class.
+            let how = how_class_name(&how);
+            if how != "Metamodel::EnumHOW" {
+                return Some(Err(crate::runtime::did_you_mean::method_not_found(
+                    method, &how,
+                )));
+            }
         }
         let ValueView::Package(name) = invocant.view() else {
             return None;
@@ -376,7 +380,7 @@ impl Interpreter {
             )
         };
         match method {
-            "mro" => role && !class,
+            "mro" => role && !self.types.user_declared_classes.contains(name),
             "enum_value_list" => role || class,
             _ => {
                 class

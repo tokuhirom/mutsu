@@ -922,10 +922,11 @@ impl crate::runtime::type_state::TypeState {
     /// has a public attribute `attr` of its own or from a role it does.
     // Cost: O(r * a), r = the roles it does, a = the attributes of one.
     pub(crate) fn role_has_accessor(&self, name: &str, attr: &str) -> bool {
-        let registry = self.registry();
-        if registry.classes.contains_key(name) {
+        // The pun of a parameterized role is registered under its name.
+        if !name.contains('[') && self.user_declared_classes.contains(name) {
             return false;
         }
+        let registry = self.registry();
         let mut open = vec![name.to_string()];
         let mut seen = std::collections::HashSet::new();
         while let Some(role) = open.pop() {
