@@ -1507,6 +1507,16 @@ impl Compiler {
                     self.compile_expr_call(&Symbol::intern(form.name()), &args);
                     return;
                 }
+                // `$o.x = @a[0, 1]` keeps the elements' containers, as `$x = ...`.
+                if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
+                    && let Some(value) = args.get(crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX)
+                    && let Some(kept) = super::list_item_cells::stored_item(value)
+                {
+                    let mut args = args.clone();
+                    args[crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX] = kept;
+                    self.compile_expr_call(&Symbol::intern(form.name()), &args);
+                    return;
+                }
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
             }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo

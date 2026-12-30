@@ -49,6 +49,24 @@ impl Interpreter {
         self.keep_attr_container_default(name, val, is_bind)
     }
 
+    /// The element type of the container the undeclared-type attribute `name`
+    /// of `self` was bound to (`@!l := my Int @i`), spelled as a declaration
+    /// spells it: an assignment stores into that container, so its type holds.
+    // Cost: as `read_self_attr_cell`.
+    fn bound_attr_element_type(&self, name: &str) -> Option<String> {
+        let held = self.read_self_attr_cell(name)?;
+        let info = self.types.container_type_metadata(&held)?;
+        let of = match info.value_type.as_str() {
+            "" => "Any",
+            of => of,
+        };
+        match info.key_type.as_deref() {
+            Some(key) if name.starts_with('%') => Some(format!("{of}{{{key}}}")),
+            _ if of == "Any" => None,
+            _ => Some(of.to_string()),
+        }
+    }
+
     /// Carry an `@`/`%` attribute's declared `is default(...)` element default
     /// onto the container an assignment just stored in it: the incoming value
     /// is a fresh container without it, so `%!h = %x` would otherwise forget
@@ -103,6 +121,10 @@ impl Interpreter {
         is_bind: bool,
         tc: Option<String>,
     ) -> Result<Value, RuntimeError> {
+        let tc = match tc {
+            None if !is_bind => self.bound_attr_element_type(name),
+            tc => tc,
+        };
         let Some(tc) = tc else {
             return Ok(if is_bind {
                 val

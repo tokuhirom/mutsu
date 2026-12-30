@@ -539,6 +539,7 @@ impl Interpreter {
             cached_no_sink: false,
             generator_origin: None,
             exhausted: Default::default(),
+            producer: Default::default(),
             iterator_use: Default::default(),
             itemized: false,
         };

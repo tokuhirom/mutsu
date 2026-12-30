@@ -1165,6 +1165,22 @@ impl Interpreter {
                         return Ok(stored);
                     }
                 }
+                // An attribute of no declared type that is bound to a typed
+                // Array or Hash (`@!l := my Int @i`): that container takes the
+                // store and checks it.
+                if matches!(attr_sigil, '@' | '%') && !preserve_hash_entries {
+                    let held = attributes.as_map().get(method).cloned();
+                    if let Some(held) = held.map(|held| held.deref_container())
+                        && self.types.has_container_type_metadata(&held)
+                        && self
+                            .get_attr_type_constraint(class_name.as_str(), method)
+                            .is_none()
+                        && let Some(stored) =
+                            self.store_into_aggregate_lvalue(&held, value.clone())?
+                    {
+                        return Ok(stored);
+                    }
+                }
                 // Check type constraint on the attribute before assignment.
                 // For @ and % attributes, the type constraint applies to elements/values,
                 // not to the container itself, so skip the container-level check.
@@ -1631,6 +1647,20 @@ impl Interpreter {
                     return Ok(stored);
                 }
             }
+            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
+            let detaches = matches!(attr_sigil, '@' | '%')
+                && attributes.peek(|map| map.take_detach_on_store(store_key));
+            // `method m is rw { %!m }` answers the container: assigning to it
+            // is the list assignment of any other `%h = ...`.
+            if matches!(attr_sigil, '@' | '%')
+                && takes_no_arguments
+                && !preserve_hash_entries
+                && !detaches
+                && let Some(stored) =
+                    self.store_into_aggregate_lvalue(&current.deref_container(), value.clone())?
+            {
+                return Ok(stored);
+            }
             let value = self.check_attr_store_type(&decl_class, &attr_name, attr_sigil, value)?;
             let mut updated = attributes.to_map();
             // The method body's own sigil (e.g. a bare `%!h`) is authoritative;
@@ -1689,9 +1719,6 @@ impl Interpreter {
             // rebinding"). Adopting in place also silently dropped the
             // itemization the store had just applied, because the destination
             // container kept its own older tag (#9023).
-            let store_key = owner_key.as_deref().unwrap_or(attr_name.as_str());
-            let detaches = matches!(attr_sigil, '@' | '%')
-                && attributes.peek(|map| map.take_detach_on_store(store_key));
             if matches!(attr_sigil, '@' | '%')
                 && !detaches
                 && let Some(existing) = updated.get(&attr_name).cloned()

@@ -248,8 +248,9 @@ impl SeqBody {
     /// advances its `pos` and returns the elements it produced plus whether
     /// the source is now exhausted, and return those elements. Nothing is
     /// stored in the body — the iterator owns what it pulled. `None` once the
-    /// source is exhausted (or while a re-entrant pull holds it). A failed
-    /// pull leaves the source `Taken`, as a failed full pull does.
+    /// source is exhausted (or while a re-entrant pull holds it). After a
+    /// failed pull the next one goes on past the element whose callback died,
+    /// where `pull` left the source.
     // Cost: `pull`'s cost; no copy of anything pulled before.
     pub fn advance_map_grep_source(
         &self,
@@ -265,13 +266,13 @@ impl SeqBody {
             }
             std::mem::replace(&mut state.source, SeqSource::Taken)
         };
-        let (items, exhausted) = pull(&mut source)?;
-        self.lock_state().source = if exhausted {
+        let pulled = pull(&mut source);
+        self.lock_state().source = if matches!(pulled, Ok((_, true))) {
             SeqSource::Reified
         } else {
             source
         };
-        Ok(Some(items))
+        pulled.map(|(items, _)| Some(items))
     }
 
     /// Claim a not-yet-finished `.map`/`.grep` source, a `Seq.new($iterator)`

@@ -3,7 +3,7 @@
 //! in source order. It also numbers anonymous callable declarations and
 //! marks initializers that see their own declaration.
 
-use super::rebind::{Rebind, param_rebinds};
+use super::rebind::{Rebind, param_rebinds, rw_param_rebinds};
 use super::redeclared::RoutineKind;
 use super::signature::undefined_param_keys;
 use super::{Ctx, Scope, ScopeKind, decl_key, dynamic_key, ref_key, walk_list, walk_var_decl};
@@ -629,9 +629,11 @@ impl VisitMut for Ctx {
                     if !topic {
                         c.mark_kind(ScopeKind::Pointy);
                     }
-                    if !*rw_block {
-                        c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
-                    }
+                    let defs = param_def.iter().chain(params_def.iter());
+                    c.note_params(match *rw_block {
+                        true => rw_param_rebinds(defs),
+                        false => param_rebinds(defs),
+                    });
                     if let Some(p) = param_def.as_mut() {
                         c.visit_param_mut(p);
                     }
