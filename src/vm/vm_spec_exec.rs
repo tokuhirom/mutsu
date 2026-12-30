@@ -14,6 +14,7 @@ use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_loop_run::LoopRun;
 use super::vm_spec_ops::IndexFrom;
+use super::vm_spec_pending_read::PendingRead;
 use super::vm_spec_run::{SpecResume, SpecStores};
 pub(super) use super::vm_spec_stack::SpecStack;
 use super::*;
@@ -41,6 +42,9 @@ pub(super) struct SpecRun<'a> {
     /// A run where no call is prepared, and how many more may nest in it
     /// (`run_light_method_spec`); `None` for a full one.
     pub(super) light: Option<u8>,
+    /// A block run for a body that holds back attribute stores of its own
+    /// (`vm_spec_pending_read`): the block may not read any object.
+    pub(super) held_back: bool,
 }
 
 /// How a run ended.
@@ -564,6 +568,14 @@ impl Interpreter {
                 {
                     return self.spec_call(run, (at, 0, name), stack, stores, effected);
                 }
+                match self.spec_pending_accessor(run, stores, target, name) {
+                    PendingRead::Object => {}
+                    PendingRead::Value { value, .. } => {
+                        stack.set_top(value)?;
+                        return Some(Step::Next);
+                    }
+                    PendingRead::Unknown => return None,
+                }
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
                     AccessorRead::Value(v) => stack.set_top(v.into_value())?,
@@ -615,6 +627,15 @@ impl Interpreter {
                     let v = self.spec_class_scoped_read(target, name)?;
                     stack.set_top(v)?;
                     return Some(Step::Next);
+                }
+                match self.spec_pending_accessor(run, stores, target, name) {
+                    PendingRead::Object => {}
+                    // As below: only an `is rw` accessor hands out more.
+                    PendingRead::Value { value, rw: false } => {
+                        stack.set_top(value)?;
+                        return Some(Step::Next);
+                    }
+                    _ => return None,
                 }
                 let v =
                     match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
@@ -797,7 +818,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?, stores)?;
                 stack.set_top(v)?;
             }
             SOp::WhichJoin(separator) => {

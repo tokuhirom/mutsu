@@ -292,6 +292,7 @@ impl Interpreter {
             }
         }
         let run = SpecRun {
+            held_back: false,
             spec,
             target: entry.target(),
             cc: &cf.code,
