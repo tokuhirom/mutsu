@@ -11,7 +11,7 @@ use crate::runtime::quanthash_map::{
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::container_lock::ContainerStructGuard;
-use crate::value::container_read::shared_snapshot;
+use crate::value::container_read::{shared_snapshot, shared_snapshot_after};
 
 /// Rebuild a Hash after a hyper operation without dropping its object-hash or
 /// typed-container metadata. The stored map keys may be `.WHICH` strings, so
@@ -1826,6 +1826,19 @@ impl Interpreter {
         }
     }
 
+    /// What a hyper call of a routine reads `held` from: a copy once other
+    /// threads may restructure it. With `writes`, its elements, and so those of
+    /// the copy, are given containers of their own first.
+    // Cost: O(n), n = elements; O(1) without `writes` and other threads.
+    fn hyper_read_copy(held: Value, writes: bool) -> Value {
+        let copy = shared_snapshot_after(&held, || {
+            if writes {
+                Self::give_elements_containers(&held);
+            }
+        });
+        copy.unwrap_or(held)
+    }
+
     /// Call the routine of `callee` with `item` as the first argument, under
     /// the `.?` / `.+` / `.*` of the hyper.
     // Cost: O(a) besides the call, a = the other arguments.
@@ -1885,10 +1898,7 @@ impl Interpreter {
         }
         // An element a reference was taken of is a container around its value.
         let held = item.deref_container();
-        if writes {
-            Self::give_elements_containers(&held);
-        }
-        let held = shared_snapshot(&held).unwrap_or(held);
+        let held = Self::hyper_read_copy(held, writes);
         if let Some(list) = nested_range_list(&held) {
             return self.hyper_apply_leaves(&list, false, leaf);
         }
@@ -2065,11 +2075,8 @@ impl Interpreter {
         };
         let writes =
             crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
-        if writes {
-            Self::give_elements_containers(&target);
-        }
         // Read from a copy, as `hyper_method_call_on_items` does.
-        let target = shared_snapshot(&target).unwrap_or(target);
+        let target = Self::hyper_read_copy(target, writes);
         // Hyper on a Hash applies to each *value*, preserving the keys, and
         // yields a Hash (mirrors the non-dynamic `exec_hyper_method_call_op`).
         let hash_source = if matches!(target.view(), ValueView::Hash(..)) {

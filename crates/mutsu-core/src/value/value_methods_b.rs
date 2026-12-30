@@ -1,5 +1,54 @@
 use super::*;
 
+/// Replace the elements of the Array node `dst` in place with those of `src`,
+/// and with `with_holes` the record of which slots `src` never stored to.
+///
+/// Each node is read or written under its own stripe, one after the other
+/// (ADR-0068). What the readers of the old contents need is handed to them, and
+/// the old elements are dropped, with nothing held.
+// Cost: O(e + n), e = old elements, n = new ones.
+fn refill_array_node(
+    dst: &crate::gc::Gc<ArrayData>,
+    src: &crate::gc::Gc<ArrayData>,
+    with_holes: bool,
+) {
+    use crate::value::container_lock::ContainerStructGuard;
+    let structure_lock = |node: &crate::gc::Gc<ArrayData>| {
+        ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(node) as usize)
+    };
+    let (new_items, new_initialized, new_tail) = {
+        let _structure = structure_lock(src);
+        (
+            src.items().to_vec(),
+            with_holes.then(|| src.initialized.clone()),
+            src.lazy_tail.clone(),
+        )
+    };
+    let has_readers = crate::value::live_lists::has_readers(dst);
+    let _old_items;
+    let detached;
+    {
+        let _structure = structure_lock(dst);
+        detached = has_readers.then(|| ArrayData::clone(dst));
+        // SAFETY: aliased in-place mutation of a shared container; see
+        // `gc_contents_mut`. No borrow into the items is live across the
+        // replacement, and the stripe keeps the other threads out.
+        let data = unsafe { crate::value::gc_contents_mut(dst) };
+        // The old element vector is authoritative for the reconstruction; a
+        // stale native payload would decode back over the new elements.
+        data.clear_native_storage();
+        _old_items = std::mem::replace(data.items_mut(), new_items);
+        if let Some(initialized) = new_initialized {
+            data.initialized = initialized;
+        }
+        data.lazy_tail = data.tail_after_store(new_tail);
+    }
+    if let Some(old) = detached {
+        let old = Value::array_with_kind(crate::gc::Gc::new(old), crate::value::ArrayKind::Array);
+        crate::value::live_lists::hand_over(dst, &old);
+    }
+}
+
 impl Value {
     /// Write a value through a `HashEntryRef`, walk-creating the intermediate
     /// containers and inserting at the terminal slot (interior mutation).
@@ -172,11 +221,16 @@ impl Value {
     /// and none of its elements' containers. Any other value is itself.
     // Cost: O(e), e = elements.
     pub fn aggregate_value_copy(&self) -> Value {
+        use crate::value::container_lock::ContainerStructGuard;
+        // Another thread may restructure the node while it is copied
+        // (ADR-0068).
+        let structure = ContainerStructGuard::acquire_for(None, self);
         match self.view() {
             ValueView::Array(items, kind) => {
                 let mut data = items.as_ref().clone();
-                if items.items().iter().any(Value::is_container_ref) {
-                    *data.items_mut() = items
+                drop(structure);
+                if data.items().iter().any(Value::is_container_ref) {
+                    let values = data
                         .items()
                         .iter()
                         .map(|item| match item.is_container_ref() {
@@ -184,11 +238,13 @@ impl Value {
                             false => item.clone(),
                         })
                         .collect();
+                    *data.items_mut() = values;
                 }
                 Value::array_with_kind(crate::gc::Gc::new(data), kind)
             }
             ValueView::Hash(entries) => {
                 let mut data = entries.as_ref().clone();
+                drop(structure);
                 for value in data.map.values_mut().filter(|v| v.is_container_ref()) {
                     *value = value.deref_container().itemize_for_hash_element();
                 }
@@ -221,30 +277,23 @@ impl Value {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_items) {
                     return true;
                 }
-                let new_items = src_items.items().to_vec();
                 // The source's holes (slots an out-of-range store skipped) stay
                 // holes in the destination: `$obj.d[2] = 1` goes through a
                 // rebuilt array stored back here, and `$obj.d[1]:exists` must
                 // stay False, as for `@a[2] = 1` (#17778).
-                let new_initialized = src_items.initialized.clone();
-                crate::value::live_lists::hand_over_copy(&dst_arc);
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into the items is live across
-                // the replacement.
-                let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
-                // The old element vector is authoritative for the reconstruction;
-                // a stale native payload would decode back over the new elements.
-                data.clear_native_storage();
-                *data.items_mut() = new_items;
-                data.initialized = new_initialized;
-                data.lazy_tail = data.tail_after_store(&src_items);
+                refill_array_node(&dst_arc, &src_items, true);
                 true
             }
             (ValueView::Hash(dst_arc), ValueView::Hash(src_map)) => {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_map) {
                     return true;
                 }
+                // Another thread may restructure the source, too.
+                let source_lock =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, src);
                 let mut new_map = src_map.map.clone();
+                let new_original_keys = src_map.original_keys.clone();
+                drop(source_lock);
                 // The elements are assigned, so the destination does not share
                 // the source's cells.
                 for value in new_map.values_mut() {
@@ -254,13 +303,19 @@ impl Value {
                             .itemize_for_hash_element();
                     }
                 }
-                let new_original_keys = src_map.original_keys.clone();
-                // SAFETY: aliased in-place mutation of a shared container; see
-                // `gc_contents_mut`. No borrow into the map is live across the
-                // replacement.
-                let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
-                data.map = new_map;
-                data.original_keys = new_original_keys;
+                // Dropped after the stripe is released.
+                let _old_map;
+                {
+                    let _structure =
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(None, self);
+                    // SAFETY: aliased in-place mutation of a shared container;
+                    // see `gc_contents_mut`. No borrow into the map is live
+                    // across the replacement, and the stripe keeps the other
+                    // threads out.
+                    let data = unsafe { crate::value::gc_contents_mut(&dst_arc) };
+                    _old_map = std::mem::replace(&mut data.map, new_map);
+                    data.original_keys = new_original_keys;
+                }
                 true
             }
             // Public aggregate accessors receive list-shaped RHS values in
@@ -275,12 +330,7 @@ impl Value {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_items) {
                     return true;
                 }
-                let new_items = src_items.items().to_vec();
-                crate::value::live_lists::hand_over_copy(&dst_arc);
-                let data = unsafe { crate::gc::gc_contents_mut(&dst_arc) };
-                data.clear_native_storage();
-                *data.items_mut() = new_items;
-                data.lazy_tail = data.tail_after_store(&src_items);
+                refill_array_node(&dst_arc, &src_items, false);
                 true
             }
             _ => false,

@@ -182,12 +182,19 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
 /// itself a shared container cell stays shared with the live container.
 // Cost: O(n), n = elements, the shallow clone of the backing node.
 pub fn shared_snapshot(container: &Value) -> Option<Value> {
-    if !multi_mutator_threads_live() {
-        return None;
-    }
+    shared_snapshot_after(container, || ())
+}
+
+/// [`shared_snapshot`] of `container` as `prepare` leaves it: both run under
+/// the one stripe, so no other thread changes the container in between.
+/// `prepare` runs once whatever is answered. It must be a leaf: no user code.
+// Cost: O(n), n = elements, plus `prepare`.
+pub fn shared_snapshot_after(container: &Value, prepare: impl FnOnce()) -> Option<Value> {
+    let structure = ContainerStructGuard::acquire_for(None, container);
+    prepare();
+    structure.as_ref()?;
     match container.view() {
         ValueView::Hash(map) => {
-            let _guard = ContainerStructGuard::acquire_for(None, container)?;
             let copy = HashData::clone(&map);
             copy.which_id.adopt(&map.which_id);
             Some(Value::hash_with_data_itemized(
@@ -196,7 +203,6 @@ pub fn shared_snapshot(container: &Value) -> Option<Value> {
             ))
         }
         ValueView::Array(items, kind) => {
-            let _guard = ContainerStructGuard::acquire_for(None, container)?;
             let copy = ArrayData::clone(&items);
             copy.which_id.adopt(&items.which_id);
             Some(Value::array_with_kind(crate::gc::Gc::new(copy), kind))

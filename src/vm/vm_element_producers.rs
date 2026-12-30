@@ -201,8 +201,12 @@ impl Interpreter {
     /// Every element container of a promotable array, in order. Promotion is
     /// in-place and idempotent (`array_slot_ref` returns an existing cell rather
     /// than allocating a second one), so re-running this over the same array
-    /// costs nothing after the first pass.
+    /// costs nothing after the first pass. One stripe covers the whole pass, so
+    /// the cells are those of the array at one moment.
+    // Cost: O(n), n = elements.
     pub(crate) fn array_element_cells(target: &Value) -> Option<Vec<Value>> {
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         let len = Self::promotable_array_len(target)?;
         (0..len)
             .map(|i| target.array_slot_ref(i, true))

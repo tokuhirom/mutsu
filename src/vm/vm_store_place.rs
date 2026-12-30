@@ -482,13 +482,12 @@ impl Interpreter {
         }
         // `$s[0] := v` is the type object's own `BIND-POS`, which vivifies
         // nothing.
-        let binds_position = is_positional
-            && self
-                .stack
-                .iter()
-                .nth_back(1)
-                .is_some_and(Self::is_bind_index_value);
-        let vivified = if binds_position {
+        let binds_element = self
+            .stack
+            .iter()
+            .nth_back(1)
+            .is_some_and(Self::is_bind_index_value);
+        let vivified = if is_positional && binds_element {
             None
         } else {
             self.vivify_typed_scalar_at_top(code, name_idx, target_slot, is_positional)?
@@ -499,7 +498,7 @@ impl Interpreter {
             (name_idx, target_slot),
             is_positional,
             element_share,
-            binds_position,
+            binds_element,
         );
         self.settle_vivified(code, name_idx, target_slot, vivified, stored)
     }
@@ -513,12 +512,12 @@ impl Interpreter {
         (name_idx, target_slot): (u32, Option<u32>),
         is_positional: bool,
         element_share: bool,
-        binds_position: bool,
+        binds_element: bool,
     ) -> Result<(), crate::value::RuntimeError> {
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
-        let seat = (binds_position && bound.is_none())
-            .then(|| self.bound_position())
+        let seat = (binds_element && bound.is_none())
+            .then(|| self.bound_seat(is_positional))
             .flatten();
         // A private aggregate attribute's slot is refreshed from the cell and
         // written back only when the store rebound it (ADR-18356 D2); any
@@ -541,7 +540,7 @@ impl Interpreter {
             return Ok(());
         }
         if is_positional
-            && !binds_position
+            && !binds_element
             && self.try_named_seq_slice_store(code, name_idx, target_slot)?
         {
             self.attr_elem_op_epilogue(code, name_idx, pre);
@@ -573,7 +572,7 @@ impl Interpreter {
         if is_positional {
             self.answer_native_slice(code, name_idx, target_slot);
         }
-        if let Some(at) = seat {
+        if let Some(at) = &seat {
             self.answer_bound_element(code, (name_idx, target_slot), at);
         }
         self.attr_elem_op_epilogue(code, name_idx, pre);

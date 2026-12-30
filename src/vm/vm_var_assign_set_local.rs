@@ -1360,6 +1360,11 @@ impl Interpreter {
                 None
             };
         let is_constant = marks.constant();
+        if is_constant {
+            // An enclosing variable of the name is another one, whose cell the
+            // stores of the constant must not go through (#25706).
+            self.drop_outlived_env_cell(code, idx);
+        }
         let has_explicit_initializer = marks.explicit_initializer();
         let is_vardecl = marks.vardecl();
         // The declaration's `TypeCheck` already matched this value.
@@ -4837,7 +4842,21 @@ impl Interpreter {
                     crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
                 })
             });
-            if has_coherent_slot || shadows_by_name {
+            // A closure keeps an array in the cell of its slot, which env need
+            // not have. A declaration that stores by name (a constant) takes
+            // that cell back at its scope's end, not env's copy (#25706).
+            let hidden_cell =
+                if local_slot.is_none() && name.starts_with(['@', '%']) && !prev.is_container_ref()
+                {
+                    let slots = code.local_slots_of(name_sym).iter().rev();
+                    slots
+                        .filter_map(|&slot| Some((slot, self.locals.get(slot as usize)?)))
+                        .find(|(_, held)| held.is_container_ref())
+                        .map(|(slot, held)| (slot, held.clone()))
+                } else {
+                    None
+                };
+            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() {
                 // The shadowed variable's type record goes back with it: this
                 // declaration rewrites (`my Int $x`) or removes (an untyped
                 // `my $x`) `__mutsu_type::x` for the body only (#21717).
@@ -4845,8 +4864,12 @@ impl Interpreter {
                 if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut()
                     && !saved.contains_key(&name_sym)
                 {
+                    let (hidden_slot, prev) = match hidden_cell {
+                        Some((slot, cell)) => (Some(slot), cell),
+                        None => (local_slot.and_then(|slot| code.shadowed_slot(slot)), prev),
+                    };
                     saved.insert(name_sym, Some(prev));
-                    if let Some(shadowed) = local_slot.and_then(|slot| code.shadowed_slot(slot))
+                    if let Some(shadowed) = hidden_slot
                         && let Some(declared) = self.topic_state.loop_local_vars.last_mut()
                     {
                         declared.shadowed_slots.push((name_sym, shadowed));

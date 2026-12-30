@@ -243,12 +243,12 @@ impl ArrayData {
         self.lazy_tail.as_ref().is_some_and(|tail| tail.done)
     }
 
-    /// The lazy tail this array has once the elements of `src` are stored into
-    /// it. An array that loses its own tail keeps the mark of an ended one, so
+    /// The lazy tail this array has once the elements of an array with the tail
+    /// `src_tail` are stored into it. An array that loses its own tail keeps the mark of an ended one, so
     /// that a handle which still says `Lazy` reads as the eager array it is.
     // Cost: O(1).
-    pub fn tail_after_store(&self, src: &ArrayData) -> Option<Box<LazyTail>> {
-        src.lazy_tail.clone().or_else(|| {
+    pub fn tail_after_store(&self, src_tail: Option<Box<LazyTail>>) -> Option<Box<LazyTail>> {
+        src_tail.or_else(|| {
             self.lazy_tail.as_ref().map(|_| {
                 Box::new(LazyTail {
                     source: Value::NIL,
