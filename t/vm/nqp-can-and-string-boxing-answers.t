@@ -34,6 +34,8 @@ is nqp::can(1, 'nosuch'), 0, 'a built-in value without it';
     my $first = nqp::atpos_s($l, 0);
     nqp::bindpos_s($l, 0, 'changed');
     is $first ~ nqp::atpos_s($l, 0), 'onechanged', 'atpos_s';
+    nqp::push_s($l, $s);
+    is nqp::pop_s($l) ~ nqp::shift_s($l), 'xyzchanged', 'pop_s and shift_s';
     is nqp::unbox_s('boxed'), 'boxed', 'unbox_s';
     is nqp::unbox_s(<42>) ~ nqp::unbox_s(<42>).^name, '42Str', 'unbox_s of an allomorph';
     is nqp::unbox_s('q' but True).^name, 'Str', 'unbox_s of a mixin';
