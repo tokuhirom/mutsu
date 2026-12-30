@@ -1,6 +1,6 @@
 use Test;
 
-plan 7;
+plan 10;
 
 # `$!g := VALUE` gives the attribute another container. A Pair that was made of
 # the attribute keeps the old one and its value.
@@ -47,4 +47,21 @@ plan 7;
     is $x, 10, 'a store goes to the bound variable, a later bind does not';
     $s.set(20);
     is $y, 20, 'and the next store goes to the next variable';
+}
+
+# A refused bind changes nothing.
+{
+    class Typed {
+        has Int $.n is rw;
+        method bind(\v) { $!n := v }
+        method set($v) { $!n = $v }
+    }
+    my Int $i = 3;
+    my $t = Typed.new;
+    $t.bind($i);
+    dies-ok { $t.bind("s") }, 'a value of another type is refused';
+    $i = 11;
+    is $t.n, 11, 'the attribute still has the variable it was bound to';
+    $t.set(12);
+    is $i, 12, 'and writes to it';
 }

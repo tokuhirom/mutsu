@@ -1022,10 +1022,15 @@ impl Interpreter {
         let attr_bind_kind = (self.rebind_context().get()
             && code.locals[idx as usize].starts_with('!'))
         .then(|| self.attr_bind_source_kind());
-        if attr_bind_kind.is_some() {
-            self.leave_bound_attr_cell(code, idx as usize);
-        }
+        let left_cell = attr_bind_kind
+            .is_some()
+            .then(|| self.leave_bound_attr_cell(code, idx as usize));
         let r = self.exec_set_local_op_inner(code, idx);
+        if r.is_err()
+            && let Some(left) = left_cell
+        {
+            self.return_to_bound_attr_cell(idx as usize, left);
+        }
         if r.is_ok()
             && let Some(cell) = binding_cell
         {
