@@ -1,5 +1,6 @@
 //! `nqp::findmethod` / `nqp::tryfindmethod` (#11499): method lookup by name
-//! through the same resolver `.^find_method` uses (`classhow_find_method`), so
+//! through the same resolver `.^find_method` uses (`classhow_find_method`, then
+//! `find_method_fallback`), so
 //! the two cannot disagree. The other object-model ops compile to Raku method
 //! calls (`compiler/nqp_object_forms.rs`).
 
@@ -31,7 +32,14 @@ impl Interpreter {
         // is none; nqp::tryfindmethod answers null (Nil) instead.
         // Cost: as `.^find_method`: O(1) on a method-cache hit, O(d) on a
         // miss, d = the MRO's depth.
-        Some(match self.classhow_find_method(&obj, &name) {
+        let found = match self.classhow_find_method(&obj, &name) {
+            Some(method) => Some(method),
+            None => match self.find_method_fallback(&obj, &name, &[]) {
+                Ok(found) => found,
+                Err(e) => return Some(Err(e)),
+            },
+        };
+        Some(match found {
             Some(method) => Ok(method),
             None if try_only => Ok(Value::NIL),
             None => Err(RuntimeError::new(format!(
