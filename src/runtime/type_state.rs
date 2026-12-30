@@ -126,6 +126,8 @@ pub(crate) struct TypeState {
     /// Per-`(class, attribute)` memo of `self_attr_type_constraint`, keyed by
     /// the same `registry_write_gen` (ADR-0121). See `vm_attr_type_constraint`.
     pub(crate) attr_type_constraint_cache: std::cell::RefCell<crate::vm::AttrTypeConstraintCache>,
+    /// Which kinds of values typed scalar attributes take as they are.
+    pub(crate) attr_store_admits: crate::vm::AttrStoreAdmits,
     /// Per-`(class, role)` memo of `class_does_role`, valid for one
     /// `registry_write_gen` (the answer reads the registry and the builtin
     /// catalog only). Its generation is `None` until first used.
@@ -443,6 +445,7 @@ impl TypeState {
             registry_write_gen: Interpreter::fresh_registry_write_gen(),
             registry_decl_gen: Interpreter::fresh_registry_write_gen(),
             swap_generations: Default::default(),
+            attr_store_admits: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
             nominal_bind_memo: Default::default(),
@@ -550,6 +553,7 @@ impl TypeState {
                     .load(std::sync::atomic::Ordering::Relaxed),
             ),
             swap_generations: Default::default(),
+            attr_store_admits: Default::default(),
             attr_type_constraint_cache: Default::default(),
             class_does_role_memo: Default::default(),
             nominal_bind_memo: Default::default(),

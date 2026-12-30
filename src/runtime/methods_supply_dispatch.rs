@@ -211,6 +211,8 @@ impl Interpreter {
         let values = if args.len() == 1 {
             self.reify_hyper_stage(&args[0])?;
             match args[0].view() {
+                // `from-list($list)`: an item is one value.
+                ValueView::Array(_, kind) if kind.is_itemized() => vec![args[0].clone()],
                 ValueView::Array(items, ..) => items.to_vec(),
                 ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
  items.to_vec()

@@ -881,7 +881,7 @@ impl Interpreter {
                         && let Some(item) = feed.fetch(list_items.len())
                     {
                         *consumed = consumed_base + list_items.len() + 1;
-                        if interp.try_smart_match(&item, &pattern)? {
+                        if interp.list_element_matches(&item, &pattern)? {
                             result.push(item.clone());
                             matched.push(list_items.len());
                         }
@@ -894,7 +894,7 @@ impl Interpreter {
             self.match_elements(&pattern, |interp| {
                 for (i, item) in list_items.iter().enumerate() {
                     *consumed = consumed_base + i + 1;
-                    if interp.try_smart_match(item, &pattern)? {
+                    if interp.list_element_matches(item, &pattern)? {
                         result.push(item.clone());
                         matched.push(i);
                     }

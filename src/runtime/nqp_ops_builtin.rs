@@ -334,7 +334,7 @@ impl Interpreter {
             // `getattr_i` expects one.
             // Cost: O(1); O(e) for a '$!reified'/'$!storage' bind, e = elements copied from the storage;
             // O(f) on a RakuAST node, f = its fields.
-            // MoarVM: O(1) -- see #9134.
+            // MoarVM: O(1).
             "bindattr" | "bindattr_i" | "bindattr_n" | "bindattr_s" => {
                 let obj = args.first().cloned().unwrap_or(Value::NIL);
                 let attr = args

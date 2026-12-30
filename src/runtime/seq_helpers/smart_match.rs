@@ -108,6 +108,7 @@ impl Interpreter {
         }
         if let ValueView::Instance { class_name, .. } = left.view()
             && (self.has_user_method(class_name.as_str(), "Str")
+                || crate::runtime::cool_type_object_gate::holds_elements(left)
                 || Self::is_systemic_class(class_name.as_str())
                 || self.types.value_is_exception_instance(left))
             && let Ok(v) = self.call_method_with_values(left.clone(), "Str", vec![])
@@ -1013,33 +1014,27 @@ impl Interpreter {
                 let start = self.multi_match_scan_start(a, &text);
                 self.smart_match_every(a, &text, start)
             }
-            // Array/List ~~ Regex: iterate elements, match each individually
-            (ValueView::Array(items, ..), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
-                for item in items.iter() {
-                    if self.smart_match_into(item, right, err) {
-                        return true;
+            // An `is Array` / `is Hash` object is searched as what it holds.
+            (ValueView::Instance { .. }, ValueView::Regex(_) | ValueView::RegexWithAdverbs(_))
+                if crate::runtime::cool_type_object_gate::holds_elements(left) =>
+            {
+                match self.searched_elements(left) {
+                    Ok(held) => self.smart_match_into(&held, right, err),
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
                     }
                 }
-                self.clear_match_state();
-                false
+            }
+            // Array/List ~~ Regex: the text of each element
+            (ValueView::Array(items, ..), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
+                self.regex_finds_element(items.iter().cloned(), right, err)
             }
             (ValueView::Seq(items), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
-                for item in items.iter() {
-                    if self.smart_match_into(item, right, err) {
-                        return true;
-                    }
-                }
-                self.clear_match_state();
-                false
+                self.regex_finds_element(items.iter().cloned(), right, err)
             }
             (ValueView::Slip(items), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
-                for item in items.iter() {
-                    if self.smart_match_into(item, right, err) {
-                        return true;
-                    }
-                }
-                self.clear_match_state();
-                false
+                self.regex_finds_element(items.iter().cloned(), right, err)
             }
             // A lazy list is read one element at a time, so an endless one is
             // searched only as far as the first match.
@@ -1054,11 +1049,13 @@ impl Interpreter {
                         }
                     };
                     let Some(item) = item else { break };
-                    if self.smart_match_into(&item, right, err) {
-                        return true;
-                    }
-                    if err.is_some() {
-                        return false;
+                    match self.list_element_matches(&item, right) {
+                        Ok(true) => return true,
+                        Ok(false) => {}
+                        Err(e) => {
+                            *err = Some(e);
+                            return false;
+                        }
                     }
                     index += 1;
                 }

@@ -1314,6 +1314,8 @@ impl Interpreter {
                 }
                 if class_attrs.is_empty() {
                     if !self.types.user_declared_classes.contains(&cn)
+                        // A type made at run time has the accessors it was given.
+                        && !self.types.registry().minted_types.contains(&cn)
                         // A resource keeps its path in the stored map, but has no
                         // `path` method: rakudo's `Distribution::Resource` is not an
                         // `IO::Path` (#16206).

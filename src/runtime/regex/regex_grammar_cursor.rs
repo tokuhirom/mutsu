@@ -89,7 +89,7 @@ impl Interpreter {
             // Only when `chars` IS the published subject's own buffer: a nested
             // match on another subject must not lend its text.
             Some(target) if std::ptr::eq(target.chars().as_ptr(), chars.as_ptr()) => {
-                Value::str_arc(std::sync::Arc::clone(target.text()))
+                target.orig()
             }
             _ => Value::str(chars.iter().collect::<String>()),
         };

@@ -151,6 +151,21 @@ fn formats_text(method: &str, args: &[Value]) -> bool {
         == Some('s')
 }
 
+/// Whether `target` is an object of a class that derives from `Array` or
+/// `Hash`, with the elements it holds.
+// Cost: O(1).
+pub(crate) fn holds_elements(target: &Value) -> bool {
+    // Asking a lazy Match for its attributes would build them all.
+    if target.is_lazy_match_value() {
+        return false;
+    }
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return false;
+    };
+    attributes.contains_key(crate::symbol::wk::array_storage())
+        || attributes.contains_key(crate::symbol::wk::hash_storage())
+}
+
 impl Interpreter {
     /// The sub-form twin of [`Self::cool_type_object_string_method`]:
     /// `substr($undefined, 0, 2)` answers what `$undefined.substr(0, 2)` does
@@ -215,8 +230,11 @@ impl Interpreter {
         {
             return None;
         }
+        // The text of an `is Array` / `is Hash` object is that of its elements,
+        // which `Str` knows. `.unival` of a list is that of its `Int`.
+        let holds_elements = !matches!(method, "fmt" | "unival") && holds_elements(target);
         let class_name = class_name.resolve();
-        if !self.has_user_method(&class_name, "Str")
+        if !(holds_elements || self.has_user_method(&class_name, "Str"))
             || self.has_user_method_including_role(&class_name, method)
             || !self
                 .types.class_mro(&class_name)

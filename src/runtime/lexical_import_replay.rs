@@ -53,7 +53,7 @@ pub(crate) struct LexicalImportReplay {
     /// puts them back and logs them for that exit.
     function_writes: Vec<(Symbol, Arc<crate::ast::FunctionDef>)>,
     /// Those of them the scope lists as its own imports (`MY::`).
-    own_routine_imports: Vec<Symbol>,
+    own_routine_imports: Arc<rustc_hash::FxHashSet<Symbol>>,
     /// The names the run hid from routines written outside the block
     /// (`note_block_bound_import`): a `sub EXPORT` hook's terms.
     block_bound: Vec<Symbol>,
@@ -80,7 +80,7 @@ pub(crate) struct ImportEffectProbe {
     pragmas: (bool, bool, bool, bool),
     aliases_before: Arc<HashSet<Symbol>>,
     env_keys_before: rustc_hash::FxHashSet<Symbol>,
-    own_imports_before: rustc_hash::FxHashSet<Symbol>,
+    own_imports_before: Arc<rustc_hash::FxHashSet<Symbol>>,
     merged_before: rustc_hash::FxHashSet<Symbol>,
     block_bound_before: rustc_hash::FxHashSet<Symbol>,
     had_export_args: bool,
@@ -251,11 +251,16 @@ impl Interpreter {
             .difference(&probe.aliases_before)
             .copied()
             .collect();
-        let own_routine_imports = top
-            .own_routine_imports
-            .difference(&probe.own_imports_before)
-            .copied()
-            .collect();
+        let own_routine_imports = if probe.own_imports_before.is_empty() {
+            Arc::clone(&top.own_routine_imports)
+        } else {
+            Arc::new(
+                top.own_routine_imports
+                    .difference(&probe.own_imports_before)
+                    .copied()
+                    .collect(),
+            )
+        };
         let merged = top
             .merged_modules
             .difference(&probe.merged_before)
@@ -324,8 +329,13 @@ impl Interpreter {
         }
         let layer = self.module.import_scope_stack.last().map_or(0, |top| top.import_layer);
         if let Some(top) = self.module.import_scope_stack.last_mut() {
-            top.own_routine_imports
-                .extend(replay.own_routine_imports.iter().copied());
+            // The usual scope holds this `use` alone and takes its set as it is.
+            if top.own_routine_imports.is_empty() {
+                top.own_routine_imports = Arc::clone(&replay.own_routine_imports);
+            } else if !replay.own_routine_imports.is_empty() {
+                Arc::make_mut(&mut top.own_routine_imports)
+                    .extend(replay.own_routine_imports.iter().copied());
+            }
             top.merged_modules.extend(replay.merged.iter().copied());
         }
         for module in &replay.merged {

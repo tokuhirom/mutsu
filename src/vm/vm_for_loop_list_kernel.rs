@@ -348,7 +348,8 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<ListKernelRun, RuntimeError> {
-        if !list_kernel_spec(code, spec) {
+        // (The kernel would end at the last element a lazy tail has given.)
+        if !list_kernel_spec(code, spec) || has_lazy_tail(array) {
             return Ok(ListKernelRun::Declined { retry: None });
         }
         let ValueView::Array(items, _) = array.view() else {
