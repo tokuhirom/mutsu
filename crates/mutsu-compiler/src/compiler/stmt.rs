@@ -3951,8 +3951,12 @@ impl Compiler {
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
-                let has_pointy_topic_binding =
-                    pointy_param_name.is_some() || is_copy_topic || restore_outer_topic;
+                let has_pointy_topic_binding = pointy_param_name.is_some()
+                    || is_copy_topic
+                    || restore_outer_topic
+                    || body
+                        .first()
+                        .is_some_and(crate::ast::var_marks::binds_plain_pointy_topic);
                 let pointy_param_idx =
                     pointy_param_name.map(|name| self.code.add_constant(Value::str(name)));
                 // ADR-19613: a body that reads `$_` only through the compiler
