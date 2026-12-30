@@ -74,6 +74,16 @@ pub(crate) fn declares_nothing(stmts: &[Stmt]) -> bool {
     scan.0
 }
 
+/// Whether `literal` is a number, a string or a `Bool`, and names no type.
+// Cost: O(1).
+fn is_plain_literal(literal: &crate::ast::Literal) -> bool {
+    use crate::ast::LitView::*;
+    matches!(
+        literal.view(),
+        Bool(_) | Int(_) | BigInt(_) | Num(_) | Str(_) | Rat(..) | FatRat | BigRat | Complex(..)
+    )
+}
+
 /// Stays true while every node seen is one [`declares_nothing`] allows.
 struct ReadScan(bool);
 
@@ -88,8 +98,9 @@ impl<'ast> Visit<'ast> for ReadScan {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         self.0 = self.0
             && match expr {
-                Expr::Literal(_)
-                | Expr::Binary { .. }
+                // `Nil[0]` is judged as the subscript of a type.
+                Expr::Literal(literal) => is_plain_literal(literal),
+                Expr::Binary { .. }
                 | Expr::Unary { .. }
                 | Expr::Grouped(_)
                 | Expr::Var(_)
@@ -202,6 +213,7 @@ mod tests {
         assert!(!plain("$x = 1"));
         assert!(!plain("(my $y) + 1"));
         assert!(!plain("Int.new(3)"));
+        assert!(!plain("Nil[0]"));
         assert!(!plain("$x if 1"));
     }
 
