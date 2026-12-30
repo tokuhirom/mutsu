@@ -53,12 +53,19 @@ struct Waits {
     /// compared) and the thread that holds it. An entry lives no longer than
     /// the holder's claim.
     waiting: HashMap<u64, (usize, u64)>,
-    /// Threads that hold a claim and are blocked, and since when.
-    blocked: HashMap<u64, Instant>,
 }
 
 static WAITS: LazyLock<Mutex<Waits>> = LazyLock::new(Mutex::default);
 static RELEASED: Condvar = Condvar::new();
+
+/// Threads that hold a claim and are blocked, and since when. Its own lock,
+/// taken after [`WAITS`]: a blocking wait on [`WAITS`] ends with it held.
+static BLOCKED: LazyLock<Mutex<HashMap<u64, Instant>>> = LazyLock::new(Mutex::default);
+
+// Cost: O(1).
+fn blocked() -> MutexGuard<'static, HashMap<u64, Instant>> {
+    BLOCKED.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 // Cost: O(1).
 fn waits() -> MutexGuard<'static, Waits> {
@@ -155,16 +162,15 @@ impl ProducerClaim {
         let address = std::ptr::from_ref(self) as usize;
         state.waiting.insert(me, (address, owner));
         drop(state);
-        let overtakes = |state: &Waits| {
+        let overtakes = || {
             may_overtake
-                && state
-                    .blocked
+                && blocked()
                     .get(&owner)
                     .is_some_and(|since| since.elapsed() >= BLOCKED_LIMIT)
         };
         // `None`: single-threaded wasm, where no other thread will release it.
         let Some(mut state) = crate::gc::wait_until(&WAITS, &RELEASED, |state| {
-            !state.waiting.contains_key(&me) || overtakes(state)
+            !state.waiting.contains_key(&me) || overtakes()
         }) else {
             waits().waiting.remove(&me);
             return false;
@@ -202,7 +208,7 @@ pub(crate) fn while_blocked<R>(f: impl FnOnce() -> R) -> R {
     struct Unblock(u64);
     impl Drop for Unblock {
         fn drop(&mut self) {
-            waits().blocked.remove(&self.0);
+            blocked().remove(&self.0);
         }
     }
     // Without threads nobody waits (and wasm has no `Instant`).
@@ -210,7 +216,7 @@ pub(crate) fn while_blocked<R>(f: impl FnOnce() -> R) -> R {
         return f();
     }
     let me = ME.with(|me| *me);
-    let outermost = match waits().blocked.entry(me) {
+    let outermost = match blocked().entry(me) {
         std::collections::hash_map::Entry::Occupied(_) => false,
         std::collections::hash_map::Entry::Vacant(entry) => {
             entry.insert(Instant::now());

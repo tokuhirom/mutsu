@@ -4,7 +4,7 @@ use Test;
 # Threads that iterate one lazy list see the same elements, whichever of them
 # produces them.
 
-plan 12;
+plan 13;
 
 sub in-threads(&code, :$threads = 6) {
     (await (^$threads).map: { start code() }).unique.List
@@ -83,4 +83,12 @@ for ^3 {
     my @map = (1..Inf).map({ die 'no' if $_ == 5; $_ });
     is-deeply in-threads({ my $s = 0; try { for @map { $s += $_ } }; $s }), (10,),
         'a block that dies lets the other threads go on';
+}
+
+{
+    my @source = lazy gather { for 1..Inf { take $_ } };
+    my @lists = (^4).map: -> $i { my @l = @source.map({ $_ + $i }); $%( :@l ) };
+    my @sums = await (^8).map: -> $t { start { sum-of-first(@lists[$t % 4]<l>, 100) } };
+    is @sums.join(' '), (<100/5050 100/5150 100/5250 100/5350> xx 2).flat.join(' '),
+        'lists that read one shared source';
 }
