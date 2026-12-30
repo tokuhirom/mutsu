@@ -796,7 +796,8 @@ pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicElement, TopicSource};
 pub use parked_frame::{
-    FrameKey, HiddenDynamic, ParkedFrame, SlotVerdicts, SuspendedLoopScope, SuspendedRegistry,
+    FrameKey, HiddenDynamic, LetSaveEntry, ParkedFrame, SlotVerdicts, SuspendedLoopScope,
+    SuspendedRegistry,
 };
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
@@ -4767,6 +4768,8 @@ pub struct GatherCoroutineState {
     pub registries: Vec<SuspendedRegistry>,
     /// What the dynamic variables of the loop bodies it suspended in hide.
     pub loop_scopes: Vec<SuspendedLoopScope>,
+    /// What `temp` and `let` of the body have saved: its end restores it.
+    pub let_saves: Vec<LetSaveEntry>,
     /// The dynamic variables declared in the body itself, outside its blocks
     /// and loops: those of a later puller do not replace them.
     pub own_dynamics: Vec<Symbol>,

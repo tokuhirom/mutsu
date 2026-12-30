@@ -105,6 +105,37 @@ pub struct ParkedFrame {
     pub loop_scopes: Vec<SuspendedLoopScope>,
 }
 
+/// One `let`/`temp` save (`Interpreter::let_saves`).
+#[derive(Clone, Debug)]
+pub struct LetSaveEntry {
+    /// The saved variable (unused for an element save).
+    pub name: String,
+    /// The value to restore.
+    pub value: Value,
+    /// `temp` (always restore) rather than `let` (restore on failure only).
+    pub is_temp: bool,
+    /// Compiler-baked local slot of `name` (§1.4/§1.5): the scope-exit
+    /// restore writes `locals[slot]` directly instead of resolving the name to
+    /// the OUTER slot via `find_local_slot`. `None` for a non-local target
+    /// (by-name fallback).
+    pub slot: Option<u32>,
+    /// An element save (`temp @a[i]`, `temp $t[1]<k>[1]`): the container the
+    /// element lives in and its key. The restore writes `value` back into that
+    /// element in place, so the rest of the container -- and every other name
+    /// bound to it -- is untouched (#9434).
+    pub elem: Option<(Value, Value)>,
+    /// A method-attribute save (`temp $obj.attr = v`): the invocant object
+    /// (the shared instance, not a copy), the method name and its arguments.
+    /// The restore assigns `value` back through the same rw accessor, so the
+    /// object keeps its identity and every holder of it sees the old value
+    /// again (#16144).
+    pub method_attr: Option<Box<(Value, String, Vec<Value>)>>,
+    /// The Array or Hash an `@` / `%` variable was bound to when it was saved.
+    /// The restore puts the saved elements back into it, so that every other
+    /// name of the container sees them.
+    pub aggregate: Option<Value>,
+}
+
 /// The routine tables a region that declares a `sub` had when it suspended.
 #[derive(Clone, Debug)]
 pub struct SuspendedRegistry {

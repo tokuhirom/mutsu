@@ -222,6 +222,7 @@ impl Interpreter {
                 )));
         }
 
+        let let_mark = self.control.let_saves_len();
         // Determine starting IP and locals from coroutine state or fresh start
         let mut ip;
         let has_prior_state;
@@ -242,6 +243,7 @@ impl Interpreter {
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
                 self.async_state.suspended_registries = coro.registries.clone();
                 self.async_state.suspended_loop_scopes = coro.loop_scopes.clone();
+                self.resume_let_saves(&coro.let_saves);
                 own_dynamics.clone_from(&coro.own_dynamics);
                 self.inherit_resuming_puller_dynamics(&puller, &own_dynamics);
                 has_prior_state = true;
@@ -440,6 +442,10 @@ impl Interpreter {
         if run_result.is_ok() && ip >= cc.ops.len() {
             body_finished = true;
         }
+        if body_finished || run_result.is_err() {
+            let value = self.stack.last().cloned();
+            self.settle_gather_let_saves(&cc, let_mark, body_finished, value.as_ref());
+        }
 
         self.leave_gather_defining_unit(gather_scope);
         self.async_state.lazy_pull_entry_call_depth = saved_pull_depth;
@@ -496,6 +502,7 @@ impl Interpreter {
                 parked_calls,
                 registries: std::mem::take(&mut self.async_state.suspended_registries),
                 loop_scopes: std::mem::take(&mut self.async_state.suspended_loop_scopes),
+                let_saves: self.suspend_let_saves(let_mark),
                 own_dynamics,
             };
             if let Some(ref coro_mutex) = list.coroutine {
