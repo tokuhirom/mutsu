@@ -3,7 +3,7 @@ use Test;
 # `next`, `last`, `redo` and `succeed` where a phaser, a statement prefix or a
 # built-in's block is what they leave (#25675).
 
-plan 30;
+plan 36;
 
 {
     my @r;
@@ -89,3 +89,36 @@ ok Semaphore.new(<3>).try_acquire, 'Semaphore.new takes an IntStr';
     ok Semaphore.new(1 but role { }).try_acquire, 'an Int with a role';
 }
 is ThreadPoolScheduler.new(:max_threads(*)).max_threads, Inf, ':max_threads(*) sets no limit';
+
+{
+    my $again = 0;
+    is-deeply (4, 1, 7).classify({ $_ > 2 }, :as({ redo if $again++ == 1; $_ * 10 })){True},
+        [40, 70], '`redo` in the `:as` block of .classify runs it again';
+}
+{
+    my @o;
+    for 1..2 { LAST { @o.push("a") }; LAST { last }; LAST { @o.push("b") } }
+    is @o.join, 'a', 'a `last` in a LAST phaser skips the ones after it';
+}
+{
+    my @o;
+    (1, 2).map({ LAST { @o.push("a") }; LAST { last }; LAST { @o.push("b") }; $_ }).eager;
+    is @o.join, 'a', 'also in .map';
+}
+{
+    my @o;
+    for 1..2 { NEXT { @o.push("a") }; NEXT { next }; NEXT { @o.push("b") } }
+    is @o.unique.join, 'b', 'a `next` in a NEXT phaser skips the ones that run after it';
+}
+{
+    my @o;
+    (1, 2).map({ NEXT { @o.push("a") }; NEXT { @o.push("b") }; $_ }).eager;
+    is @o.join, 'baba', 'the NEXT phasers of a .map block run last to first';
+}
+{
+    my $after = False;
+    given 5 {
+        try { given 5 { do { succeed 3 }; $after = True; when 6 { } } }
+    }
+    nok $after, 'a `succeed` in a `do` block does not go on in silence';
+}

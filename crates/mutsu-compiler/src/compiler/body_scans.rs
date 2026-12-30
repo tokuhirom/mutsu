@@ -1252,7 +1252,7 @@ impl<'ast> Visit<'ast> for LoopExitScan {
 /// Whether `stmts` holds a loop exit of the kind `exit` that leaves it, and
 /// none of another kind.
 // Cost: O(n), n = size of `stmts` outside nested loops and code objects.
-pub(super) fn only_exits_by(stmts: &[Stmt], exit: ControlFlowKind) -> bool {
+pub(super) fn only_exits_by(stmts: &[Stmt], exit: &ControlFlowKind) -> bool {
     let mut scan = LoopExitScan::default();
     walk_stmts(&mut scan, stmts);
     !scan.redo

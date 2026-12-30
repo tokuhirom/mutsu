@@ -309,7 +309,8 @@ impl Compiler {
             &mut self.fatal_pragma_cancelled,
             own_fatal == Some(Some(false)),
         );
-        let outer_when = self.enter_when_block(stmts);
+        let takes_signal = plan.succeed_barrier || position.is_value();
+        let outer_when = self.enter_when_block(stmts, takes_signal);
         // `plan.import_scope` is the same `has_use_stmt` test the region makes.
         self.with_import_scope_region(stmts, |c| {
             c.emit_block_shape(stmts, label, position, &plan, is_bare)

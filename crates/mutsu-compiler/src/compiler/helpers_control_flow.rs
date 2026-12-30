@@ -1329,7 +1329,7 @@ impl Compiler {
             body_end: 0,
             has_value,
         });
-        let outer_when = self.enter_when_block(stmts);
+        let outer_when = self.enter_when_block(stmts, true);
         f(self);
         self.in_when_block = outer_when;
         self.code.patch_succeed_barrier_body_end(idx);
@@ -1340,9 +1340,14 @@ impl Compiler {
     /// block among its statements is what a `succeed` leaves, also one written
     /// outside of the clauses (`given 5 { succeed 3 when Int; when 6 { } }`).
     /// A `when` as a statement modifier does not count (rakudo).
+    ///
+    /// `takes_signal`: the block's own op takes the signal of a `succeed`, so
+    /// one that is for a block further out cannot pass it, and keeps dying
+    /// with "succeed without when clause".
     // Cost: O(s), s = statements of the block.
-    pub(super) fn enter_when_block(&mut self, stmts: &[Stmt]) -> bool {
+    pub(super) fn enter_when_block(&mut self, stmts: &[Stmt], takes_signal: bool) -> bool {
         let outer = self.in_when_block;
+        self.in_when_block &= !takes_signal;
         self.in_when_block |= stmts.iter().any(|stmt| {
             matches!(
                 stmt,

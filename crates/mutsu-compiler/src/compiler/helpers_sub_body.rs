@@ -323,7 +323,7 @@ impl Compiler {
             .and_then(|s| Self::is_definite_return_spec(s))
             .unwrap_or(false);
         let mut sub_compiler = Compiler::new();
-        sub_compiler.enter_when_block(body);
+        sub_compiler.enter_when_block(body, true);
         self.nest_static_info(&mut sub_compiler, name);
         // A routine nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
@@ -1638,7 +1638,7 @@ impl Compiler {
         } = kind;
         self.attach_param_chunks(param_defs, "<anon>");
         let mut sub_compiler = Compiler::new();
-        sub_compiler.enter_when_block(body);
+        sub_compiler.enter_when_block(body, true);
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.

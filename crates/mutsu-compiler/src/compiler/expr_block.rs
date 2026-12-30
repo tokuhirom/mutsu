@@ -409,7 +409,7 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let outer_when = self.enter_when_block(body);
+                let outer_when = self.enter_when_block(body, true);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {

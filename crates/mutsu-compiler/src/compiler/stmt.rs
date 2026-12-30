@@ -4003,7 +4003,7 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let outer_native = self.enter_native_topic(topic_native);
-                let outer_when = self.enter_when_block(body);
+                let outer_when = self.enter_when_block(body, true);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {

@@ -458,11 +458,17 @@ impl Interpreter {
 
             let mapped_item = if let Some(as_fn) = &as_mapper {
                 let _loop = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
-                let item = callable_item(item);
-                match self.call_classify_callable(as_fn, &mut light_as, item, bare_items) {
+                let made = loop {
+                    let item = callable_item(item);
+                    match self.call_classify_callable(as_fn, &mut light_as, item, bare_items) {
+                        Err(e) if e.is_own_redo() => {}
+                        made => break made,
+                    }
+                };
+                match made {
                     Err(e) if e.is_own_last() => break,
                     Err(e) if e.is_own_next() => continue,
-                    mapped_item => mapped_item?,
+                    made => made?,
                 }
             } else {
                 item.clone()
