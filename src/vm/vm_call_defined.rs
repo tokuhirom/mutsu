@@ -22,7 +22,8 @@ impl crate::runtime::Interpreter {
         self.fetch_proxy_on_top()?;
         Self::mark_failure_handled_on_stack(&mut self.stack);
         // An itemized value (`$(Int)`) is asked itself.
-        let val = self.stack.pop().unwrap_or(Value::NIL).into_descalarized();
+        let mut val = self.stack.pop().unwrap_or(Value::NIL).into_descalarized();
+        val.read_missing_element();
         // A role-composed mixin (`but role { method defined {...} }`) keeps
         // its `.defined` override in a role, not a class MRO, so the
         // Instance/Package `has_user_method` path below can't see it. Route

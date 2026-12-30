@@ -36,6 +36,15 @@ pub(super) fn unwrap_slice_entry(item: &mut Value) {
     }
 }
 
+/// Read the elements that are not there: a method called on such an element of
+/// a slice sees the default of its hash or array, not the place it would have.
+// Cost: O(n) tag tests, n = items.
+pub(super) fn read_missing_elements(items: &mut [Value]) {
+    for item in items {
+        item.read_missing_element();
+    }
+}
+
 /// A postfix step changes the container that the next pull may inspect.
 /// In particular, squish compares against the previously yielded element.
 pub(super) struct StepSource {

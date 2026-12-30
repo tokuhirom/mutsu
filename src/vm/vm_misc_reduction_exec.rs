@@ -242,6 +242,9 @@ impl Interpreter {
                 *item = self.auto_fetch_proxy(item)?;
             }
         }
+        // Nor is an element that is not there (`[max] f()` of
+        // `sub f { %h<a c> }`) a value yet.
+        super::vm_hyper_source::read_missing_elements(&mut list);
         // ADR-0040 slices 1-2: a reduction's operands are the element VALUES of
         // the source list, so an element that is itemized *because it is an
         // element* is handed to the operator decontainerized. Measured on raku:

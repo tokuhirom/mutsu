@@ -44,6 +44,11 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     if let Some(sum) = big_int_add(&left, &right) {
         return Ok(sum);
     }
+    // An element that is not there (`sub f { %h<a c> }; [+] f()`) counts as
+    // what a read of it answers.
+    if left.is_hash_entry_ref_value() || right.is_hash_entry_ref_value() {
+        return arith_add(left.hash_entry_read(), right.hash_entry_read());
+    }
     // A bare Whatever value reaching `+` is NOT a curry point (those are wrapped
     // into a WhateverCode at parse time), and a bare Sub/Block has no `.Numeric`
     // candidate either. Numifying either dies in Raku, e.g. `&infix:<+>(*, 42)`
@@ -237,6 +242,10 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     }
     if let Some(diff) = big_int_sub(&left, &right) {
         return diff;
+    }
+    // As in `arith_add`: an element that is not there is read.
+    if left.is_hash_entry_ref_value() || right.is_hash_entry_ref_value() {
+        return arith_sub(left.hash_entry_read(), right.hash_entry_read());
     }
     let (left, right) = numify_beside_temporal(left, right);
     if let (Some(a), Some(b)) = (instance_instant_raw(&left), instance_instant_raw(&right)) {
