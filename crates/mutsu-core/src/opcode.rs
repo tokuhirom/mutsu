@@ -4634,6 +4634,10 @@ pub enum OpCode {
     /// Clear a pending `TagElementSource` when a `with`/`without` condition
     /// takes its false branch without entering the topicalizing `given`.
     ClearElementSource,
+    /// Empty the slot of a scalar whose block has ended and that a `:=` may
+    /// have bound to another container, so that a reader by name does not take
+    /// it for the variable of the same name around the block (#25692).
+    ForgetSlot(u32),
 
     /// Clear an aggregate variable (@/%) in-place so references see the change.
     UndefineAggregate(u32),

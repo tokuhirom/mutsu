@@ -475,6 +475,7 @@ impl OpCode {
             | OpCode::TagElementSource { .. }
             | OpCode::TagElementSourcePath { .. }
             | OpCode::ClearElementSource
+            | OpCode::ForgetSlot(..)
             | OpCode::UndefineAggregate(..)
             | OpCode::NumCoerce
             | OpCode::StrCoerce
