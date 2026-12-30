@@ -1,5 +1,7 @@
 use super::vm_call_method_ops::MethodName;
-use super::vm_hyper_modified_call::{ModifiedCall, is_nested_iterable, is_nested_range, nested_range_list};
+use super::vm_hyper_modified_call::{
+    ModifiedCall, is_nested_iterable, is_nested_range, nested_range_list,
+};
 use super::vm_hyper_source::hyper_source_items;
 use super::*;
 use crate::runtime::quanthash_map::{
