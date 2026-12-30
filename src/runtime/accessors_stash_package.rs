@@ -362,7 +362,9 @@ impl Interpreter {
         };
         for (key, val) in env_entries {
             let key_s = key.resolve();
-            if self.types.binds_lexical_type(&key_s, val) {
+            if self.types.binds_lexical_type(&key_s, val)
+                || (pkg_is_global && self.types.binds_enum_of_a_package(&key_s, val))
+            {
                 continue;
             }
             match self.env_stash_member(&key_s, &package_name) {
@@ -797,6 +799,7 @@ impl Interpreter {
         }
 
         self.add_subset_members(&package_name, &mut symbols);
+        self.add_enum_members(&package_name, &mut symbols);
 
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
@@ -1015,6 +1018,20 @@ impl crate::runtime::type_state::TypeState {
         };
         lexical && crate::qualified::last_segment(Symbol::intern(written))
             == crate::qualified::last_segment(Symbol::intern(key))
+    }
+
+    /// Whether the env entry `key` => `value` is the short name an enum of
+    /// another package has where it is declared: no member of `GLOBAL`.
+    // Cost: O(|key|), plus one registry probe for a type object whose
+    // qualified name ends in `key`.
+    fn binds_enum_of_a_package(&self, key: &str, value: &Value) -> bool {
+        let ValueView::Package(sym) = value.view() else {
+            return false;
+        };
+        sym.as_str() != key
+            && crate::qualified::is_qualified(sym)
+            && crate::qualified::last_segment(sym).as_str() == key
+            && self.registry().enum_types.contains_key(sym.as_str())
     }
 
     /// The `proto` declared for `name` in the package and source file

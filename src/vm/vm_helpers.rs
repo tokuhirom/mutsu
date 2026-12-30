@@ -64,6 +64,10 @@ impl Interpreter {
         value: &Value,
         name: &str,
     ) {
+        // Bound to another variable's container, which has its own type.
+        if self.scalar_is_rebound(name) {
+            return;
+        }
         self.register_container_cell_constraint_with(value, name, |this| {
             this.declared_scalar_type(name)
         });
@@ -106,6 +110,20 @@ impl Interpreter {
         // sigiled name; a cell holding the whole aggregate must not check
         // `@a = ()` against it (the typed container checks its elements).
         let constraint = declared(self).filter(|_| !name.starts_with(['@', '%']));
+        // A binding cell only leads to the variable's container: what the
+        // declaration says about that one must not outlive a rebind (#25692).
+        let cell = if name.starts_with(['@', '%', '&']) {
+            cell.clone()
+        } else {
+            let held = Self::value_cell_of(&cell);
+            // Another variable's container keeps its own type and default.
+            if held.descriptor_name().is_some_and(|own| {
+                own.as_str().trim_start_matches('$') != name.trim_start_matches('$')
+            }) {
+                return;
+            }
+            held
+        };
         self.seed_container_cell_constraint(&cell, name, constraint);
     }
 

@@ -290,7 +290,7 @@ impl Interpreter {
                     .and_then(|slot| self.locals.get(slot as usize))
                     .map(Value::view)
             {
-                cell.set_default(default_value.clone());
+                Self::value_cell_of(&cell).set_default(default_value.clone());
             }
             // For array/hash variables, also register the container default
             // so that element access on missing indices returns the default.

@@ -3680,15 +3680,20 @@ impl Compiler {
         // variable the sub rebinds with `:=`: the frame gives that capture a
         // binding cell, as for a rebind in a sibling closure (#24390).
         for key in keys {
-            let rebound: Vec<u32> = self
+            let rebound: Vec<_> = self
                 .compiled_functions
                 .get(key)
                 .into_iter()
                 .flat_map(|cf| &cf.code.free_var_rebinds)
-                .filter_map(|sym| sym.with_str(|s| self.local_map.get(s).copied()))
+                .map(|&sym| (sym, sym.with_str(|s| self.local_map.get(s).copied())))
                 .collect();
-            for slot in rebound {
-                self.code.note_rebound_slot(Some(slot));
+            for (sym, slot) in rebound {
+                if slot.is_some() {
+                    self.code.note_rebound_slot(slot);
+                } else if !self.code.rebound_free_names.contains(&sym) {
+                    // A variable of a scope further out (#25692).
+                    self.code.rebound_free_names.push(sym);
+                }
             }
         }
         // A body that names lexicals by string (`EVAL`, `::('$x')`) may read any

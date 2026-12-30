@@ -1,0 +1,87 @@
+//! Scalars that a `:=` bound to another container after their declaration.
+//!
+//! The declared type and the `is default` of a variable are recorded under its
+//! name, in the scope that declares it. A bind in a nested scope (a routine, a
+//! block) cannot take those records back: the enclosing scope keeps its own.
+//! The container the variable is bound to has the answer (#25692), so a reader
+//! of the records asks here first. Names no bind was seen for cost one load.
+
+use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const WORDS: usize = 64;
+
+/// One bit per name, shared by names that collide: a set bit only asks for the
+/// lookup of the binding.
+static REBOUND: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
+
+// Cost: O(1).
+#[inline(always)]
+fn place(name: Symbol) -> (usize, u64) {
+    let raw = name.raw() as usize;
+    ((raw >> 6) & (WORDS - 1), 1u64 << (raw & 63))
+}
+
+/// Note that a `:=` rebinds `name`; of interest for a scalar alone, which is
+/// spelled without a sigil.
+// Cost: O(1).
+pub(crate) fn note_rebound_scalar(name: Symbol) {
+    if name.as_str().starts_with(['@', '%', '&', '!', '.', '\\']) {
+        return;
+    }
+    let (word, bit) = place(name);
+    if REBOUND[word].load(Ordering::Relaxed) & bit == 0 {
+        REBOUND[word].fetch_or(bit, Ordering::Relaxed);
+    }
+}
+
+impl Interpreter {
+    /// Whether the scalar `name` is bound to a container that is not its own,
+    /// so that the records of its declaration say nothing about a store.
+    // Cost: O(1) for a name no bind was seen for; else O(d), d = env tiers
+    // walked to resolve the name.
+    #[inline]
+    pub(crate) fn bound_to_other_container(&self, name: Symbol) -> bool {
+        let (word, bit) = place(name);
+        REBOUND[word].load(Ordering::Relaxed) & bit != 0
+            && self
+                .rebindable_binding(name)
+                .is_some_and(|binding| holds_other_container(&binding, name))
+    }
+
+    /// [`Self::bound_to_other_container`] for a name spelled with or without
+    /// its sigil; false for an `@`, `%` or `&` one.
+    // Cost: O(|name|) to look the name up, then as `bound_to_other_container`.
+    pub(crate) fn scalar_is_rebound(&self, name: &str) -> bool {
+        !name.starts_with(['@', '%', '&'])
+            && Symbol::lookup(name.trim_start_matches('$'))
+                .is_some_and(|sym| self.bound_to_other_container(sym))
+    }
+
+    /// What `name` is bound to where the running code reads it.
+    // Cost: O(d), d = env tiers walked.
+    fn rebindable_binding(&self, name: Symbol) -> Option<Value> {
+        let slot = self.running_code().and_then(|code| {
+            code.local_slots_of(name)
+                .iter()
+                .rev()
+                .find_map(|&slot| self.locals.get(slot as usize))
+        });
+        match slot {
+            Some(held) if held.is_container_ref() => Some(held.clone()),
+            _ => self.env().get_sym(name).cloned(),
+        }
+    }
+}
+
+/// Whether `binding` leads to a container made for another variable, or for
+/// an element.
+// Cost: O(c), c = binding cells in front of the container.
+fn holds_other_container(binding: &Value, name: Symbol) -> bool {
+    let ValueView::ContainerRef(cell) = binding.view() else {
+        return false;
+    };
+    Interpreter::value_cell_of(&cell)
+        .descriptor_name()
+        .is_none_or(|own| own.as_str().trim_start_matches('$') != name.as_str())
+}

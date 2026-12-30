@@ -836,6 +836,7 @@ impl Interpreter {
                 // Only clear rebind_context if this is actually a binding operation
                 if is_rebind {
                     self.rebind_context().set(false);
+                    crate::runtime::note_rebound_scalar(code.const_sym(*name_idx));
                 }
                 let name_str = match code.constants[*name_idx as usize].as_str() {
                     Some(s) => s,

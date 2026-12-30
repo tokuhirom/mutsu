@@ -1042,6 +1042,12 @@ impl Interpreter {
                 (sym, self.lexicals.readonly_kind_sym(sym))
             });
         let r = self.exec_set_local_op_inner(code, idx);
+        if r.is_ok()
+            && rebound_mark.is_some()
+            && let Some(&sym) = code.locals_sym.get(idx as usize)
+        {
+            crate::runtime::note_rebound_scalar(sym);
+        }
         if r.is_err() {
             if let Some(left) = left_cell {
                 self.return_to_bound_attr_cell(idx as usize, left);

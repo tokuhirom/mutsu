@@ -108,6 +108,45 @@ impl Interpreter {
         }
     }
 
+    /// List the `our` enums of `package` and their keys in its stash: only
+    /// the frame that declares them has env bindings for them (#25676).
+    // Cost: O(t + k), t = registered enums, k = enum keys of the package.
+    pub(super) fn add_enum_members(&self, package: &str, symbols: &mut ValueMap) {
+        for (key, value) in self.package_enum_keys(package) {
+            symbols.entry(key).or_insert(value);
+        }
+        // The scan of `GLOBAL` reads every entry of the env and the enum keys
+        // recorded for it.
+        if Symbol::intern(package) == crate::symbol::wk::global_package() {
+            return;
+        }
+        let registry = self.types.registry();
+        let names = crate::runtime::accessors_stash_package::member_type_names(
+            package,
+            registry.enum_types.keys(),
+        );
+        for name in names {
+            if name.contains('\0')
+                || self.types.is_my_scoped_package_item(name)
+                || (package != "MY" && self.types.package_stash_hidden.contains(name))
+            {
+                continue;
+            }
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(name, package)
+            else {
+                continue;
+            };
+            if rest.is_empty() {
+                continue;
+            }
+            let member =
+                crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
+            symbols.entry(member.to_string()).or_insert_with(|| {
+                Value::package(Symbol::intern(&Self::qualify_stash_name(package, member)))
+            });
+        }
+    }
+
     /// The modules merged at the running compunit's top level, plus those a
     /// block-level merge live in the env merged: what the unit's root pad (or
     /// a `LEXICAL::` view) sees.
