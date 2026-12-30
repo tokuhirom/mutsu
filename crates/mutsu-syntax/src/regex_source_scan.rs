@@ -45,7 +45,7 @@ pub fn mentions_regex_declaration(pattern: &str) -> bool {
 // Cost: O(n), n = the attribute name's length.
 pub fn regex_attribute_symbol(chars: &[char], start: usize) -> Option<String> {
     let sigil = *chars.get(start)?;
-    if !matches!(sigil, '$' | '@' | '%') || chars.get(start + 1) != Some(&'!') {
+    if !matches!(sigil, '$' | '@' | '%' | '&') || chars.get(start + 1) != Some(&'!') {
         return None;
     }
     let mut end = start + 2;
@@ -244,6 +244,14 @@ pub fn regex_pattern_is_static(pattern: &str) -> bool {
                 }
                 continue;
             }
+        }
+        // `&b` reads a variable, `a & b` does not.
+        if c == '&'
+            && chars
+                .peek()
+                .is_some_and(|&(_, next)| starts_variable_form(next))
+        {
+            return false;
         }
         if matches!(c, '$' | '@' | '%') {
             let mut next = chars.peek().map(|(_, next)| *next);
@@ -492,4 +500,115 @@ pub fn behind_adverbs(adverbs: &str, body: &str) -> String {
     }
     source.push_str(body);
     source
+}
+
+/// The end of the code variable (`&b`, `&b-c`, `&*b`, `&.b`, `&Pkg::b`,
+/// `&infix:<+>`) written at `chars[at]`, which rakudo interpolates into a regex.
+/// `None` for the `&` of a conjunction, which no name follows, and for the
+/// `&` that opens a branch (`/a |&b/`, `/&b/`), which rakudo drops.
+/// `a &&b` has the variable too, behind a contextualizing `&`: the end counts
+/// from the first `&`.
+// Cost: O(n), n = length of the name, plus the blanks in front of it.
+pub fn code_variable_end(chars: &[char], at: usize) -> Option<usize> {
+    let name_at = |i: usize| chars.get(i).is_some_and(|c| c.is_alphabetic() || *c == '_');
+    if chars.get(at) != Some(&'&') {
+        return None;
+    }
+    let mut end = at + 1;
+    if chars.get(end) == Some(&'&') && (at == 0 || chars[at - 1] != '&') {
+        // `a &&.b`, `a &&*b`: the operator.
+        end += 1;
+    } else if matches!(chars.get(end), Some('*' | '.' | '?')) {
+        end += 1;
+    }
+    if !name_at(end) || opens_branch(chars, at) {
+        return None;
+    }
+    let start = end;
+    loop {
+        while chars
+            .get(end)
+            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+        {
+            end += 1;
+        }
+        match chars.get(end) {
+            Some('-' | '\'') if name_at(end + 1) => end += 1,
+            Some(':') if chars.get(end + 1) == Some(&':') && name_at(end + 2) => end += 2,
+            _ => break,
+        }
+    }
+    let name: String = chars[start..end].iter().collect();
+    let category = matches!(
+        name.as_str(),
+        "infix" | "prefix" | "postfix" | "circumfix" | "postcircumfix" | "term"
+    );
+    if category && chars.get(end) == Some(&':') {
+        let closer = match chars.get(end + 1) {
+            Some('<') => '>',
+            Some('«') => '»',
+            _ => return Some(end),
+        };
+        if let Some(len) = chars[end + 2..].iter().position(|c| *c == closer) {
+            return Some(end + 3 + len);
+        }
+    }
+    Some(end)
+}
+
+/// Whether nothing but blanks stands between the opening of a branch and
+/// `chars[at]`. One operator at the start of a regex or a group opens it too.
+// Cost: O(w), w = the blanks.
+fn opens_branch(chars: &[char], at: usize) -> bool {
+    let Some(before) = chars[..at].iter().rposition(|c| !c.is_whitespace()) else {
+        return true;
+    };
+    let escaped = chars[..before]
+        .iter()
+        .rev()
+        .take_while(|c| **c == '\\')
+        .count()
+        % 2
+        == 1;
+    match chars[before] {
+        '[' | '(' | '|' => !escaped,
+        '&' if before > 0 && chars[before - 1] == '&' => !escaped,
+        // `/&&b/`: the operator is `&&`.
+        '&' => before + 1 == at && opens_branch(chars, before),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod code_variable_tests {
+    use super::code_variable_end;
+
+    fn names(source: &str) -> Vec<String> {
+        let chars: Vec<char> = source.chars().collect();
+        (0..chars.len())
+            .filter_map(|at| code_variable_end(&chars, at).map(|end| (at, end)))
+            .map(|(at, end)| chars[at..end].iter().collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_name_right_behind_makes_a_variable() {
+        assert_eq!(names("a &b"), ["&b"]);
+        assert_eq!(names("a&b-c+"), ["&b-c"]);
+        assert_eq!(names("a &*b &.c &P::d"), ["&*b", "&.c", "&P::d"]);
+        assert_eq!(names("a &infix:<+> b"), ["&infix:<+>"]);
+        assert_eq!(names("a & &b"), ["&b"]);
+        assert_eq!(names("a &&b"), ["&&b", "&b"]);
+        assert_eq!(names("& &b"), ["&b"]);
+    }
+
+    #[test]
+    fn an_operator_makes_none() {
+        for source in [
+            "a & b", "a && b", "&b", "&&b", "a |&b", "[ &b]", "(&b)", "a && &b", "a &&&b", "a &&.b",
+        ] {
+            assert_eq!(names(source), [""; 0], "{source}");
+        }
+        assert_eq!(names(r"\[ &b"), ["&b"]);
+    }
 }

@@ -41,6 +41,7 @@ impl Parser {
         match ch {
             ch if crate::regex_qq_atoms::quote_closer(ch).is_some() => self.parse_quote(ch),
             '\\' => self.parse_escape(),
+            '&' => self.parse_code_variable(sequential_interpolation),
             '[' => {
                 self.pos += 1;
                 let inner = self.parse_group(&[']'])?;
