@@ -4372,11 +4372,14 @@ impl Interpreter {
             // as a plain scalar (ADR-0039 §4.2's third bullet): its readers
             // reach it by slot or upvalue, so the env mirror is skipped.
         } else if !is_bind
-            && (code.is_routine || code.declared_in_routine)
+            && (code.is_routine
+                || code.declared_in_routine
+                || code.hiding_block_slots.contains(&(idx as u32)))
             && (is_vardecl || code.declares_slot(idx))
         {
             // A variable the running routine declares itself is its own
-            // binding: never the compunit's same-named variable (#19887).
+            // binding: never the compunit's same-named variable (#19887). Nor
+            // is one that hides it (`where { do { my @e = 3 }; ... }`).
             self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), val.clone());
         } else {
             self.set_env_with_main_alias_sym(name, code.locals_sym.get(idx).copied(), val.clone());
@@ -4840,7 +4843,10 @@ impl Interpreter {
                 }
             }
         }
-        if hides_cell && let Some(slot) = env_free_slot {
+        // The declaration's own store must not reach the hidden variable.
+        if let Some(slot) = env_free_slot.or(local_slot.map(|slot| slot as usize))
+            && (hides_cell || shadows_by_name && !already_loop_local)
+        {
             self.drop_outlived_env_cell(code, slot);
         }
         // Pre-initialize the variable in the env with a default value so that

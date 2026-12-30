@@ -51,13 +51,11 @@ pub fn fresh_alias_source_name() -> String {
 }
 
 /// Whether `expr` is an element bind, `@a[0] := $v`, which answers the
-/// container it bound. `@a[0;1] := $v` answers the value, and only a variable
-/// or a term, which `is_value_term` tells from a type object, is sure to be a
-/// container.
+/// container it bound. `@a[0;1] := $v` answers the value, and so does a bind
+/// to a literal or a type object, which `is_value_term` tells from a term.
 // Cost: O(1).
 fn binds_an_element(expr: &Expr, is_value_term: &dyn Fn(&str) -> bool) -> bool {
     let Expr::IndexAssign {
-        target,
         index,
         value,
         is_positional,
@@ -72,18 +70,10 @@ fn binds_an_element(expr: &Expr, is_value_term: &dyn Fn(&str) -> bool) -> bool {
     if *is_positional && matches!(index.as_ref(), Expr::ArrayLiteral(_)) {
         return false;
     }
-    // `$model.WHO<ResultSeq> := Proxy.new(...)`: a stash hands the Proxy on.
-    if matches!(target.as_ref(), Expr::MethodCall { name, args, .. }
-        if args.is_empty() && name.resolve() == "WHO")
-    {
-        return true;
-    }
-    match source.peel_parens() {
-        Expr::Var(_) => true,
+    match source.peel_spelled() {
+        Expr::Literal(_) => false,
         Expr::BareWord(name) => is_value_term(name),
-        Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::VarDecl { name, .. }
-            if !name.starts_with(['@', '%', '&'])),
-        _ => false,
+        _ => true,
     }
 }
 
