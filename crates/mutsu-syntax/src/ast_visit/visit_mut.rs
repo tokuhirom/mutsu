@@ -82,13 +82,14 @@ pub fn walk_param_mut<V: VisitMut + ?Sized>(v: &mut V, p: &mut ParamDef) {
         code,
         ..
     } = p;
-    if let Some(e) = default {
-        v.visit_expr_mut(e);
-    }
     for sub in [sub_signature, outer_sub_signature].into_iter().flatten() {
         params_mut(v, sub);
     }
     if let Some(e) = where_constraint {
+        v.visit_expr_mut(e);
+    }
+    // Written last: `[$x] where { $x } = $x` reads what stands before it.
+    if let Some(e) = default {
         v.visit_expr_mut(e);
     }
     for (_trait_name, arg) in trait_args {

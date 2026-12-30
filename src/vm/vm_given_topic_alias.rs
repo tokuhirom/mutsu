@@ -162,6 +162,7 @@ impl Interpreter {
         // and capture an unrelated `$_`.
         if crate::runtime::term_names::term_spelling(source).is_some()
             && !self.locals[slot as usize].is_container_ref()
+            && !self.locals[slot as usize].is_missing_element()
         {
             return None;
         }

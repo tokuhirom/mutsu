@@ -447,7 +447,7 @@ impl Interpreter {
             }
             // A `Str` is one item: the matcher decides whether it stays, as for
             // any other scalar (`"a".grep(Int)` is empty, `"a".grep(/a/)` is `a`).
-            ValueView::Str(s) => self.eval_grep_with_adverb(
+            ValueView::Str(s) => self.grep_when_read(
                 args.first().cloned(),
                 vec![Value::str_arc(s.clone())],
                 &grep_adverb,
@@ -475,35 +475,35 @@ impl Interpreter {
                 self.eval_grep_with_adverb(args.first().cloned(), items.to_vec(), &grep_adverb)
             }
             ValueView::Slip(items) => {
-                self.eval_grep_with_adverb(args.first().cloned(), items.to_vec(), &grep_adverb)
+                self.grep_when_read(args.first().cloned(), items.to_vec(), &grep_adverb)
             }
             ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
                 let items = crate::runtime::utils::value_to_list(&target);
-                self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)
+                self.grep_when_read(args.first().cloned(), items, &grep_adverb)
             }
             ValueView::Hash(..) => {
                 // A Hash held in a scalar is itemized as an element, but a
                 // Hash receiver still iterates its own key-value pairs.
                 let items = crate::runtime::utils::value_to_list_for_receiver(&target);
-                self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)
+                self.grep_when_read(args.first().cloned(), items, &grep_adverb)
             }
             ValueView::Instance { class_name, .. }
                 if crate::value::types::is_stash_class_name(class_name.as_str()) =>
             {
                 let items = crate::runtime::utils::value_to_list(&target);
-                self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)
+                self.grep_when_read(args.first().cloned(), items, &grep_adverb)
             }
             ValueView::Uni(_) => {
                 // A Uni/NFC/NFD/NFKC/NFKD receiver greps over its codepoints
                 // (matches raku iteration; see `value_to_list_for_receiver`'s
                 // doc comment).
                 let items = crate::runtime::utils::value_to_list_for_receiver(&target);
-                self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)
+                self.grep_when_read(args.first().cloned(), items, &grep_adverb)
             }
             _ => {
                 // A Blob/Buf greps over its bytes (matches raku iteration).
                 if let Some(bytes) = Self::buf_as_byte_items(&target) {
-                    return self.eval_grep_with_adverb(args.first().cloned(), bytes, &grep_adverb);
+                    return self.grep_when_read(args.first().cloned(), bytes, &grep_adverb);
                 }
                 // One plain value: its topic is read-only, and the matcher
                 // runs when the Seq is read, as over a List.
@@ -525,9 +525,36 @@ impl Interpreter {
                     }));
                 }
                 // Treat any other value as a single-element list for grep
-                self.eval_grep_with_adverb(args.first().cloned(), vec![target], &grep_adverb)
+                self.grep_when_read(args.first().cloned(), vec![target], &grep_adverb)
             }
         }
+    }
+
+    /// `.grep` over `items`, which the call has read from its invocant (the
+    /// pairs of a hash or a set, one plain value). With the default `:v`
+    /// adverb the matcher runs when the Seq is read (ADR-0058 step 3b); a call
+    /// in a gather body runs at once, as `.map` does.
+    // Cost: O(1) where the answer is deferred, else e matcher calls, e = items.
+    fn grep_when_read(
+        &mut self,
+        func: Option<Value>,
+        items: Vec<Value>,
+        adverb: &GrepAdverb,
+    ) -> Result<Value, RuntimeError> {
+        if !matches!(adverb, GrepAdverb::V)
+            || items.is_empty()
+            || self.async_state.gather_items_len() > 0
+        {
+            return self.eval_grep_with_adverb(func, items, adverb);
+        }
+        Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
+            items: crate::value::MapGrepItems::Snapshot(std::sync::Arc::new(items)),
+            pos: 0,
+            func,
+            fatal: self.module.fatal_mode,
+            mode: crate::value::MapGrepMode::Grep,
+            plan: Default::default(),
+        }))
     }
 
     /// Helper: run grep over items, compute indices, and apply adverb transformation.

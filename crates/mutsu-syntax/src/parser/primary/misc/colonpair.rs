@@ -262,43 +262,41 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 ));
             }
             // :N[list] — radix list notation (equivalent to RADIX_LIST(N, list...))
-            // The list form supports any base >= 2 (no 36 limit since digits are numeric values)
+            // The list form supports any base (no 36 limit since digits are numeric values)
             if let Some(after_bracket) = after_digits.strip_prefix('[') {
                 // The base is any Int, beyond u64 too (`:18446744073709551616[1,1]`).
                 let base: num_bigint::BigInt = base_clean.parse().unwrap_or_default();
-                if base >= num_bigint::BigInt::from(2) {
-                    let (r_items, _) = ws(after_bracket)?;
-                    let mut items = Vec::new();
-                    let mut r_items = r_items;
-                    while !r_items.starts_with(']') {
-                        let (r2, item) = expression(r_items)?;
-                        items.push(item);
+                let (r_items, _) = ws(after_bracket)?;
+                let mut items = Vec::new();
+                let mut r_items = r_items;
+                while !r_items.starts_with(']') {
+                    let (r2, item) = expression(r_items)?;
+                    items.push(item);
+                    let (r2, _) = ws(r2)?;
+                    if r2.starts_with(',') {
+                        let (r2, _) = parse_char(r2, ',')?;
                         let (r2, _) = ws(r2)?;
-                        if r2.starts_with(',') {
-                            let (r2, _) = parse_char(r2, ',')?;
-                            let (r2, _) = ws(r2)?;
-                            r_items = r2;
-                        } else {
-                            r_items = r2;
-                        }
-                    }
-                    let (r_items, _) = parse_char(r_items, ']')?;
-                    let base_expr = if let Ok(b) = i64::try_from(&base) {
-                        Expr::Literal(crate::ast::Literal::int(b))
+                        r_items = r2;
                     } else {
-                        Expr::Literal(crate::ast::Literal::bigint(base))
-                    };
-                    let mut call_args = vec![base_expr];
-                    call_args.extend(items);
-                    return Ok((
-                        r_items,
-                        Expr::Call {
-                            name: Symbol::intern("RADIX_LIST"),
-                            args: call_args,
-                            listop: false,
-                        },
-                    ));
+                        r_items = r2;
+                    }
                 }
+                let (r_items, _) = parse_char(r_items, ']')?;
+                let base_expr = if let Ok(b) = i64::try_from(&base) {
+                    Expr::Literal(crate::ast::Literal::int(b))
+                } else {
+                    Expr::Literal(crate::ast::Literal::bigint(base))
+                };
+                let mut call_args = vec![base_expr];
+                call_args.extend(items);
+                return Ok((
+                    r_items,
+                    Expr::Call {
+                        name: Symbol::intern("RADIX_LIST"),
+                        args: call_args,
+                        listop: false,
+                    },
+                ));
             }
         }
     }

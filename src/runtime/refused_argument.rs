@@ -1013,6 +1013,12 @@ impl Interpreter {
         if !is_list(&list) || cool_only && is_quant_hash(&list) {
             return Ok(None);
         }
+        // `.head(1..*)` takes everything: the range is read as `Inf` later.
+        if super::count_argument::reads_endless_range(method)
+            && crate::value::flat::endless_range_number(&list).is_some()
+        {
+            return Ok(None);
+        }
         let mut read = args.to_vec();
         read[at] = self.call_reader(&list, reader)?;
         Ok(Some(read))
