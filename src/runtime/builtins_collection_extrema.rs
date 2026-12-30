@@ -310,7 +310,7 @@ fn flatten_candidates(args: &[Value]) -> Vec<Value> {
     // its cached elements. `!is_genuinely_lazy()` excludes an infinite
     // one (`1..Inf`, `... *`) whose cache, if populated at all, is only
     // ever a prefix — that stays a single candidate, same as before.
-    if args.len() == 1 {
+    let mut candidates = if args.len() == 1 {
         if let Some(items) = args[0].as_list_items() {
             items.to_vec()
         } else if args[0].is_range() {
@@ -326,7 +326,13 @@ fn flatten_candidates(args: &[Value]) -> Vec<Value> {
         }
     } else {
         args.to_vec()
+    };
+    // An element that is not there (`max f()` of `sub f { %h<a c> }`) counts as
+    // what a read of it answers.
+    for item in &mut candidates {
+        item.read_missing_element();
     }
+    candidates
 }
 
 /// The min/max fold over a flat list of values. The `min`/`max` rows and the `min`/`max` routines reach it

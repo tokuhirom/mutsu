@@ -791,8 +791,12 @@ impl Interpreter {
     pub(crate) fn zip_with_combine_row(
         &mut self,
         combiner: &Value,
-        elements: Vec<Value>,
+        mut elements: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // An operator reads an element that is not there; a block may write it.
+        if !Self::combiner_needs_element_cells(combiner) {
+            elements.iter_mut().for_each(Value::read_missing_element);
+        }
         // Rakudo hands `infix:<...>` the row as its one argument, so that
         // `zip(1, 3, with => &infix:<...>)` is `(1 3)`.
         if infix_routine_name(combiner).is_some_and(|op| Interpreter::is_sequence_infix(&op)) {

@@ -328,6 +328,21 @@ impl Interpreter {
         sources: [&Value; 2],
         at: [usize; 2],
     ) -> Result<Value, RuntimeError> {
+        // An element that is not there (`f() Z// 1` of `sub f { %h<a c> }`) is
+        // read, unless the operator assigns to it.
+        if pair.iter().any(|element| element.names_missing_element())
+            && !matches!(
+                op.split_first(),
+                Some((crate::compiled_operator::MetaLayer::Assign, _))
+            )
+        {
+            let read = pair.map(|element| {
+                let mut element = element.clone();
+                element.read_missing_element();
+                element
+            });
+            return self.eval_infix_on_elements(op, [&read[0], &read[1]], sources, at);
+        }
         self.note_element_operands(op, pair, sources, at);
         let result = self.eval_infix_shape(op, pair[0], pair[1]);
         self.io.element_operand_names = None;

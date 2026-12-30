@@ -484,6 +484,8 @@ impl Interpreter {
             };
         }
         let mut layout = None;
+        // The stores into typed attributes that take their values.
+        let mut admitted = 0u64;
         let mut items = Vec::with_capacity(stores.len);
         for i in 0..stores.len {
             let (idx, value) = stores.take(i);
@@ -494,12 +496,15 @@ impl Interpreter {
             if *layout.get_or_insert(layout_id) != layout_id {
                 return false;
             }
+            if self.attr_store_admits(body, receiver, idx, (layout_id, slot), &value) {
+                admitted |= 1 << i;
+            }
             items.push((slot, value));
         }
         let Some(layout_id) = layout else {
             return false;
         };
-        match attributes.store_slots_checked(layout_id, items, allow_typed) {
+        match attributes.store_slots_checked(layout_id, items, allow_typed, admitted) {
             Ok(keys) => {
                 for key in keys {
                     self.types.record_build_attr_write(&attributes, key);

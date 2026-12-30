@@ -20,6 +20,9 @@ impl Interpreter {
     // Cost: O(1) unless a Proxy's FETCH runs; then its FETCH chain, bounded by
     // `auto_fetch_proxy`.
     pub(crate) fn pair_key_fetching_proxy(&mut self, key: Value) -> Result<Value, RuntimeError> {
+        // The key of an element that is not there is what a read of it answers.
+        let mut key = key;
+        key.read_missing_element();
         let inner = key.deref_container();
         if matches!(inner.view(), ValueView::Proxy { .. }) {
             // All the way down: a FETCH may answer another container (a

@@ -62,7 +62,7 @@ impl Interpreter {
             }
             SOp::BareWord(idx) => {
                 let v = self.bare_word_memo_answer(body, idx)?;
-                if !matches!(v.view(), ValueView::Package(_)) {
+                if !matches!(v.view(), ValueView::Package(_) | ValueView::Enum { .. }) {
                     return None;
                 }
                 stack.push(v)?;
@@ -223,6 +223,10 @@ impl Interpreter {
         i: u16,
         arg: &Value,
     ) -> Option<Value> {
+        // An enum value is as immutable as the number behind it.
+        if matches!(arg.view(), ValueView::Enum { .. }) {
+            return Some(arg.clone());
+        }
         if !matches!(
             arg.view(),
             ValueView::Array(
