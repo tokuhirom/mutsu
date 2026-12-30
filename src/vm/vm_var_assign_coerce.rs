@@ -1106,6 +1106,30 @@ impl Interpreter {
         )
     }
 
+    /// The values that the assignment `val` gives the elements of a slice, at
+    /// least `needed` of them when there are as many. Each is read here, before
+    /// the first store, because an item of `val` can be the container of an
+    /// element the slice writes (`$o.m<a b> = $o.m<b>, $o.m<a>`).
+    // Cost: O(n), n = values, as `assignment_rhs_values_bounded`.
+    pub(crate) fn slice_source_values(
+        &mut self,
+        val: &Value,
+        needed: usize,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let values = self.assignment_rhs_values_bounded(val, needed)?;
+        Ok(values
+            .into_iter()
+            .map(|value| {
+                let value = value.into_deref();
+                // An element that does not exist yet: what it reads as.
+                match value.view() {
+                    ValueView::HashEntryRef { .. } => value.hash_entry_read(),
+                    _ => value,
+                }
+            })
+            .collect())
+    }
+
     /// [`Self::assignment_rhs_values`], but a live/unreified lazy RHS (an
     /// infinite `i64` `Range`, or a `gather`/`loop`-as-expression `LazyList`
     /// coroutine) is pulled only up to `needed` elements instead of the

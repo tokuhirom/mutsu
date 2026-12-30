@@ -494,7 +494,7 @@ impl Interpreter {
                 && items.len() > 1
             {
                 let keys: Vec<Value> = items.iter().cloned().collect();
-                let values = self.assignment_rhs_values(&val)?;
+                let values = self.slice_source_values(&val, keys.len())?;
                 for (offset, key) in keys.into_iter().enumerate() {
                     let value = values.get(offset).cloned().unwrap_or(Value::NIL);
                     self.try_compiled_method_or_interpret(
@@ -1662,7 +1662,7 @@ impl Interpreter {
             }
             // `$h<a b> = 1, 2`: one store per key.
             if !bind_mode && let Some(keys) = slice_keys(&idx) {
-                let mut values = self.assignment_rhs_values(&val)?.into_iter();
+                let mut values = self.slice_source_values(&val, keys.len())?.into_iter();
                 let mut assigned = Vec::with_capacity(keys.len());
                 for key in keys {
                     // A key without a value gets the element default, as `Nil` does.
@@ -2159,7 +2159,12 @@ impl Interpreter {
             // current length (`assign_slice_key_tree`), while any plain nested
             // sublist inside it (like `(4,5)` above) still extends normally.
             ValueView::LazyList(_) if is_positional && var_name.starts_with('@') => {
-                let vals = self.assignment_rhs_values(&val)?;
+                let needed = crate::runtime::utils::MAX_LAZY_RANGE_PREFIX as usize;
+                let vals = if bind_mode {
+                    self.assignment_rhs_values(&val)?
+                } else {
+                    self.slice_source_values(&val, needed)?
+                };
                 let top_tree = self.build_slice_key_tree(&idx)?;
                 if let Some(container) = self.place_root_mut(place, &var_name).as_deref_mut()
                     && matches!(container.view(), ValueView::Array(..))
@@ -3140,7 +3145,12 @@ impl Interpreter {
                 let range_slice = if let Some(indices) =
                     crate::vm::vm_var_assign_typed::slice_indices_from_index(idx_for_slice)
                 {
-                    Some((indices, self.assignment_rhs_values(&val)?))
+                    let values = if bind_mode {
+                        self.assignment_rhs_values(&val)?
+                    } else {
+                        self.slice_source_values(&val, indices.len())?
+                    };
+                    Some((indices, values))
                 } else {
                     None
                 };
@@ -4694,7 +4704,10 @@ impl Interpreter {
                     jv.as_ref().clone()
                 }
                 (ValueView::Junction { .. }, _) => vec![val.clone(); outer_keys.len()],
-                _ => self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?,
+                _ if is_bind_value => {
+                    self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?
+                }
+                _ => self.slice_source_values(&val, outer_keys.len().max(1))?,
             };
             let slice = matches!(outer_idx.view(), ValueView::Array(..));
             let mut stored = Vec::with_capacity(if slice { outer_keys.len() } else { 0 });
@@ -6578,7 +6591,7 @@ impl Interpreter {
                 (ValueView::Junction { .. }, _) => {
                     vec![raw_val_for_junction.clone(); outer_keys.len()]
                 }
-                _ => self.assignment_rhs_values(&raw_val_for_junction)?,
+                _ => self.slice_source_values(&raw_val_for_junction, outer_keys.len().max(1))?,
             };
             for (i, ok) in outer_keys.into_iter().enumerate() {
                 let v = vals.get(i).cloned().unwrap_or(Value::NIL);
@@ -7580,6 +7593,18 @@ hash.insert(
             Some(storage) => storage,
             None => target,
         };
+        // `f()<a> = Nil` gives the element its default.
+        let raw_val = if raw_val.is_nil() {
+            let aggregate = target.deref_container();
+            match aggregate.descalarize().view() {
+                ValueView::Hash(_) | ValueView::Array(..) => {
+                    self.element_store_default(aggregate.descalarize())
+                }
+                _ => raw_val,
+            }
+        } else {
+            raw_val
+        };
         let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
             super::vm_positional_index_key::positional_indices_as_int(idx)
         } else {
@@ -7955,13 +7980,18 @@ hash.insert(
                 idx.view(),
                 ValueView::Junction { .. } | ValueView::Array(..)
             )
+            && (is_positional
+                || !matches!(idx.view(), ValueView::Array(_, kind) if kind.is_itemized()))
         {
             let resolved = match target.view() {
                 ValueView::HashEntryRef { .. } => target.hash_entry_read(),
                 ValueView::Scalar(inner) => inner.clone(),
                 _ => target.clone(),
             };
-            if matches!(resolved.view(), ValueView::Hash(_) | ValueView::Array(..)) {
+            if matches!(resolved.view(), ValueView::Hash(_) | ValueView::Array(..))
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&resolved)
+                || self.is_subscripted_object(&resolved, is_positional)
+            {
                 let (keys, vals): (Vec<Value>, Vec<Value>) = match idx.view() {
                     ValueView::Junction { values, .. } => {
                         // A scalar RHS is assigned to every junction key; a
@@ -7973,30 +8003,27 @@ hash.insert(
                         (values.as_ref().clone(), vals)
                     }
                     ValueView::Array(keys, ..) => {
-                        let keys = keys.iter().cloned().map(Value::into_deref);
-                        (keys.collect(), self.assignment_rhs_values(&val)?)
+                        let mut flat = Vec::with_capacity(keys.len());
+                        flatten_slice_keys(keys.items(), is_positional, &mut flat);
+                        let vals = self.slice_source_values(&val, flat.len().max(1))?;
+                        (flat, vals)
                     }
                     _ => unreachable!(),
                 };
-                for (i, k) in keys.iter().enumerate() {
-                    let v = vals.get(i).cloned().unwrap_or(Value::NIL);
-                    self.assign_into_computed_target(&resolved, k, v)?;
+                // One element store per key, each with the element's type check
+                // and default. A slice assignment's rvalue is the list of what
+                // was stored (`foo()[0,1] = 10, 20, 30` yields `(10, 20)`), not
+                // the whole RHS.
+                let mut vals = vals.into_iter();
+                let mut assigned = Vec::with_capacity(keys.len());
+                for key in keys {
+                    self.stack.push(resolved.clone());
+                    self.stack.push(key);
+                    self.stack.push(vals.next().unwrap_or(Value::NIL));
+                    self.exec_index_assign_generic_op(code, is_positional)?;
+                    assigned.push(self.stack.pop().unwrap_or(Value::NIL));
                 }
-                // A slice assignment's rvalue is the list of values actually
-                // assigned (`foo()[0,1] = 10, 20, 30` yields `(10, 20)`), truncated
-                // to the number of slots -- not the whole RHS. A 1-element slice
-                // yields one itemized element.
-                let assigned: Vec<Value> = keys
-                    .iter()
-                    .enumerate()
-                    .map(|(i, _)| vals.get(i).cloned().unwrap_or(Value::NIL))
-                    .collect();
-                let result = if idx_is_single_element {
-                    Self::itemize_value(assigned.into_iter().next().unwrap_or(Value::NIL))
-                } else {
-                    Value::array(assigned)
-                };
-                self.stack.push(result);
+                self.stack.push(Value::array(assigned));
                 return Ok(());
             }
         }
@@ -9208,4 +9235,20 @@ fn refused_object_bind(class: &str, is_positional: bool) -> RuntimeError {
 // Cost: O(1).
 fn holds_a_container(held: &Value) -> bool {
     held.with_deref(|held| !matches!(held.view(), ValueView::Nil | ValueView::Package(_)))
+}
+
+/// The keys that the subscript list `keys` names. The lists in it name
+/// elements of their own in `f()[0, (1, 2)]`, one key each in `f(){'a', <b c>}`.
+// Cost: O(k), k = keys.
+fn flatten_slice_keys(keys: &[Value], nested: bool, flat: &mut Vec<Value>) {
+    let mut pending: Vec<Value> = keys.iter().rev().cloned().collect();
+    while let Some(key) = pending.pop() {
+        let key = key.into_deref();
+        match key.view() {
+            ValueView::Array(items, kind) if nested && !kind.is_itemized() => {
+                pending.extend(items.iter().rev().cloned());
+            }
+            _ => flat.push(key.clone()),
+        }
+    }
 }
