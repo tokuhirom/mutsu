@@ -7,7 +7,8 @@ use super::vm_call_func_ops::CodeVarBinding;
 use super::*;
 
 impl Interpreter {
-    /// Answer a `CallOnCodeVar` whose binding is a local slot or an upvalue
+    /// Answer a `CallOnCodeVar` whose binding is a local slot, an upvalue or
+    /// `self`'s own `&!name` attribute (`own_attribute`),
     /// holding a plain program-scope routine that the value-call chain would
     /// bind on the positional light path (`value_call_light_admits`). It skips
     /// what that chain does first for every target: draining the arguments
@@ -23,7 +24,7 @@ impl Interpreter {
     pub(super) fn code_var_light_routine(
         &mut self,
         code: &CompiledCode,
-        binding: &CodeVarBinding,
+        (binding, own_attribute): (&CodeVarBinding, bool),
         (name_idx, arg_sources_idx): (u32, Option<u32>),
         (arity, static_arg_types): (u32, crate::opcode::StaticArgTypes),
         compiled_fns: &CompiledFns,
@@ -58,8 +59,8 @@ impl Interpreter {
             );
         }
         // Any other routine a binding resolved ahead of this lane is the
-        // general path's.
-        if matches!(binding, CodeVarBinding::Bound(_)) {
+        // general path's, unless it was read from the object's `&!name`.
+        if matches!(binding, CodeVarBinding::Bound(_)) && !own_attribute {
             return None;
         }
         // A block or closure whose body the light closure call can run.
