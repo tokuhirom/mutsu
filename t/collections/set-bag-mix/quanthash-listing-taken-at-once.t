@@ -4,7 +4,7 @@ use Test;
 # read one item at a time. What takes the whole listing at once holds plain
 # pairs; those of a SetHash are always linked.
 
-plan 23;
+plan 26;
 
 sub counts() { <a a>.BagHash }
 
@@ -96,4 +96,16 @@ sub counts() { <a a>.BagHash }
 {
     my $s = <a b>.SetHash; my @p = $s.sort; $s<a>:delete;
     is @p[0].value, False, '.sort of a SetHash: linked';
+}
+
+{
+    my $b = <a b>.BagHash;
+    my @from-list = $b.list.Seq;
+    my @from-bag = $b.Seq;
+    $b<a> = 9;
+    $b<b> = 9;
+    is @from-list>>.value.List, (1, 1), 'the Seq of a listing gives plain pairs too';
+    is @from-bag>>.value.List, (1, 1), '... and so does .Seq of the bag';
+    .value = 5 for $b.list.Seq;
+    is $b<a b>, (5, 5), '... which reads linked pairs one at a time';
 }

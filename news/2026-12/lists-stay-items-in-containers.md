@@ -11,3 +11,4 @@
   its two elements, not the three numbers inside them.
 - `my Int(Str) @b = @a, 3` refuses `@a`; it stored the number of its elements.
 - `.Array` of `my Int @a[2]` is an `Array[Int]`.
+- `my @a = $b.list.Seq` of a `BagHash` keeps its own weights.
