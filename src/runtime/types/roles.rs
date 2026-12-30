@@ -481,14 +481,28 @@ impl Interpreter {
         role_args: &[Value],
         is_parameterisation: bool,
     ) -> Result<Value, RuntimeError> {
+        self.compose_role_on(left, role_name, role_args, is_parameterisation, true)
+    }
+
+    /// [`Self::compose_role_on_value`]; `is_built` unless the object is only
+    /// allocated (`nqp::create`), which asks for no `is required` attribute.
+    // Cost: as `compose_role_on_value`.
+    pub(crate) fn compose_role_on(
+        &mut self,
+        left: Value,
+        role_name: &str,
+        role_args: &[Value],
+        is_parameterisation: bool,
+        is_built: bool,
+    ) -> Result<Value, RuntimeError> {
         if !is_parameterisation || role_args.is_empty() {
-            return self.compose_role_on_value_in_scope(left, role_name, role_args, false);
+            return self.compose_role_on_value_in_scope(left, role_name, role_args, false, is_built);
         }
         // The mixin, its pun class and the pun's parent composition each
         // resolve `role_name[role_args]`: scope one resolution to this mixin
         // (`TypeState::role_mixin_resolutions`).
         let outer = self.types.role_mixin_resolutions.replace(Vec::new());
-        let result = self.compose_role_on_value_in_scope(left, role_name, role_args, true);
+        let result = self.compose_role_on_value_in_scope(left, role_name, role_args, true, is_built);
         self.types.role_mixin_resolutions = outer;
         result
     }
@@ -499,6 +513,7 @@ impl Interpreter {
         role_name: &str,
         role_args: &[Value],
         is_parameterisation: bool,
+        is_built: bool,
     ) -> Result<Value, RuntimeError> {
         // Declaring one role name twice with different parameter lists forms a
         // role GROUP, and `registry().roles` holds only ONE `RoleDef` per name --
@@ -943,10 +958,21 @@ impl Interpreter {
                     class: Some(Value::package(mixin_class)),
                     role: Some(Symbol::intern(role_name)),
                 });
-            let mut refused = None;
-            for attr in &role.attributes {
+            let of_type_object = is_type_object_role_mixin(&Value::mixin_with_state(
+                inner.clone(),
+                mixins.clone(),
+            ));
+            let mut refused = if of_type_object || !is_built {
+                None
+            } else {
+                role.missing_required_attribute(|attr| {
+                    attr.is_public && !is_parameterisation && !role_args.is_empty()
+                })
+            };
+            for attr in role.attributes.iter().filter(|_| refused.is_none()) {
                 let attr_name = &attr.name;
-                let default_expr = &attr.default;
+                // An object of the type runs the defaults when it is built.
+                let default_expr = if of_type_object { &None } else { &attr.default };
                 let sigil = &attr.sigil;
                 let supplied = role_args
                     .first()
@@ -1034,6 +1060,7 @@ impl Interpreter {
                         _ => empty,
                     }
                 };
+                let value = self.with_role_element_default(role_name, attr, value);
                 mixins.insert(MetaNs::Attr.owned_key_for_str(attr_name), value);
                 self.env.insert(
                     attr_env_key(*sigil, attr_name),
@@ -1235,9 +1262,9 @@ impl Interpreter {
     }
 }
 
-// Cost: O(1).
+// Cost: O(m), m = mixin layers.
 fn is_type_object_role_mixin(value: &Value) -> bool {
-    matches!(value.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
+    crate::vm::vm_type_object_attributes::is_mixed_in_type_object(value)
 }
 
 fn var_target_name_from_value(value: &Value) -> Option<String> {

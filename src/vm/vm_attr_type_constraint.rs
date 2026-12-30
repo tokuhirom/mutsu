@@ -32,8 +32,8 @@ impl Interpreter {
     /// running method means, `class` being the class of `self`: a private
     /// `$!x` is the one of the class the method was written in, which may be a
     /// parent of `class` with an attribute of the same name.
-    // Cost: O(1) when the method is one of `class`; otherwise O(a), a =
-    // attributes the method's class declares.
+    // Cost: O(1) when the method is one of `class`; otherwise O(a + d), a =
+    // attributes the method's class declares, d = ancestors of `class`.
     pub(crate) fn attr_declaring_class(&self, class: Symbol, attr_name: &str) -> Symbol {
         let Some(bare) = attr_name.strip_prefix('!') else {
             return class;
@@ -48,6 +48,9 @@ impl Interpreter {
                 .classes
                 .get(owner.name.as_str())
                 .is_some_and(|def| def.attributes.iter().any(|attr| attr.name == bare))
+            // A block of a method of `class` may run inside a method of an
+            // unrelated class.
+            && self.types.mro_syms_readonly(class.as_str()).contains(&owner.name)
         {
             owner.name
         } else {
@@ -93,7 +96,7 @@ impl Interpreter {
     /// class, or, for a value that is no object (`5 but R`), the role whose
     /// method is running, the only one that can name its attributes.
     // Cost: O(1).
-    fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
+    pub(super) fn attr_declaring_start(&self, self_val: &Value) -> Option<Symbol> {
         instance_class_of(self_val).or_else(|| {
             let mixed_in = self_val.with_deref(|v| matches!(v.view(), ValueView::Mixin(..)));
             let owner = self.types.method_class_stack.last().filter(|_| mixed_in)?;

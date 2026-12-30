@@ -17,10 +17,65 @@
 //! exists (`.^add_fallback`). A call whose answer is not a plain lookup miss
 //! is never recorded: `FALLBACK`, `handles`, a user `^find_method`, a method
 //! whose body raises `NotFound` for some other name or type.
+//!
+//! The other half, a `.?name` the class does answer, is the call `.name`:
+//! [`Interpreter::maybe_call_as_plain`] drops the modifier, so it takes the
+//! lanes and plans of a plain call instead of passing every one of them by.
 use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// The modifier a call of `method` runs with: `None` in place of a `?`
+    /// when the receiver's class has a method or public accessor of that name,
+    /// where `.?name` and `.name` are the same call. A class with a
+    /// `^find_method` of its own answers per call and keeps the modifier.
+    // Cost: O(1) amortized: a constant read and one probe memoized per
+    // `(class, method)`; a memo miss is O(d), d = MRO depth.
+    #[inline]
+    pub(super) fn maybe_call_as_plain(
+        &mut self,
+        code: &CompiledCode,
+        method: Symbol,
+        arity: u32,
+        modifier_idx: Option<u32>,
+    ) -> Option<u32> {
+        let idx = modifier_idx?;
+        if crate::vm::vm_value_helpers::const_str(code, idx) == "?"
+            && self.maybe_call_is_answered(method, arity as usize)
+        {
+            return None;
+        }
+        modifier_idx
+    }
+
+    /// [`Self::class_answers_call`] for the receiver below the `arity`
+    /// arguments on the stack.
+    // Cost: as `maybe_call_as_plain`.
+    fn maybe_call_is_answered(&mut self, method: Symbol, arity: usize) -> bool {
+        let Some(receiver_idx) = self.stack.len().checked_sub(arity + 1) else {
+            return false;
+        };
+        let (ValueView::Instance { class_name, .. } | ValueView::Package(class_name)) =
+            self.stack[receiver_idx].view()
+        else {
+            return false;
+        };
+        self.class_answers_call(class_name, method)
+    }
+
+    /// Whether `.?method` on an object or type object of `class` is the call
+    /// `.method`: the class has a method or public accessor of that name, and
+    /// no `^find_method` of its own.
+    // Cost: O(1) amortized, as `maybe_call_as_plain`.
+    pub(super) fn class_answers_call(&mut self, class: Symbol, method: Symbol) -> bool {
+        use crate::runtime::UserMethodOrAccessor;
+        !self.types.find_method_on(class)
+            && matches!(
+                self.resolve_user_method_or_accessor_memo(class, method),
+                Some(UserMethodOrAccessor::Method | UserMethodOrAccessor::Accessor)
+            )
+    }
+
     /// Answer `Nil` for a recorded `.?name` miss, consuming the invocant.
     /// `false` leaves the stack untouched.
     // Cost: O(1): a constant read, one hash probe and a generation compare.

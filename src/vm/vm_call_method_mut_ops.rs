@@ -241,6 +241,7 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        let modifier_idx = self.maybe_call_as_plain(code, name.sym, arity, modifier_idx);
         // `@outer.push($v)` on a plain Array receiver: an in-place append
         // (`vm_call_method_mut_push_lane.rs`). Scoped like this function's own
         // exit: nothing below ran, so nothing pending was set.
