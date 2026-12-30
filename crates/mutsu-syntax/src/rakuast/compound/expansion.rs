@@ -117,11 +117,30 @@ pub fn subscript_temp_name() -> String {
     )
 }
 
+/// Whether `root` answers the container one of its operands or its last
+/// statement names, and may do more than that.
+// Cost: O(1).
+fn is_chosen_root(root: &Expr) -> bool {
+    match root {
+        Expr::Ternary { .. } => true,
+        Expr::Binary { op, .. } => matches!(
+            op,
+            TokenKind::OrOr | TokenKind::SlashSlash | TokenKind::AndAnd
+        ),
+        Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } => {
+            crate::ast::call_result::is_container_call(root)
+        }
+        _ => false,
+    }
+}
+
 /// Bind the subscripts of `target`, the element a compound assignment or a
 /// step stores below, to temporaries, so that each is evaluated once, before
 /// `index` and from left to right: `%h{$i++}{$i++} += 1` reads and writes one
-/// element. Answers the declarations; a subscript that is the same each time
-/// stays as written.
+/// element. So is what the subscripts are written on, when that is a block, a
+/// statement or a conditional: `(do { f(); $r })<a> += 1` calls `f` once.
+/// Answers the declarations; a subscript that is the same each time stays as
+/// written.
 // Cost: O(n), n = nodes of the subscripts.
 pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
     let mut levels = Vec::new();
@@ -130,6 +149,12 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
         levels.push(&mut **index);
         level = &mut **target;
     }
+    let root = is_chosen_root(level.peel_parens()).then(|| {
+        let root = std::mem::replace(level, Expr::Whatever);
+        let (declaration, held) = crate::ast::call_result::bind_chosen_root(root);
+        *level = held;
+        declaration
+    });
     // From the outermost level in: a variable an outer subscript may write is
     // read before that subscript runs.
     let mut settled = subscript_runs_no_code(index);
@@ -146,6 +171,7 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
         }
         settled &= stays;
     }
+    declarations.extend(root);
     declarations.reverse();
     declarations
 }
