@@ -5,7 +5,7 @@ use Test;
 # it takes the iterator, and a later read throws X::Seq::Consumed, unless the
 # Seq keeps its elements (.cache, or a read that goes through the cache).
 
-plan 41;
+plan 69;
 
 sub mapped { (1..*).map(* + 1) }
 
@@ -133,4 +133,30 @@ is (mapped() xx 2).map(*.head), (2, 2), 'each repetition of xx can be read';
     my $s := mapped;
     my @a = $s;
     is @a[1], 3, 'and so does a Seq bound to the $';
+}
+
+# A call that is refused before it reads leaves the iterator
+for 'min', 'max(*.abs)', 'minmax', 'classify({ $_ })', 'head(1, 2, 3)', 'map', 'grep(1, 2)',
+    'first(1, 2, 3)', 'batch', 'kv(1)', 'unique(1)', 'join(1, 2)', 'rotate(1, 2)' -> $call {
+    my $s = (1, 2, 3).lazy;
+    EVAL "try \$s.$call";
+    is $s.head(2), (1, 2), "a refused .$call leaves a lazy Seq as it was";
+}
+for 'sort', 'sum', 'join', 'reverse', 'tail' -> $call {
+    my $s = (1, 2, 3).lazy;
+    try $s."$call"();
+    throws-like { $s.head(2) }, X::Seq::Consumed, ".$call refuses with the iterator in hand";
+}
+{
+    my $s = (1, 2, 3).lazy;
+    $s.head;
+    throws-like { $s.nosuch }, X::Method::NotFound, 'a method that a Seq does not have';
+}
+
+# A test of a lazy Seq reads nothing
+for '(1..*).map(* + 1)', '(1..* Z 2..*)', '(1..*).kv' -> $seq {
+    my $s := EVAL $seq;
+    is ($s and 5), 5, "$seq and 5";
+    is ($s && 5), 5, "$seq && 5";
+    ok $s.head.defined, 'and it can be read after that';
 }

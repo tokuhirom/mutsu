@@ -1163,6 +1163,9 @@ impl Interpreter {
         args: &mut [Value],
         authoritative: bool,
     ) -> Result<Value, RuntimeError> {
+        if Self::lazy_seq_call_is_refused(&target, method, args) {
+            return Ok(target);
+        }
         // A call touch reads the arguments (`Seq.ACCEPTS` against a list-like
         // topic consumes both sides as `.List`).
         let consume_as = match crate::builtins::method_table::seq_touch_call::call_touch_of(method)
@@ -1175,6 +1178,43 @@ impl Interpreter {
         } else {
             self.reify_or_consume_seq_target(target, consume_as)
         }
+    }
+
+    /// Whether a lazy `Seq` refuses the call before it takes its iterator, so
+    /// that the Seq can still be read: no candidate takes that many
+    /// positionals, or the method asks `is-lazy` first (`.sort`, `.sum` and the
+    /// like refuse too, but with the iterator in hand).
+    // Cost: O(1) for any other receiver; else as `seq_refuses_arity`, plus
+    // O(p), p = arguments.
+    fn lazy_seq_call_is_refused(target: &Value, method: &str, args: &[Value]) -> bool {
+        use crate::builtins::method_table::{seq_consumes, seq_refuses_arity};
+        let held = target.deref_container();
+        let held = held.descalarize();
+        if !held.is_lazy_list_value() || !seq_consumes(method) {
+            return false;
+        }
+        let ValueView::LazyList(list) = held.view() else {
+            return false;
+        };
+        if list.iterator_is_taken() {
+            return false;
+        }
+        if matches!(method, "min" | "max" | "minmax" | "classify") && list.is_lazy_now() {
+            return true;
+        }
+        let given = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .count();
+        // The rows of these take any number, and their code refuses.
+        let refused = match method {
+            "map" | "grep" => given != 1,
+            "first" | "tail" | "skip" | "rotate" => given > 1,
+            "batch" => given > 1 || args.is_empty(),
+            "unique" | "repeated" => given > 0,
+            _ => false,
+        };
+        refused || seq_refuses_arity(method, given)
     }
 
     /// The ONE call site allowed to actually consume `.iterator` — see
@@ -1230,7 +1270,14 @@ impl Interpreter {
             return Some(Ok(target.clone()));
         }
         if !seq_consumes(method) {
-            return Some(list.keep_elements().map(|()| target.clone()));
+            let kept = list.keep_elements();
+            // A method that a Seq does not have fails as that.
+            if kept.is_err()
+                && !crate::runtime::methods_signature_errors::builtin_type_declares(held, method)
+            {
+                return Some(Ok(target.clone()));
+            }
+            return Some(kept.map(|()| target.clone()));
         }
         Some(crate::value::lazy_iterator_use::own_lazy_seq(held.clone()))
     }
