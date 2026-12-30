@@ -9,5 +9,4 @@
   other one in a `$` as one value.
 - A `:my` variable of a token may have the name of a read-only parameter around
   the token.
-- `G.parse(1, 2)` is refused, `[+] $real-object` is that object, and
-  `@native[0, 1]` is a `List`.
+- `G.parse(1, 2)` is refused, and `[+] $real-object` is that object.

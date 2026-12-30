@@ -41,8 +41,8 @@ pub fn expand(head: Stmt, tail: Expr) -> Stmt {
 }
 
 /// Make each lowered `constant z = 1 and f()` of a statement list two
-/// statements: the constant is computed while the unit compiles, its tail runs
-/// where the statement stands.
+/// statements: the constant is computed while the unit compiles, its tail, with
+/// the statement modifier if there is one, runs where the statement stands.
 // Cost: O(n), n = statements of the list.
 pub fn split_constants(stmts: &mut Vec<Stmt>) {
     if !stmts.iter().any(is_constant_with_tail) {
@@ -71,6 +71,7 @@ fn is_constant_with_tail(stmt: &Stmt) -> bool {
     matches!(stmt, Stmt::SyntheticBlock(parts) if is_constant_and_tail(parts))
 }
 
+/// The tail, or the statement modifier that runs it.
 // Cost: O(1).
 fn is_constant_and_tail(parts: &[Stmt]) -> bool {
     matches!(
@@ -81,8 +82,28 @@ fn is_constant_and_tail(parts: &[Stmt]) -> bool {
                 ..
             },
             Stmt::Expr(_)
+                | Stmt::If { .. }
+                | Stmt::Given { .. }
+                | Stmt::For { .. }
+                | Stmt::While { .. }
+                | Stmt::Loop { .. }
         ]
     )
+}
+
+/// The constant and the tail of a lowered `constant z = 1 or f()`: a statement
+/// modifier runs the tail alone.
+// Cost: O(1).
+pub fn constant_and_tail(stmt: &Stmt) -> Option<(&Stmt, &Stmt)> {
+    lowered_parts(stmt).filter(|(head, _)| {
+        matches!(
+            head,
+            Stmt::VarDecl {
+                constant: Some(_),
+                ..
+            }
+        )
+    })
 }
 
 /// The declaration and the tail of a lowered statement with a loose tail. The

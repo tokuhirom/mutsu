@@ -398,12 +398,19 @@ impl Interpreter {
                 // branch only: the declaration's write (`my Int $x`) or
                 // removal (an untyped `my $x`) of `__mutsu_type::x` must not
                 // reach an enclosing same-named variable (#21717).
+                // The readonly marker of a term the branch declared goes with
+                // it in the same way (#25627).
+                let marks_terms = crate::env::sigilless_readonly_keys_possible();
                 let declared_record = |k: &Symbol| {
                     k.shadow_meta_subject().is_some_and(|subject| {
                         block_declared.contains(&subject)
                             && crate::runtime::runtime_var_meta::type_meta_key_for_sym(subject)
                                 == *k
-                    })
+                    }) || marks_terms
+                        && k.with_str(|key| {
+                            key.strip_prefix(crate::meta_ns::MetaNs::SigillessReadonly.prefix())
+                                .is_some_and(|term| block_declared.contains(&Symbol::intern(term)))
+                        })
                 };
                 for (k, v) in overlay.iter() {
                     if !declared_record(k) {

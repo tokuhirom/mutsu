@@ -14,3 +14,6 @@ constant c = 1 or die;       say c;   # 1
 `my $x = …` was right already. A declaration with such a tail also works under a
 statement modifier and as the first part of a `loop (…)` header, and a `Seq`
 that a loose operator tested for truth can still be read.
+
+A constant with a tail and a statement modifier, `constant z = 1 or f() if $c`,
+has its value at compile time too; the modifier decides about the tail alone.

@@ -2375,15 +2375,7 @@ impl Interpreter {
                         out.push(self.typed_container_default(&target));
                     }
                 }
-                if !is_lazy_index
-                    && crate::builtins::method_table::is_native_array(&target)
-                    && !super::vm_subscript_invocant_ref::copies_native_slice(&target, &index)
-                {
-                    // `@native[0, 1]` selects its elements one by one.
-                    Value::array(out)
-                } else {
-                    self.slice_result_value(&target, out)
-                }
+                self.slice_result_value(&target, out)
             }
             // `a ^.. b` addresses the same window as `a+1 .. b`, and `a ^..^ b`
             // the same as `a+1 ..^ b`: `range_params` folds the excluded start
