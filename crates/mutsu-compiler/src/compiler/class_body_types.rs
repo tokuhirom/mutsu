@@ -21,6 +21,9 @@ pub(super) struct ClassBodyType {
     /// How many scope frames are around the class. A frame further in is
     /// nearer to the code than the class body is.
     frames_around: usize,
+    /// Whether it is a class or a package, whose `our` symbols are members of
+    /// it (`$In::x`). An enum's keys are looked up on their own.
+    holds_symbols: bool,
 }
 
 /// By spelling, the types of the class bodies around the code. The nearest
@@ -57,6 +60,10 @@ fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String
             decl_id,
             ..
         } => (name, is_my.then_some(*decl_id)),
+        // A `my package` is stored by its own id, which the scopes tell.
+        Stmt::Package {
+            name, is_my: false, ..
+        } => (name, None),
         _ => return None,
     };
     let spelled = name.resolve();
@@ -90,6 +97,91 @@ pub(super) fn enum_key_entry(key: &str) -> String {
     format!("\u{0}{key}")
 }
 
+/// The entry of [`ClassBodyTypes`] that says that the body declares a lexical
+/// type by the name `R::A`, which is then no member of the body's own `R`.
+// Cost: O(|name|).
+fn qualified_entry(name: &str) -> String {
+    format!("\u{0}\u{0}{name}")
+}
+
+/// The name with `::` that `stmt` declares a `my` type by. An `our` type of
+/// such a name is a member of the class: `C::R::A`.
+// Cost: O(n), n = length of the name.
+fn declared_by_qualified_name(stmt: &Stmt) -> Option<String> {
+    let (Stmt::ClassDecl {
+        name,
+        is_lexical: true,
+        ..
+    }
+    | Stmt::RoleDecl {
+        name,
+        is_lexical: true,
+        ..
+    }
+    | Stmt::SubsetDecl {
+        name, is_my: true, ..
+    }
+    | Stmt::EnumDecl {
+        name, is_my: true, ..
+    }
+    | Stmt::Package {
+        name, is_my: true, ..
+    }) = stmt
+    else {
+        return None;
+    };
+    let name = name.resolve();
+    crate::qualified::is_qualified_str(&name).then(|| name.to_string())
+}
+
+/// The types that the class or role body `body`, stored as `package`, declares
+/// at its own level. [`Compiler::enter_types_of_body`] places them.
+// Cost: O(n), n = statements at the body's own level and keys of its enums.
+pub(super) fn types_of_body(body: &[Stmt], package: Option<&str>) -> ClassBodyTypes {
+    let mut types = ClassBodyTypes::new();
+    for stmt in crate::ast::scope_members(body) {
+        if let Some(name) = declared_by_qualified_name(stmt) {
+            types
+                .entry(qualified_entry(&name))
+                .or_insert_with(|| ClassBodyType {
+                    registered: None,
+                    decl_id: 0,
+                    frames_around: 0,
+                    holds_symbols: false,
+                });
+            continue;
+        }
+        let Some((spelled, registered, decl_id)) = declared(stmt, package) else {
+            continue;
+        };
+        if let Stmt::EnumDecl { variants, .. } = stmt
+            && let Some(registered) = &registered
+        {
+            for (key, _) in variants {
+                // A key of two enums of the body is neither's: its entry has
+                // the last one's plain name.
+                types
+                    .entry(enum_key_entry(key))
+                    .and_modify(|shared| shared.registered = Some(spelled.clone()))
+                    .or_insert_with(|| ClassBodyType {
+                        registered: Some(format!("{registered}::{key}")),
+                        decl_id,
+                        frames_around: 0,
+                        holds_symbols: false,
+                    });
+            }
+        }
+        // A stub and its completion share the stub's registration.
+        types.entry(spelled).or_insert_with(|| ClassBodyType {
+            registered,
+            decl_id,
+            frames_around: 0,
+            holds_symbols: matches!(stmt, Stmt::ClassDecl { .. } | Stmt::Package { .. }),
+        });
+    }
+    types
+}
+
 impl Compiler {
     /// Compile parts of the body of a class or role stored as `package`
     /// (`None` where that is not known) with `f`, the types it declares known.
@@ -101,43 +193,26 @@ impl Compiler {
         package: Option<&str>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let mut types = ClassBodyTypes::new();
+        let saved = self.enter_types_of_body(types_of_body(body, package));
+        let result = f(self);
+        self.class_body_types = saved;
+        result
+    }
+
+    /// Make `types`, those of a body written inside the scopes open now, known.
+    /// Returns the ones known before, for the caller to put back.
+    // Cost: O(t + o), t = `types`, o = types of the bodies further out.
+    pub(super) fn enter_types_of_body(&mut self, mut types: ClassBodyTypes) -> ClassBodyTypes {
         let frames_around = self.enclosing_scopes.len() + self.local_scopes.len();
-        for stmt in crate::ast::scope_members(body) {
-            if let Some((spelled, registered, decl_id)) = declared(stmt, package) {
-                if let Stmt::EnumDecl { variants, .. } = stmt
-                    && let Some(registered) = &registered
-                {
-                    for (key, _) in variants {
-                        // A key of two enums of the body is neither's: its
-                        // entry has the last one's plain name.
-                        types
-                            .entry(enum_key_entry(key))
-                            .and_modify(|shared| shared.registered = Some(spelled.clone()))
-                            .or_insert_with(|| ClassBodyType {
-                                registered: Some(format!("{registered}::{key}")),
-                                decl_id,
-                                frames_around,
-                            });
-                    }
-                }
-                // A stub and its completion share the stub's registration.
-                types.entry(spelled).or_insert_with(|| ClassBodyType {
-                    registered,
-                    decl_id,
-                    frames_around,
-                });
-            }
+        for declared in types.values_mut() {
+            declared.frames_around = frames_around;
         }
         for (spelled, outer) in &self.class_body_types {
             types
                 .entry(spelled.clone())
                 .or_insert_with(|| outer.clone());
         }
-        let saved = std::mem::replace(&mut self.class_body_types, types);
-        let result = f(self);
-        self.class_body_types = saved;
-        result
+        std::mem::replace(&mut self.class_body_types, types)
     }
 
     /// The id of the first declaration of the type `name` in the class or role
@@ -183,6 +258,44 @@ impl Compiler {
             .skip(declared.frames_around)
             .any(|frame| frame.names_type(name) || frame.contains_key(&term));
         (!nearer).then_some(declared.registered.as_deref())
+    }
+
+    /// The full name of `P::q` (with or without a sigil) for a class or
+    /// package `P` that a class body around this code declares: `C::P::q`.
+    /// `None` for any other name, where the full name of `P` is not known
+    /// here, and for what is in a `my` type that a body declares as `P::q`.
+    // Cost: O(n * p + s), n = length of the name, p = its parts, s = scope
+    // frames.
+    pub(super) fn class_body_symbol(&self, name: &str) -> Option<String> {
+        if self.class_body_types.is_empty() {
+            return None;
+        }
+        let head = super::written_packages::qualifier_head(name)?;
+        if !self.class_body_types.get(head)?.holds_symbols {
+            return None;
+        }
+        let full = self.class_body_type(head)??;
+        let start = name.find(head)?;
+        let written = &name[start..];
+        let own_declaration = written
+            .match_indices("::")
+            .skip(1)
+            .map(|(end, _)| &written[..end])
+            .chain([written])
+            .any(|prefix| self.class_body_types.contains_key(&qualified_entry(prefix)));
+        if own_declaration {
+            return None;
+        }
+        Some([&name[..start], full, &name[start + head.len()..]].concat())
+    }
+
+    /// The type whose own stash `P::` names, when a class body around this
+    /// code declares `P` and only the binding the code sees tells its full
+    /// name (an enum of a `my class`).
+    // Cost: O(n + s), n = length of the name, s = scope frames.
+    pub(super) fn class_body_stash_type<'a>(&self, stash: &'a str) -> Option<&'a str> {
+        let name = stash.strip_suffix("::")?;
+        matches!(self.class_body_type(name), Some(None)).then_some(name)
     }
 
     /// The exception for the bare word `name` when two enums of the class or

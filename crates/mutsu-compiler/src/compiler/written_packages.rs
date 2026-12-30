@@ -205,7 +205,8 @@ impl Compiler {
     // Cost: O(n) for a name whose head no scope declares, plus O(s), n =
     // length of the name, s = scope frames.
     pub(super) fn written_lexical_var(&self, name: &str) -> Option<String> {
-        self.written_under_head(name, qualifier_head(name)?)
+        self.class_body_symbol(name)
+            .or_else(|| self.written_under_head(name, qualifier_head(name)?))
     }
 
     /// The constant that names the stash `P::` or `P::I::`: that of the
@@ -269,7 +270,7 @@ fn pinned_head(text: &str) -> Option<(Symbol, Symbol)> {
 /// `P` of the name `$P::q`, with or without a sigil. A string of the program
 /// that looks like one gives a head nothing asks for.
 // Cost: O(n), n = length of the text.
-fn qualifier_head(text: &str) -> Option<&str> {
+pub(super) fn qualifier_head(text: &str) -> Option<&str> {
     let (head, member) = text.split_once("::")?;
     let head = head.strip_prefix(['$', '@', '%', '&']).unwrap_or(head);
     (!member.is_empty() && is_package_head(head)).then_some(head)

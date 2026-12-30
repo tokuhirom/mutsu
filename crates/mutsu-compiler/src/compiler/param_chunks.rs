@@ -272,8 +272,11 @@ impl Compiler {
     // Cost: O(s * m + |name|), s = scope frames, m = the name's parts.
     pub(super) fn written_package_member(&self, name: &str) -> Option<String> {
         let (head, member) = name.split_once("::")?;
-        if head.is_empty() || self.class_body_types.contains_key(head) {
+        if head.is_empty() {
             return None;
+        }
+        if self.class_body_types.contains_key(head) {
+            return self.class_body_symbol(name);
         }
         if self
             .local_scopes

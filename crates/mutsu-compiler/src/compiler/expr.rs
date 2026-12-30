@@ -840,7 +840,16 @@ impl Compiler {
             Expr::PseudoStash(name) => {
                 let rewritten = self.block_relative_caller_stash(name);
                 let name = rewritten.as_ref().unwrap_or(name);
-                if !self.emit_lexical_stash(name) {
+                if let Some(owner) = self.class_body_stash_type(name) {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: Box::new(Expr::BareWord(owner.to_string())),
+                        name: Symbol::intern("WHO"),
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: false,
+                    });
+                } else if !self.emit_lexical_stash(name) {
                     let name_idx = self.stash_name_constant(name);
                     self.code.emit(OpCode::GetPseudoStash(name_idx));
                 }
@@ -2311,6 +2320,11 @@ impl Compiler {
             Expr::CodeVar(name) => {
                 if let Some(own) = self.my_code_var(name) {
                     self.compile_expr(&own);
+                    return;
+                }
+                if let Some(member) = self.class_body_symbol(name) {
+                    let name_idx = self.code.add_constant(Value::str(member));
+                    self.code.emit(OpCode::GetCodeVar(name_idx));
                     return;
                 }
                 self.fold_lexical_sub_free_vars_for_code_var(name);

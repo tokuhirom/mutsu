@@ -577,6 +577,11 @@ impl Compiler {
                 *decl_id,
             )
         });
+        let body_types = super::class_body_types::types_of_body(body, stored_as.as_deref());
+        if !body_types.is_empty() {
+            self.declared_body_types
+                .insert(Self::type_body_tag(*name, *decl_id), body_types);
+        }
         let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
             compiler.compile_attributes_in(body, &[], stored_as.as_deref(), |c| {
                 c.compile_class_attr_decls(body)

@@ -1546,6 +1546,9 @@ pub struct Compiler {
     /// `ScopeFrame::type_body`: the run-time part of a body that was split
     /// ([`Stmt::PackageRuntimeBody`]) holds none of its declarations.
     declared_body_terms: HashMap<String, Vec<lex_scope::BodyTerm>>,
+    /// The types of the class bodies declared here, by the same key, for the
+    /// same part of them.
+    declared_body_types: HashMap<String, class_body_types::ClassBodyTypes>,
     /// Whether this chunk is a statement of a class body: what it declares
     /// belongs to the body's scope, the innermost of `enclosing_scopes`.
     runs_in_type_body: bool,
@@ -2960,6 +2963,7 @@ impl Compiler {
             declaring_scopes: Vec::new(),
             type_body_scope: None,
             declared_body_terms: HashMap::new(),
+            declared_body_types: HashMap::new(),
             runs_in_type_body: false,
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),

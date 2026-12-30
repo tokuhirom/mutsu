@@ -5749,7 +5749,7 @@ impl Compiler {
                     self.emit_set_named_var(name);
                 }
                 // Emit LetSave: saves current value of the variable
-                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                let name_idx = self.variable_name_constant(name);
                 // Bake the scalar's slot for the scope-exit restore (§1.4/§1.5).
                 let slot = self.local_map.get(name).copied().or_else(|| {
                     // An ATTRIBUTE read or written in a method body lives in a

@@ -2030,6 +2030,13 @@ impl Compiler {
     }
 
     fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr], by_name: bool) {
+        // `&In::f(1)` for an `In` of the class body around is `In::f(1)`.
+        if let Expr::CodeVar(name) = target
+            && let Some(member) = self.class_body_symbol(name)
+        {
+            self.compile_expr_call_inner(&Symbol::intern(&member), args, false);
+            return;
+        }
         let own = match target {
             Expr::CodeVar(name) => self.my_code_var(name),
             _ => None,
