@@ -514,6 +514,16 @@ impl Interpreter {
         }
     }
 
+    /// `$_ := value` in a `given` body, for the `$_` slot that another block of
+    /// the frame has (`-> $_ is rw`): a store by name looks there first, and
+    /// would find the topic's former container.
+    // Cost: O(1).
+    pub(super) fn show_rebound_topic_in_slot(&mut self, code: &CompiledCode, value: &Value) {
+        if let Some(slot) = self.find_topic_local_slot(code) {
+            self.locals[slot] = value.clone();
+        }
+    }
+
     /// Put the `$_` around a topicalizing block back, by name and in its slot.
     // Cost: O(1).
     fn restore_outer_topic_value(&mut self, topic: Option<Value>, slot: Option<(usize, Value)>) {

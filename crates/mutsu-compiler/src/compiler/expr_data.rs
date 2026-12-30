@@ -766,7 +766,7 @@ impl Compiler {
                 succeed_boundary: false,
             })
         });
-        self.compile_block_inline(body);
+        self.with_succeed_barrier(body, true, |c| c.compile_block_inline(body));
         if let Some(scope) = scope {
             self.code.patch_block_local_body_end(scope);
         }

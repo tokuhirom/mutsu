@@ -75,6 +75,16 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         return Stmt::SyntheticBlock(stmts);
     }
     let topic = Expr::GivenPointyTopic;
+    if is_plain_topic(pd) {
+        // The block's own `$_`, bound to the value of the topic: a read-only
+        // parameter, with no lexical beside the `$_` that the block restores.
+        return Stmt::Assign {
+            name: pd.name.clone(),
+            expr: Expr::Itemize(Box::new(topic)),
+            op: crate::ast::AssignOp::Bind,
+            target_is_sigilless: false,
+        };
+    }
     if pd.traits.iter().any(|t| t == "copy") {
         // `is copy` is a fresh, writable copy with no link to the source. Use a
         // plain assignment (not `:=`, so the compiler does not treat it as a
@@ -301,6 +311,17 @@ pub(super) fn holds_one_item(pd: &ParamDef) -> bool {
     is_fixed_param(pd)
         && !pd.name.starts_with(['@', '%', '&'])
         && !pd.traits.iter().any(|t| t == "raw")
+}
+
+/// Whether `pd` is a bare `$_`, with no type, trait or `where` of its own.
+// Cost: O(1).
+fn is_plain_topic(pd: &ParamDef) -> bool {
+    pd.name == "_"
+        && !pd.sigilless
+        && pd.traits.is_empty()
+        && pd.type_constraint.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
 }
 
 /// Whether the parameter `pd` cannot be bound again: only `is rw` and

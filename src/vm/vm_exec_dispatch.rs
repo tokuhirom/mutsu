@@ -2365,6 +2365,7 @@ impl Interpreter {
                         self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
                             self.lexicals.unmark_readonly_sym(name_sym);
+                            self.show_rebound_topic_in_slot(code, &container);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
                             self.topic_state.topic_owner = None;
@@ -3099,6 +3100,7 @@ impl Interpreter {
                                 .unwrap_or(crate::ast::ReadonlyKind::Immutable);
                             self.lexicals.mark_readonly_sym_with(name_sym, kind);
                         }
+                        self.show_rebound_topic_in_slot(code, &val);
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
@@ -6332,6 +6334,13 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::ClearElementSource => {
                 self.clear_element_source();
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::ForgetSlot(slot) => {
+                if let Some(slot) = self.locals.get_mut(*slot as usize) {
+                    *slot = Value::NIL;
+                }
                 *ip += 1;
             }
 
