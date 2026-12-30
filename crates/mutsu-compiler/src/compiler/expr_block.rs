@@ -1833,6 +1833,19 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
+            // As the first `BindGroup` arm: a name that hides an outer one gets
+            // its slot in the enclosing scope.
+            Stmt::DestructureGroup(inner)
+                if let Some((value, decls)) = inner.split_last()
+                    && decls.iter().any(|decl| {
+                        matches!(decl, Stmt::VarDecl { name, .. } if self.shadows_outer_local(name))
+                    }) =>
+            {
+                for decl in decls {
+                    self.compile_stmt(decl);
+                }
+                self.compile_tail_stmt_value(value);
+            }
             Stmt::DestructureGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }

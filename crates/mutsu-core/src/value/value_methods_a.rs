@@ -1721,8 +1721,45 @@ impl Value {
         if inner.is_hash_entry_ref_value()
             && let Some(terminal) = inner.hash_entry_terminal()
         {
-            terminal.insert(Value::ContainerRef(arc.clone()));
-            inner.clone_from(val);
+            // The element has a container of its own by now: this cell is
+            // bound to it, and a value goes there. `val` can be that container
+            // (`sub s { $x++ }` makes the element first), but not the word of
+            // an Array or a Hash that is assigned.
+            let is_container = |v: &Value| v.is_container_ref() && !v.is_element_share_word();
+            let made = if is_container(val) {
+                Some(val.clone())
+            } else {
+                terminal.peek().filter(is_container)
+            };
+            match made.as_ref().map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) if !crate::gc::Gc::ptr_eq(&cell, arc) => {
+                    let cell = cell.clone();
+                    inner.clone_from(&Value::ContainerRef(cell.clone()));
+                    drop(inner);
+                    let is_made = matches!(
+                        val.view(),
+                        ValueView::ContainerRef(held) if crate::gc::Gc::ptr_eq(&held, &cell)
+                    );
+                    if !is_made {
+                        Self::store_through_cell(&cell, val);
+                    }
+                }
+                _ => {
+                    // The element's container has its default and its type.
+                    if let Some(default) = terminal.declared_default()
+                        && arc.default_value().is_none()
+                    {
+                        arc.set_default(default);
+                    }
+                    if let Some((ty, owner)) = terminal.element_constraint()
+                        && crate::value::lookup_container_constraint(arc).is_none()
+                    {
+                        crate::value::register_element_constraint(arc, &ty, &owner);
+                    }
+                    terminal.insert(Value::ContainerRef(arc.clone()));
+                    inner.clone_from(val);
+                }
+            }
             return;
         }
         // A cell whose CONTENTS is itself a `ContainerRef` is a nested-cell

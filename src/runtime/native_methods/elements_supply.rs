@@ -23,11 +23,24 @@ pub(in crate::runtime) fn is_elements_producer(producer: &Value) -> bool {
 }
 
 impl Interpreter {
-    /// `$source.Supply` for a source that `pull_source_element` reads.
+    /// An element of the list behind a Supply: `from-list(+@values)` emits
+    /// the elements of an array, so a list is an item and a hole is `Any`.
     // Cost: O(1).
-    pub(crate) fn make_elements_supply(source: Value) -> Value {
+    pub(crate) fn as_supplied_item(value: Value) -> Value {
+        if value.is_nil() {
+            return Value::package(crate::sym!("Any"));
+        }
+        value.itemize_for_element_store()
+    }
+
+    /// The Supply of a source that `pull_source_element` reads; `items` makes
+    /// its elements those of an array ([`Self::as_supplied_item`]), as
+    /// `.Supply` does and `from-list` of a `Seq` does not.
+    // Cost: O(1).
+    pub(crate) fn make_elements_supply(source: Value, items: bool) -> Value {
         let mut producer_attrs = HashMap::new();
         producer_attrs.insert("source".to_string(), source);
+        producer_attrs.insert("items".to_string(), Value::truth(items));
         let producer = native_method_shim(
             Value::make_instance(Symbol::intern(CLASS), producer_attrs),
             START,
@@ -55,8 +68,14 @@ impl Interpreter {
             )));
         };
         let emitter = args.into_iter().next().unwrap_or(Value::NIL).deref_container();
+        let items = attributes.get("items").is_some_and(Value::truthy);
         let mut index = 0;
         while let Some(value) = self.pull_source_element(&source, index)? {
+            let value = if items {
+                Self::as_supplied_item(value)
+            } else {
+                value
+            };
             match self.call_method_with_values(emitter.clone(), "emit", vec![value]) {
                 // A `last` in the tap leaves this loop, as it leaves Rakudo's.
                 Err(err) if err.is_last() => break,

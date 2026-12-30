@@ -1091,8 +1091,12 @@ impl Interpreter {
         let call_has_named = site.arg_kinds.named;
         // ADR-0113: a frame-lexical routine is resolved at compile time and is
         // in no registry the name-keyed dispatch below could consult.
-        if let Some(r) = code.lexical_routine_at(name_idx)
-            && self.lexicals.lexical_family_by_name.take() != Some(r)
+        let lexical = code.lexical_routine_at(name_idx);
+        // The registry holds the candidates of the family for this call.
+        let family_by_name =
+            lexical.is_some() && self.lexicals.lexical_family_by_name.take() == lexical;
+        if let Some(r) = lexical
+            && !family_by_name
         {
             match self.exec_frame_lexical_call(
                 code,
@@ -1140,9 +1144,14 @@ impl Interpreter {
         // operand's value, and the core increment of it would be lost.
         // The activation probe goes first: it is almost always a flag test,
         // where the operator-name match reads the name's text.
-        if self
-            .env()
-            .frame_activation_binds_routine(crate::vm::vm_value_helpers::const_str(code, name_idx))
+        // A `my multi` family of the running routine hides what its activation
+        // captured: the outer family alone (#25652).
+        if !family_by_name
+            && self
+                .env()
+                .frame_activation_binds_routine(crate::vm::vm_value_helpers::const_str(
+                    code, name_idx,
+                ))
             && IncrementOp::from_routine_name(crate::vm::vm_value_helpers::const_str(
                 code, name_idx,
             ))
