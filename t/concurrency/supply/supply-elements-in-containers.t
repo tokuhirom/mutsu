@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # Which methods of a Supply hand its elements on in a container
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 17;
+plan 21;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -54,3 +54,23 @@ shows Q«say ((1,2),3).Supply.skip(1).list.raku, ((1,2),(3,4)).Supply.tail(1).li
     "(3,)(\$(3, 4),)(\$(1, 2),)\n";
 shows Q«say ((1,2),(3,4)).reverse.Supply.skip(1).list.raku, ((1,2),(3,4)).map({$_}).Supply.skip(1).list.raku, ((1,2),(3,4)).Seq.Supply.head(1).list.raku»,
     "((1, 2),)((3, 4),)(\$(1, 2),)\n";
+
+# A promise's result keeps its container; an `await` that finds a promise kept
+# by hand, or by a Supply, answers the value alone.
+{
+    my $p = Supply.from-list(1, [2, 3]).Promise;
+    is $p.result.raku ~ (await $p).raku, '$[2, 3][2, 3]', 'the last value of a Supply.Promise';
+}
+{
+    my $p = Supply.from-list(1, [2, 3]).Promise;
+    my @w = $p.result;
+    is @w.raku, '[[2, 3],]', '.result of a Supply.Promise is one element';
+}
+{
+    my @a = [1, 2], 3;
+    my $p = Promise.new;
+    $p.keep(@a[0]);
+    is $p.result.raku ~ (await $p).raku, '$[1, 2][1, 2]', 'a promise kept by hand';
+    $p = Promise.kept(@a[0]);
+    is $p.result.raku ~ (await $p).raku, '$[1, 2][1, 2]', 'Promise.kept';
+}
