@@ -194,65 +194,13 @@ pub(crate) fn enhance_binding_error(
     {
         return err;
     }
-    // Concreteness failures are already complete runtime exceptions. In
-    // particular, wrapping them would both change `.Str` and hide the
-    // `:U` invocant hint (`multi` versus `.new`). Ordinary sub calls do
-    // not have the routine name on the binder's context stack, so repair
-    // that one field here while the call site still knows `func_name`.
-    let concreteness = err.exception.as_ref().and_then(|ex| {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = ex.as_ref().view()
-        else {
-            return None;
-        };
-        if class_name.as_str() != "X::Parameter::InvalidConcreteness" {
-            return None;
-        }
-        let attrs = attributes.as_map();
-        Some((
-            attrs
-                .get("expected")
-                .map(Value::to_string_value)
-                .unwrap_or_default(),
-            attrs
-                .get("got")
-                .map(Value::to_string_value)
-                .unwrap_or_default(),
-            attrs
-                .get("routine")
-                .map(Value::to_string_value)
-                .unwrap_or_default(),
-            attrs
-                .get("param")
-                .map(Value::to_string_value)
-                .unwrap_or_default(),
-            attrs
-                .get("should-be-concrete")
-                .is_some_and(|v| matches!(v.view(), ValueView::Bool(true))),
-            attrs
-                .get("param-is-invocant")
-                .is_some_and(|v| matches!(v.view(), ValueView::Bool(true))),
-        ))
-    });
-    if let Some((expected, got, routine, param, should_be_concrete, param_is_invocant)) =
-        concreteness
-    {
-        if !param_is_invocant && routine == "<anon>" {
-            let hint = err.take_hint();
-            let mut fixed = RuntimeError::parameter_invalid_concreteness(
-                &expected,
-                &got,
-                func_name,
-                &param,
-                should_be_concrete,
-                false,
-            );
-            fixed.set_hint(hint);
-            return fixed;
-        }
+    // Concreteness failures are already complete runtime exceptions, whose
+    // routine `name_refusing_routine` has filled in.
+    if err.exception.as_ref().is_some_and(|ex| {
+        matches!(ex.as_ref().view(),
+            ValueView::Instance { class_name, .. }
+                if class_name.as_str() == "X::Parameter::InvalidConcreteness")
+    }) {
         return err;
     }
     // So is a value that the parts of a parameter do not take (`|c ($x, $y)`).

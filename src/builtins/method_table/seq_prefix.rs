@@ -101,6 +101,9 @@ fn head(args: &[Value]) -> Option<PrefixCall> {
             let n = match count.view() {
                 ValueView::Int(n) => n.max(0) as usize,
                 ValueView::Num(f) => (f as i64).max(0) as usize,
+                ValueView::Bool(b) => usize::from(b),
+                ValueView::Rat(_, d) if d != 0 => (count.to_f64() as i64).max(0) as usize,
+                ValueView::Str(text) => text.parse::<i64>().ok()?.max(0) as usize,
                 _ => return None,
             };
             Some(PrefixCall::Head {

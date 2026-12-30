@@ -32,16 +32,29 @@ fn ws_before_method_name(r: &str) -> PResult<'_, ()> {
     ws1(r)
 }
 
-/// Leaves `method m { … }(A)` to the expression parser: the declaration is a
-/// term there, and the postfix calls the method it makes.
-// Cost: O(1).
+/// Leaves `method m { … }(A)` and `method m { … }.name` to the expression
+/// parser: the declaration is a term there, and the postfix applies to the
+/// method it makes.
+// Cost: O(w), w = the blanks ahead of the postfix.
 fn refuse_called_on_the_spot(stmt: &Stmt, rest: &str) -> Result<(), PError> {
-    if matches!(stmt, Stmt::MethodDecl { multi: false, .. })
-        && (rest.starts_with('(') || rest.starts_with(".("))
+    if matches!(stmt, Stmt::MethodDecl { multi: false, .. }) && rest.starts_with('(')
+        || takes_postfix(rest)
     {
         return Err(PError::expected("statement end after a method declaration"));
     }
     Ok(())
+}
+
+/// Whether a postfix follows a declaration that ends ahead of `rest`: a method
+/// call on its line, or a subscript right behind the `}`.
+// Cost: O(w), w = the blanks ahead of the postfix.
+pub fn takes_postfix(rest: &str) -> bool {
+    rest.starts_with(['[', '»'])
+        || rest.starts_with(">>.")
+        || rest
+            .trim_start_matches([' ', '\t'])
+            .strip_prefix('.')
+            .is_some_and(|call| !call.starts_with('.'))
 }
 
 /// Parse `method` declaration.

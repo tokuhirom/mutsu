@@ -534,10 +534,9 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         }
 
         // Array ~~ Hash: check if any element exists as a key
-        (ValueView::Array(items, ..), ValueView::Hash(map)) => Some(items.iter().any(|item| {
-            let key = item.to_string_value();
-            map.contains_key(&key)
-        })),
+        (ValueView::Array(items, ..), ValueView::Hash(map)) => {
+            Some(items.iter().any(|item| hash_holds_key(&map, item)))
+        }
 
         // Scalar ~~ Hash: check key existence
         // (but not for types that have more specific matches above — a Pair
@@ -556,8 +555,7 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                     | ValueView::ValuePair(..)
             ) && !needs_interpreter_lhs(left) =>
         {
-            let key = left.to_string_value();
-            Some(map.contains_key(&key))
+            Some(hash_holds_key(&map, left))
         }
 
         // Range ~~ Range: LHS is subset of RHS
@@ -1156,5 +1154,16 @@ impl Interpreter {
 
         // Fall back to interpreter for complex cases
         loan_env!(self, smart_match_into(left, right, err))
+    }
+}
+
+/// Whether `map` has the key `key`, which an object hash finds by its identity
+/// and any other hash by its text.
+// Cost: one lookup, plus the text or the `.WHICH` of the key.
+fn hash_holds_key(map: &crate::value::HashData, key: &Value) -> bool {
+    if map.key_type.is_some() {
+        map.contains_key(&crate::runtime::utils::value_which_key(key))
+    } else {
+        map.contains_key(&key.to_string_value())
     }
 }

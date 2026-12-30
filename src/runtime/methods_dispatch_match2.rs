@@ -215,6 +215,9 @@ impl Interpreter {
         {
             return self.reduce_list(callable, vec![target], None);
         }
+        if let Some(answer) = self.reduce_endless_with(&callable, &target) {
+            return answer;
+        }
         let items = self.reduced_items(&callable, &target);
         self.reduce_list(callable, items, Some(&target))
     }

@@ -181,6 +181,7 @@ impl Interpreter {
         let compiled: Vec<(
             Symbol,
             bool,
+            Option<Symbol>,
             std::sync::Arc<crate::opcode::CompiledFunction>,
         )> = method_decls
             .iter()
@@ -190,6 +191,7 @@ impl Interpreter {
                 Some((
                     decl.name,
                     decl.is_private,
+                    decl.value_prototype,
                     std::sync::Arc::clone(compiled_fns.get(&key)?),
                 ))
             })
@@ -208,7 +210,8 @@ impl Interpreter {
         // which take the unit's bodies in declaration order.
         let mut taken: Vec<(Symbol, usize)> = Vec::new();
         let mut registry = self.types.registry_mut();
-        for (name, is_private, function) in &compiled {
+        let mut terms = MethodTerms::new();
+        for (name, is_private, site, function) in &compiled {
             let Some(defs) = registry.user_methods_mut(owner, *name) else {
                 continue;
             };
@@ -229,8 +232,10 @@ impl Interpreter {
             def.compiled_code = Some(std::sync::Arc::clone(&function.code));
             def.compiled_fns = function.compiled_fns.clone();
             def.captured_readonly = Some(readonly.clone());
+            terms.extend(site.zip(def.value_prototype.clone()));
             installed = true;
         }
+        registry.note_method_terms(owner, terms);
         installed
     }
 }
@@ -251,14 +256,16 @@ impl crate::runtime::type_state::TypeState {
                 Some((
                     decl.name.as_str().to_string(),
                     decl.is_private,
+                    decl.value_prototype,
                     std::sync::Arc::clone(compiled_fns.get(&decl.compiled_routine_key?)?),
                 ))
             })
             .collect();
-        let install = |role_def: &mut crate::runtime::RoleDef| {
+        let mut terms = MethodTerms::new();
+        let mut install = |role_def: &mut crate::runtime::RoleDef| {
             let mut taken = Vec::new();
             let mut installed = false;
-            for (name, is_private, function) in &compiled {
+            for (name, is_private, site, function) in &compiled {
                 let Some(defs) = role_def.methods.get_mut(name) else {
                     continue;
                 };
@@ -275,6 +282,7 @@ impl crate::runtime::type_state::TypeState {
                 adopt_pinned_types(&mut def.param_defs, &function.param_defs);
                 def.compiled_code = Some(std::sync::Arc::clone(&function.code));
                 def.compiled_fns = function.compiled_fns.clone();
+                terms.extend(site.zip(def.value_prototype.clone()));
                 installed = true;
             }
             installed
@@ -304,7 +312,26 @@ impl crate::runtime::type_state::TypeState {
                 candidates.insert(position, candidate);
             }
         }
+        registry.note_method_terms(Symbol::intern(role), terms);
         installed
+    }
+}
+
+/// The sites of the method terms (`my $m = method m { 5 }`) in the unit's code
+/// of a package, each with the method the parse registered for it.
+type MethodTerms = Vec<(Symbol, std::sync::Arc<crate::value::RoutinePrototype>)>;
+
+impl crate::runtime::Registry {
+    /// Lets the method terms of the unit's code of `owner` find the methods
+    /// the parse registered for them.
+    // Cost: O(t), t = the terms.
+    fn note_method_terms(&mut self, owner: Symbol, terms: MethodTerms) {
+        if !terms.is_empty() {
+            self.method_value_prototypes
+                .entry(owner)
+                .or_default()
+                .extend(terms);
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, opt_char};
+use super::super::sub::takes_postfix;
 use super::super::{ident, keyword, qualified_ident};
 use super::constant_subset::{constant_decl, subset_decl_scoped, subset_declaration};
 use super::{
@@ -274,11 +275,16 @@ fn keyword_declaration(
     // my/our method name(...) { ... }
     if let Some(r) = keyword("method", rest) {
         let (r, _) = ws1(r)?;
-        if is_our {
-            return method_decl_body(r, false, true).map(Some);
+        let (r, stmt) = if is_our {
+            method_decl_body(r, false, true)?
         } else {
-            return method_decl_body_my(r, false, false).map(Some);
+            method_decl_body_my(r, false, false)?
+        };
+        // `my method m { … }.name`: the declaration is a term.
+        if apply_modifier && takes_postfix(r) {
+            return Err(PError::expected("statement end after a method declaration"));
         }
+        return Ok(Some((r, stmt)));
     }
 
     // my/our submethod name(...) { ... }

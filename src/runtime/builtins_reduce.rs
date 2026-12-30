@@ -167,6 +167,9 @@ impl Interpreter {
             {
                 items.push(arg.clone());
             } else {
+                if let Some(answer) = self.reduce_endless_with(&callable, arg) {
+                    return answer;
+                }
                 let items = self.reduced_items(&callable, arg);
                 return self.reduce_list(callable, items, Some(arg));
             }
@@ -220,6 +223,56 @@ impl Interpreter {
             return self.reduce_call_step(&callable, items);
         }
         self.reduce_items(callable, items, source)
+    }
+
+    /// The reduction of a range without an end by the built-in operator `op`:
+    /// its `.sum`, `.min` or `.max`, which take no walk. An operator that
+    /// would walk it for ever is refused; `None` for one that may stop early
+    /// (`[===] 1..*`), and for a list that ends.
+    // Cost: O(1).
+    pub(crate) fn reduce_endless(
+        &mut self,
+        op: &str,
+        list: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !list.is_range() {
+            return None;
+        }
+        let list = list.descalarize();
+        let (from, to) = crate::value::flat::range_number_ends(list)?;
+        if from.is_nan() || to.is_nan() || from >= to || (from.is_finite() && to.is_finite()) {
+            return None;
+        }
+        let method = match op {
+            "+" => "sum",
+            "min" | "max" => op,
+            "-" | "*" | "~" => {
+                return Some(Err(RuntimeError::from_exception_value(
+                    crate::runtime::utils::cannot_lazy_exception(".reduce", ""),
+                )));
+            }
+            _ => return None,
+        };
+        Some(self.call_method_with_values(list.clone(), method, Vec::new()))
+    }
+
+    /// [`Self::reduce_endless`] for the reducer `callable`.
+    // Cost: O(1), plus one routine-table probe for a range without an end.
+    pub(crate) fn reduce_endless_with(
+        &mut self,
+        callable: &Value,
+        list: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !list.is_range() || self.reducer_is_user_code(callable) {
+            return None;
+        }
+        let name = match callable.view() {
+            ValueView::Sub(data) => data.name,
+            ValueView::Routine { name, .. } => name,
+            _ => return None,
+        };
+        let op = name.as_str().strip_prefix("infix:<")?.strip_suffix('>')?;
+        self.reduce_endless(op, list)
     }
 
     /// Whether `callable` is code the program wrote, not a built-in routine.
