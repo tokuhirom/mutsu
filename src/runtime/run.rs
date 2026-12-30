@@ -1125,8 +1125,10 @@ impl Interpreter {
         // Rakudo calls `sub MAIN` from the end of the mainline, so the file's
         // own LEAVE/KEEP/UNDO phasers of a program that declares one run after
         // `MAIN` returns (#15407); `defer_exit_phasers` holds them until then.
+        let main_in_package = self.unit_package_holds_main(&body_main);
         let defer_exit_phasers = body_result.is_ok()
             && !self.eval.explicit_run_main
+            && !main_in_package
             && body_main.iter().any(|s| {
                 matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             });
@@ -1240,6 +1242,7 @@ impl Interpreter {
         // since every dist exporting a MAIN dispatched it.
         let main_result = if !compile_only
             && !self.eval.explicit_run_main
+            && !main_in_package
             && !self.control.is_halted()
         {
             self.dispatch_main(&compiled_fns)

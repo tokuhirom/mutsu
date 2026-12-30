@@ -446,8 +446,17 @@ fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeErro
             }
         }
         ValueView::Channel(_) => None, // fall through to runtime for drain
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) if !want_array => {
+            Some(Ok(crate::value::quanthash_weights::listing_of(target)))
+        }
         // The `Any.list` row's reading of the rest.
-        _ => Some(Ok(wrap(super::any_list_hash::list_of(target)))),
+        _ => {
+            let items = super::any_list_hash::list_of(target);
+            let plain = want_array
+                .then(|| crate::value::quanthash_weights::unlinked_listing(target, &items))
+                .flatten();
+            Some(Ok(wrap(plain.unwrap_or(items))))
+        }
     }
 }
 

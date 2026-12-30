@@ -13,7 +13,7 @@ use crate::value::ValueMap;
 /// losing `original_keys` exposes implementation keys such as `Str|1` to Raku
 /// code instead of the original logical keys.
 // Cost: O(n), n = entries.
-fn hash_with_replaced_map(source: &Value, mut map: ValueMap) -> Option<Value> {
+fn replaced_hash(source: &Value, mut map: ValueMap) -> Option<Value> {
     let ValueView::Hash(source_data) = source.view() else {
         return None;
     };
@@ -34,10 +34,34 @@ fn hash_with_replaced_map(source: &Value, mut map: ValueMap) -> Option<Value> {
     Some(Value::hash_with_data(crate::gc::Gc::new(data)))
 }
 
+impl Interpreter {
+    /// The hash a hyper operation answers for `source`: `map` with the types
+    /// of `source`, whose value type every new value must have.
+    // Cost: O(n), n = entries; a type check for each one of a typed hash.
+    fn hash_with_replaced_map(
+        &mut self,
+        source: Option<&Value>,
+        map: ValueMap,
+    ) -> Result<Value, RuntimeError> {
+        let answer = source.and_then(|source| replaced_hash(source, map));
+        let Some(answer) = answer else {
+            return Err(RuntimeError::new("Hash hyper source disappeared"));
+        };
+        if let ValueView::Hash(data) = answer.view()
+            && let Some(of) = data.value_type.as_deref()
+        {
+            self.check_mapped_values(of, data.map.values())?;
+        }
+        Ok(answer)
+    }
+}
+
 /// What an element of type `of` holds after `Nil` was stored in it.
 // Cost: O(k), k = length of the type's name.
-fn vacant_element(of: Option<&str>) -> Value {
-    Value::package(Symbol::intern(of.unwrap_or("Any")))
+pub(crate) fn vacant_element(of: Option<&str>) -> Value {
+    Value::package(Symbol::intern(
+        of.filter(|of| !of.is_empty()).unwrap_or("Any"),
+    ))
 }
 
 /// The results of a hyper over an array of `kind` as the elements of its
@@ -787,8 +811,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&old)?
                 };
-                self.vivify_typed_levels(item, None)?;
-                item.hash_entry_write(new);
+                self.write_missing_element(item, new)?;
                 results.push(old);
                 continue;
             }
@@ -874,6 +897,7 @@ impl Interpreter {
                 } else {
                     self.decrement_value_smart(&inner)?
                 };
+                let new_val = self.coerce_container_cell_store(&cell, new_val)?;
                 Self::store_weight_of_cell(&cell, &new_val)?;
                 cell.lock().unwrap().clone_from(&new_val);
                 results.push(inner);
@@ -1244,6 +1268,9 @@ impl Interpreter {
             // `uint8` elements wrap where they are stored.
             Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
             let untouched = !rows && same_elements(&items, existing.iter());
+            if !untouched {
+                self.check_rewritten_elements(&target, existing.iter(), &mut items)?;
+            }
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
                 .then(|| crate::value::shaped_array::replace_shaped_leaves(&target, &items));
@@ -1303,17 +1330,13 @@ impl Interpreter {
                     .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
             })
         {
+            let held = keys.iter().filter_map(|key| existing.get(key));
+            self.check_rewritten_elements(&target, held, &mut items)?;
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
                 map.insert(key.clone(), item.clone());
             }
-            let new_hash = match hash_source
-                .as_ref()
-                .and_then(|source| hash_with_replaced_map(source, map))
-            {
-                Some(hash) => hash,
-                None => return Err(RuntimeError::new("Hash hyper source disappeared")),
-            };
+            let new_hash = self.hash_with_replaced_map(hash_source.as_ref(), map)?;
             if let Some(var) = target_var
                 .as_ref()
                 .filter(|v| v.starts_with('@') || v.starts_with('%'))
@@ -1345,13 +1368,7 @@ impl Interpreter {
             for (key, value) in keys.into_iter().zip(results) {
                 map.insert(key, value);
             }
-            let hash = match hash_source
-                .as_ref()
-                .and_then(|source| hash_with_replaced_map(source, map))
-            {
-                Some(hash) => hash,
-                None => return Err(RuntimeError::new("Hash hyper source disappeared")),
-            };
+            let hash = self.hash_with_replaced_map(hash_source.as_ref(), map)?;
             self.stack.push(hash);
             return Ok(());
         }
@@ -1525,9 +1542,7 @@ impl Interpreter {
                     res_map.insert(k.clone(), itemize_if_descended(&v, r));
                     mut_map.insert(k, m);
                 }
-                let Some(result_hash) = hash_with_replaced_map(item, res_map) else {
-                    return Err(RuntimeError::new("Hash hyper source disappeared"));
-                };
+                let result_hash = self.hash_with_replaced_map(Some(item), res_map)?;
                 // As for an array: the hash keeps its node.
                 if mut_map.iter().all(|(k, new)| {
                     map.get(k)
@@ -1535,9 +1550,7 @@ impl Interpreter {
                 }) {
                     return Ok((result_hash, item.clone()));
                 }
-                let Some(mutated_hash) = hash_with_replaced_map(item, mut_map) else {
-                    return Err(RuntimeError::new("Hash hyper source disappeared"));
-                };
+                let mutated_hash = self.hash_with_replaced_map(Some(item), mut_map)?;
                 let kept = Self::container_rebuild_in_place(item, &mutated_hash);
                 Ok((result_hash, kept.unwrap_or(mutated_hash)))
             }
@@ -1665,13 +1678,14 @@ impl Interpreter {
                     item.hash_element_cells(|key, cell| (key.to_string(), cell))
                         .unwrap_or_default()
                 };
+                let of = self.bound_container_element_constraint(Some(item));
                 let mut old = crate::value::user_key_map::with_capacity(cells.len());
                 for (key, cell) in cells {
                     let value = self.hyper_step_nested(&cell, method, method_sym, skip_native)?;
+                    self.settle_stepped_cell(item, of.as_deref(), &cell, &value)?;
                     old.insert(key, itemize_if_descended(&cell, value));
                 }
-                return hash_with_replaced_map(item, old)
-                    .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"));
+                return self.hash_with_replaced_map(Some(item), old);
             }
             _ => {
                 return Err(
@@ -1682,9 +1696,11 @@ impl Interpreter {
                 );
             }
         };
+        let of = self.bound_container_element_constraint(Some(item));
         let mut results = Vec::with_capacity(elements.len());
         for element in &elements {
             let old = self.hyper_step_nested(element, method, method_sym, skip_native)?;
+            self.settle_stepped_cell(item, of.as_deref(), element, &old)?;
             push_hyper_result(&mut results, itemize_if_descended(element, old));
         }
         Ok(Value::array_with_kind(
@@ -1803,8 +1819,7 @@ impl Interpreter {
                     let r = self.hyper_apply_leaves(&v, writes, leaf)?;
                     res_map.insert(k, itemize_if_descended(&v, r));
                 }
-                return hash_with_replaced_map(&held, res_map)
-                    .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"));
+                return self.hash_with_replaced_map(Some(&held), res_map);
             }
             _ => return leaf(self, item),
         };
@@ -2046,13 +2061,7 @@ impl Interpreter {
             for (key, value) in keys.into_iter().zip(results) {
                 map.insert(key, value);
             }
-            let hash = match hash_source
-                .as_ref()
-                .and_then(|source| hash_with_replaced_map(source, map))
-            {
-                Some(hash) => hash,
-                None => return Err(RuntimeError::new("Hash hyper source disappeared")),
-            };
+            let hash = self.hash_with_replaced_map(hash_source.as_ref(), map)?;
             self.stack.push(hash);
             return Ok(());
         }
@@ -2068,6 +2077,73 @@ impl Interpreter {
         // Preserve the container type of the target: Array->Array, List->List
         let result = self.hyper_array_answer(&target, results, callable_is_nodal)?;
         self.stack.push(result);
+        Ok(())
+    }
+
+    /// Checks the value that `»++` left in `cell`, an element of `container`,
+    /// against the element type `of`. A refused one gives way to `old`.
+    // Cost: O(1) for an untyped container; else one type check.
+    fn settle_stepped_cell(
+        &mut self,
+        container: &Value,
+        of: Option<&str>,
+        cell: &Value,
+        old: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(of) =
+            of.filter(|of| !crate::runtime::native_types::is_native_array_element_type(of))
+        else {
+            return Ok(());
+        };
+        let ValueView::ContainerRef(held) = cell.view() else {
+            return Ok(());
+        };
+        let new = held.load();
+        // (The elements of a nested list were checked against its own type.)
+        if steps_in_place(&new) {
+            return Ok(());
+        }
+        if !self.declared_type_accepts(of, &new)? {
+            held.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone_from(old);
+            return Err(self.element_refusal(Some(container), None, of, &new, false, None));
+        }
+        let new = self.coerced_element(of, new)?;
+        held.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone_from(&new);
+        Ok(())
+    }
+
+    /// Checks the elements that a hyper method changed against the element type
+    /// of the container `target` they go back into, and converts those of a
+    /// coercion type. `held` lists what the container holds now.
+    // Cost: O(1) for an untyped container; else O(n) and one type check per
+    // changed element, n = elements.
+    pub(crate) fn check_rewritten_elements<'v>(
+        &mut self,
+        target: &Value,
+        held: impl Iterator<Item = &'v Value>,
+        items: &mut [Value],
+    ) -> Result<(), RuntimeError> {
+        let Some(ty) = self
+            .bound_container_element_constraint(Some(target))
+            .filter(|ty| !crate::runtime::native_types::is_native_array_element_type(ty))
+        else {
+            return Ok(());
+        };
+        let held: Vec<u64> = held.map(Value::nanbox_bits).collect();
+        for (at, item) in items.iter_mut().enumerate() {
+            if held.get(at) == Some(&item.nanbox_bits()) || item.is_container_ref() || item.is_nil()
+            {
+                continue;
+            }
+            if !self.declared_type_accepts(&ty, item)? {
+                return Err(self.element_refusal(Some(target), None, &ty, item, false, None));
+            }
+            *item = self.coerced_element(&ty, item.clone())?;
+        }
         Ok(())
     }
 

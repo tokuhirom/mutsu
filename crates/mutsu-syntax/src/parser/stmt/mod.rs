@@ -225,7 +225,7 @@ const STMT_PARSERS: &[GatedParser] = &[
     (sub::sub_decl, ANY),
     (sub::method_decl, ANY),
     (sub::submethod_decl, ANY),
-    (class::token_decl, ANY),
+    (class::token_stmt, ANY),
     (simple::say_stmt, &["say"]),
     (simple::put_stmt, &["put"]),
     (simple::print_stmt, &["print"]),

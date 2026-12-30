@@ -193,6 +193,10 @@ impl Interpreter {
         if let Some(result) = self.try_scalar_row_front(code, ip) {
             return result;
         }
+        // The same for a field of an enum member (`vm_enum_row_front`).
+        if self.try_enum_row_front(code, ip) {
+            return Ok(());
+        }
         // A generated accessor asked for a container it does not have
         // (`vm_accessor_lane`).
         if self.try_ref_accessor_site_front(code, ip) {
@@ -382,6 +386,10 @@ impl Interpreter {
         // (`vm_scalar_row_front`).
         if let Some(result) = self.try_scalar_row_front(code, ip) {
             return result;
+        }
+        // The same for a field of an enum member (`vm_enum_row_front`).
+        if self.try_enum_row_front(code, ip) {
+            return Ok(());
         }
         // The same for a list held in a scalar (`$l.tail`; `vm_list_row_front`).
         if let Some(result) = self.try_list_row_front(code, ip) {

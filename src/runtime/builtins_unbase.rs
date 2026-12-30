@@ -128,7 +128,7 @@ impl Interpreter {
         }
         let base = base.to_bigint();
 
-        if !saw_dot {
+        if frac_digits.is_empty() {
             // Pure integer: compute sum of digits[i] * base^(n-1-i)
             let mut result = num_bigint::BigInt::from(0_i64);
             for d in &int_digits {

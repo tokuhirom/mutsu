@@ -19,17 +19,22 @@ impl Interpreter {
     }
 
     /// Collect operator sub names from the current environment for EVAL pre-registration.
-    /// Only collects circumfix/postcircumfix operators since they require parser support
-    /// to recognize their delimiter syntax. Other operator categories (prefix, postfix,
-    /// infix, term) work through runtime dispatch without parser pre-registration.
     pub(crate) fn collect_operator_sub_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         // Include all user-defined operators (infix, prefix, postfix,
         // circumfix, postcircumfix) so the EVAL parser can recognize them.
-        for key in self.types.routines().functions.keys_materialized() {
+        // A multi candidate's key ends in its arity and types (`infix:</>/2`),
+        // so its definition tells the name; it is seen from its own package.
+        let current = self.current_package_sym();
+        for (key, def) in self.types.routines().functions.iter_materialized() {
             let name = crate::qualified::last_segment(*key).as_str();
-            if is_operator_routine_name(name) {
+            if is_operator_routine_name(name) && !name.contains(">/") {
                 names.push(name.to_string());
+            } else if def.name.with_str(is_operator_routine_name)
+                && (crate::qualified::is_global_package(def.package)
+                    || crate::qualified::package_ancestors(current).any(|pkg| pkg == def.package))
+            {
+                names.push(def.name.resolve());
             }
         }
         for key in self.env.keys() {

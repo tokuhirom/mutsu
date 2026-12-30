@@ -411,9 +411,19 @@ impl Interpreter {
             // back (no-op Arc for array/instance side-table containers).
             // Tagging an object hash also re-keys it by `.WHICH`
             // (see `tag_container_metadata`).
-            let tagged = self.tag_container_metadata(value, info);
-            self.set_env_with_main_alias(name, tagged.clone());
-            self.update_local_if_exists(code, name, &tagged);
+            // A variable that a closure captures lives in a shared cell, which
+            // the declaration's own slot names: the by-name lookup may have
+            // found the variable of an enclosing scope.
+            if let Some(cell) = self.declared_slot_cell(code, *ip, name) {
+                let tagged = self.tag_container_metadata(cell.load(), info);
+                cell.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone_from(&tagged);
+            } else {
+                let tagged = self.tag_container_metadata(value, info);
+                self.set_env_with_main_alias(name, tagged.clone());
+                self.update_local_if_exists(code, name, &tagged);
+            }
         }
         // Last, after the container tagging above: that step can put the
         // binding a by-name lookup found (an outer scope's same-named hash)
@@ -423,6 +433,29 @@ impl Interpreter {
         }
         *ip += 1;
         Ok(())
+    }
+
+    /// The shared cell in the slot of the variable `name` that the declaration
+    /// at `ip` has just initialized or given its `is default` trait.
+    // Cost: O(|name|).
+    fn declared_slot_cell(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        name: &str,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let slot = match code.ops.get(ip.checked_sub(1)?)? {
+            OpCode::SetLocal(slot) => *slot,
+            OpCode::ApplyVarTrait { slot, .. } => (*slot)?,
+            _ => return None,
+        } as usize;
+        if code.locals.get(slot)? != name {
+            return None;
+        }
+        match self.locals.get(slot)?.view() {
+            ValueView::ContainerRef(cell) => Some(cell.clone()),
+            _ => None,
+        }
     }
 
     /// Whether the declaration constraint at constant `tc_idx` is a plain

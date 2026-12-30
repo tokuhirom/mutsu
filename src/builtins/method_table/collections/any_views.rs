@@ -416,7 +416,12 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         .into_iter()
         .find(|item| !matches!(item.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
         .unwrap_or(Value::NIL);
-    let got_type = crate::value::types::what_type_name(&got);
+    let got_type = crate::runtime::value_type_name(&got);
+    let hint = if matches!(got.view(), ValueView::Array(..)) {
+        ". You have to pass an explicitly typed hash,\nnot one that just might happen to contain elements of the correct type."
+    } else {
+        ""
+    };
     let mut attrs = ValueMap::default();
     attrs.insert("operation".to_string(), Value::str_from("invert"));
     attrs.insert("expected".to_string(), Value::package(crate::sym!("Pair")));
@@ -424,7 +429,7 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     attrs.insert(
         "message".to_string(),
         Value::str(format!(
-            "Type check failed in invert; expected Pair but got {got_type}",
+            "Type check failed in invert; expected Pair but got {got_type}{hint}",
         )),
     );
     Some(Err(RuntimeError::typed("X::TypeCheck", attrs)))
