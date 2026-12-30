@@ -689,7 +689,7 @@ impl Interpreter {
                     0
                 };
                 at += super::vm_loop_kernel_compile::words(kind);
-                self.exec_set_var_dynamic_op(code, &code.ops[decl_ip as usize]);
+                self.kernel_declare(code, decl_ip as usize)?;
                 // A declaration is an `Int`, a `Num` or a `Rat`
                 // (`SetLocalDecl`'s value kind), never an append-only `Str`.
                 self.stack.push(match kind {
