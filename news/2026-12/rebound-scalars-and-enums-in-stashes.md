@@ -11,3 +11,8 @@ enums of a package (#25676).
 
 `await` of a promise that is kept already, by hand or by a `Supply`, answers
 the value without its container, and `.result` keeps the container.
+
+A `state` variable no longer shares its place with a variable of the same name
+from an earlier sibling block: `{ my $x = 5; my $c = { $x } }; state $x = 1`
+started at 5, and `sub f { { my @x = 5, 6 }; state @x; @x.push(1); @x.elems }`
+answered 3 on every call.

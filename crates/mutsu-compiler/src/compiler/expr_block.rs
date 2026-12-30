@@ -726,7 +726,10 @@ impl Compiler {
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
                     self.keep_my_and_our_slots_apart(name, false);
-                    Some(self.declare_marked_local(name, marks))
+                    Some(match *is_state {
+                        true => self.declare_state_local(name, marks),
+                        false => self.declare_marked_local(name, marks),
+                    })
                 } else {
                     None
                 };

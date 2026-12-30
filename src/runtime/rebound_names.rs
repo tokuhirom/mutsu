@@ -38,15 +38,25 @@ pub(crate) fn note_rebound_scalar(name: Symbol) {
 impl Interpreter {
     /// Whether the scalar `name` is bound to a container that is not its own,
     /// so that the records of its declaration say nothing about a store.
+    // Cost: as [`Self::other_container_of`].
+    #[inline]
+    pub(crate) fn bound_to_other_container(&self, name: Symbol) -> bool {
+        self.other_container_of(name).is_some()
+    }
+
+    /// The container the scalar `name` is bound to, when that is not its own.
     // Cost: O(1) for a name no bind was seen for; else O(d), d = env tiers
     // walked to resolve the name.
     #[inline]
-    pub(crate) fn bound_to_other_container(&self, name: Symbol) -> bool {
+    pub(crate) fn other_container_of(
+        &self,
+        name: Symbol,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
         let (word, bit) = place(name);
-        REBOUND[word].load(Ordering::Relaxed) & bit != 0
-            && self
-                .rebindable_binding(name)
-                .is_some_and(|binding| holds_other_container(&binding, name))
+        if REBOUND[word].load(Ordering::Relaxed) & bit == 0 {
+            return None;
+        }
+        other_container(&self.rebindable_binding(name)?, name)
     }
 
     /// [`Self::bound_to_other_container`] for a name spelled with or without
@@ -82,7 +92,7 @@ impl Interpreter {
                     && self
                         .locals
                         .get(slot)
-                        .is_some_and(|held| holds_other_container(held, sym))
+                        .is_some_and(|held| other_container(held, sym).is_some())
             })
     }
 
@@ -102,14 +112,19 @@ impl Interpreter {
     }
 }
 
-/// Whether `binding` leads to a container made for another variable, or for
-/// an element.
+/// The container `binding` leads to, when it was made for another variable or
+/// for an element.
 // Cost: O(c), c = binding cells in front of the container.
-fn holds_other_container(binding: &Value, name: Symbol) -> bool {
+fn other_container(
+    binding: &Value,
+    name: Symbol,
+) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
     let ValueView::ContainerRef(cell) = binding.view() else {
-        return false;
+        return None;
     };
-    Interpreter::value_cell_of(&cell)
+    let container = Interpreter::value_cell_of(&cell);
+    container
         .descriptor_name()
         .is_none_or(|own| own.as_str().trim_start_matches('$') != name.as_str())
+        .then_some(container)
 }

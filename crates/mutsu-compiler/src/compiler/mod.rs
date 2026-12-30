@@ -1520,6 +1520,9 @@ pub struct Compiler {
     /// the name resolves by name again after the loop. Reused by
     /// [`Self::alloc_local`] for the next binding of the same name.
     retired_loop_param_slots: HashMap<String, u32>,
+    /// The slot a name had in an ended sibling block before a `state` variable
+    /// of the name took one of its own (`declare_state_local`).
+    slots_before_state: HashMap<String, u32>,
     /// The `&`-names whose declaration-only half the BEGIN prologue split off
     /// (`VarMarks::static_bind_half`) and whose binding declaration has not
     /// compiled yet. Once the prologue has ended (`prologue_ended`), a closure
@@ -2967,6 +2970,7 @@ impl Compiler {
             pending_wc_source: None,
             whatever_closure_sites: Default::default(),
             retired_loop_param_slots: HashMap::new(),
+            slots_before_state: HashMap::new(),
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
@@ -4729,6 +4733,12 @@ impl Compiler {
                     .iter()
                     .any(|f| f.contains_key(name))
         };
+        if !is_ancestor_shadow
+            && self.local_map.contains_key(name)
+            && let Some(slot) = self.slots_before_state.remove(name)
+        {
+            self.local_map.insert(name.to_string(), slot);
+        }
         let prev = self.local_map.get(name).copied();
         let slot = if is_ancestor_shadow {
             self.alloc_fresh_local(name)
