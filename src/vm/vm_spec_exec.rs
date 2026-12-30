@@ -633,7 +633,18 @@ impl Interpreter {
                     ValueView::Array(a, crate::value::ArrayKind::Array) => {
                         !a.composition.is_composed()
                     }
-                    _ => false,
+                    // An accessor that is not `is rw` has only its value to
+                    // give (`try_ref_accessor_site_front`).
+                    _ => {
+                        v.is_inert_scalar_store_payload()
+                            && !super::vm_accessor_lane::accessor_lane_is_rw(
+                                run.spec
+                                    .accessor_slots
+                                    .get(usize::from(memo))?
+                                    .load(std::sync::atomic::Ordering::Relaxed)
+                                    as u32,
+                            )
+                    }
                 };
                 if !plain {
                     return None;
@@ -790,6 +801,17 @@ impl Interpreter {
             SOp::HyperScalar(name) => {
                 let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
                 stack.set_top(v)?;
+            }
+            SOp::WhichJoin(separator) => {
+                let v = self.spec_which_join(run.body, separator, stack.peek(0)?)?;
+                stack.set_top(v)?;
+            }
+            SOp::SlipList => {
+                let list = stack.peek(0)?.deref_container().into_descalarized();
+                if !super::vm_spec_loop_source::is_plain_array(&list) {
+                    return None;
+                }
+                stack.set_top(list.deitemize_for_sigil_bind())?;
             }
             SOp::Reduce { op, import, slip } => {
                 let v = self.spec_reduce(body, (op, import, slip), stack.peek(0)?)?;

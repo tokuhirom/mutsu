@@ -2304,6 +2304,13 @@ pub fn parse_regex_code_with_user_subs(
     result
 }
 
+/// Whether the text being parsed is the code block of a regex, on its own
+/// ([`parse_regex_code_with_user_subs`]).
+// Cost: O(1).
+pub(crate) fn parses_regex_code() -> bool {
+    REGEX_CODE.with(std::cell::Cell::get)
+}
+
 /// Like `parse_program_partial`, but pre-registers operator sub names so the
 /// parser recognizes them during EVAL.  Used to extract BEGIN phasers from
 /// code that fails to parse completely.

@@ -154,7 +154,8 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
             "Duration" => crate::builtins::arith::make_duration_real(&Value::int(0)),
             _ => return None,
         };
-        let msg = format!("Use of uninitialized value of type {name} in numeric context");
+        let shown = crate::value::user_facing_type_name(&name);
+        let msg = format!("Use of uninitialized value of type {shown} in numeric context");
         return Some(Err(RuntimeError::warn_signal_with_resume(msg, zero)));
     }
     if let Some(answer) = count_of(target, "Numeric") {

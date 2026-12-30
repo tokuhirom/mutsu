@@ -163,6 +163,13 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-return-target"))
     }
 
+    /// Which activation of that routine it is (`ExitTarget::invocation`).
+    // Cost: O(1).
+    pub(crate) fn regex_return_invocation_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-return-invocation"))
+    }
+
     pub(super) fn capture_regex_closure(
         &mut self,
         code: &CompiledCode,
@@ -314,7 +321,11 @@ impl Interpreter {
             {
                 scope.insert(
                     Self::regex_return_target_key().resolve(),
-                    Value::int(target as i64),
+                    Value::int(target.routine as i64),
+                );
+                scope.insert(
+                    Self::regex_return_invocation_key().resolve(),
+                    Value::int(target.invocation as i64),
                 );
             }
         }

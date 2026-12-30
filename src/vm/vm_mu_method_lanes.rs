@@ -59,6 +59,7 @@ impl Interpreter {
         ) {
             return Some(result);
         }
-        None
+        // A name the class answers with its FALLBACK (`vm_fallback_lane`).
+        self.try_fallback_lane(name.sym, arity, modifier_idx)
     }
 }
