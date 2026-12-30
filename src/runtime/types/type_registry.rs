@@ -1261,6 +1261,15 @@ impl Interpreter {
         }
     }
 
+    /// Whether a `Nil` stored in an attribute of type `constraint` needs the
+    /// type's own check: a `:D` type refuses it, and a native slot cannot hold
+    /// the type object that any other type resets to.
+    // Cost: O(1) hashed probes per level of the subset chain.
+    pub(crate) fn constraint_checks_nil(&self, constraint: &str) -> bool {
+        self.constraint_refuses_nil(constraint)
+            || crate::runtime::box_native::native_unbox_target(constraint).is_some()
+    }
+
     /// Whether declaring `my <constraint> $x;` without an initializer is refused
     /// (`X::Syntax::Variable::MissingInitializer`) for what the subset
     /// `constraint` names is. Definiteness reached through a plain `:D` subset

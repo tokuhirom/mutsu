@@ -338,7 +338,10 @@ fn identity_bucket(value: &Value) -> Option<u64> {
             }
             let mut sum = 0u64;
             for (key, part) in named.iter() {
-                let entry = (str_bucket(key), capture_part_bucket(part)?);
+                let entry = (
+                    str_bucket(key),
+                    capture_part_bucket(&part.deref_container())?,
+                );
                 let mut entry_hasher = DefaultHasher::new();
                 entry.hash(&mut entry_hasher);
                 sum = sum.wrapping_add(entry_hasher.finish());
@@ -354,19 +357,23 @@ fn identity_bucket(value: &Value) -> Option<u64> {
     Some(hasher.finish())
 }
 
-/// The bucket of one part of a Capture, which `container_identity_identical`
-/// compares: a container or a Junction is only itself, any other
-/// part goes by its value.
-// Cost: that of `identity_bucket`; O(1) for a container or a Junction.
+/// The bucket of one part of a Capture, which `capture_part_identical`
+/// compares: a container is only itself, a Junction goes by its kind and the
+/// text of its eigenstates, any other part by its value.
+// Cost: that of `identity_bucket`; O(1) for a container, O(t) for a Junction,
+// t = its text.
 fn capture_part_bucket(part: &Value) -> Option<u64> {
     if let ValueView::ContainerRef(cell) = part.view() {
         let mut hasher = DefaultHasher::new();
         (42u8, crate::gc::Gc::as_ptr(&cell) as *const () as usize).hash(&mut hasher);
         return Some(hasher.finish());
     }
-    if let ValueView::Junction { values, .. } = part.view() {
+    if let ValueView::Junction { kind, values } = part.view() {
         let mut hasher = DefaultHasher::new();
-        (43u8, std::sync::Arc::as_ptr(&values) as *const () as usize).hash(&mut hasher);
+        (43u8, std::mem::discriminant(&kind)).hash(&mut hasher);
+        for value in values.iter() {
+            value.to_string_value().hash(&mut hasher);
+        }
         return Some(hasher.finish());
     }
     identity_bucket(part)
