@@ -104,7 +104,7 @@ impl Interpreter {
                 continue;
             }
             for decl in declarations {
-                if let Err(e) = self.eval_block_value_cached(&decl.stmts, decl.id) {
+                if let Err(e) = self.eval_pattern_declarations(&decl.stmts, Some(decl.id)) {
                     self.park_regex_code_error(e);
                     return false;
                 }

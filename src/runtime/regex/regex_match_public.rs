@@ -353,7 +353,7 @@ impl Interpreter {
                     self.writeback_persist_always(&persist_always, &outer);
                     return None;
                 };
-                if let Err(e) = self.eval_block_value_cached(&stmts, id) {
+                if let Err(e) = self.eval_pattern_declarations(&stmts, Some(id)) {
                     self.park_regex_code_error(e);
                     self.writeback_persist_always(&persist_always, &outer);
                     return None;

@@ -88,6 +88,9 @@ pub(crate) struct RegexGrammarState {
     /// outer-lexical-write fallback to exactly this context so ordinary `our`/
     /// package-qualified writes elsewhere are unaffected.
     pub(crate) in_regex_code_block: bool,
+    /// The next chunk compiled holds declarations of a pattern (`:my \y = 5`),
+    /// whose variables are read back out of the env by name.
+    pub(crate) hands_declarations_over: std::cell::Cell<bool>,
     /// The next code block is a rule's `:temp` / `:let` statement: what it
     /// saves belongs to the rule, so the block's end leaves it in
     /// `rule_let_saves` instead of restoring it.

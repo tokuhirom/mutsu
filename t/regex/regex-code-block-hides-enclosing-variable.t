@@ -1,6 +1,6 @@
 use Test;
 
-plan 20;
+plan 24;
 
 # A block nested in the code of a regex, a `where` clause or a default has its
 # own variables: the one of the enclosing scope keeps its value.
@@ -61,4 +61,22 @@ plan 20;
     my $e = 7;
     my @r = (1..3).map({ { my $e = $_; } });
     is "@r[] $e", '1 2 3 7', 'the block of a `map`';
+}
+
+# A `:my` of a pattern is read by the code behind it.
+{
+    my $got;
+    "ab" ~~ /:my \y = 5; ab { $got = y + 1 }/;
+    is $got, 6, 'a term declared at the start of a pattern';
+    "ab" ~~ /:my Int \z = 5; a <?{ $got = z + 2 }> b/;
+    is $got, 7, '... with a type, read by an assertion';
+    my $x = 5;
+    "ab" ~~ /:my \w = $x; ab { w = 8 }/;
+    is $x, 8, '... bound to a variable, which it writes';
+}
+{
+    my $q = 5;
+    my &c = { $q };
+    { "ab" ~~ /a :my ($q, $r) = 6, 7; b/ }
+    is c(), 5, 'a list declaration inside a pattern leaves a captured variable alone';
 }

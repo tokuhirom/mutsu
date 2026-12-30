@@ -273,7 +273,7 @@ impl Interpreter {
         compiler.enclosing_package = package.enclosing_package;
         compiler.set_current_package(package.scope);
         compiler.current_distribution = package.distribution;
-        if !is_eval_unit {
+        if !is_eval_unit && !self.regex_state.hands_declarations_over.take() {
             // A regex code block, a `where` clause: nothing here tells which
             // variables the scopes around it declare (#25660).
             compiler.set_detached_from_scopes();
@@ -536,6 +536,21 @@ impl Interpreter {
             None,
             None,
         )
+    }
+
+    /// [`Interpreter::eval_block_value_cached`] for declarations of a pattern
+    /// (`:my \y = 5`), which leave their variables in the env.
+    // Cost: as `eval_block_value_cached`.
+    pub(crate) fn eval_pattern_declarations(
+        &mut self,
+        body: &[Stmt],
+        cache_id: Option<u64>,
+    ) -> Result<Value, RuntimeError> {
+        self.regex_state.hands_declarations_over.set(true);
+        match cache_id {
+            Some(id) => self.eval_block_value_cached(body, id),
+            None => self.eval_block_value(body),
+        }
     }
 
     /// [`Interpreter::eval_block_value_cached`], keyed by the body's **parse
@@ -884,6 +899,8 @@ impl Interpreter {
             let (code, fns) = self.compile_block_value_opts(body, is_eval_unit);
             (std::sync::Arc::new(code), std::sync::Arc::new(fns))
         };
+        // A chunk that was compiled before took no notice of it.
+        self.regex_state.hands_declarations_over.set(false);
         // An `EVAL` unit's `our sub`s close over their block's lexicals like the
         // program's own: seed the escaping names from the unit's compiled code, as the
         // mainline does at program start (#16356).
