@@ -59,6 +59,7 @@ mod implicit_named;
 pub(crate) mod index_arg;
 mod instances;
 pub(crate) use instances::dateish;
+pub(crate) use instances::exception::begin_time_details;
 pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;

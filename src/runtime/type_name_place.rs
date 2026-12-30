@@ -593,8 +593,18 @@ fn attribute(exception: &Value, key: &str) -> Option<Value> {
 /// Points `err` at the byte `at` of `source`.
 // Cost: O(s), s = length of `source`.
 fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
-    let line = 1 + source[..at].matches('\n').count();
+    place_exception(exception, source, at);
     let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    err.set_line(Some(1 + source[..at].matches('\n').count()));
+    err.set_column(Some(source[line_start..at].chars().count() + 1));
+    err.set_parse_pos(source[..at].chars().count());
+}
+
+/// Points `exception` alone at the byte `at` of `source`.
+// Cost: O(s), s = length of `source`.
+fn place_exception(exception: &Value, source: &str, at: usize) {
+    let line = 1 + source[..at].matches('\n').count();
     let pos = source[..at].chars().count();
     let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
     let instance = match exception.view() {
@@ -608,10 +618,6 @@ fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
         attributes.store_through_container("post", Value::str(post));
         attributes.store_through_container("is-compile-time", Value::TRUE);
     }
-    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-    err.set_line(Some(line));
-    err.set_column(Some(source[line_start..at].chars().count() + 1));
-    err.set_parse_pos(pos);
 }
 
 /// `err` at the declaration of the operator or routine `name`, where rakudo
@@ -637,7 +643,55 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
 /// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
 // Cost: O(s), s = length of `source`.
 pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
-    place_word(err, source, &["BEGIN", "CHECK", "constant"]);
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    let words = ["BEGIN", "CHECK", "constant"];
+    let Some(at) = word_of(err, source, &words).or_else(|| unfinished_constant(err, source)) else {
+        return;
+    };
+    place(err, &exception, source, at);
+    // The exception itself is at the start of the initializer.
+    if source[at..].starts_with("constant")
+        && let Some(initializer) = initializer_of(source, at)
+        && let Some(raised) = attribute(&exception, "exception")
+    {
+        place_exception(&raised, source, initializer);
+    }
+}
+
+/// The `constant` whose initializer the line of `err`, which has no position,
+/// is a later line of.
+// Cost: O(s), s = length of `source`.
+fn unfinished_constant(err: &RuntimeError, source: &str) -> Option<usize> {
+    let line = err.line().filter(|_| err.column().is_none())?;
+    let ahead = &source[..line_offset(source, line)];
+    let (at, word) = ahead.rmatch_indices("constant").next()?;
+    let starts_word = !ahead[..at].ends_with(|c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c));
+    let declares = ahead[at + word.len()..].starts_with(char::is_whitespace);
+    let unfinished = !ahead[at..].contains([';', '#', '}']);
+    (starts_word && declares && unfinished).then_some(at)
+}
+
+/// Where the initializer of the declaration at `at` starts: behind its first
+/// `=` outside of brackets.
+// Cost: O(d), d = length of the declaration up to there.
+fn initializer_of(source: &str, at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, c) in source[at..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+            ';' if depth == 0 => return None,
+            '=' if depth == 0 => {
+                let behind = at + offset + 1;
+                let gap = source[behind..].find(|c: char| !c.is_whitespace())?;
+                return Some(behind + gap);
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `err` at the one of `words` on its line that introduces what raised it.
@@ -687,6 +741,23 @@ fn word_of(err: &RuntimeError, source: &str, words: &[&str]) -> Option<usize> {
         _ => return None,
     };
     Some(start + at)
+}
+
+/// Whether `err` is about the type a declaration names, which rakudo looks up as
+/// it parses the declaration.
+// Cost: O(1).
+pub(crate) fn refuses_a_type_name(err: &RuntimeError) -> bool {
+    let class = err.exception.as_deref().and_then(class_of);
+    matches!(
+        class.as_deref(),
+        Some(
+            "X::Undeclared"
+                | "X::InvalidType"
+                | "X::Parameter::InvalidType"
+                | "X::Syntax::Malformed"
+                | "X::Comp::Group"
+        )
+    )
 }
 
 /// Whether `err` is about a variable declared nowhere, written ahead of what
