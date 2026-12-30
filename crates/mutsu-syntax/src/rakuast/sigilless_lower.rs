@@ -51,13 +51,30 @@ pub fn fresh_alias_source_name() -> String {
 }
 
 /// Whether `expr` is an element bind, `@a[0] := $v`, which answers the
-/// container it bound. `@a[0;1] := $v` answers the value.
+/// container it bound. `@a[0;1] := $v` answers the value, and so does a bind
+/// to a literal or a type object, which `is_value_term` tells from a term.
 // Cost: O(1).
-fn binds_an_element(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::IndexAssign { value, .. } if matches!(value.as_ref(), Expr::IndexBindValue(_))
-    )
+fn binds_an_element(expr: &Expr, is_value_term: &dyn Fn(&str) -> bool) -> bool {
+    let Expr::IndexAssign {
+        index,
+        value,
+        is_positional,
+        ..
+    } = expr
+    else {
+        return false;
+    };
+    let Expr::IndexBindValue(source) = value.as_ref() else {
+        return false;
+    };
+    if *is_positional && matches!(index.as_ref(), Expr::ArrayLiteral(_)) {
+        return false;
+    }
+    match source.peel_spelled() {
+        Expr::Literal(_) => false,
+        Expr::BareWord(name) => is_value_term(name),
+        _ => true,
+    }
 }
 
 /// Whether `expr` is an element assignment, `@a[0] = v` or `@a[0;1] = v`, which
@@ -172,7 +189,7 @@ pub(super) fn build_sigilless_bind_stmt(
                     | Expr::Index { .. }
                     | Expr::MultiDimIndex { .. }
                     | Expr::MethodCall { .. }
-            ) || binds_an_element(inner)
+            ) || binds_an_element(inner, is_value_term)
                 || assigns_a_container(inner)
         }
         Expr::Ternary {
@@ -210,7 +227,7 @@ pub(super) fn build_sigilless_bind_stmt(
         // `my \s = (@a[0] := $v)`: a bind answers the bound container, so a
         // Proxy is not FETCHed here (rakudo; Red keeps a lazy
         // `$model.WHO<ResultSeq>` this way).
-        e if binds_an_element(e) => true,
+        e if binds_an_element(e, is_value_term) => true,
         _ => false,
     };
     // A scopeless expansion, as in expression position (`foo(my \x = 1)`):

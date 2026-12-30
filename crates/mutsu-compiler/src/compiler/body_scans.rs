@@ -443,7 +443,8 @@ impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if let Stmt::VarDecl { name, marks, .. } = stmt {
             self.0.insert(name);
-            if marks.sigilless_decl {
+            // A list declaration (`my (\e, \f) = ...`) marks its terms so.
+            if marks.sigilless_decl || marks.term != crate::ast::var_marks::TermMark::No {
                 self.1.insert(name);
             }
         }

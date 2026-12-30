@@ -30,6 +30,8 @@ impl Interpreter {
             return target.clone();
         }
         match target.view() {
+            // An object of a role has the version of the role's pun.
+            ValueView::Instance { .. } if meta_method == "ver" => target.clone(),
             // One candidate of a role group (`R.^candidates[0]`) stays itself:
             // its index is what tells the candidates apart (#14186).
             ValueView::Instance { attributes, .. }

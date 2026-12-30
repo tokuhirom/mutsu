@@ -1325,7 +1325,7 @@ impl Interpreter {
             bind_source = None;
         }
         // `my $x := $_` in a `.map` block binds the element's container.
-        if marks.bind()
+        if (marks.bind() || marks.scalar_bind())
             && bind_source.as_deref() == Some("_")
             && let Some(cell) = self.capture_topic_element(code, &raw_popped)
         {
@@ -2699,11 +2699,9 @@ impl Interpreter {
             && !is_rebind
             && !is_vardecl
             && !name.starts_with(['@', '%', '&'])
-            && let Some(cell) = match self.locals[idx].view() {
-                ValueView::ContainerRef(cell) => Some(cell.clone()),
-                _ => None,
-            }
-            && crate::value::lookup_container_constraint(&cell).is_some()
+            && let Some(cell) = held_value_cell(&self.locals[idx])
+            && (cell.default_value().is_some()
+                || crate::value::lookup_container_constraint(&cell).is_some())
         {
             // Without an `is default`, the aliased container's `of` type
             // object is what the `Nil` resets to: `my $r := $obj.typed-attr;
@@ -3207,7 +3205,12 @@ impl Interpreter {
             // chain env at all could hit it, which is why the same routine
             // behaved correctly with a signature of plain scalars (those take
             // the slot-only light call path).
-            let source_in_same_scope = code.locals.iter().any(|n| n == &resolved_source);
+            let source_in_same_scope = crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                code,
+                bind_source_slot,
+                &resolved_source,
+            )
+            .is_some();
             // A class/role body statement runs as its own chunk through
             // `run_nested`, which starts with an empty `call_frames`: the
             // enclosing scope's `my $z` is then visible only through `env`, so
@@ -3428,6 +3431,7 @@ impl Interpreter {
             // Only record if the source is also a local in the same code unit,
             // so cross-scope name collisions do not cause spurious propagation.
             if is_vardecl
+                && source_in_same_scope
                 && let Some(source_idx) = code.locals.iter().position(|n| n == &resolved_source)
                 && source_idx != idx
                 && !self.local_bind_pairs.contains(&(source_idx, idx))
@@ -3489,11 +3493,16 @@ impl Interpreter {
             // cell keeps `$w`, `$z` and the methods that capture `$w` on one
             // container (#10682, #11087); the by-name alias fallback only
             // forwarded writes and left reads stale.
+            //
+            // So does a later bind (`my $w; $w := $z`) of a variable that a
+            // closure captured from a routine that has returned (#25641).
             let env_source_cell = !source_in_same_scope
                 && val_is_simple_scalar
                 && !is_percall_pseudo_var
                 && !synthetic_index_source
-                && (is_vardecl || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
+                && (is_vardecl
+                    || is_rebind
+                    || crate::qualified::is_qualified(Symbol::intern(&resolved_source)))
                 && self
                     .env()
                     .get(&resolved_source)
@@ -5101,7 +5110,19 @@ fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
 /// may mean something else in the frame the alias is written from.
 // Cost: O(1).
 fn cell_answers_nil_reset(slot: &Value) -> bool {
-    matches!(slot.view(), ValueView::ContainerRef(cell)
-        if cell.default_value().is_some()
-            || crate::value::lookup_container_constraint(&cell).is_some())
+    held_value_cell(slot).is_some_and(|cell| {
+        cell.default_value().is_some() || crate::value::lookup_container_constraint(&cell).is_some()
+    })
+}
+
+/// The container in `slot`, behind the binding cell a closure shares, if any.
+// Cost: O(c), c = binding cells chained in front of it.
+pub(super) fn held_value_cell(slot: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) if Interpreter::binding_cell_of(slot).is_some() => {
+            Some(Interpreter::value_cell_of(&cell))
+        }
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
+    }
 }

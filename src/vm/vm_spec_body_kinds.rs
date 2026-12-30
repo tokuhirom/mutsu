@@ -64,6 +64,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Pop
         | SOp::Nip
         | SOp::ReplaceBelow(_)
+        | SOp::DecontBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::JumpIfDefined(_)

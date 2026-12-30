@@ -25,13 +25,34 @@
 //! - **the stretch's two non-probe effects are reproduced**: the call's
 //!   argument sources are published, and a deferred `.map`/`.grep` argument
 //!   is reified;
-//! - the receiver is a type object, which neither receiver rewrite touches.
+//! - the receiver is a type object, which neither receiver rewrite touches,
+//!   or an object of the class ([`Interpreter::ctor_lane_receiver_class`]).
 //!
 //! A miss leaves the stack as it was and the whole chain runs.
 
 use super::*;
 
 impl Interpreter {
+    /// The class whose default constructor `.new` on the receiver at
+    /// `self.stack[idx]` runs, for a receiver the ctor lane may answer.
+    ///
+    /// `$o.new(...)` is `Mu.new` on `$o`, which builds an object of `$o`'s
+    /// class and takes nothing from `$o`: the answer is `$o.WHAT.new(...)`.
+    /// The two can differ only by a `new` declared for objects
+    /// (`multi method new(C:D: ...)`), so an object is taken only when its
+    /// class has no user `new` at all (`NativeCtorPlan::eligible`).
+    // Cost: O(1), at most three hash probes.
+    pub(super) fn ctor_lane_receiver_class(&mut self, idx: usize) -> Option<crate::symbol::Symbol> {
+        let class_sym = match self.stack[idx].view() {
+            ValueView::Package(class_sym) => return Some(class_sym),
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return None,
+        };
+        self.ctor_lane_hit_plan(class_sym)
+            .is_some_and(|plan| plan.eligible)
+            .then_some(class_sym)
+    }
+
     /// Answer `Class.new(named...)` at the top of `CallMethodMut` when the
     /// ctor lane holds the class (see the module doc). `None`, with the stack
     /// untouched, on a miss.
@@ -57,9 +78,7 @@ impl Interpreter {
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         // `ctor_lane_key`'s receiver half; the argument half, and every other
         // per-argument refusal, is the one scan (`vm_ctor_arg_scan`).
-        let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
-            return None;
-        };
+        let class_sym = self.ctor_lane_receiver_class(target_idx)?;
         let scan = crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(
             &self.stack[target_idx + 1..],
             false,

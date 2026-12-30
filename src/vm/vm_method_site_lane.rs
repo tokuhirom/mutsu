@@ -181,7 +181,7 @@ impl Interpreter {
             }
             let row = self.shapeless_site_lane_row(code, name_idx, target_name_idx, base)?;
             let target = &self.stack[base];
-            let result = method_table::invoke(row, target, &[])?;
+            let result = method_table::invoke_pure_half(row, target, &[])?;
             return Some(SiteLaneAnswer {
                 result,
                 row,

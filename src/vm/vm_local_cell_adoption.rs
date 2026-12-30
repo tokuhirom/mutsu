@@ -208,7 +208,14 @@ pub(super) fn bind_source_local_slot(
     compiled_slot
         .map(|s| s as usize)
         .filter(|&s| code.locals.get(s).is_some_and(|n| n == name))
-        .or_else(|| code.locals.iter().rposition(|n| n == name))
+        .or_else(|| {
+            // A slot of a nested block that hides the variable of an enclosing
+            // scope is not that variable.
+            let nested = |slot: usize| code.hiding_block_slots.contains(&(slot as u32));
+            (0..code.locals.len())
+                .rev()
+                .find(|&slot| code.locals[slot] == name && !nested(slot))
+        })
 }
 
 /// Whether the bind source `name` is a private aggregate attribute
