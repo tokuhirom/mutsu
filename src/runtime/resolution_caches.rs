@@ -622,6 +622,10 @@ pub(crate) struct ResolutionCaches {
     /// generation it was filled under and, for `.key` and `.value` on a plain
     /// Pair, the augment probe's answer.
     pub(crate) pair_accessor_override: (u64, [Option<bool>; 2]),
+    /// Per enum type, whether the built-in rows of an enum member answer first
+    /// (`Interpreter::enum_rows_are_its_own`), and the registry write
+    /// generation the answers were given under.
+    pub(crate) enum_rows_own: (u64, rustc_hash::FxHashMap<Symbol, bool>),
     /// Memoized `(class, method) -> does this name have >= 2 structural dispatch
     /// candidates across the MRO` (counting overloads BEFORE arg-matching).
     /// `false` means the name resolves to at most one candidate, so
@@ -676,6 +680,14 @@ pub(crate) struct ResolutionCaches {
     pub(crate) deferral_expansion_shared:
         rustc_hash::FxHashMap<(Symbol, Symbol), SharedDeferralExpansion>,
     pub(crate) deferral_expansion_stamp: u64,
+    /// Deferral chains no argument has a say in (`method_deferral_chain`),
+    /// valid while `deferral_chains_stamp` equals the registry's `type_stamp`
+    /// and cleared with the other method caches.
+    pub(crate) deferral_chains: rustc_hash::FxHashMap<
+        super::method_deferral_chain::DeferralChainKey,
+        super::method_deferral_chain::DeferralChain,
+    >,
+    pub(crate) deferral_chains_stamp: u64,
     /// Memoized structural fingerprint of a method body, keyed by the *pointer*
     /// of its `Arc<Vec<Stmt>>` body. `function_body_fingerprint` traverses
     /// the whole body AST, which dominated the method-redispatch hot path

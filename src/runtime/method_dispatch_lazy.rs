@@ -255,6 +255,62 @@ impl Interpreter {
     }
 
 
+    /// The frame of a pending call: a copy of its class's remembered chain
+    /// (`method_deferral_chain`), or built in full.
+    // Cost: O(a + c) for a remembered chain, a = arguments, c = candidates
+    // behind the winner; otherwise `build_method_dispatch_frame`'s.
+    fn build_pending_dispatch_frame(
+        &mut self,
+        receiver_class: &str,
+        call: PendingMethodCall,
+        dispatch_token: u64,
+    ) -> Result<super::MethodDispatchFrame, RuntimeError> {
+        use super::method_deferral_chain::{deferral_chain_key, same_chain};
+        let key = deferral_chain_key(
+            call.receiver_class,
+            call.method_name,
+            &call.invocant,
+            call.winner.as_ref(),
+        );
+        let chain = key.as_ref().and_then(|key| self.settled_chain(key));
+        if let Some(chain) = &chain
+            && !cfg!(debug_assertions)
+        {
+            let rw_params = match &call.winner {
+                Some(winner) if !chain.is_empty() => winner.rw_params.to_vec(),
+                _ => Vec::new(),
+            };
+            return Ok(super::MethodDispatchFrame {
+                remaining: chain.to_vec(),
+                rw_params,
+                ..super::method_dispatch_frame::empty_method_dispatch_frame(
+                    receiver_class,
+                    call.invocant,
+                    call.args.to_vec(),
+                    dispatch_token,
+                )
+            });
+        }
+        let frame = self.build_method_dispatch_frame(
+            receiver_class,
+            call.method_name.as_str(),
+            call.args.to_vec(),
+            call.invocant,
+            dispatch_token,
+            call.winner,
+        )?;
+        match (key, chain) {
+            (_, Some(chain)) => debug_assert!(
+                same_chain(&chain, &frame.remaining),
+                "the remembered deferral chain of {receiver_class}.{} is stale",
+                call.method_name.as_str(),
+            ),
+            (Some(key), None) => self.note_settled_chain(key, &frame),
+            (None, None) => {}
+        }
+        Ok(frame)
+    }
+
     /// Build the innermost pending method frame into `method_dispatch_stack`
     /// (in token order). Called by each deferral builtin before it looks for
     /// the innermost dispatch frame.
@@ -288,14 +344,7 @@ impl Interpreter {
         let built = {
             let call = entry.call;
             let receiver_class = call.receiver_class.resolve();
-            let built = self.build_method_dispatch_frame(
-                &receiver_class,
-                call.method_name.as_str(),
-                call.args.to_vec(),
-                call.invocant,
-                entry.dispatch_token,
-                call.winner,
-            );
+            let built = self.build_pending_dispatch_frame(&receiver_class, call, entry.dispatch_token);
             // A `where` clause of a deferral candidate died: the call still
             // owns a frame (its caller pops one when the error unwinds), so
             // leave an empty one in the pending entry's place.

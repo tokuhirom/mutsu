@@ -30,6 +30,7 @@
 //! general binder untouched.
 
 use super::vm_call_light_raw::light_raw_param_ok;
+use super::vm_method_capture_param::capture_signature_light;
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
@@ -95,8 +96,9 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
     /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
-    /// and with a plain `*%h` or a `$x is raw`, whose arguments the plan's
-    /// replay checked and promoted (`method_call_plan_admits`).
+    /// and with a plain `*%h`, a `$x is raw` or a trailing `|c`, whose
+    /// arguments the plan's replay checked and promoted
+    /// (`method_call_plan_admits`).
     DefaultedMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
@@ -112,15 +114,29 @@ pub(crate) enum LeanShapes {
     PhaseStep,
 }
 
-/// The body features a lean method frame does not provide.
+/// The body features no lean method frame provides.
 const LEAN_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::CALLER_FRAME)
-    .with(FrameNeeds::DISPATCHER)
     .with(FrameNeeds::CALL_CAPTURE)
     .with(FrameNeeds::NAMED_SLURPY_READ)
     .with(FrameNeeds::STATE)
     .with(FrameNeeds::CLASS_DECL)
     .with(FrameNeeds::INNER_ROUTINE);
+
+impl LeanShapes {
+    /// The body features the frame does not provide for these shapes. A body
+    /// that redispatches (`callsame`) runs only as [`Self::DefaultedMethod`],
+    /// whose plans no kernel, slot frame or compiled body takes: their calls
+    /// always come with the deferral frame such a body reads.
+    // Cost: O(1).
+    fn refuses(self) -> FrameNeeds {
+        if self == LeanShapes::DefaultedMethod {
+            LEAN_REFUSES
+        } else {
+            LEAN_REFUSES.with(FrameNeeds::DISPATCHER)
+        }
+    }
+}
 
 /// [`lean_frame_eligible`] for the given shapes.
 // Cost: O(p + l), p = parameters, l = local slots.
@@ -136,7 +152,11 @@ pub(crate) fn lean_frame_eligible_with(
     let owner_name = owner.as_str();
     can_skip_merge
         && def.deprecated_message.is_none()
-        && !cc.frame_needs().any_of(LEAN_REFUSES)
+        && !cc.frame_needs().any_of(shapes.refuses())
+        // A body that redispatches names the winner's `is rw` / `is raw`
+        // parameters as the next candidate's sources, which the general
+        // binder arranges.
+        && (!cc.uses_dispatcher || def.rw_scalar_positionals().is_empty())
         // A capture of the declaring scope (a class declared in a script's
         // mainline or a routine) is installed into the frame env as the fast
         // binder does (`install_method_capture_fast`). A class-how added
@@ -188,7 +208,9 @@ pub(crate) fn lean_frame_eligible_with(
                 || (named_ok && crate::opcode::FastParamCheck::is_plain_code(pd))
                 || (shapes == LeanShapes::DefaultedMethod
                     && (crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
-                        || light_raw_param_ok(pd)))
+                        || light_raw_param_ok(pd)
+                        || (pd.is_plain_capture()
+                            && capture_signature_light(&def.param_defs))))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 // A user type the method's own type cache resolves and
@@ -241,7 +263,12 @@ pub(super) fn lean_default_deferred(
             .code
             .chunks()
             .and_then(|chunks| chunks.default_chunk.as_ref())
-            .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_REFUSES))
+            .is_none_or(|chunk| {
+                !chunk
+                    .code
+                    .frame_needs()
+                    .any_of(LEAN_REFUSES.with(FrameNeeds::DISPATCHER))
+            })
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of
@@ -251,8 +278,11 @@ pub(super) fn lean_default_deferred(
 /// type capture or sigilless parameter, the fast binder's other own names.
 // Cost: O(p + l), p = parameters, l = locals and env-only declarations.
 fn lean_frame_owns_name(s: &str, def: &crate::runtime::MethodDef, cc: &CompiledCode) -> bool {
+    // The read-only mark of a `|c` is the frame's as the parameter is.
+    let s = s.strip_prefix("__mutsu_sigilless_readonly::").unwrap_or(s);
     matches!(s, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "_")
         || def.params.iter().any(|p| p == s)
+        || def.param_storage_names().iter().any(|p| p == s)
         || s.starts_with(crate::runtime::enum_bare_names::ENUM_BARE_PREFIX)
         || cc.locals.iter().any(|l| !l.is_empty() && l == s)
         || cc.env_only_decls.iter().any(|n| n == s)
@@ -343,8 +373,13 @@ impl Interpreter {
         let mut params = def.param_defs.iter().enumerate().filter(|(_, pd)| {
             !pd.is_invocant
                 && !pd.named
-                && (!pd.slurpy || crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd))
+                && (!pd.slurpy
+                    || pd.is_plain_capture()
+                    || crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd))
         });
+        // The arguments left for a `|c`, classified and promoted by
+        // `method_call_plan_admits`.
+        let mut captured = false;
         args.iter().all(|a| {
             // A named argument binds a named parameter (an attributive one,
             // `LeanShapes::PhaseStep`) or the implicit `*%_`: only the
@@ -356,9 +391,16 @@ impl Interpreter {
                     _ => false,
                 };
             }
+            if captured {
+                return true;
+            }
             let Some((idx, pd)) = params.next() else {
                 return false;
             };
+            if pd.is_plain_capture() {
+                captured = true;
+                return true;
+            }
             // A `$x is raw`: `method_call_plan_admits` classified the argument,
             // checked its type and made a variable its shared cell.
             if light_raw_param_ok(pd) {
@@ -570,6 +612,13 @@ impl Interpreter {
             {
                 own_constraint_binds.push(param_values.len());
                 let value = self.method_named_slurpy_value(method_def, pd, &args);
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], value));
+                continue;
+            }
+            // A `|c`: the arguments left (`vm_method_capture_param`).
+            if pd.is_some_and(crate::ast::ParamDef::is_plain_capture) {
+                let value = super::vm_method_capture_param::method_capture_value(&args, next_arg);
+                self.mark_light_sigilless_param(param_syms[idx], false);
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], value));
                 continue;
             }

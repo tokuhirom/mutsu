@@ -447,7 +447,13 @@ fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeErro
         }
         ValueView::Channel(_) => None, // fall through to runtime for drain
         // The `Any.list` row's reading of the rest.
-        _ => Some(Ok(wrap(super::any_list_hash::list_of(target)))),
+        _ => {
+            let items = super::any_list_hash::list_of(target);
+            let plain = want_array
+                .then(|| crate::value::quanthash_weights::unlinked_listing(target, &items))
+                .flatten();
+            Some(Ok(wrap(plain.unwrap_or(items))))
+        }
     }
 }
 

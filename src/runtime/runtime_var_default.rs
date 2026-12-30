@@ -169,7 +169,14 @@ impl crate::runtime::type_state::TypeState {
         let names = crate::qualified::attr_twigil_names(Symbol::intern(attr_name));
         for name in names {
             let name = name.as_str();
-            let registered = self.attr_var_defaults.entry(name.to_string()).or_default();
+            // Looked up first: a method of a mixed-in role registers its
+            // defaults at every call, and `entry` takes an owned key.
+            if !self.attr_var_defaults.contains_key(name) {
+                self.attr_var_defaults.insert(name.to_string(), Vec::new());
+            }
+            let Some(registered) = self.attr_var_defaults.get_mut(name) else {
+                continue;
+            };
             match registered.iter_mut().find(|(owner, _)| *owner == class) {
                 Some((_, old))
                     if crate::vm::vm_method_dispatch::cheaply_unchanged(old, &value) =>

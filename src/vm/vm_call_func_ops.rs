@@ -1309,6 +1309,19 @@ impl Interpreter {
         {
             return result;
         }
+        // `callwith(...)` / `nextwith(...)` with plain arguments
+        // (`vm_call_dispatcher_builtin`).
+        if !call_has_slip
+            && !call_has_named
+            && let Some(result) = self.try_dispatcher_builtin_call_with(
+                code,
+                code.const_sym(name_idx),
+                arity,
+                arg_sources_idx,
+            )
+        {
+            return result;
+        }
         // An `is native` routine this site already reached the same way
         // (`vm_native_routine_site.rs`, #22471).
         if !call_has_named
@@ -2265,25 +2278,27 @@ impl Interpreter {
             self.apply_pending_rw_writeback(code);
             return Ok(());
         }
+        // `&!f(...)`: the private code attribute of `self`, read from its own
+        // storage slot so a same-named `$!f` cannot answer for it (#17272).
+        let mut own_attribute = false;
+        let binding = match binding {
+            CodeVarBinding::ByName
+                if let Some(callable) = self.own_code_attribute(code, name_idx) =>
+            {
+                own_attribute = true;
+                CodeVarBinding::Bound(callable)
+            }
+            other => other,
+        };
         if let Some(done) = self.code_var_light_routine(
             code,
-            &binding,
+            (&binding, own_attribute),
             (name_idx, arg_sources_idx),
             (arity, call.static_arg_types),
             compiled_fns,
         ) {
             return done;
         }
-        // `&!f(...)`: the private code attribute of `self`, read from its own
-        // storage slot so a same-named `$!f` cannot answer for it (#17272).
-        let binding = match binding {
-            CodeVarBinding::ByName
-                if let Some(callable) = self.own_code_attribute(code, name_idx) =>
-            {
-                CodeVarBinding::Bound(callable)
-            }
-            other => other,
-        };
         // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {

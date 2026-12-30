@@ -2,7 +2,7 @@ use Test;
 
 # `:as`, `deepmap`, object hashes, typed hashes and endless reductions.
 
-plan 34;
+plan 41;
 
 is-deeply (1, 2, 3).classify(* %% 2, :as({ Empty })){False}.elems, 0, 'an Empty of :as adds nothing';
 is-deeply (1, 2, 3).classify(* %% 2, :as({ Empty })).keys.sort.List, (False, True), 'but makes the bucket';
@@ -66,3 +66,17 @@ throws-like { my $s = (1, 2).grep(True) }, X::Match::Bool, 'grep(True) fails at 
 }
 is <a>.SetHash.pairs.raku, '(:a(Bool::True),).Seq', 'the value of a SetHash pair is a container';
 is-deeply :10[5, "."], 5, 'a dot without digits after it leaves an Int';
+
+# A hash or an array has no element `Nil`: it holds its element type instead.
+{
+    my Int %h = a => 1, b => 2;
+    is-deeply %h.deepmap({ $_ > 1 ?? $_ !! Nil })<a>, Int, 'deepmap: Nil in a typed hash';
+    is-deeply %h.duckmap({ $_ > 1 ?? $_ !! Nil })<a>, Int, 'duckmap: Nil in a typed hash';
+    is-deeply %h.nodemap({ $_ > 1 ?? $_ !! Nil })<a>, Int, 'nodemap: Nil in a typed hash';
+    my %plain = a => 1;
+    is %plain.deepmap({ Nil }).raku, '{:a(Any)}', 'deepmap: Nil in a plain hash';
+    ok Map.new((a => 1)).deepmap({ Nil })<a> === Nil, 'deepmap: a Map keeps Nil';
+    my Int @a = 1, 2;
+    is @a.deepmap({ Nil }).raku, 'Array[Int].new(Int, Int)', 'deepmap: Nil in a typed array';
+    is [1, 2].deepmap({ Nil }).raku, '[Any, Any]', 'deepmap: Nil in a plain array';
+}

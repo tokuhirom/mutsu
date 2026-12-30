@@ -25,6 +25,15 @@ fn is_map(src: &HashData) -> bool {
     src.declared_type.as_deref() == Some("Map")
 }
 
+/// An element of an `Array` or a `Hash` of type `of` that is assigned `Nil`
+/// holds the type object of its type.
+// Cost: O(n), n = values.
+fn vacate_nils<'v>(values: impl Iterator<Item = &'v mut Value>, of: Option<&str>) {
+    for value in values.filter(|value| value.is_nil()) {
+        *value = crate::vm::vacant_element(of);
+    }
+}
+
 /// `mapped` as the value the copy of `src` stores: a `Hash` gives it an
 /// element container, a `Map` does not.
 // Cost: O(1).
@@ -682,8 +691,11 @@ impl Interpreter {
     fn checked_mapped_hash(
         &mut self,
         src: &Gc<HashData>,
-        result: ValueMap,
+        mut result: ValueMap,
     ) -> Result<Value, RuntimeError> {
+        if !is_map(src) {
+            vacate_nils(result.values_mut(), src.value_type.as_deref());
+        }
         if let Some(of) = src.value_type.as_deref() {
             self.check_mapped_values(of, result.values())?;
         }
@@ -768,7 +780,6 @@ impl Interpreter {
                         let slot = ElementSlot::of_item(&live, idx);
                         if kind.is_real_array() {
                             self.deepmap_leaf_call(block, item, slot)
-                                .map(crate::builtins::method_table::nil_to_any)
                         } else {
                             self.call_on_element(block, item, slot)
                         }
@@ -791,7 +802,16 @@ impl Interpreter {
                 // if they do, the result keeps the source's parameterization
                 // (rakudo#5778: `Str @a` deepmaps to an `Array[Str]`).
                 let mut type_info = None;
-                if use_real_array && let Some(info) = self.types.container_type_metadata(target) {
+                let info = use_real_array
+                    .then(|| self.types.container_type_metadata(target))
+                    .flatten();
+                if kind.is_real_array() {
+                    let of = info.as_ref().map(|info| info.value_type.as_str()).filter(|of| {
+                        !crate::runtime::native_types::is_native_array_element_type(of)
+                    });
+                    vacate_nils(result.iter_mut(), of);
+                }
+                if let Some(info) = info {
                     let vt = &info.value_type;
                     // A native array keeps its type when that holds every result.
                     if crate::runtime::native_types::is_native_array_element_type(vt) {

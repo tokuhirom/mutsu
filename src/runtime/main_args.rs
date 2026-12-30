@@ -29,6 +29,34 @@ impl Interpreter {
         }
     }
 
+    /// Whether any `MAIN` of the program is inside its `unit module NS;` (or
+    /// `unit package`): rakudo calls the one of the outermost scope only, which
+    /// is declared or imported ahead of that statement.
+    // Cost: O(s) up to that statement, s = top-level statements.
+    pub(super) fn unit_package_holds_main(&self, mainline: &[Stmt]) -> bool {
+        let unit = |stmt: &Stmt| matches!(stmt, Stmt::Package { is_unit: true, .. });
+        let Some(at) = mainline.iter().position(unit) else {
+            return false;
+        };
+        let main = crate::sym!("MAIN");
+        !mainline[..at].iter().any(|stmt| match stmt {
+            Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } => *name == main,
+            Stmt::VarDecl { name, .. } => name == "&MAIN",
+            Stmt::Use { module, .. } => self.module_exports_main(module),
+            _ => false,
+        })
+    }
+
+    /// Whether the loaded `module` exports a `MAIN`.
+    // Cost: O(1) expected.
+    fn module_exports_main(&self, module: &str) -> bool {
+        let exported = self.module.world.exported_subs.read();
+        exported
+            .get(module)
+            .is_some_and(|names| names.contains_key("MAIN"))
+            || self.parse_time_hook_exports_main(module)
+    }
+
     /// Run `MAIN`. From language version 6.d on, `$*ARGFILES` is `$*IN` for
     /// the duration of the call: the mainline has already read the files named
     /// on the command line (`lines` / `get` at file scope), and `MAIN` receives

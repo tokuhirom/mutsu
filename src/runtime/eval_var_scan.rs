@@ -29,9 +29,8 @@ mod placeholders;
 mod suggest;
 mod type_vars;
 mod regex_vars;
-mod refs;
+mod signature;
 mod spelling;
-use refs::later_param_in_where;
 pub(super) use forward::first_var_used_before_unit_declares;
 use forward::ForwardUses;
 use placeholders::PlaceholderScopes;
@@ -62,6 +61,7 @@ pub(super) fn first_undeclared_var(
         placeholders: PlaceholderScopes::of(stmts),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        defined_params: HashSet::new(),
         spellings: Default::default(),
         declared_types: Vec::new(),
         strict: true,
@@ -90,6 +90,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         placeholders: PlaceholderScopes::default(),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        defined_params: HashSet::new(),
         spellings: Default::default(),
         declared_types: Vec::new(),
         strict: true,
@@ -139,11 +140,6 @@ fn require_imported_vars(args: &[Expr]) -> impl Iterator<Item = String> + '_ {
         })
 }
 
-/// A parameter name without its sigil, for comparing `where` references.
-fn bare_var_name(name: &str) -> &str {
-    declared_var_name(name).trim_start_matches(['@', '%', '&'])
-}
-
 /// A variable name the check never judges: the topic and placeholder
 /// arrays, special and match variables, twigil forms (dynamic, compile-time,
 /// placeholder, attribute, pod), package-qualified and compiler-synthesized
@@ -174,6 +170,9 @@ struct UndeclaredVars<'a> {
     package_exports: std::collections::HashMap<String, Vec<String>>,
     /// Lexical scopes, innermost last, of names in `declared_var_name` form.
     scopes: Vec<HashSet<String>>,
+    /// The names the parameter definitions of the node being visited declare
+    /// (`signature.rs`).
+    defined_params: HashSet<String>,
     /// Which scalars are declared with their `$`.
     spellings: spelling::ScalarSpellings,
     /// The classes the snippet has declared so far: they are registered only
@@ -536,16 +535,11 @@ impl UndeclaredVars<'_> {
     }
 
     /// A routine body's scope: its parameters (declared as the signature is
-    /// walked), checked first for a `where` that names a later parameter.
+    /// walked).
     fn routine(&mut self, param_defs: &[ParamDef], stmt: &Stmt) {
-        let judged = self.judged_stmt;
-        if judged && let Some(r) = later_param_in_where(param_defs) {
-            self.found = Some(r);
-            return;
-        }
         self.in_scope(|v| {
             v.placeholders.enter_routine();
-            v.judging(true, |v| walk_stmt(v, stmt))
+            v.with_signature(param_defs, |v| v.judging(true, |v| walk_stmt(v, stmt)))
         });
     }
 
@@ -581,7 +575,13 @@ impl UndeclaredVars<'_> {
                     }
                 }
             }
-            v.judging(true, |v| walk_stmt(v, stmt));
+            let defs = match stmt {
+                Stmt::RoleDecl {
+                    type_param_defs, ..
+                } => type_param_defs.as_slice(),
+                _ => &[],
+            };
+            v.with_signature(defs, |v| v.judging(true, |v| walk_stmt(v, stmt)));
         });
     }
 }
@@ -805,25 +805,30 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 ..
             } => self.judging(true, |v| {
                 v.visit_expr(iterable);
+                let defs = || param_def.iter().chain(params_def);
                 v.in_scope(|v| {
-                    for name in param.iter().chain(params) {
-                        v.visit_name(name, NameKind::BlockParam);
-                    }
-                    for p in param_def.iter().chain(params_def) {
-                        v.visit_param(p);
-                    }
+                    v.with_signature(defs(), |v| {
+                        for name in param.iter().chain(params) {
+                            v.visit_name(name, NameKind::BlockParam);
+                        }
+                        for p in defs() {
+                            v.visit_param(p);
+                        }
+                    });
                     walk_stmts(v, body);
                 })
+            }),
+            Stmt::Whenever { param_defs, .. }
+            | Stmt::TokenDecl { param_defs, .. }
+            | Stmt::RuleDecl { param_defs, .. }
+            | Stmt::ProtoDecl { param_defs, .. } => self.in_scope(|v| {
+                v.with_signature(param_defs, |v| v.judging(true, |v| walk_stmt(v, stmt)))
             }),
             Stmt::When { .. }
             | Stmt::Default(_)
             | Stmt::Catch(_)
             | Stmt::Control(_)
-            | Stmt::Whenever { .. }
-            | Stmt::React { .. }
-            | Stmt::TokenDecl { .. }
-            | Stmt::RuleDecl { .. }
-            | Stmt::ProtoDecl { .. } => {
+            | Stmt::React { .. } => {
                 self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)))
             }
             _ => self.judging(true, |v| walk_stmt(v, stmt)),
@@ -915,7 +920,11 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             | Expr::PhaserExpr { .. }
             | Expr::Once { .. } => self.in_scope(|v| {
                 v.placeholders.enter(expr);
-                v.judging(true, |v| walk_expr(v, expr))
+                let defs = match expr {
+                    Expr::AnonSubParams { param_defs, .. } => param_defs.as_slice(),
+                    _ => &[],
+                };
+                v.with_signature(defs, |v| v.judging(true, |v| walk_expr(v, expr)))
             }),
             // An assignment embedded in an expression declares nothing and
             // is judged as the expression it is part of.
@@ -939,7 +948,12 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         // A placeholder declares its name where it is written.
         let placeholder = name.trim_start_matches(['@', '%', '&']).starts_with([':', '^']);
-        if matches!(kind, NameKind::Param | NameKind::BlockParam) && !placeholder {
+        let declares = match kind {
+            NameKind::Param => true,
+            NameKind::BlockParam => !self.defined_params.contains(declared_var_name(name)),
+            _ => false,
+        };
+        if declares && !placeholder {
             // A parameter spelled `$self` is reported by its bare name; its
             // uses name the reserved `$self` key (ADR-0061).
             if name == "self" {
