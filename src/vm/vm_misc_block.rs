@@ -291,8 +291,10 @@ impl Interpreter {
         }
         // A variable a closure bound to another one (`{ $q := $x }()`) holds a
         // binding cell: what is saved is the container it is bound to now.
+        // So does the temporary that `temp e` of a term is compiled with.
         if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
-            && Self::binding_cell_of(&old_val).is_some()
+            && (Self::binding_cell_of(&old_val).is_some()
+                || name.starts_with("__mutsu_call_result_") && old_val.is_container_ref())
         {
             let bound = Self::bound_container(old_val);
             let held = bound.deref_container();

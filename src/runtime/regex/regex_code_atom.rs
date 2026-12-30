@@ -501,11 +501,16 @@ impl Interpreter {
             {
                 env.insert(k.clone(), v.clone());
             }
+            // What a declaration stores by name must not reach the cell of
+            // an enclosing variable called so.
+            super::regex_eval::for_each_declared_variable(&scratch_stmts, &mut |name| {
+                env.remove(&name);
+            });
             // Run over an isolated copy of the env; what the
             // declarations wrote is read back out of it before it is
             // restored.
             let after = self.run_regex_sub_eval(env, None, |interp| {
-                let _ = interp.eval_block_value(&scratch_stmts);
+                let _ = interp.eval_pattern_declarations(&scratch_stmts, None);
                 interp.env.clone()
             });
             for (k, v) in &after {

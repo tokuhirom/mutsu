@@ -473,7 +473,7 @@ impl super::Compiler {
             return true;
         }
         let visible = |name: &str| {
-            self.local_map.contains_key(name) || self.enclosing_local_names.contains(name)
+            self.local_map.contains_key(name) || self.enclosing_scope_may_declare(name)
         };
         names.0.iter().any(|name| visible(name))
             || names
