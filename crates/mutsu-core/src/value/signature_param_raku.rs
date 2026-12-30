@@ -89,8 +89,9 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
         if is_capture && prefix.is_empty() && !name.starts_with('|') {
             param_str.push('|');
         }
-        // A sigilless parameter is spelled `\x`; likewise implicitly raw.
-        if is_sigilless && !name.starts_with('\\') {
+        // A sigilless parameter is spelled `\x`; likewise implicitly raw. The
+        // `+` of `+a` stands for the `\`.
+        if is_sigilless && prefix != "+" && !name.starts_with('\\') {
             param_str.push('\\');
         }
         param_str.push_str(&name);

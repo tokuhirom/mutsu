@@ -624,8 +624,7 @@ impl Interpreter {
             .filter(|shape| shape[..] == [result.len()]);
         let mut data = crate::value::ArrayData::new(result);
         if let Some(info) = self.types.container_type_metadata(source)
-            && !info.value_type.is_empty()
-            && data.iter().all(|item| item.isa_check(&info.value_type))
+            && self.elements_fit(&info.value_type, &data)?
         {
             data.value_type = Some(info.value_type);
             data.declared_type = info.declared_type;
@@ -640,6 +639,22 @@ impl Interpreter {
             Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Shaped);
         crate::value::shaped_array::mark_shaped_array(&array, Some(&shape));
         Ok(array)
+    }
+
+    /// Whether an array of the element type `of` can hold every one of
+    /// `items`; no for an array without one.
+    // Cost: O(n) type checks, n = items.
+    fn elements_fit(&mut self, of: &str, items: &[Value]) -> Result<bool, RuntimeError> {
+        if of.is_empty() {
+            return Ok(false);
+        }
+        for item in items {
+            let item = item.deref_container();
+            if !item.isa_check(of) && !self.declared_type_accepts(of, &item)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Recursively apply a block to every leaf element, preserving structure.
@@ -819,7 +834,7 @@ impl Interpreter {
                         use_real_array = native.is_some();
                         result = native.unwrap_or(result);
                         type_info = use_real_array.then_some(info);
-                    } else if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
+                    } else if !vt.is_empty() && !self.elements_fit(vt, &result)? {
                         use_real_array = false;
                     } else {
                         type_info = Some(info);
