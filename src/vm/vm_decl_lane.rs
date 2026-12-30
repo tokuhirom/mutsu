@@ -332,6 +332,9 @@ impl Interpreter {
         if code.lean_bound_term_slot(idx) {
             return self.exec_set_local_bound_term_decl_fast(code, idx);
         }
+        if code.locals.get(idx).is_some_and(|n| n.starts_with('\\')) {
+            return self.exec_set_local_term_alias_decl_fast(code, idx);
+        }
         if !self.mark_ctx.only_declaration_marks() {
             return false;
         }

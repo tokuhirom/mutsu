@@ -5,7 +5,7 @@ use super::*;
 
 /// How `my $x := $y` binds: [`Interpreter::scalar_alias_bind_plan`].
 #[derive(Clone, Copy)]
-struct ScalarAliasBind {
+pub(super) struct ScalarAliasBind {
     /// The source slot already holds its own cell; else a fresh cell boxes
     /// its plain value.
     reuse_cell: bool,
@@ -366,11 +366,31 @@ impl Interpreter {
         if src == idx || src >= self.locals.len() || idx >= self.locals.len() {
             return None;
         }
+        let name = code.locals.get(idx)?;
+        let desc = code.simple_scalar_local_desc(idx)?;
+        if code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
+            || self.env_free_bind_decl_slot(code, name, idx).is_none()
+            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        {
+            return None;
+        }
+        self.alias_source_plan(code, src)
+    }
+
+    /// The half of [`Self::scalar_alias_bind_plan`] that asks the source: how
+    /// slot `src`'s container is shared, `None` when only the general store
+    /// can.
+    // Cost: O(1); as `source_readonly_kind` for a source marked readonly.
+    pub(super) fn alias_source_plan(
+        &self,
+        code: &CompiledCode,
+        src: usize,
+    ) -> Option<ScalarAliasBind> {
         let src_sym = *code.locals_sym.get(src)?;
         if crate::symbol::wk::is_topic_slot_sym(src_sym) {
             return None;
         }
-        let (name, src_name) = (code.locals.get(idx)?, code.locals.get(src)?);
+        let src_name = code.locals.get(src)?;
         // A plain lexical: no topic, twigil (attribute, dynamic, `our`) or
         // sigil'd aggregate name.
         if src_name == "_" || !src_name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
@@ -388,19 +408,14 @@ impl Interpreter {
         if readonly.is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias) {
             return None;
         }
-        let desc = code.simple_scalar_local_desc(idx)?;
         code.simple_scalar_local_desc(src)?;
         // A native source (`my int $i`) keeps its type on the shared cell
         // (`commit_scalar_alias_bind` seeds it), as the general store does.
         use crate::binding_desc::DeclaredConstraint as Dc;
-        if code.declared_constraint(idx) != Dc::Untyped
-            || !matches!(
-                code.declared_constraint(src),
-                Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
-            )
-            || self.env_free_bind_decl_slot(code, name, idx).is_none()
-            || self.env_free_bind_decl_slot(code, src_name, src).is_none()
-            || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
+        if !matches!(
+            code.declared_constraint(src),
+            Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
+        ) || self.env_free_bind_decl_slot(code, src_name, src).is_none()
         {
             return None;
         }
@@ -431,7 +446,7 @@ impl Interpreter {
     /// constant marker, binding keys and stale env cell describe an earlier
     /// binding, not this one.
     // Cost: O(1) when no such metadata of the name exists.
-    fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
+    pub(super) fn bind_decl_clear_steps(&mut self, code: &CompiledCode, idx: usize) {
         let Some(name) = code.locals.get(idx) else {
             return;
         };
@@ -445,7 +460,7 @@ impl Interpreter {
     /// slots, after the declaration steps the general store runs for every
     /// `my`.
     // Cost: O(1).
-    fn commit_scalar_alias_bind(
+    pub(super) fn commit_scalar_alias_bind(
         &mut self,
         code: &CompiledCode,
         idx: usize,
