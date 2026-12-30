@@ -167,7 +167,7 @@ impl<'s> BlockScope<'s> {
     // Cost: O(m), m = number of statements in the list (direct children only).
     pub(super) fn enter(names: &'s NameScope, stmts: &[Stmt]) -> Self {
         let mut own = HashMap::new();
-        for stmt in stmts {
+        for stmt in stmts.iter().map(crate::ast::decl_tail::without_tail) {
             match stmt {
                 Stmt::EnumDecl { name, variants, .. } => {
                     own.insert(name.resolve(), DeclaredKind::Type);

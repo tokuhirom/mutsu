@@ -208,13 +208,7 @@ fn parse_comma_chained_decls<'a>(
         }
         let (r, next) = my_decl::my_decl_inner(after_ws, false)?;
         // `my $a = 1, my $b = 2 and f()`: the word-logical ends the statement.
-        let (r, next) = match crate::ast::decl_tail::head_name(&next) {
-            Some(name) => {
-                let seed = crate::parser::stmt::word_logical_split::seed_read_expr(name);
-                crate::parser::stmt::word_logical_split::wrap_trailing_word_logical(r, next, seed)?
-            }
-            None => (r, next),
-        };
+        let (r, next) = crate::parser::stmt::word_logical_split::wrap_declaration_tail(r, next)?;
         chained.push(next);
         rest = r;
     }

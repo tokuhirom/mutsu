@@ -64,6 +64,17 @@ pub fn wrap_trailing_word_logical<'a>(rest: &'a str, stmt: Stmt, seed: Expr) -> 
     Ok((r, tail_stmt(stmt, tail)))
 }
 
+/// [`wrap_trailing_word_logical`] for a declaration that says itself what it
+/// declares ([`crate::ast::decl_tail::head_read`]); any other statement comes
+/// back as it is.
+// Cost: O(n), n = length of the tail.
+pub fn wrap_declaration_tail(rest: &str, stmt: Stmt) -> PResult<'_, Stmt> {
+    match crate::ast::decl_tail::head_read(&stmt) {
+        Some(seed) => wrap_trailing_word_logical(rest, stmt, seed),
+        None => Ok((rest, stmt)),
+    }
+}
+
 /// A declaration or assignment `head` followed by a loose `tail` that re-reads
 /// its variable: the node RakuAST keeps as one expression
 /// (`ParsedStmt::DeclTail`).

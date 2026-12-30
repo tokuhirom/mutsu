@@ -208,6 +208,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
         crate::parser::unit_prefix::put(stmts, true);
         return Err(refused);
     }
+    crate::ast::decl_tail::split_constants(&mut stmts);
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::rakuast::pattern_declarations::lower_program(&mut stmts);
     crate::parser::later_vars::declare_early(&mut stmts);

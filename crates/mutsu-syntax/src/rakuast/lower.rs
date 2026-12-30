@@ -173,6 +173,7 @@ fn lower_stmt_list(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, P
                 stmts.push(stmt);
                 stmts.extend(rest);
             }
+            crate::ast::decl_tail::split_constants(&mut stmts);
             Ok(stmts)
         }
         _ => Ok(vec![lower_stmt(names, node)?]),

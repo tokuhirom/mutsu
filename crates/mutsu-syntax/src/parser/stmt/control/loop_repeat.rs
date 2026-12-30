@@ -30,8 +30,8 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
             if rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>") {
                 let rest = &rest[1..];
                 let (rest, _) = ws(rest)?;
-                let (rest, expr) = expression(rest)?;
-                return Ok((
+                let (rest, expr) = crate::parser::expr::expression_no_word_logical(rest)?;
+                let (rest, stmt) = crate::parser::stmt::word_logical_split::wrap_declaration_tail(
                     rest,
                     Stmt::VarDecl {
                         marks,
@@ -50,7 +50,8 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
                         bind: None,
                         where_constraint: None,
                     },
-                ));
+                )?;
+                return crate::parser::stmt::modifier::with_feed(rest, stmt);
             }
             // `my $x := 5`, `state $x++`: the declaration is an operand, read
             // by the expression parser (#23182).

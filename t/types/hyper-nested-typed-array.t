@@ -3,7 +3,7 @@ use Test;
 # A hyper answers a list like the one it walked, below the top level too: an
 # array of the same type when that takes the results, and a List otherwise.
 
-plan 19;
+plan 23;
 
 my Int @i = 1, 2;
 my @a = 1, @i;
@@ -50,4 +50,13 @@ is ((1, @i)>>.succ)[1].^name, 'Array[Int]', 'in a List';
     is-deeply @r[1].Hash, { a => 2, b => [2, 3] }, '... and answers the new values';
     my Int %i = a => 1;
     throws-like { ~«[1, %i] }, X::TypeCheck::Assignment, 'a typed hash refuses other results';
+}
+
+# The elements of a Map have no containers.
+{
+    my $m = Map.new((a => 1));
+    dies-ok { ++«[$m,] }, '++« refuses a nested Map';
+    is $m<a>, 1, '... which keeps its value';
+    dies-ok { --«$m }, '--« refuses a Map';
+    is $m<a>, 1, '... too';
 }
