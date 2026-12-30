@@ -2104,11 +2104,15 @@ impl Interpreter {
             return Ok(());
         }
         if !self.declared_type_accepts(of, &new)? {
-            held.lock().unwrap().clone_from(old);
+            held.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone_from(old);
             return Err(self.element_refusal(Some(container), None, of, &new, false, None));
         }
         let new = self.coerced_element(of, new)?;
-        held.lock().unwrap().clone_from(&new);
+        held.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone_from(&new);
         Ok(())
     }
 

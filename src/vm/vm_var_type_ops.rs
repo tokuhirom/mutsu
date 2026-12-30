@@ -414,7 +414,9 @@ impl Interpreter {
             // A variable that a closure captures lives in a shared cell.
             if let ValueView::ContainerRef(cell) = value.view() {
                 let tagged = self.tag_container_metadata(cell.load(), info);
-                cell.lock().unwrap().clone_from(&tagged);
+                cell.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone_from(&tagged);
             } else {
                 let tagged = self.tag_container_metadata(value, info);
                 self.set_env_with_main_alias(name, tagged.clone());
