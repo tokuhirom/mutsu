@@ -2278,25 +2278,27 @@ impl Interpreter {
             self.apply_pending_rw_writeback(code);
             return Ok(());
         }
+        // `&!f(...)`: the private code attribute of `self`, read from its own
+        // storage slot so a same-named `$!f` cannot answer for it (#17272).
+        let mut own_attribute = false;
+        let binding = match binding {
+            CodeVarBinding::ByName
+                if let Some(callable) = self.own_code_attribute(code, name_idx) =>
+            {
+                own_attribute = true;
+                CodeVarBinding::Bound(callable)
+            }
+            other => other,
+        };
         if let Some(done) = self.code_var_light_routine(
             code,
-            &binding,
+            (&binding, own_attribute),
             (name_idx, arg_sources_idx),
             (arity, call.static_arg_types),
             compiled_fns,
         ) {
             return done;
         }
-        // `&!f(...)`: the private code attribute of `self`, read from its own
-        // storage slot so a same-named `$!f` cannot answer for it (#17272).
-        let binding = match binding {
-            CodeVarBinding::ByName
-                if let Some(callable) = self.own_code_attribute(code, name_idx) =>
-            {
-                CodeVarBinding::Bound(callable)
-            }
-            other => other,
-        };
         // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {

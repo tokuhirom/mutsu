@@ -154,8 +154,7 @@ impl Interpreter {
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
                 let new_val = self.apply_compound_base_op(op, old, rhs)?;
-                self.vivify_typed_levels(&held, None)?;
-                held.hash_entry_write(new_val.clone());
+                let new_val = self.write_missing_element(&held, new_val)?;
                 self.stack.push(new_val);
                 return Ok(());
             }
@@ -287,7 +286,9 @@ impl Interpreter {
     /// @x[0]++` must throw when the new value (11) falls outside the subset.
     /// Native arrays wrap instead of erroring, so skip them. Skip container-type
     /// constraints (e.g. `%h is SetHash`), where the constraint names the whole
-    /// container rather than its element/value type. Answers the value to
+    /// container rather than its element/value type, unless the container
+    /// itself names them its element type (`carried`: `my Array %h`, and a
+    /// parameter `%q` bound to it). Answers the value to
     /// store, which a coercion type converts (`my Str() %h; %h<c>++`).
     // Cost: O(t), t = cost of one type match against `constraint`, plus the
     // coercion.
@@ -295,6 +296,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         declared_constraint: Option<&str>,
+        carried: Option<&str>,
         held: Option<&Value>,
         new_val: Value,
     ) -> Result<Value, RuntimeError> {
@@ -314,25 +316,25 @@ impl Interpreter {
             }
         }
         if (name.starts_with('@') || name.starts_with('%'))
-            && let Some(constraint) = declared_constraint
+            && let Some(constraint) = carried.or(declared_constraint)
             && !crate::runtime::native_types::is_native_array_element_type(constraint)
             && !matches!(constraint, "num" | "num32" | "num64" | "str")
-            && !matches!(
-                constraint,
-                "Hash"
-                    | "Array"
-                    | "Map"
-                    | "List"
-                    | "Bag"
-                    | "Set"
-                    | "Mix"
-                    | "BagHash"
-                    | "SetHash"
-                    | "MixHash"
-                    | "Seq"
-            )
-            && !(constraint.contains('[') && is_quanthash_name(constraint))
-            && !self.is_container_subclass(constraint)
+            && (carried.is_some()
+                || !matches!(
+                    constraint,
+                    "Hash"
+                        | "Array"
+                        | "Map"
+                        | "List"
+                        | "Bag"
+                        | "Set"
+                        | "Mix"
+                        | "BagHash"
+                        | "SetHash"
+                        | "MixHash"
+                        | "Seq"
+                ) && !(constraint.contains('[') && is_quanthash_name(constraint))
+                    && !self.is_container_subclass(constraint))
             && !new_val.is_nil()
         {
             if !self.declared_type_accepts(constraint, &new_val)? {
@@ -717,6 +719,11 @@ impl Interpreter {
         // QuantHash element stores are `.WHICH`-keyed (a plain hash/array keeps
         // the display-string key); the element object goes into `original_keys`
         // on the write side below.
+        // `my SetHash %h` declares the elements of a plain hash.
+        let plain_container = matches!(
+            container.as_ref().map(Value::view),
+            Some(ValueView::Hash(..) | ValueView::Array(..))
+        );
         let quanthash_target = matches!(
             container.as_ref().map(Value::view),
             Some(ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..))
@@ -730,10 +737,11 @@ impl Interpreter {
         ) || matches!(
             declared_type_incdec.as_deref(),
             Some("SetHash" | "BagHash" | "MixHash")
-        ) || matches!(
-            declared_constraint_incdec.as_deref(),
-            Some("SetHash" | "BagHash" | "MixHash")
-        );
+        ) || !plain_container
+            && matches!(
+                declared_constraint_incdec.as_deref(),
+                Some("SetHash" | "BagHash" | "MixHash")
+            );
         // An object hash (`my %h{Array:D}`, `has Bool:D %!seen{Array:D}`) is
         // `.WHICH`-keyed exactly like a QuantHash: an element `++` has to select
         // the same slot an `=` store does, and has to record the key *object* in
@@ -767,12 +775,14 @@ impl Interpreter {
         // seed an absent element for `++`/`--` (see below). The value carried by
         // the container wins over the name-keyed declaration so it also works
         // for an attribute or a parameter.
-        let element_constraint_incdec: Option<String> = container
+        let carried_element_type: Option<String> = container
             .as_ref()
+            .filter(|c| !quanthash_target && !c.is_nil())
             .and_then(|c| self.types.container_type_metadata(c))
             .map(|info| info.value_type)
-            .filter(|t| !t.is_empty() && t != "Any" && t != "Mu")
-            .or_else(|| {
+            .filter(|t| !t.is_empty() && t != "Any" && t != "Mu");
+        let element_constraint_incdec: Option<String> =
+            carried_element_type.clone().or_else(|| {
                 if name.starts_with('@') || name.starts_with('%') {
                     declared_constraint_incdec.clone()
                 } else {
@@ -1150,6 +1160,7 @@ impl Interpreter {
             let new_val = self.checked_incdec_element(
                 &name,
                 declared_constraint_incdec.as_deref(),
+                carried_element_type.as_deref(),
                 container.as_ref(),
                 new_val,
             )?;
@@ -1281,7 +1292,7 @@ impl Interpreter {
             container.as_ref().map(Value::view),
             Some(ValueView::Package(sym)) if sym.as_str() == "SetHash"
         ) || declared_type_incdec.as_deref() == Some("SetHash")
-            || declared_constraint_incdec.as_deref() == Some("SetHash");
+            || !plain_container && declared_constraint_incdec.as_deref() == Some("SetHash");
         let (effective, new_val) = if target_is_set {
             let old_present = matches!(current.view(), ValueView::Bool(true));
             (Value::truth(old_present), Value::truth(increment))
@@ -1331,7 +1342,7 @@ impl Interpreter {
             container.as_ref().map(Value::view),
             Some(ValueView::Package(sym)) if sym.as_str() == "BagHash"
         ) || declared_type_incdec.as_deref() == Some("BagHash")
-            || declared_constraint_incdec.as_deref() == Some("BagHash");
+            || !plain_container && declared_constraint_incdec.as_deref() == Some("BagHash");
         let new_val = if target_is_bag {
             match new_val.view() {
                 ValueView::Int(n) if n < 0 => Value::int(0),
@@ -1343,6 +1354,7 @@ impl Interpreter {
         let new_val = self.checked_incdec_element(
             &name,
             declared_constraint_incdec.as_deref(),
+            carried_element_type.as_deref(),
             container.as_ref(),
             new_val,
         )?;

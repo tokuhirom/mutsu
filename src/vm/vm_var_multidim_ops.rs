@@ -2836,11 +2836,20 @@ fn refuse_immutable_row(
     ))
 }
 
-/// Refuse a store at `key` of an immutable `Map`.
+/// Refuse a store at `key` of an immutable `Map`, or below a key that it does
+/// not have.
 // Cost: O(1); O(e) for the message of a refusal, e = entries.
 fn refuse_immutable_map(row: &Value, key: &Value, is_leaf: bool) -> Result<(), RuntimeError> {
-    if !is_leaf || !row.is_immutable_map() {
+    if !row.is_immutable_map() {
         return Ok(());
+    }
+    if !is_leaf {
+        let has_key = matches!(row.descalarize().view(),
+            ValueView::Hash(map) if map.contains_key(&key.to_string_value()));
+        if has_key {
+            return Ok(());
+        }
+        return Err(RuntimeError::new("Cannot modify an immutable Nil value").refusing(Value::NIL));
     }
     Err(crate::runtime::refuse_map_assignment(
         row.descalarize(),
