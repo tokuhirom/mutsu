@@ -128,3 +128,90 @@ part of reaching it.
 - **Make the full path cheap enough instead.** The preparation is many small steps that each exist
   for a declaration, name or import. Removing them one at a time bought 1-6% each in ADR-22586;
   deciding once that none applies removes a third of the cost.
+
+## Amendment 1 (Proposed, 2026-12-30): the lane takes units that only read
+
+### A1.1 Context
+
+D1 admits a source that names nothing. An `EVAL` that reads a variable or calls a routine still
+takes the full path, although it cannot declare or import anything either. Of the steps of that
+path, ADR-22586 D5 already skips the ones that exist for declarations (#25595). What is left is
+the RakuAST finalize, the snapshots of the caller's routines, types and documentation, and their
+restore.
+
+A prototype (branch `proto/23291-reads-lane`) lets such units into the lane. µs per `EVAL`,
+profiling build, two alternating runs of 4,000:
+
+| source | full path | prototype | Raku++ 5.12 | rakudo |
+|---|---:|---:|---:|---:|
+| `$x+N` | 93, 97 | 45, 45 | 6.0 | 2,573 |
+| `@a[1]+N` | 92, 91 | 40, 40 | 6.7 | 3,301 |
+| `[1,2,N].sum` | 118, 123 | 54, 54 | 7.8 | 3,319 |
+| `idn(3)+N` (a user's sub) | 169, 177 | 100, 106 | 8.4 | 2,957 |
+| `my $y = N; $y` (not admitted) | 227, 227 | 232, 227 | 9.0 | 2,837 |
+| `5+N` (in the lane today) | 12.4, 12.5 | 12.9, 12.7 | 5.3 | 2,442 |
+
+mutsu is the profiling build here and PGO builds are faster, so the columns of mutsu compare with
+each other, not exactly with Raku++. The gap to Raku++ stays large either way: this amendment is
+about cost that has no purpose, not about winning a benchmark. No program of Anton's suite is known
+to get faster from it.
+
+### A1.2 Decision
+
+**A1. Admission.** A string `EVAL` that D1 does not take is parsed as today. The lane then takes
+the unit when all of these hold:
+
+- the source spells no compile-time code (`source_may_read_compunit`) and holds no block, statement
+  separator, comment or pod;
+- the unit only reads variables and calls routines and methods (`declares_nothing`);
+- the checks that judge such a unit pass: undeclared variables, attributes and routines,
+  placeholders, and the operator arguments (`check_eval_reads`, `check_eval_static_refutations`);
+- it calls neither `EVAL` nor `EVALFILE`, and none of the arguments D1 excludes is given.
+
+Otherwise the full path continues **with the statements already parsed**. The prototype parses a
+second time, which `t/rakuast/rakuast-ast-literal-marker.t` caught.
+
+**A2. RakuAST.** The maintainer's condition in D2 stays: a tree somebody can see is always built.
+The unit's own tree is visible only to code that runs while the unit compiles, and a unit that A1
+admits runs none. Debug builds still finalize every such unit through RakuAST and assert that the
+lowered statements equal the ones the lane compiles.
+
+**A3. Frames and errors.** A unit that only reads can still run user code (a called sub, a `Proxy`,
+an overridden operator), so it always runs inside the frames of D3 and is never run a second time:
+an exception is the lane's own.
+
+**A4. What the caller hides stays hidden.** A callee's `EVAL` must not see the `my sub` of its
+dynamic caller. The lane keeps that step of the full path (`hide_dynamic_callers_local_subs`).
+
+**A5. The compiler.** The lane uses the construction of the full path. Sharing the compiler of D4
+would need the names of the scope to be seeded again for each unit; it can follow if it pays.
+
+### A1.3 Checks
+
+- The prototype ran the 4,617 files of `t/` that use `EVAL`, or a `Test` function that does, on a
+  debug build with the assertion of A2 on. 4,614 pass. The three others fail for the reasons that
+  A1 (the parse happens once; a nested `EVAL` keeps its own unit name) and A4 answer.
+- The implementation adds tests that rakudo confirms for each of these: `CALLER::`, `callframe` and
+  the backtrace seen from a called sub, an exception thrown by one, a `Proxy` read, a slang active in
+  the caller, and a caller's `my sub`.
+
+### A1.4 Consequences
+
+- `EVAL` of a short expression over variables costs about half, with a user's sub about 40% less.
+- Memory: nothing is cached. The peak of the measuring program (24,000 `EVAL`s) was 103-106 MB with the
+  full path and 107-108 MB with the prototype, three runs each. The 2-4 MB more are not explained yet;
+  the implementation has to find out whether something is kept per unit.
+- The set of units that skip steps grows from "names nothing" to "reads only". The risk is the one of
+  D1: a skipped step that mattered. It is larger here, because these units reach user code and the
+  caller's scope, and the three failures show it is real. The debug assertion finds a wrong tree, but
+  not a missing snapshot; only the tests of A1.3 do.
+- A step added later to the full path must state whether a unit that only reads needs it.
+
+### A1.5 Alternatives considered
+
+- **Leave it.** Reasonable if `EVAL` in a loop is not worth the risk above: one `EVAL` is already
+  15 to 35 times faster than rakudo's here.
+- **Make the finalize cheaper.** It helps every unit, and it is 23-26k of the 232-343k instructions of
+  such an `EVAL`; the snapshots would stay.
+- **Admit `my` too.** Its declaration has to be kept out of the caller, which is what the snapshots
+  are for. Not proposed.
