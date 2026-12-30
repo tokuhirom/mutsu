@@ -492,7 +492,7 @@ impl Compiler {
             self.next_body_wraps_construct = is_statement_modifier;
             self.compile_stmt(&Stmt::Block(branch.to_vec()));
         } else if !is_statement_modifier
-            && (Self::branch_declares_block_local(branch) || Self::branch_declares_routine(branch))
+            && (self.branch_takes_names_back(branch) || Self::branch_declares_routine(branch))
         {
             if Self::has_let_deep(branch) {
                 self.compile_block_local_branch_with_let(branch);

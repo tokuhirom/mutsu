@@ -465,6 +465,12 @@ impl Interpreter {
                 arg_sources_idx,
             );
         }
+        if let Some(at) = self.stack.len().checked_sub(arity as usize + 1) {
+            let array = self.stack[at].deref_container();
+            if crate::vm::has_lazy_tail(&array) {
+                self.reify_ending_lazy_array(&array)?;
+            }
+        }
         let of_slip = self.stack_operand_is_slip(arity as usize);
         let object = self.take_hyper_object(arity as usize);
         let nodal = object.is_some() && hyper_name_is_nodal(name);

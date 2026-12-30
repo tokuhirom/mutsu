@@ -368,7 +368,10 @@ impl RegexTree {
         // dynamic array contents into a static plan.
         let mut parser = Parser::new(source, declaration, true, unit_base, true);
         parser.sigspace = sigspace;
+        // The scope of what the pattern declares (`:my \e = 5;`).
+        crate::parser::push_pattern_scope();
         let tree = parser.parse_whole();
+        crate::parser::pop_pattern_scope();
         UnitRegex {
             tree,
             code_error: parser.code_error,
@@ -2363,6 +2366,9 @@ impl Parser {
             }
         }
         crate::rakuast::pattern_declarations::note_clause();
+        if self.in_unit_parse {
+            crate::parser::register_pattern_terms(&body);
+        }
         Some(RegexNode::Extension(RegexExtension::Statement(Box::new(
             RegexCode { code, body },
         ))))

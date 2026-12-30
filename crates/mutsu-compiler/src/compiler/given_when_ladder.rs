@@ -155,7 +155,7 @@ impl super::Compiler {
     /// A clause body, compiled as the `When` arm compiles it (a block-local
     /// scope when it declares one, a fresh `state`), leaving its value.
     fn compile_ladder_clause_body(&mut self, body: &[Stmt]) {
-        let block_local_idx = Self::branch_declares_block_local(body).then(|| {
+        let block_local_idx = self.branch_takes_names_back(body).then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,
                 succeed_boundary: false,

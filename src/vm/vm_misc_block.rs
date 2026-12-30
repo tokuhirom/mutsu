@@ -270,11 +270,12 @@ impl Interpreter {
         // `temp %h.AT-KEY("k")` of a key the hash does not have, and `temp s`
         // of an `s` bound to one.
         let old_val = match old_val.view() {
-            ValueView::ContainerRef(cell) if cell.load().is_missing_element() => cell.load(),
+            ValueView::ContainerRef(cell) if cell.load().is_hash_entry_ref_value() => cell.load(),
             _ => old_val,
         };
         if old_val.is_hash_entry_ref_value() {
-            let held = old_val.deref_container();
+            let mut held = old_val.deref_container();
+            held.read_missing_element();
             self.control
                 .let_saves_push_elem(old_val, Value::NIL, held, is_temp);
             return Ok(());
@@ -297,7 +298,8 @@ impl Interpreter {
                 || name.starts_with("__mutsu_call_result_") && old_val.is_container_ref())
         {
             let bound = Self::bound_container(old_val);
-            let held = bound.deref_container();
+            let mut held = bound.deref_container();
+            held.read_missing_element();
             self.control
                 .let_saves_push_elem(bound, Value::NIL, held, is_temp);
             return Ok(());

@@ -80,7 +80,8 @@ use super::*;
 /// The `.kv` output is a **flat** `key, cell, key, cell, …` list, because the
 /// loop chunks it by two. Only the value slot is a container: a key is never one
 /// in raku, the same asymmetry that keeps `.antipairs` off this path.
-pub(super) const ELEMENT_PRODUCERS: [&str; 6] = ["Seq", "values", "reverse", "sort", "kv", "pairs"];
+pub(super) const ELEMENT_PRODUCERS: [&str; 7] =
+    ["Seq", "values", "reverse", "sort", "pairup", "kv", "pairs"];
 
 /// The element views of the producers (`.values`, `.kv`, `.pairs`): the ones
 /// a hash, and a positional view of an Array that is not a named variable
@@ -268,6 +269,23 @@ impl Interpreter {
                 let mut cells = cells;
                 cells.reverse();
                 Value::seq_element_containers(cells)
+            }
+            // The value of a pair is the container of its element.
+            "pairup" => {
+                let items = cells
+                    .into_iter()
+                    .map(|cell| {
+                        let held = cell.deref_container();
+                        if held.is_any_pair_value() { held } else { cell }
+                    })
+                    .collect();
+                match crate::builtins::method_table::collections::any_views::pairup(
+                    &Value::array(items),
+                    &[],
+                ) {
+                    Some(pairs) => pairs?,
+                    None => return Ok(None),
+                }
             }
             "sort" => {
                 // Sort the CELLS, ordered by what they hold. Carrying the cell

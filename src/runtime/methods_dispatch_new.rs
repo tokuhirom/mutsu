@@ -268,7 +268,8 @@ impl Interpreter {
             ));
         }
         let match_args = self.match_class_args(target, &args);
-        let mut instance = self.dispatch_bless_unallocated(target, args, into)?;
+        let mut instance =
+            self.constructing(|this| this.dispatch_bless_unallocated(target, args, into))?;
         // `self.bless` inside a role's method, called on the role's type
         // object: the pun class already exists (the method call made it), so
         // the pun branch below is skipped and the instance is a bare class

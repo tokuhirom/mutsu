@@ -383,7 +383,7 @@ impl Compiler {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
-                    && !Self::branch_declares_block_local(body)
+                    && !self.branch_takes_names_back(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
                     && !Self::given_body_needs_phaser_scope(body);

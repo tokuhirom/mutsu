@@ -230,6 +230,8 @@ impl Interpreter {
                         // A sized native type wraps what it stores.
                         crate::runtime::methods_object::native_scalar_default(&tc).is_none()
                             && self.types.coercion_of(&tc).is_none()
+                            // The binder runs its `where`, once.
+                            && !self.types.is_subset_type_name(&tc)
                             && (kind != AttrStoreKind::Definite
                                 || crate::runtime::types::value_is_defined(&value))
                             && self.type_matches_value(&tc, &value)

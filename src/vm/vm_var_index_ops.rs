@@ -450,6 +450,18 @@ impl Interpreter {
             return Ok(());
         }
         self.seq_subscript_on_top()?;
+        if is_positional
+            && terminal
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(target.view(), ValueView::LazyList(_))
+        {
+            let (target, index) = (target.clone(), index.clone());
+            if let Some(cell) = self.lazy_list_element_cell(&target, &index)? {
+                self.stack.truncate(self.stack.len() - 2);
+                self.stack.push(cell);
+                return Ok(());
+            }
+        }
         if !is_positional {
             self.aggregate_key_on_top();
             self.failure_key_on_top()?;

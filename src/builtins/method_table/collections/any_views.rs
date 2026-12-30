@@ -327,7 +327,7 @@ pub(crate) fn odd_pairup_error() -> RuntimeError {
 /// `Any.pairup`: a `Pair` element is kept, any other element takes the next
 /// one as its value; an odd element left over is `X::Pairup::OddNumber`.
 // Cost: O(e), e = elements.
-fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     // A bare type object lists as nothing, so `Range.pairup` is `()`.
     if let ValueView::Package(_) = target.view() {
         return Some(Ok(Value::seq(Vec::new())));

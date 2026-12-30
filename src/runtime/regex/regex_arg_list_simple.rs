@@ -42,7 +42,7 @@ impl Interpreter {
                 if trimmed.is_empty() || trimmed.starts_with(':') {
                     return None;
                 }
-                let (stmts, _) = self.parse_regex_code_cached_with_id(&format!("({trimmed});"))?;
+                let (stmts, _) = self.parse_regex_code_cached_among(&format!("({trimmed});"), Some(caps))?;
                 crate::runtime::regex::regex_resolve::constant_stmt_value(&stmts)?
             };
             out.push(value);

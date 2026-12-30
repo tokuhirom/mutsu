@@ -367,6 +367,11 @@ impl Interpreter {
             }
             "Promise" => {
                 let promise = self.new_bound_promise(crate::sym!("Promise"), None);
+                // `await $supply` (`await_normalize`, which passes an argument)
+                // answers the emitted value as it is.
+                if args.is_empty() {
+                    promise.answer_without_container();
+                }
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     supplier_register_promise(supplier_id, promise.clone());
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
@@ -1349,7 +1354,11 @@ impl Interpreter {
                         }
                     }
                     if is_latest {
-                        let tuples = latest_tuples(source_values, other_values, initial);
+                        let tuples: Vec<Vec<Value>> =
+                            latest_tuples(source_values, other_values, initial)
+                                .into_iter()
+                                .map(|t| t.into_iter().map(Value::deitemize_element).collect())
+                                .collect();
                         let emitted = match with_fn {
                             Some(with) => tuples
                                 .into_iter()
@@ -1365,9 +1374,9 @@ impl Interpreter {
                         .unwrap_or(0);
                     let mut zipped = Vec::new();
                     for i in 0..min_len {
-                        let mut tuple = vec![source_values[i].clone()];
+                        let mut tuple = vec![source_values[i].clone().itemize_for_element_store()];
                         for other in &other_values {
-                            tuple.push(other[i].clone());
+                            tuple.push(other[i].clone().itemize_for_element_store());
                         }
                         if let Some(ref wf) = with_fn {
                             let combined = self.call_supply_callback(wf.clone(), tuple)?;
@@ -1393,6 +1402,7 @@ impl Interpreter {
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     use crate::value::SharedPromise;
                     let promise = SharedPromise::new_with_class(crate::sym!("Promise"));
+                    promise.answer_without_container();
                     supplier_register_promise(supplier_id, promise.clone());
                     let (result, output, stderr) = promise.wait();
                     self.io.emit_output(&output);
@@ -1426,6 +1436,7 @@ impl Interpreter {
                 }
                 if Self::is_proc_stream(attributes) {
                     let promise = crate::value::SharedPromise::new_with_class(crate::sym!("Promise"));
+                    promise.answer_without_container();
                     self.derived_supply_promise(attributes, &promise)?;
                     let (result, ..) = promise.wait();
                     return if promise.status() == "Broken" {
@@ -1443,7 +1454,7 @@ impl Interpreter {
                                 err
                             }
                         })?;
-                Ok(source_values.last().cloned().unwrap_or(Value::NIL))
+                Ok(source_values.last().map_or(Value::NIL, |last| last.clone().deitemize_element()))
             }
             "Channel" => {
                 // `Supply.Channel` is Rakudo's `self.tap(-> \v { $c.send(v) },
