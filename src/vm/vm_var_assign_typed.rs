@@ -501,6 +501,9 @@ impl Interpreter {
         // converted one.
         let subset_converts =
             !constraint.ends_with(')') && self.types.coercion_of(constraint).is_some();
+        // `my Array @a[2] = [1, 2], [3]`: the arrays in an array of one
+        // dimension are its elements, not rows.
+        let one_dimension = items.shape.as_ref().is_some_and(|shape| shape.len() == 1);
         let mut coerced_items = Vec::with_capacity(items.len());
         for (idx, item) in items.iter().enumerate() {
             // A lazy/infinite Range (e.g. `-Inf..0e0`, `0e0..Inf`) cannot initialize
@@ -570,6 +573,7 @@ impl Interpreter {
             // kind. Recognize either side so those rows are not type-checked as
             // scalar elements.
             if let ValueView::Array(sub_items, sub_kind) = item.view()
+                && !one_dimension
                 && (kind.is_shaped() || sub_kind.is_shaped())
             {
                 let sub_coerced = self.coerce_typed_array_elements(
@@ -597,6 +601,13 @@ impl Interpreter {
             // A plain type constraint (e.g. `Array`) must type-check elements
             // strictly without coercing scalars into containers.
             let is_coercion = coercion_target(constraint).is_some();
+            // `Int(Str)` converts a Str only.
+            if is_coercion
+                && !crate::runtime::types::is_failure_value(item)
+                && !self.declared_type_accepts(constraint, item)?
+            {
+                return Err(self.type_check_element_failure(var_name, constraint, item));
+            }
             let unboxed = if native_constraint {
                 self.types
                     .native_value_in_object(&target_type, &item.deref_container())

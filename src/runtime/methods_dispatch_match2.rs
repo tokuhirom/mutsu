@@ -55,10 +55,19 @@ impl Interpreter {
             } else {
                 crate::value::ArrayKind::List
             };
-            return Some(Ok(Value::array_with_kind(
+            let list = Value::array_with_kind(
                 crate::gc::Gc::new(crate::value::ArrayData::new(flat)),
                 kind,
-            )));
+            );
+            // `my Int @a[2]` gives an `Array[Int]`.
+            let info = (method == "Array")
+                .then(|| self.types.container_type_metadata(&target))
+                .flatten()
+                .filter(|info| !info.value_type.is_empty());
+            return Some(Ok(match info {
+                Some(info) => self.tag_container_metadata(list, info),
+                None => list,
+            }));
         }
         None
     }

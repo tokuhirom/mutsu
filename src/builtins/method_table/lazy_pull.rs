@@ -329,6 +329,7 @@ fn default(
     }
     let (default, value_type) = array_descriptor(target)?;
     Some(Ok(default
+        .map(Value::deitemize_element)
         .or_else(|| value_type.map(|t| Value::package(crate::symbol::Symbol::intern(&t))))
         .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))))
 }
