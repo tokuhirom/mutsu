@@ -4,6 +4,7 @@
 use super::vm_hyper_ops::{is_itemized_operand, is_listy};
 use super::*;
 use crate::opcode::ThroughSource;
+use crate::value::container_read::read_operand;
 
 impl Interpreter {
     /// Return the number of instructions executed. Fuse the following
@@ -52,7 +53,9 @@ impl Interpreter {
         assigning: bool,
     ) -> Result<bool, RuntimeError> {
         let end = self.stack.len();
-        let left = &self.stack[end - 2];
+        // Other threads may restructure either operand (ADR-0068). A copy
+        // holds the same element containers.
+        let left = read_operand(self.stack[end - 2].clone());
         let ValueView::Array(cells, _) = left.view() else {
             return Ok(false);
         };
@@ -72,7 +75,7 @@ impl Interpreter {
             }
             shared |= !seen.insert(crate::gc::Gc::as_ptr(&cell));
         }
-        let right = &self.stack[end - 1];
+        let right = read_operand(self.stack[end - 1].clone());
         let operands = match right.view() {
             ValueView::Array(items, _) => items.to_vec(),
             ValueView::Range(..)
@@ -81,14 +84,14 @@ impl Interpreter {
             | ValueView::RangeExclBoth(..)
                 if shared && !dl && dr =>
             {
-                super::vm_comparison_ops::expand_range_to_list(right, cells.len())
+                super::vm_comparison_ops::expand_range_to_list(&right, cells.len())
             }
             _ if !is_listy(&right.deref_container()) => vec![right.clone()],
             _ => return Ok(false),
         };
         let Some(len) = super::vm_hyper_numeric::hyper_pair_count(
             (cells.len(), true),
-            (operands.len(), is_listy(right)),
+            (operands.len(), is_listy(&right)),
             (dl, dr),
         ) else {
             return Ok(false);
@@ -106,8 +109,6 @@ impl Interpreter {
             return Ok(false);
         }
         let cells = cells.to_vec();
-        let left = left.clone();
-        let right = right.clone();
         let shape = if assigning {
             crate::compiled_operator::InfixShape::lower_assigning(op.as_str())
         } else {
