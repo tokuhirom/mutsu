@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 13;
 
 sub at(@p, $k) is rw { @p[$k] }
 
@@ -48,4 +48,12 @@ sub at(@p, $k) is rw { @p[$k] }
     dies-ok { ($s, $t) = 1, Str }, 'str';
     ($s, $i) = 1, 2;
     is $i, 2, 'a value is stored';
+}
+{
+    my int $i = 1;
+    my $r := $i;
+    dies-ok { $r = Int }, 'the same through another name of the variable';
+    my int @a = 1, 2;
+    my $e := @a[0];
+    dies-ok { $e = Int }, '... and of a native element';
 }

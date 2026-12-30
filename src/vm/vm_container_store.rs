@@ -327,6 +327,11 @@ impl Interpreter {
             }
             return Ok(val);
         };
+        if !matches!(c.ty.as_str(), "" | "Any" | "Mu")
+            && let Some(refused) = self.types.native_store_unbox_refusal(&c.ty, &val)
+        {
+            return Err(refused);
+        }
         let val = match self.types.coercion_of(&c.ty) {
             Some(coercion) if !val.is_nil() => {
                 let failed = crate::value::failure_class::is_failure_value(&val);
