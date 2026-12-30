@@ -34,6 +34,11 @@ impl Interpreter {
                 "let"
             }));
         }
+        let key = if is_positional && matches!(container.view(), ValueView::Array(..)) {
+            self.resolve_whatever_index_for_target(key, Some(&container))
+        } else {
+            key
+        };
         let captured = matches!(key.view(), ValueView::Int(_));
         let captured = Self::captured_element_reference(&container, &key, captured);
         let listed = match captured {
@@ -82,11 +87,6 @@ impl Interpreter {
             }
             return Ok(());
         }
-        let key = if is_positional && matches!(container.view(), ValueView::Array(..)) {
-            self.resolve_whatever_index_for_target(key, Some(&container))
-        } else {
-            key
-        };
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
         if !vivified && let Some(cell) = existing_element_cell(&container, &key) {

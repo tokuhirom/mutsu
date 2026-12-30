@@ -1605,13 +1605,16 @@ impl Interpreter {
                     .as_map()
                     .get(owner_key.as_deref().unwrap_or(attr_name.as_str()))
                     .is_some_and(|held| held.is_container_ref() && !held.container_ref_is_itemized());
+            // The method runs once, before its attribute is stored: what it
+            // does to other attributes stays, and an exception ends the
+            // assignment.
+            let takes_no_arguments = method_args.is_empty();
+            let current = self.call_method_with_values(
+                Value::instance_parts(class_name, attributes.clone(), target_id),
+                method,
+                method_args,
+            )?;
             if in_container {
-                // The method runs for each assignment to what it answers.
-                self.call_method_with_values(
-                    Value::instance_parts(class_name, attributes.clone(), target_id),
-                    method,
-                    Vec::new(),
-                )?;
                 let slot = {
                     let map = attributes.as_map();
                     map.get(owner_key.as_deref().unwrap_or(attr_name.as_str())).cloned()
@@ -1637,19 +1640,9 @@ impl Interpreter {
             } else {
                 attr_sigil
             };
-            let current = if method_args.is_empty() {
-                self.call_method_with_values(
-                    Value::instance_parts(class_name, attributes.clone(), target_id),
-                    method,
-                    Vec::new(),
-                )
-                .ok()
-            } else {
-                None
-            };
-            let mut assigned_value = if method_args.is_empty() {
+            let mut assigned_value = if takes_no_arguments {
                 crate::runtime::methods_mut::normalize_rw_accessor_assignment(
-                    current,
+                    Some(current),
                     value,
                     preserve_hash_entries,
                     resolved_sigil,

@@ -42,6 +42,87 @@ impl Interpreter {
         binding_chain_decision(binding)
     }
 
+    /// What the sigilless term `name` of an enclosing scope says about a store
+    /// to it, for an op that knows it means that one: the running chunk can
+    /// have a term of the name in a nested scope (#25644). `None` for a
+    /// variable.
+    // Cost: O(1) for a variable; else as `free_scalar_binding`.
+    pub(super) fn free_term_decision(
+        &self,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> Option<FreeVarBinding> {
+        name.starts_with('\\')
+            .then(|| self.free_var_nonlocal_decision(name, sym))
+            .flatten()
+    }
+
+    /// The read-only check of an assignment to the term of an enclosing scope
+    /// that `code.constants[name_idx]` names.
+    // Cost: as `free_term_decision`.
+    pub(super) fn check_free_term_store(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        let sym = code.const_sym(name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let decision = match self.lexsub_frame_cell(code, name_idx) {
+            Some(cell) => Some(term_binding_decision(cell.clone())),
+            None => self.free_term_decision(name, sym),
+        };
+        match decision {
+            Some(FreeVarBinding::Readonly(kind, bound)) => {
+                self.store_into_readonly_binding(name, kind, &bound)
+            }
+            Some(FreeVarBinding::Writable) => {
+                self.mark_store_into_free_object(sym);
+                Ok(())
+            }
+            None => self.exec_check_read_only_op(code, name_idx),
+        }
+    }
+
+    /// A store to `name`, whose binding `bound` is read-only for the reason
+    /// `kind`: refused, unless a sigilless name is bound to a mutable
+    /// Array/Hash, which takes it (see `vm_sigilless_aggregate_store`).
+    // Cost: O(1), plus a method lookup for an object.
+    pub(super) fn store_into_readonly_binding(
+        &mut self,
+        name: &str,
+        kind: crate::ast::ReadonlyKind,
+        bound: &Value,
+    ) -> Result<(), RuntimeError> {
+        use crate::ast::ReadonlyKind;
+        // A sigilless name of a bare element is the value itself.
+        let kind = if kind == ReadonlyKind::Immutable && name.starts_with('\\') {
+            ReadonlyKind::ImmutableValue
+        } else {
+            kind
+        };
+        if kind == ReadonlyKind::ImmutableValue && self.sigilless_store_goes_into_bound(bound) {
+            self.sigilless_store_context().set(true);
+            return Ok(());
+        }
+        Err(super::vm_check_read_only::readonly_binding_error(
+            kind, bound,
+        ))
+    }
+
+    /// A store to the writable free name `sym`: an object with its own `STORE`
+    /// takes the assignment.
+    // Cost: as `free_scalar_binding`, plus a method lookup for an object.
+    pub(super) fn mark_store_into_free_object(&mut self, sym: crate::symbol::Symbol) {
+        let bound = self
+            .free_scalar_binding(sym.as_str(), sym)
+            .filter(boxes_bare_object);
+        if let Some(bound) = bound
+            && self.sigilless_store_goes_into_bound(&bound)
+        {
+            self.sigilless_store_context().set(true);
+        }
+    }
+
     /// What the scalar or sigilless term `name`, no local of the running
     /// chunk, is bound to there.
     // Cost: O(d), d = env tiers walked to resolve the name.
