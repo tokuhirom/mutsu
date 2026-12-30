@@ -749,6 +749,19 @@ impl Interpreter {
         (Self::bound_container(cell), local)
     }
 
+    /// Whether the slot `slot` is one of several variables of its name, and
+    /// none that a declaration bound (`my $e := $k`).
+    // Cost: O(b), b = bind pairs of the frame, for a name with several slots.
+    fn bound_name_is_another_slot(&self, code: &CompiledCode, slot: u32) -> bool {
+        code.locals_sym
+            .get(slot as usize)
+            .is_some_and(|&sym| code.local_slots_of(sym).len() > 1)
+            && !self
+                .local_bind_pairs
+                .iter()
+                .any(|&(_, target)| target == slot as usize)
+    }
+
     // Cost: O(l), l = locals of the frame (the by-name slot fallback).
     fn capture_var_binding(
         &mut self,
@@ -819,7 +832,14 @@ impl Interpreter {
         // both `($a,$b)` (boxing `b`) and `($c,$d)` (boxing `c`→root `b`) then
         // share `b`'s cell regardless of construction order. Unbound names
         // resolve to themselves at the cost of one env lookup.
-        let root = self.resolve_alias_root(name);
+        // The entry goes by name: one that a same-named variable of an inner
+        // block left (`my $e; for ^2 { my $e := $k }; ($e, 2)`) is not this
+        // variable's.
+        let root = if slot_hint.is_some_and(|hint| self.bound_name_is_another_slot(code, hint)) {
+            name.into()
+        } else {
+            self.resolve_alias_root(name)
+        };
         let use_hint = root == name;
         let name: &str = &root;
         // Prefer the compile-time-resolved slot from the `WrapVarRef` site:

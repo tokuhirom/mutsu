@@ -2195,6 +2195,23 @@ impl Interpreter {
                         // leaves this name alone (#25162). The source's own
                         // stores below keep the binding cell.
                         let container = Self::bound_container(source_container.clone());
+                        // `my Int $x; my $f = { $q := $x }`: `$q = "a"` is
+                        // checked as `$x = "a"` is, as the `SetLocal` twin
+                        // does.
+                        if let ValueView::ContainerRef(cell) = container.view()
+                            && !resolved_source.starts_with(['@', '%', '&'])
+                            && !resolved_source.starts_with("__mutsu_")
+                            && crate::value::attr_twigil_base(&resolved_source).is_none()
+                            && crate::value::lookup_container_constraint(&cell).is_none()
+                            && let Some(ty) = self.bind_source_scalar_type(
+                                code,
+                                bind_source_slot,
+                                &resolved_source,
+                            )
+                        {
+                            let display = format!("${}", resolved_source.trim_start_matches('$'));
+                            crate::value::register_container_constraint_named(&cell, &ty, &display);
+                        }
                         // A bound `@`/`%` variable adopts the *source*
                         // container's declared element/key type, not its own
                         // (`my Int %a; my Cool %b := %a` ⇒ `%b.of` is `Int`).
@@ -9235,7 +9252,10 @@ impl Interpreter {
                     .cloned()
                 {
                     self.stack.pop();
-                    self.stack.push(raw);
+                    // Not the cell a closure binds the source variable
+                    // through (`{ $q := $x }`): a later bind of the source
+                    // is no business of this name.
+                    self.stack.push(Self::bound_container(raw));
                 }
                 // `my \r = @a[0, 1]`: the list of a slice, or a list in a List,
                 // is bound without a container. The tag of the subscript names

@@ -289,6 +289,17 @@ impl Interpreter {
                 "let"
             }));
         }
+        // A variable a closure bound to another one (`{ $q := $x }()`) holds a
+        // binding cell: what is saved is the container it is bound to now.
+        if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && Self::binding_cell_of(&old_val).is_some()
+        {
+            let bound = Self::bound_container(old_val);
+            let held = bound.deref_container();
+            self.control
+                .let_saves_push_elem(bound, Value::NIL, held, is_temp);
+            return Ok(());
+        }
         // A boxed (shared-cell) scalar saves its INNER value, decoupled from the
         // cell: otherwise the snapshot would be the same Arc that the dynamic-scope
         // write mutates, so the restore would see the modified value, not the

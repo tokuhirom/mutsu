@@ -159,7 +159,10 @@ impl Interpreter {
             .and_then(|cf| {
                 if cf.code.declared_in_routine {
                     self.lexicals.capture_readonly_state(&cf.code)
-                } else if writes_free_vars || !cf.code.nested_sub_written_free.is_empty() {
+                } else if writes_free_vars
+                    || !cf.code.nested_sub_written_free.is_empty()
+                    || !cf.code.container_ref_capture_syms.is_empty()
+                {
                     declared_readonly
                 } else {
                     None

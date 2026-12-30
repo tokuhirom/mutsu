@@ -76,12 +76,43 @@ impl SizedTargets {
     }
 }
 
-/// Whether `target` is the array or the hash that a scalar holds (`@$r`, `%$r`,
-/// `$r.list`), which takes a list as an array or hash variable does.
+/// The object of `target` when that is a call of `.list` or `.hash`, and
+/// whether a contextualizer (`@$r`, `%$r`) stands for the call.
+// Cost: O(1).
+fn list_or_hash_call(target: &Expr) -> Option<(&Expr, bool)> {
+    match target {
+        Expr::MethodCall {
+            target: object,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar,
+        } if args.is_empty() && (*name == crate::sym!("list") || *name == crate::sym!("hash")) => {
+            // `.list` on the topic is written as sugar too, but is a call.
+            let topic = matches!(object.as_ref(), Expr::Var(name) if name == "_");
+            Some((object, *sugar && !topic))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `target` is the array or the hash that a scalar holds (`@$r`,
+/// `%$r`), which takes a list as an array or hash variable does.
 // Cost: O(1).
 fn is_held_aggregate(target: &Expr) -> bool {
-    matches!(target, Expr::MethodCall { name, args, modifier: None, quoted: false, .. }
-        if args.is_empty() && (*name == crate::sym!("list") || *name == crate::sym!("hash")))
+    matches!(list_or_hash_call(target), Some((_, true)))
+}
+
+/// The object of `$r.list` or `$r.hash`, an array or a hash if that is what
+/// `$r` holds, and else an accessor of that name. Only for an object that can
+/// be read a second time.
+// Cost: O(n), n = nodes of the target.
+fn maybe_held_aggregate(target: &Expr) -> Option<&Expr> {
+    match list_or_hash_call(target) {
+        Some((object, false)) if reads_again(object) => Some(object),
+        _ => None,
+    }
 }
 
 /// Whether `target` is an array or a hash: a variable, read or declared there,
@@ -366,29 +397,60 @@ fn rename_written_subscripts(target: &mut Expr, written: &[&str]) -> Vec<(String
     if written.is_empty() {
         return rename.renamed;
     }
+    // The subscripts run from the innermost on: one that follows a subscript
+    // that runs code (`@a[$i++][$i]`) reads what the code left.
+    let mut before_code = None;
+    let mut level = &*target;
+    let mut depth = 0;
+    while let Some((holder, subscripts)) = subscript_level(level) {
+        if subscripts
+            .iter()
+            .any(|index| !subscript_runs_no_code(index))
+        {
+            before_code = Some(depth);
+        }
+        depth += 1;
+        level = holder;
+    }
     let mut level = target;
+    let mut depth = 0;
     loop {
+        let subscripts = match level {
+            Expr::Index { index, .. } => std::slice::from_mut(&mut **index),
+            Expr::MultiDimIndex { dimensions, .. } => &mut dimensions[..],
+            _ => &mut [],
+        };
+        if before_code.is_none_or(|code| depth >= code) {
+            for index in subscripts
+                .iter_mut()
+                .take_while(|index| subscript_runs_no_code(index))
+            {
+                rename.visit_expr_mut(index);
+            }
+        }
         level = match level {
-            Expr::Index { target, index, .. } => {
-                if subscript_runs_no_code(index) {
-                    rename.visit_expr_mut(index);
-                }
-                target
-            }
-            Expr::MultiDimIndex {
-                target, dimensions, ..
-            } => {
-                for dimension in dimensions {
-                    if subscript_runs_no_code(dimension) {
-                        rename.visit_expr_mut(dimension);
-                    }
-                }
-                target
-            }
-            Expr::MethodCall { target, .. } => target,
+            Expr::Index { target, .. }
+            | Expr::MultiDimIndex { target, .. }
+            | Expr::MethodCall { target, .. } => target,
             Expr::Grouped(inner) => inner,
             _ => return rename.renamed,
         };
+        depth += 1;
+    }
+}
+
+/// What the outermost node of the target `expr` applies to, and the subscripts
+/// it applies.
+// Cost: O(1).
+fn subscript_level(expr: &Expr) -> Option<(&Expr, &[Expr])> {
+    match expr {
+        Expr::Index { target, index, .. } => Some((target, std::slice::from_ref(&**index))),
+        Expr::MultiDimIndex {
+            target, dimensions, ..
+        } => Some((target, dimensions)),
+        Expr::MethodCall { target, .. } => Some((target, &[])),
+        Expr::Grouped(inner) => Some((inner, &[])),
+        _ => None,
     }
 }
 
@@ -518,6 +580,24 @@ impl Compiler {
                     self.compile_stmt(&declaration);
                 }
             }
+            // `@a[$i++; $i]`: the dimensions run here too, in order.
+            if let Expr::MultiDimIndex {
+                target: container,
+                dimensions,
+                ..
+            } = &mut target
+                && reads_again(container)
+                && !selects_along_a_dimension(dimensions)
+                && !dimensions.iter().all(subscript_runs_no_code)
+            {
+                for dimension in dimensions.iter_mut().filter(|dimension| {
+                    !names_one_element(dimension, &[]) || matches!(dimension, Expr::Var(_))
+                }) {
+                    self.compile_expr(dimension);
+                    let (_, held) = self.store_list_assign_temp("", "dimension");
+                    *dimension = Expr::Var(held);
+                }
+            }
             let (target, width) = match &target {
                 Expr::Index {
                     target: container,
@@ -572,7 +652,11 @@ impl Compiler {
                     scalar = width.map_or(Takes::Values, Takes::ValueIfAny);
                 }
                 Takes::Values
-            } else if is_aggregate(&target) {
+            } else if is_aggregate(&target)
+                || at + 1 == targets.len()
+                    && scalar == Takes::Values
+                    && maybe_held_aggregate(&target).is_some()
+            {
                 scalar = Takes::Nothing;
                 if sized.takes.contains(&Takes::Rest) {
                     Takes::Nothing
@@ -640,6 +724,30 @@ impl Compiler {
                 Some((list, offset)) => skipped(list, offset),
             };
             self.compile_expr(&crate::parser::assign_to_target_expr(target.clone(), rest));
+            self.code.emit(OpCode::Pop);
+            return;
+        }
+        if let (Some(object), Some((list, offset))) = (maybe_held_aggregate(target), source) {
+            // `($a, $r.list) = LIST`: only the run time knows whether that is
+            // the array in `$r` or an accessor, which takes one value.
+            let first = Expr::Index {
+                target: Box::new(Expr::Var(list.to_string())),
+                index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
+                is_positional: true,
+                spelling: Default::default(),
+            };
+            let assign =
+                |value| Box::new(crate::parser::assign_to_target_expr(target.clone(), value));
+            self.compile_expr(&Expr::Ternary {
+                cond: Box::new(Expr::Binary {
+                    left: Box::new(object.clone()),
+                    op: TokenKind::SmartMatch,
+                    right: Box::new(Expr::BareWord("Iterable".to_string())),
+                    form: Default::default(),
+                }),
+                then_expr: assign(skipped(list, offset)),
+                else_expr: assign(first),
+            });
             self.code.emit(OpCode::Pop);
             return;
         }
