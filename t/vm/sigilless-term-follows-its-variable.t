@@ -1,6 +1,6 @@
 use Test;
 
-plan 37;
+plan 41;
 
 # `my \z = $p`: the term stands for the variable's container, on every call.
 sub message(&code) { try code(); $! ?? $!.message !! 'lived' }
@@ -107,3 +107,16 @@ sub value-of(%h) { my \z = %h<a>; %h<a> = 9; z }
 is (^50).map({ value-of(%(a => 1)) }).unique.join('|'), '9', 'a value of a hash';
 sub topics(@a) { my $s = 0; for @a { my \z = $_; $s += z }; $s }
 is (^50).map({ topics([1, 2]) }).unique.join('|'), '3', 'the topic of a loop';
+
+sub same-rw($x is rw) is rw { $x }
+sub from-call($v) { my $w = $v; my \z = same-rw($w); $w = 9; z }
+is (^50).map({ from-call(1) }).unique.join('|'), '9', 'the answer of an `is rw` sub';
+sub named-rw(:$x! is rw) is rw { $x }
+sub from-named($v) { my $w = $v; my \z = named-rw(x => $w); $w = 9; z }
+is (^50).map({ from-named(1) }).unique.join('|'), '9', 'also of a named parameter';
+class Rw { method same($x is rw) is rw { $x } }
+sub from-method($v) { my $w = $v; my \z = Rw.same($w); $w = 9; z }
+is (^50).map({ from-method(1) }).unique.join('|'), '9', 'and of a method';
+sub no-rw($x) { $x }
+sub from-value($v) { my $w = $v; my \z = no-rw($w); $w = 9; z }
+is (^50).map({ from-value(1) }).unique.join('|'), '1', 'but not of a sub that answers a value';
