@@ -419,7 +419,7 @@ impl Interpreter {
     /// containers on its way, each under the declared type of the variable or
     /// element that holds it.
     // Cost: O(k), k = path length.
-    pub(super) fn entry_terminal(
+    pub(crate) fn entry_terminal(
         &mut self,
         token: &Value,
     ) -> Result<Option<crate::value::EntryTerminal>, RuntimeError> {

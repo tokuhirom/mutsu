@@ -4,7 +4,7 @@ use Test;
 # or a block that captured the variable: the write makes the element, and the
 # variable, the element and every later write share one container.
 
-plan 30;
+plan 42;
 
 {
     my %h; my $x := %h<k>;
@@ -149,4 +149,68 @@ plan 30;
     my &f = -> $k { inc $x{$k} };
     f("p"); f("p");
     is-deeply %h, %(k => {p => 2}), 'an is rw argument, twice';
+}
+
+# The assignment is the last statement of a sub with a parameter.
+{
+    my %h;
+    my $x := %h<k>;
+    sub store($v) { $x = $v }
+    store 1;
+    is-deeply %h, {k => 1}, 'an assignment as the last statement makes the element';
+    store 4;
+    is-deeply %h, {k => 4}, '... and writes it again';
+}
+{
+    my %h;
+    my $x := %h<k>;
+    sub swap($v) { my $old = $x; $x = $v; $old }
+    is-deeply swap(1), Any, 'a copy of the variable taken before the write is a value';
+    is-deeply swap(2), 1, '... and so is the next one';
+}
+{
+    my Int %h;
+    my $x := %h<k>;
+    sub store($v) { $x = $v }
+    throws-like { store 'a' }, X::TypeCheck::Assignment, 'the type of the hash is checked';
+    store Nil;
+    is-deeply %h<k>, Int, 'Nil gives the type of the hash';
+}
+{
+    my %h is default(7);
+    my $x := %h<k>;
+    sub store($v) { $x = $v }
+    store Nil;
+    is %h<k>, 7, 'Nil gives the default of the hash';
+    $x = 2;
+    store Nil;
+    is %h<k>, 7, '... also once the element is there';
+}
+
+# Nil given to a sub that assigns a variable outside it.
+{
+    my Int $x = 1;
+    sub store($v) { $x = $v }
+    store Nil;
+    is-deeply $x, Int, 'Nil resets a typed variable to its type';
+}
+{
+    my $x is default(7) = 1;
+    my $y := $x;
+    sub store($v) { $y = $v }
+    store Nil;
+    is $x, 7, 'Nil resets a bound variable to its default';
+}
+{
+    my Int %h = k => 1;
+    my $x := %h<k>;
+    sub store($v) { $x = $v; 1 }
+    store Nil;
+    is-deeply %h<k>, Int, 'Nil resets an element to the type of its hash';
+}
+{
+    my $x;
+    sub store($v) { $x = $v }
+    store (1, 2);
+    is $x.raku, '$(1, 2)', 'a list is stored as one item';
 }

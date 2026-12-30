@@ -1741,6 +1741,17 @@ impl Value {
                     }
                 }
                 _ => {
+                    // The element's container has its default and its type.
+                    if let Some(default) = terminal.declared_default()
+                        && arc.default_value().is_none()
+                    {
+                        arc.set_default(default);
+                    }
+                    if let Some((ty, owner)) = terminal.element_constraint()
+                        && crate::value::lookup_container_constraint(arc).is_none()
+                    {
+                        crate::value::register_element_constraint(arc, &ty, &owner);
+                    }
                     terminal.insert(Value::ContainerRef(arc.clone()));
                     inner.clone_from(val);
                 }

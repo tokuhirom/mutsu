@@ -404,7 +404,7 @@ impl Interpreter {
     /// container of that element. `false`, with nothing done, when it holds
     /// something else or the element exists by now.
     // Cost: O(c) plus the type check of `val`, c = cells on the chain.
-    pub(super) fn materialize_entry_in_cell(
+    pub(crate) fn materialize_entry_in_cell(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         terminal: &crate::value::EntryTerminal,
