@@ -302,8 +302,12 @@ impl Interpreter {
                 return Ok(());
             }
             ValueView::Array(_, kind) => {
+                // With other threads around, each element is assigned on its
+                // own: storing the contents whole would undo a `push` that came
+                // in between (#25695).
+                let threads = crate::value::container_lock::multi_mutator_threads_live();
                 let cells = if kind.is_real_array() {
-                    (holds_shared_elements(target) || has_nil(result))
+                    (threads || holds_shared_elements(target) || has_nil(result))
                         .then(|| Self::array_element_cells(target))
                         .flatten()
                 } else {
@@ -314,7 +318,15 @@ impl Interpreter {
                 // each takes its merged contents whole.
                 let results = crate::runtime::value_to_list_for_receiver(result);
                 let Some(cells) = cells else {
-                    let mut merged = crate::runtime::value_to_list_for_receiver(target);
+                    if threads
+                        && let Some(stored) =
+                            crate::runtime::native_pos_ref::store_elements(target, &results)
+                    {
+                        return stored;
+                    }
+                    let copy = crate::value::container_read::shared_snapshot(target);
+                    let mut merged =
+                        crate::runtime::value_to_list_for_receiver(copy.as_ref().unwrap_or(target));
                     for (slot, item) in merged.iter_mut().zip(results) {
                         *slot = item;
                     }
