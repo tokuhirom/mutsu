@@ -1041,6 +1041,7 @@ mod vm_spec_try;
 mod vm_split_front;
 mod vm_uni_subscript;
 pub(crate) use vm_spec_sub::SubSpec;
+mod vm_but_refusals;
 mod vm_captured_variables;
 mod vm_element_cell;
 mod vm_element_type;

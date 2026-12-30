@@ -1025,11 +1025,29 @@ impl Interpreter {
         let left_cell = attr_bind_kind
             .is_some()
             .then(|| self.leave_bound_attr_cell(code, idx as usize));
+        // The store marks what it binds readonly ahead of its type check.
+        let rebound_mark = (self.rebind_context().get() && !is_vardecl)
+            .then(|| code.locals_sym.get(idx as usize))
+            .flatten()
+            .map(|&sym| {
+                let sym = if code.locals[idx as usize].starts_with('&') {
+                    sym
+                } else {
+                    sigilless_or_code_sym(sym)
+                };
+                (sym, self.lexicals.readonly_kind_sym(sym))
+            });
         let r = self.exec_set_local_op_inner(code, idx);
-        if r.is_err()
-            && let Some(left) = left_cell
-        {
-            self.return_to_bound_attr_cell(idx as usize, left);
+        if r.is_err() {
+            if let Some(left) = left_cell {
+                self.return_to_bound_attr_cell(idx as usize, left);
+            }
+            // A refused bind leaves the variable as assignable as it was.
+            match rebound_mark {
+                Some((sym, Some(kind))) => self.lexicals.mark_readonly_sym_with(sym, kind),
+                Some((sym, None)) => self.lexicals.unmark_readonly_sym(sym),
+                None => {}
+            }
         }
         if r.is_ok()
             && let Some(cell) = binding_cell
