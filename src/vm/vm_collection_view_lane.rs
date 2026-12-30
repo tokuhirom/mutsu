@@ -1,5 +1,6 @@
-//! `.values` / `.kv` / `.pairs` on a plain `Hash` or `Array`, and `.Seq` /
-//! `.reverse` on a plain `Array`, a variable's or one an expression produced (`for $node.children.kv -> $k, $v { ... }`, #22596).
+//! `.values` / `.kv` / `.pairs` on a plain `Hash` or `Array`, and `.Seq` on a
+//! plain `Array`, a variable's or one an expression produced
+//! (`for $node.children.kv -> $k, $v { ... }`, #22596).
 //!
 //! The view hands out the receiver's element containers, as `%h.values` and
 //! `@a.kv` do on a variable (ADR-0045): the receiver is the very container,
@@ -36,7 +37,7 @@ impl Interpreter {
         name: super::vm_call_method_ops::MethodName<'_>,
     ) -> Option<Result<Value, RuntimeError>> {
         let values_only = self.values_read().take();
-        let array_only = crate::sym_in!(name.sym, "Seq" | "reverse");
+        let array_only = crate::sym_in!(name.sym, "Seq");
         if !array_only && !super::vm_element_producers::views_elements(name.raw) {
             return None;
         }
