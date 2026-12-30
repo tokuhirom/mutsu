@@ -470,6 +470,29 @@ impl Compiler {
             return;
         }
 
+        // The two halves of `%h<a>[0]:exists:delete` and `f()<k>:exists:delete`
+        // go through one container, evaluated once.
+        if delete
+            && let Expr::Index {
+                target: container,
+                index,
+                is_positional,
+                ..
+            } = target
+            && self.written_container_name(container).is_none()
+        {
+            self.compile_through_bound_temp(container, index, *is_positional, |entry| {
+                Expr::Exists {
+                    target: Box::new(entry),
+                    negated,
+                    delete: delete_adverb,
+                    arg: arg.clone(),
+                    adverb: *adverb,
+                }
+            });
+            return;
+        }
+
         // Rich case: use ExistsIndexAdv opcode
         let is_zen = matches!(target, Expr::ZenSlice(_));
         let mut flags: u32 = 0;

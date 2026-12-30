@@ -6,7 +6,7 @@ use Test;
 # in Raku, so this pins mutsu's guarantee, not a Raku one: every round
 # finishes, with no panic and no corrupted heap.
 
-plan 15;
+plan 16;
 
 sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
 sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
@@ -22,6 +22,13 @@ my &taken = -> $a    { my $n = (* + *)(|$a[0..1]); $a[1], $n };
 sub picked(@a, %h)   { my $n = @a ?? 1 !! 2; %h ?? $n !! 3 }
 sub cut(@a)          { my $n = 'a1b'.split(@a, :skip-empty).elems; $n + 0 }
 
+sub all-of(@a)       { ([&&] @a.map(* >= 0)) ?? 1 !! 2 }
+sub all-true(@a)     { ([&&] @a) ?? 1 !! 2 }
+sub names(@a)        { my $s = @a>>.WHICH.join('|'); $s.chars }
+sub slipped(@a)      { my @r = |@a; @r.elems }
+sub same(@a)         { @a }
+sub looped(@a)       { my $n = 0; for same(@a) -> $x { $n++ }; $n }
+
 my %warm = a => 1;
 my @warm = 1, 2, 3;
 sub two-first(@a)    { my ($x, $y) = @a; $y }
@@ -32,7 +39,8 @@ for ^400 {
         array-elems(@warm), array-true(@warm), mapped(@warm),
         list-pairs(@warm), reversed(@warm), refilled(@warm), taken((3, 4)),
         two-first(@warm), sliced(@warm), picked(@warm, %warm),
-        cut(<1 2>);
+        cut(<1 2>), all-of(@warm), all-true(@warm), names(@warm),
+        slipped(@warm), looped(@warm);
 }
 is @seen[0], True, ':exists';
 is @seen[1], 1, 'for over .keys';
@@ -48,6 +56,8 @@ is @seen[10], 2, 'an array into two variables';
 is @seen[11], 2, 'a slice of an array';
 is @seen[12], 1, 'an array and a hash as conditions of ?? !!';
 is @seen[13], 2, 'an array of separators';
+is @seen[14 .. 18], (1, 1, 17, 3, 3),
+    'the conjunction of a mapped array and of an array, >>.WHICH, a slip, a loop over a call';
 
 for ^20 {
     my %h = (^40).map({ "k$_" => 1 });
@@ -64,6 +74,8 @@ for ^20 {
                     array-elems(@a); array-true(@a); mapped(@a);
                     list-pairs(@a); reversed(@a); refilled(@a); taken(@a);
                     two-first(@a); sliced(@a); picked(@a, %h); cut(@a);
+                    all-of(@a); all-true(@a); names(@a); slipped(@a);
+                    looped(@a);
                 }
             }
         }

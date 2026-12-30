@@ -49,6 +49,7 @@ impl Interpreter {
         data: &SubData,
         cc: &CompiledCode,
         mut e: RuntimeError,
+        routine_base: usize,
     ) -> RoutineExit {
         let value = |v: Option<Value>| RoutineExit {
             result: Ok(v.unwrap_or(Value::NIL)),
@@ -74,12 +75,14 @@ impl Interpreter {
             && !e.is_yield_signal()
             && !cc.lets_succeed_through(&e)
         {
-            if e.return_target_callable_id()
-                .is_none_or(|target| target == data.id)
+            if e.return_target()
+                .is_none_or(|target| target.names(Some(data.id), self.invocation_at(routine_base)))
             {
                 return value(e.return_value.take());
             }
-        } else if e.is_fail() && !e.fail_passes_frame(Some(data.id)) {
+        } else if e.is_fail()
+            && !e.fail_passes_frame(Some(data.id), self.invocation_at(routine_base))
+        {
             return RoutineExit {
                 result: Ok(self.fail_error_to_failure_value(&e)),
                 failed: true,

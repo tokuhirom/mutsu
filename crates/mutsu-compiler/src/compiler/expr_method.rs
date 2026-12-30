@@ -798,12 +798,33 @@ impl Compiler {
         delete_index: &Expr,
         is_positional: bool,
     ) {
+        self.compile_through_bound_temp(delete_target, delete_index, is_positional, |entry| {
+            Expr::MethodCall {
+                target: Box::new(entry),
+                name: Symbol::intern("DELETE-KEY"),
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            }
+        });
+    }
+
+    /// Compile `my $t := <container>; <with>($t[<index>])`: `container` is
+    /// evaluated once, and what `with` removes leaves the container itself.
+    pub(super) fn compile_through_bound_temp(
+        &mut self,
+        container: &Expr,
+        index: &Expr,
+        is_positional: bool,
+        with: impl FnOnce(Expr) -> Expr,
+    ) {
         let tmp = format!("__mutsu_nested_del_{}", self.code.constants.len());
         let bind_decl = Stmt::VarDecl {
             marks: Default::default(),
             anonymous: false,
             name: tmp.clone(),
-            expr: delete_target.clone(),
+            expr: container.clone(),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -816,22 +837,15 @@ impl Compiler {
             bind: Some(crate::ast::bind_decl::BindKind::Scalar),
             where_constraint: None,
         };
-        let delete_through = Expr::MethodCall {
-            target: Box::new(Expr::Index {
-                target: Box::new(Expr::Var(tmp)),
-                index: Box::new(delete_index.clone()),
-                is_positional,
-                spelling: Default::default(),
-            }),
-            name: Symbol::intern("DELETE-KEY"),
-            args: Vec::new(),
-            modifier: None,
-            quoted: false,
-            sugar: false,
-        };
+        let used = with(Expr::Index {
+            target: Box::new(Expr::Var(tmp)),
+            index: Box::new(index.clone()),
+            is_positional,
+            spelling: Default::default(),
+        });
         self.compile_expr(&Expr::desugar_block(vec![
             crate::ast::var_marks::with_bound_mark(bind_decl),
-            Stmt::Expr(delete_through),
+            Stmt::Expr(used),
         ]));
     }
 

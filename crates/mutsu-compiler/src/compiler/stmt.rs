@@ -5137,9 +5137,10 @@ impl Compiler {
                     all.extend(qq_thunks);
                     captures = Some(std::sync::Arc::new(all));
                 }
-                let idx = self
-                    .code
-                    .add_token_decl_plan(stmt, self.last_source_line, captures);
+                let visible = self.locals_named_in_rule(body);
+                let idx =
+                    self.code
+                        .add_token_decl_plan(stmt, self.last_source_line, captures, visible);
                 if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt
                     && self.is_scope_rule(*name)
                 {

@@ -177,6 +177,7 @@ impl Interpreter {
             let implicit = match param.sigil {
                 '@' => Some("Positional"),
                 '%' => Some("Associative"),
+                '&' => Some("Callable"),
                 _ => None,
             };
             if let Some(role) = implicit

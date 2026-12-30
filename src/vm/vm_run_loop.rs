@@ -1456,6 +1456,12 @@ impl Interpreter {
             // accessor read hands it back from a `but`-mixin invocant: the item
             // is the cell's content, so `$.rc.^name` / `$.rc.new` see the value.
             ValueView::ContainerRef(cell) => Self::itemize_value(cell.load()),
+            // A Range has no itemized form of its own, so a `Scalar` holds it.
+            ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => val.item(),
             _ => val,
         }
     }

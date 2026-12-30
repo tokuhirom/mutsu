@@ -26,6 +26,36 @@ pub enum FrameDisplay {
     Thunk,
 }
 
+/// The routine a `return` or a `fail` leaves when a block raised it: which
+/// routine, and which of its activations, since a routine that calls itself
+/// has several on the stack.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ExitTarget {
+    /// The routine's callable id.
+    pub routine: u64,
+    /// The activation ([`RoutineFrame::invocation_id`]), or `0` when none was
+    /// recorded: the innermost activation of the routine is meant. A method
+    /// has a callable id per call and records none.
+    pub invocation: u64,
+}
+
+impl ExitTarget {
+    /// The innermost activation of `routine`.
+    // Cost: O(1).
+    pub fn innermost(routine: u64) -> Self {
+        ExitTarget {
+            routine,
+            invocation: 0,
+        }
+    }
+
+    /// Whether this is the activation `invocation` of the routine `callable_id`.
+    // Cost: O(1).
+    pub fn names(self, callable_id: Option<u64>, invocation: u64) -> bool {
+        Some(self.routine) == callable_id && (self.invocation == 0 || self.invocation == invocation)
+    }
+}
+
 /// Entry in the routine stack, tracking the call chain for backtraces.
 ///
 /// `package`/`lexical_package`/`name`/`file`/`def_file` are interned

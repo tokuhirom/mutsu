@@ -2350,8 +2350,12 @@ impl Interpreter {
                             .map(Self::itemize_value_for_element_store)
                             .collect()
                     }
-                } else {
+                } else if bind_mode {
                     vals
+                } else {
+                    vals.into_iter()
+                        .map(Self::itemize_value_for_element_store)
+                        .collect()
                 };
                 let key_trees = if has_nested_key {
                     let trees = keys
@@ -3125,17 +3129,19 @@ impl Interpreter {
                                 ));
                             }
                         }
-                        let mut values = self.coerced_elements(&constraint, rhs_values)?;
-                        if !bind_mode {
-                            for value in &mut values {
-                                *value = Self::itemize_value_for_element_store(std::mem::replace(
-                                    value,
-                                    Value::NIL,
-                                ));
-                            }
-                        }
-                        Some((indices, values))
+                        Some((indices, self.coerced_elements(&constraint, rhs_values)?))
                     }
+                    other => other,
+                };
+                // Each value lands in an element's Scalar.
+                let range_slice = match range_slice {
+                    Some((indices, values)) if !bind_mode => Some((
+                        indices,
+                        values
+                            .into_iter()
+                            .map(Self::itemize_value_for_element_store)
+                            .collect(),
+                    )),
                     other => other,
                 };
                 // An attribute (`%!x`) is not materialized into env — its reads are

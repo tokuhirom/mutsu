@@ -59,6 +59,10 @@ impl Interpreter {
                     Some(ok) => ok,
                     None => {
                         let text = body.constants.get(tc as usize)?.as_str()?;
+                        // (No memo: its kind does not tell whether it fits.)
+                        if super::vm_spec_body_typed::is_uint(text) {
+                            return self.spec_uint_check(&v).then_some(());
+                        }
                         if !self.spec_plain_builtin_constraint(text)
                             && !self.spec_plain_class_constraint(text)
                         {
@@ -183,6 +187,16 @@ impl Interpreter {
                 .bytes()
                 .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
             && self.unshadowed_builtin_type_name(root)
+    }
+
+    /// Whether the built-in `UInt` takes `v`, a small `Int`; `false` too when
+    /// the frame has to tell, or `UInt` may be another type here.
+    // Cost: O(1) hash probes.
+    fn spec_uint_check(&self, v: &Value) -> bool {
+        v.as_int().is_some_and(|n| n >= 0)
+            && !self.has_type_capture_binding("UInt")
+            && !self.types.package_type_aliases.contains_name("UInt")
+            && self.unshadowed_builtin_type_name("UInt")
     }
 
     /// Whether `constraint` names a class the program declared at package

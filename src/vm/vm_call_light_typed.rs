@@ -166,7 +166,7 @@ impl Interpreter {
             Some(std::mem::replace(self.env_mut(), frame))
         };
         // A closure's `return` targets this routine (#17497).
-        self.name_light_closure_frame(cf, func_name_sym);
+        let names_frame = self.name_light_closure_frame(cf, func_name_sym);
 
         // Borrow-deref a possibly-VarRef-wrapped argument without cloning it.
         #[inline]
@@ -998,6 +998,9 @@ impl Interpreter {
             cf.code.outer_is_unit,
         );
         self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, func_name_sym, None);
+        if names_frame {
+            self.bind_top_invocation();
+        }
         let routine_frame_index = self.routine_stack_len() - 1;
 
         // A routine body is its own topicalizer for a bare `when`/`default`: a

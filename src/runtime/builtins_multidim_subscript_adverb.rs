@@ -29,6 +29,7 @@ impl Interpreter {
         let adverb = args[1].to_string_value();
         let raw_indices = &args[2..];
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
+        super::builtins_multidim_ops::refuse_text_index(target, &indices)?;
 
         // A shaped hash (#19283) is keyed by the key list, or a prefix of one.
         let shape = adverb.strip_prefix("not-").unwrap_or(&adverb);
@@ -182,6 +183,7 @@ impl Interpreter {
 
         let target = args[0].deref_container();
         let indices = self.resolve_multidim_indices(&target, &raw_indices)?;
+        super::builtins_multidim_ops::refuse_text_index(&target, &indices)?;
 
         // A value deleted from a hash keeps its container.
         let selected = |value: Value| {
