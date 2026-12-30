@@ -11,7 +11,7 @@ sub child-pipes(*%o) { run('sh', '-c', $list, :out, |%o).out.slurp(:close).lines
 my @baseline = child-pipes;
 
 # The signal self-pipe must not leak into child processes (#11220).
-signal(SIGTERM).tap({ });
+signal(SIGTERM).tap({;});
 is-deeply child-pipes, @baseline, 'child does not inherit the signal pipe';
 
 # The :merge pipe must not leak extra ends into the child either.

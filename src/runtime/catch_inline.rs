@@ -192,11 +192,11 @@ impl Interpreter {
             }
             match outcome {
                 CatchRunOutcome::Resumed(caught) => {
-                    self.publish_caught(caught, (installing_base, installing_call_depth), (token, same_routine));
+                    self.publish_caught(caught, (level, installing_base, installing_call_depth), (token, same_routine));
                     return Ok(Value::package(crate::symbol::wk::any()));
                 }
                 CatchRunOutcome::Handled(mut e, value, caught) => {
-                    self.publish_caught(caught, (installing_base, installing_call_depth), (token, same_routine));
+                    self.publish_caught(caught, (level, installing_base, installing_call_depth), (token, same_routine));
                     e.set_catch_inline_verdict(Some((token, CatchInlineVerdict::Handled)));
                     e.set_catch_inline_payload(value.map(CatchInlinePayload::Value));
                     return Err(e);
@@ -248,7 +248,7 @@ impl Interpreter {
                         signal.set_fail_target(return_target);
                     }
                     signal.set_raised_by_catch(Some(token));
-                    self.control.left_catch = Some((token, caught));
+                    self.control.leave_caught(token, caught);
                     if signal.is_return() && !same_routine && signal.catch_return_depth().is_none() {
                         signal.set_catch_return_depth(Some(routine_depth));
                     }
@@ -287,27 +287,67 @@ impl Interpreter {
     /// installed the handler of region `token`, as rakudo's `try` does
     /// (#12904), and of the throwing block when it is a block of the same
     /// routine. A routine in between keeps its own `$!`. An activation whose
-    /// environment no call frame holds gets it from the throwing block, and when
+    /// environment no call frame holds gets it from the block it runs, and when
     /// the region ends.
-    // Cost: O(d + h), d = as `Env::assign_error_var`, h = hooks running at once.
+    // Cost: O(d + h + l), d = as `Env::assign_error_var`, h = hooks running at
+    // once, l = nested runs above the region's level.
     fn publish_caught(
         &mut self,
         caught: Value,
-        (base, depth): (usize, usize),
+        (level, base, depth): (usize, usize, usize),
         (token, same_routine): (u64, bool),
     ) {
-        let installing = self.installing_env_mut(base, depth);
+        let installing = self.installing_env_at_level_mut(level, base, depth);
         let found = installing.is_some();
         if let Some(env) = installing {
             env.assign_error_var(caught.clone());
         }
         // The block of an `EVAL`, a `.map` or a regex hands its environment on
         // to the scope that runs it.
-        if same_routine || !found {
-            self.env_mut().assign_error_var(caught.clone());
+        if same_routine {
+            self.env_mut().assign_error_var(caught);
+            return;
         }
-        if !found && !same_routine {
-            self.control.left_catch = Some((token, caught));
+        if !found {
+            self.env_run_by_level_mut(level).assign_error_var(caught.clone());
+        }
+        // The environment written may be a copy that is dropped with the call
+        // (the `FETCH` of a Proxy).
+        self.control.leave_caught(token, caught);
+    }
+
+    /// Give the scope that is running the exception its region's handler resumed
+    /// below code whose environment does not come back (the `FETCH` of a Proxy,
+    /// a block of `gather`), before the scope reads or replaces its `$!`.
+    // Cost: O(1) unless an exception waits, else O(r * w + d), r = open regions, w = exceptions
+    // waiting, d = as `Env::assign_error_var`.
+    #[inline]
+    pub(crate) fn settle_resumed_error(&mut self) {
+        if !self.control.left_catches.is_empty() {
+            self.settle_waiting_error();
+        }
+    }
+
+    // Cost: O(r * w + d), as `settle_resumed_error`.
+    #[cold]
+    fn settle_waiting_error(&mut self) {
+        let level = self.control.nested_run_frames.len();
+        let waits = |token: u64| self.control.left_catches.iter().any(|(left, _)| *left == token);
+        let here = self
+            .control
+            .catch_handlers
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.nesting_level == level
+                    && entry.installing_base == self.locals.base()
+                    && entry.installing_call_depth == self.call_frames.len()
+                    && entry.installing_code == self.current_code
+                    && waits(entry.token)
+            })
+            .map(|entry| entry.token);
+        if let Some(caught) = self.control.take_caught_by(here) {
+            self.env_mut().assign_error_var(caught);
         }
     }
 

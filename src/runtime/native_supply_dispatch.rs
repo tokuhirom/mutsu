@@ -14,38 +14,40 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let as_fn = crate::runtime::call_helpers::named_value(args, "as");
         let with_fn = crate::runtime::call_helpers::named_value(args, "with");
+        // The source is tapped per tap of the stage, as for `unique`.
+        if attributes.contains_key("on_demand_callback")
+            || Self::is_channel_backed_source(attributes)
+            || attributes.contains_key("head_limit")
+            || as_fn.is_some()
+            || with_fn.is_some()
+        {
+            return Ok(super::native_methods::make_per_tap_repeated_supply(
+                Self::supply_from_attrs(attributes),
+                as_fn,
+                with_fn,
+            ));
+        }
         let values = match attributes.get("values").map(Value::view) {
             Some(ValueView::Array(items, ..)) => items.to_vec(),
             _ => Vec::new(),
         };
         let mut seen_keys: Vec<Value> = Vec::new();
         let mut result = Vec::new();
-        for val in &values {
-            let key = if let Some(ref f) = as_fn {
-                self.call_supply_callback(f.clone(), vec![val.clone()])?
+        for val in values {
+            if seen_keys
+                .iter()
+                .any(|seen| crate::runtime::values_identical(seen, &val))
+            {
+                result.push(val);
             } else {
-                val.clone()
-            };
-            let found = seen_keys.iter().any(|s| {
-                if let Some(ref f) = with_fn {
-                    self.call_supply_callback(f.clone(), vec![s.clone(), key.clone()])
-                        .map(|v| v.truthy())
-                        .unwrap_or(false)
-                } else {
-                    s == &key
-                }
-            });
-            if found {
-                result.push(val.clone());
-            } else {
-                seen_keys.push(key);
+                seen_keys.push(val);
             }
         }
-        let mut new_attrs = HashMap::new();
-        new_attrs.insert("values".to_string(), Value::array(result));
-        new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        new_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
+        Ok(super::methods_supply_dispatch::static_supply_from_stage(
+            result,
+            attributes,
+            attributes.get("quit_reason").cloned(),
+        ))
     }
 
     pub(super) fn native_supply(

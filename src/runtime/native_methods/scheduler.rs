@@ -390,7 +390,10 @@ impl Interpreter {
                 Ok(Value::int(state_scheduler::scheduler_loads() as i64))
             }
             // Cost: O(1), cores = the process CPU count.
-            "max_threads" => Ok(Value::int(crate::runtime::worker_pool::max_threads() as i64)),
+            "max_threads" => Ok(attributes
+                .get(crate::runtime::native_ctor::MAX_THREADS)
+                .cloned()
+                .unwrap_or_else(|| Value::int(crate::runtime::worker_pool::max_threads() as i64))),
             _ => Err(RuntimeError::new(format!(
                 "No native method '{}' on Scheduler",
                 method
@@ -780,7 +783,9 @@ fn scheduler_every(args: &[Value]) -> Result<Option<f64>, RuntimeError> {
     Ok(Some(v))
 }
 
-fn cue_nan_error() -> RuntimeError {
+/// `X::Scheduler::CueInNaNSeconds`.
+// Cost: O(1).
+pub(in crate::runtime) fn cue_nan_error() -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert(
         "message".to_string(),

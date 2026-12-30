@@ -268,6 +268,9 @@ pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeErro
             if read_by(method).is_some_and(|read| !items.read_hyper(read)) {
                 return Err(consumed_error(held));
             }
+            if method == "serial" {
+                return Ok(Some(Value::seq(items.to_vec())));
+            }
             Ok(Some(Value::array_with_kind(
                 Value::array_arc(items.to_vec()),
                 crate::value::ArrayKind::List,
