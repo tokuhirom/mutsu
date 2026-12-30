@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "AI::MentionMatrix",
+  "files": [],
+  "load": {
+    "AI::MentionMatrix": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-30",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "10c8a3d6",
+    "mutsu_version": "2.1.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/A/I_/AI_MENTIONMATRIX/17185fff9359b88c0995582ce84da6ae44015432.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "1.0.0"
+}

@@ -22,30 +22,635 @@
     "unresolved": []
   },
   "dist": "Data::Dump::Tree",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00_use.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 8.88,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01_all.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 10.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03_multiple_arguments.rakutest",
+      "raku": {
+        "first_failure": "1 line",
+        "nok": 2,
+        "ok": 2,
+        "plan": 4,
+        "secs": 9.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 23,
+        "plan": 23,
+        "secs": 12.76,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/04_flat.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 23,
+        "plan": 23,
+        "secs": 22.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05_class_attributes.rakutest",
+      "raku": {
+        "first_failure": "class name",
+        "nok": 4,
+        "ok": 0,
+        "plan": 4,
+        "secs": 10.15,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 1.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/06_role_attributes.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 11,
+        "plan": 11,
+        "secs": 12.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10_role.rakutest",
+      "raku": {
+        "first_failure": "2 lines dump",
+        "nok": 2,
+        "ok": 3,
+        "plan": 5,
+        "secs": 9.87,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11_class_vs_role.rakutest",
+      "raku": {
+        "first_failure": "3 lines dump",
+        "nok": 3,
+        "ok": 4,
+        "plan": 7,
+        "secs": 10.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12_extra_standard_roles.rakutest",
+      "raku": {
+        "first_failure": "multi lines",
+        "nok": 6,
+        "ok": 3,
+        "plan": 9,
+        "secs": 11.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.62,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/13_named_captures.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 10.95,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14.Match_limit.rakutest",
+      "raku": {
+        "first_failure": "6 lines",
+        "nok": 7,
+        "ok": 6,
+        "plan": 13,
+        "secs": 10.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20_nothing.rakutest",
+      "raku": {
+        "first_failure": "3 lines output",
+        "nok": 1,
+        "ok": 2,
+        "plan": 3,
+        "secs": 10.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/21_terminal.rakutest",
+      "raku": {
+        "first_failure": "2 lines dump",
+        "nok": 3,
+        "ok": 1,
+        "plan": 4,
+        "secs": 9.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/31_default_base_class.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 11.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/32.exception.rakutest",
+      "raku": {
+        "first_failure": "exception lines",
+        "nok": 1,
+        "ok": 1,
+        "plan": 2,
+        "secs": 10.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/40_type_Map.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 10.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/41_type_callframe.rakutest",
+      "raku": {
+        "first_failure": "lines of filtered callframedump",
+        "nok": 1,
+        "ok": 3,
+        "plan": 4,
+        "secs": 12.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/42_type_Map.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 11.42,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/43_sequences.rakutest",
+      "raku": {
+        "first_failure": "4 line",
+        "nok": 5,
+        "ok": 15,
+        "plan": 20,
+        "secs": 12.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/44.pair.rakutest",
+      "raku": {
+        "first_failure": "class name",
+        "nok": 16,
+        "ok": 1,
+        "plan": 17,
+        "secs": 14.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/45_junctions.rakutest",
+      "raku": {
+        "first_failure": "2 line",
+        "nok": 3,
+        "ok": 3,
+        "plan": 6,
+        "secs": 12.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/46_Bool.rakutest",
+      "raku": {
+        "first_failure": "1 line",
+        "nok": 2,
+        "ok": 0,
+        "plan": 2,
+        "secs": 10.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/47_type_Set.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 10.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/48_type_NativeCall.rakutest",
+      "raku": {
+        "first_failure": "4 lines",
+        "nok": 8,
+        "ok": 9,
+        "plan": 17,
+        "secs": 13.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/49_Buf.rakutest",
+      "raku": {
+        "first_failure": "1 line",
+        "nok": 3,
+        "ok": 3,
+        "plan": 6,
+        "secs": 10.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/50_Bag.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 10.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/51_Slip.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 10.75,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/70_sub_interface.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 10.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/71_filter.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 4,
+        "plan": 4,
+        "secs": 10.77,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/80_title.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 10.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 21,
+        "plan": 21,
+        "secs": 29.48,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/81_color.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 21,
+        "plan": 21,
+        "secs": 36.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/82_max_depth.rakutest",
+      "raku": {
+        "first_failure": "8 dump lines",
+        "nok": 1,
+        "ok": 1,
+        "plan": 2,
+        "secs": 10.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/83_width.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 10,
+        "plan": 10,
+        "secs": 11.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/90_foldable.rakutest",
+      "raku": {
+        "first_failure": "No such method 'chars' for invocant of type 'Any'. Did you mean 'chrs'?",
+        "nok": 0,
+        "ok": 0,
+        "plan": 26,
+        "secs": 13.66,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
-    "DDT": "Failed to parse module 'DDT': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at provides/0/DDT.rakumod:57]",
+    "DDT": "ok",
     "DDTR::ColorBlobLevel": "ok",
-    "Data::Dump::Tree": "Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Data/Dump/Tree.rakumod:57]",
-    "Data::Dump::Tree::Colorizer": "Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/Colorizer.rakumod:57]",
-    "Data::Dump::Tree::DHTML": "Failed to parse module 'Data::Dump::Tree::DHTML': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/DHTML.rakumod:57]",
+    "Data::Dump::Tree": "ok",
+    "Data::Dump::Tree::Colorizer": "ok",
+    "Data::Dump::Tree::DHTML": "ok",
     "Data::Dump::Tree::Ddt": "ok",
     "Data::Dump::Tree::DescribeBaseObjects": "ok",
-    "Data::Dump::Tree::Diff": "Failed to parse module 'Data::Dump::Tree::Diff': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/Diff.rakumod:57]",
+    "Data::Dump::Tree::Diff": "ok",
     "Data::Dump::Tree::Enums": "ok",
     "Data::Dump::Tree::ExtraRoles": "ok",
-    "Data::Dump::Tree::Foldable": "Failed to parse module 'Data::Dump::Tree::Foldable': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/Foldable.rakumod:57]",
-    "Data::Dump::Tree::Horizontal": "Failed to parse module 'Data::Dump::Tree::Horizontal': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/Horizontal.rakumod:57]",
-    "Data::Dump::Tree::LayHorizontal": "Failed to parse module 'Data::Dump::Tree::LayHorizontal': Failed to parse module 'Data::Dump::Tree::Horizontal': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Co [at Dump/Tree/LayHorizontal.rakumod:57]",
+    "Data::Dump::Tree::Foldable": "ok",
+    "Data::Dump::Tree::Horizontal": "ok",
+    "Data::Dump::Tree::LayHorizontal": "ok",
     "Data::Dump::Tree::MultiColumns": "ok",
-    "Data::Dump::Tree::TerminalFoldable": "Failed to parse module 'Data::Dump::Tree::TerminalFoldable': Failed to parse module 'Data::Dump::Tree': Failed to parse module 'Data::Dump::Tree::Colorizer': No such symbol 'Terminal::ANSIColor' [at Dump/Tree/TerminalFoldable.rakumod:57]"
+    "Data::Dump::Tree::TerminalFoldable": "ok"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1812e3ab",
+    "mutsu_commit": "10c8a3d6",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -56,12 +661,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/D/AT/DATA_DUMP_TREE/2022d1a70428ccb72a3462f3c6a9d50ec6a68f0e.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 123,
+    "baseline_files": 16,
+    "mutsu_assertions": 123,
+    "parity_files": 16,
     "regressed_files": 0
   },
   "version": "2.9.4"

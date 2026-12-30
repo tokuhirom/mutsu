@@ -9,12 +9,13 @@
   "dist": "Method::Protected",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "no_baseline",
+      "flaky": true,
       "mutsu": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 30.15,
+        "secs": 53.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +25,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.7,
+        "secs": 3.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,7 +40,7 @@
     "date": "2026-12-30",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1812e3ab",
+    "mutsu_commit": "10c8a3d6",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -50,12 +51,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/M/ET/METHOD_PROTECTED/d16b81f7fd579648ac57c9e84d3f3d2327e94f0d.tar.gz"
   },
-  "status": "green",
+  "status": "no_baseline",
   "totals": {
-    "baseline_assertions": 4,
-    "baseline_files": 1,
-    "mutsu_assertions": 4,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.0.4"
