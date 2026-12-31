@@ -154,6 +154,22 @@ impl WheneverEnd {
     }
 }
 
+/// The tap a `whenever` of a tapped block has on a source an act loop reads
+/// (`Supply.interval`, a listening socket): closing it stops the loop
+/// registered as `act_loop_close_id`, and the listener if there is one.
+// Cost: O(1).
+pub(crate) fn act_loop_tap(act_loop_close_id: u64, listener_id: Option<Value>) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "act_loop_close_ids".to_string(),
+        Value::array(vec![Value::int(act_loop_close_id as i64)]),
+    );
+    if let Some(id) = listener_id {
+        attrs.insert("listener-id".to_string(), id);
+    }
+    Value::make_instance(crate::sym!("Tap"), attrs)
+}
+
 /// Is `done_cb` the end marker of a `whenever`?
 // Cost: O(1).
 pub(crate) fn is_whenever_end(done_cb: &Value) -> bool {
