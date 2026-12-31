@@ -783,6 +783,7 @@ pub(crate) mod vm_method_slot_frame;
 pub(crate) mod vm_method_slot_replay;
 mod vm_method_straight;
 mod vm_method_user_named;
+pub(crate) mod vm_method_where_prologue;
 pub(crate) mod vm_misc_assign;
 pub(crate) mod vm_misc_block;
 pub(crate) mod vm_misc_codevar;

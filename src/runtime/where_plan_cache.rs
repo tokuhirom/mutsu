@@ -104,11 +104,15 @@ impl GuardStep {
 }
 
 /// The guard a plan for `def`, the only candidate of its name, may be
-/// replayed under: its own `where` clauses hold. `None` when they do not hold
-/// for `args`, or cannot be told without running code.
+/// replayed under: its own `where` clauses hold. `Some(None)` when they do
+/// not hold for `args`, `None` when that cannot be told without running code.
 // Cost: O(q), q = `def`'s parameters.
-pub(crate) fn only_method_where_guard(def: &Arc<MethodDef>, args: &[Value]) -> Option<WhereGuard> {
-    (where_step_answer(def, args)?).then(|| [(GuardStep::Where(Arc::clone(def)), true)].into())
+pub(crate) fn only_method_where_guard(
+    def: &Arc<MethodDef>,
+    args: &[Value],
+) -> Option<Option<WhereGuard>> {
+    let holds = where_step_answer(def, args)?;
+    Some(holds.then(|| [(GuardStep::Where(Arc::clone(def)), true)].into()))
 }
 
 impl WherePlan {
