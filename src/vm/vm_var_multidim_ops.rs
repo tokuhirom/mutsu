@@ -45,6 +45,52 @@ impl Interpreter {
 
     /// Multi-dimensional indexing: @a[$x;$y;$z]
     /// Stack: `[target, dim0, dim1, ..., dimN-1] → [result]`
+    /// Pull the unread Seqs that `target[d1; d2; …]` reads below its first
+    /// level (`[@a.map(&f), 1][*;0]`), which the pure walk cannot run.
+    // Cost: O(1) per level under single indices; O(n) for a level of n
+    // elements that a slice selects from; plus the pulls.
+    fn pull_seqs_of_dims(&mut self, target: &Value, dims: &[Value]) -> Result<(), RuntimeError> {
+        let [first, below @ ..] = dims else {
+            return Ok(());
+        };
+        let pick = |items: &[Value]| match first.as_int() {
+            Some(i) => usize::try_from(i)
+                .ok()
+                .and_then(|i| items.get(i))
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>(),
+            None => items
+                .iter()
+                .filter(|item| {
+                    item.with_deref(|item| item.holds_seq_body() || item.as_list_items().is_some())
+                })
+                .cloned()
+                .collect(),
+        };
+        if below.is_empty() {
+            return Ok(());
+        }
+        let picked = target.with_deref(|level| level.as_list_items().map(|items| pick(&items)));
+        // One element of a level is read no further than itself: a gather
+        // there may be endless.
+        let needed = below[0]
+            .as_int()
+            .and_then(|i| usize::try_from(i).ok())
+            .map(|i| i + 1);
+        for item in picked.into_iter().flatten() {
+            let item = item.deref_container();
+            match (needed, item.seq_body_of()) {
+                (Some(needed), Some(body)) if body.needs_touch() => {
+                    self.reify_seq_body_prefix(&body, needed)?
+                }
+                _ => self.pull_argument_seq(&item, true)?,
+            }
+            self.pull_seqs_of_dims(&item, below)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn exec_multi_dim_index_op(
         &mut self,
         ndims: u32,
@@ -134,6 +180,9 @@ impl Interpreter {
             ValueView::Hash(map) if is_positional => Some(map.len()),
             _ => None,
         };
+        if is_positional && dims.len() > 1 {
+            self.pull_seqs_of_dims(&target, &dims)?;
+        }
         let mut result = if let Some(entries) = entries {
             let dims = hash_as_one_item(entries, &dims)?;
             if dims.is_empty() {
@@ -286,6 +335,9 @@ impl Interpreter {
             return Ok(());
         }
 
+        if is_positional && dims.len() > 1 {
+            self.pull_seqs_of_dims(&target, &dims)?;
+        }
         if let Some(slot) = self.multi_dim_slot_ref(&target, &dims)? {
             // The one-leaf list is a slice lvalue like any other: flagged at
             // its producer, as `bound_slice_array` flags the others.

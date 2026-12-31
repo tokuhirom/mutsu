@@ -844,7 +844,15 @@ impl Interpreter {
                 } else {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
-                    Value::package(Symbol::intern(&nominal))
+                    let reset = Value::package(Symbol::intern(&nominal));
+                    if bind_source.is_none()
+                        && !self.vardecl_context().get()
+                        && self.constraint_refuses_nil(&constraint)
+                        && self.var_default(&name).is_none()
+                    {
+                        return Err(self.type_check_assignment_failure(&name, &constraint, &reset));
+                    }
+                    reset
                 }
             } else if let Some(refused) = self.types.native_store_unbox_refusal(&constraint, &val) {
                 return Err(refused);

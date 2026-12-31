@@ -263,7 +263,7 @@ impl Interpreter {
         // the builtin funnel does this -- a USER routine must keep receiving
         // an unforced Seq, which is why the pass is gated on the name being a
         // real builtin rather than applied to every call.
-        if (Self::is_builtin_function(name) && !Self::forwards_to_next_candidate(name))
+        if (Self::is_builtin_function(name) && !Self::leaves_seq_args_unread(name))
             || name == "Map"
         {
             self.reify_map_grep_seq_args(&args)?;

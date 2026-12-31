@@ -418,6 +418,10 @@ impl Interpreter {
             }
         }
         idx = self.itemized_seq_subscript(idx)?;
+        self.pull_seqs_of_subscript(&idx)?;
+        if is_positional {
+            idx = Self::itemized_seqs_as_counts(idx);
+        }
         // ADR-0058: the INDEX may itself be a not-yet-run `.map`/`.grep` Seq
         // (`@n[@n.map(*+0)] = <a b>.sort`, `roast/S32-list/seq.t` #12/#14).
         // Every reader below walks it purely, so an unpulled body would

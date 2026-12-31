@@ -1978,6 +1978,13 @@ impl Interpreter {
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
+                            // An itemized List is one element, also one that
+                            // reads a Seq (`$s.list`); a Seq is the list.
+                            ValueView::Seq(body)
+                                if matches!(body.view(), crate::value::SeqView::ItemList) =>
+                            {
+                                vec![single.clone()]
+                            }
                             ValueView::Seq(arr)
                             | ValueView::HyperSeq(arr)
                             | ValueView::RaceSeq(arr) => arr.to_vec(),
@@ -2562,7 +2569,11 @@ impl Interpreter {
                     // other argument shape pays one relaxed check. A genuinely
                     // lazy source never reaches here -- the `single_lazy_value`
                     // branch above binds it lazily and `continue`s.
-                    for arg in &args[positional_idx..] {
+                    // An itemized Seq (`f($s)`) is one element, unread.
+                    for arg in args[positional_idx..]
+                        .iter()
+                        .filter(|arg| !arg.unwrap_varref().is_item_seq())
+                    {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
                         if matches!(
                             arg.view(),

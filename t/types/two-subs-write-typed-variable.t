@@ -3,7 +3,7 @@ use Test;
 # Two routines that write one variable of a block share it, whatever its type
 # is.
 
-plan 26;
+plan 34;
 
 class Point { has $.x }
 subset Positive of Int where * > 0;
@@ -101,4 +101,41 @@ is outer, 2, 'called again';
     my &closure = { $flag = !$flag };
     closure;
     is flips, False, 'a closure shares it';
+}
+
+# A sub in a block that updates the variable of the block.
+{
+    my Real $v = 1;
+    sub f { $v ~= 1 }
+    throws-like { f }, X::TypeCheck::Assignment, '`~=` in a sub checks the type', got => '11';
+    is-deeply $v, 1, 'and leaves the variable alone';
+}
+{
+    my Int $v = 1;
+    sub f { $v x= 2 }
+    sub g { $v += 2 }
+    throws-like { f }, X::TypeCheck::Assignment, '`x=` in a sub checks the type';
+    g;
+    is-deeply $v, 3, 'an update of the right type is stored';
+}
+{
+    my Int:D $v = 1;
+    my $n;
+    sub f { ($v, $n) = Nil, 1 }
+    throws-like { f }, X::TypeCheck::Assignment, 'Nil in a list assignment to a `:D` variable';
+    is-deeply $v, 1, 'and leaves that variable alone';
+}
+{
+    my Int:D $v is default(4) = 1;
+    my $n;
+    sub f { ($v, $n) = Nil, 1 }
+    f;
+    is-deeply $v, 4, 'Nil resets it to its default';
+}
+{
+    my Int $v = 1;
+    my $n;
+    sub f { ($v, $n) = Nil, 1 }
+    f;
+    is-deeply $v, Int, 'or to its type';
 }

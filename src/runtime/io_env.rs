@@ -850,6 +850,10 @@ impl Interpreter {
         nil_value: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         let items = Self::expand_hash_subclasses(items);
+        // A key that is an unread Seq (`my %h = [@a.map(&f), 1]`).
+        for item in items.iter().filter(|item| item.with_deref(Value::holds_seq_body)) {
+            self.pull_argument_seq(&item.deref_container(), true)?;
+        }
         crate::runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |kk| {
             if Self::key_runs_str(kk)
                 && let Some(word) = self.coerced_hash_key(kk)?

@@ -36,7 +36,7 @@ impl Interpreter {
     }
 
     /// [`Self::normalize_incdec_source_with_type`] for a caller that already
-    /// holds `var_name`'s interned form. See [`Self::maybe_wrap_native_int`].
+    /// holds `var_name`'s interned form. See `wrap_native_int_for_constraint`.
     pub(crate) fn normalize_incdec_source_with_type_for(
         &mut self,
         var_name: &str,
@@ -113,24 +113,8 @@ impl Interpreter {
         crate::builtins::collation::CollationSettings::default()
     }
 
-    /// If the variable has a native int type constraint, wrap the value.
-    /// Used by increment/decrement to implement overflow/underflow wrapping.
-    /// `name_sym` is `var_name`'s interned form when the caller holds one — the
-    /// read-modify-write ops, whose name operand is a constant-pool index with a
-    /// symbol memoized per chunk. The constraint lane is `Symbol`-keyed, so a
-    /// `None` costs one re-hash of the name.
-    pub(super) fn maybe_wrap_native_int(
-        &mut self,
-        var_name: &str,
-        name_sym: Option<Symbol>,
-        value: Value,
-    ) -> Value {
-        let constraint = loan_env!(self, var_type_constraint_for(var_name, name_sym));
-        wrap_native_int_for_constraint(constraint.as_deref(), value)
-    }
-
     /// Wrap the result of an in-place native integer operation. This differs
-    /// from [`Self::maybe_wrap_native_int`]: an ordinary assignment to a full-width
+    /// from `wrap_native_int_for_constraint`: an ordinary assignment to a full-width
     /// native integer rejects an out-of-range BigInt, while arithmetic on an
     /// existing native value uses machine overflow semantics.
     pub(crate) fn wrap_native_int_arithmetic_result(
@@ -142,7 +126,7 @@ impl Interpreter {
     }
 
     /// [`Self::wrap_native_int_arithmetic_result`] for a caller that already
-    /// holds `var_name`'s interned form. See [`Self::maybe_wrap_native_int`].
+    /// holds `var_name`'s interned form. See `wrap_native_int_for_constraint`.
     pub(crate) fn wrap_native_int_arithmetic_result_for(
         &mut self,
         var_name: &str,
@@ -403,8 +387,7 @@ pub(super) fn is_type_with_smiley(name: &str, interp: &crate::runtime::Interpret
     interp.has_type(base) || crate::runtime::Interpreter::is_builtin_type(base)
 }
 
-/// [`crate::runtime::Interpreter::maybe_wrap_native_int`] for a constraint the caller already
-/// resolved.
+/// `value` as a variable of the native integer type `constraint` holds it.
 // Cost: O(1), plus a BigInt wrap for an out-of-range value.
 pub(super) fn wrap_native_int_for_constraint(constraint: Option<&str>, value: Value) -> Value {
     use crate::runtime::native_types;
