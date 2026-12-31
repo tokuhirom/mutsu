@@ -150,6 +150,13 @@ impl Interpreter {
         {
             return None;
         }
+        self.held_attr_container(name)
+    }
+
+    /// The container that the slot of the `$` attribute `name` (`!x` / `.x`)
+    /// of the current `self` holds, bound to it or its own.
+    // Cost: as `with_self_attr`.
+    fn held_attr_container(&self, name: &str) -> Option<Cell> {
         let (bare, is_private) = Self::attr_twigil_base(name)?;
         let self_val = self.get_env_self()?;
         self.with_self_attr(
@@ -163,14 +170,15 @@ impl Interpreter {
         .flatten()
     }
 
-    /// [`Self::self_attr_container`] or the cell of an attribute bound to an
+    /// The container the attribute's slot holds, or the cell of an attribute bound
+    /// to an
     /// element that does not exist yet (`$!x := %h<new>`), which a store makes.
-    // Cost: as `self_attr_container`.
+    // Cost: as `with_self_attr`; O(1) for a name that is no attribute's.
     pub(super) fn bound_attr_holder(&self, name: &str) -> Option<Cell> {
-        if !ANY_ATTR_BOUND_TO_CONTAINER.load(Ordering::Relaxed) || !name.starts_with(['!', '.']) {
+        if !name.starts_with(['!', '.']) {
             return None;
         }
-        if let Some(cell) = self.self_attr_container(name) {
+        if let Some(cell) = self.held_attr_container(name) {
             return Some(cell);
         }
         let (bare, is_private) = Self::attr_twigil_base(name)?;

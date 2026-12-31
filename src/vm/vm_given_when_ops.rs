@@ -305,8 +305,10 @@ impl Interpreter {
             && element_source.is_none()
             && container_binding.as_deref() == Some("_");
         let restore = move |this: &mut Self, write_back: bool| {
-            let write_back =
-                write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            // The value of a parameter is written back, whatever `$_` names now.
+            let write_back = write_back
+                && !detached_pointy_copy
+                && (pointy_param.is_some() || !this.topic_state.given_topic_rebound);
             let keeps_topic =
                 restore_outer_topic || topic_is_outer && !this.topic_state.given_topic_rebound;
             this.topic_state.given_topic_rebound = saved_topic_rebound;

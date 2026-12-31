@@ -1322,8 +1322,9 @@ impl Interpreter {
         {
             return Ok(());
         }
-        // `$!x`, bound to a container in another method (`$!x := $var`): this
-        // frame's slot may still hold the plain value the method started with.
+        // `$!x`, whose container was asked for (`return 5, $!x`) or bound
+        // (`$!x := $var`) in another method: this frame's slot may still hold the
+        // plain value the method started with.
         if let Some(bound) = self.bound_attr_holder(&name) {
             self.coerce_container_cell_store(&bound, val)?;
             self.locals[idx] = Value::container_ref(bound);
