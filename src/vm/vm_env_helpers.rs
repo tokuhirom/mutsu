@@ -724,7 +724,12 @@ impl Interpreter {
         if !self.lexicals.escaping_our_lexical_names.is_empty()
             && let Some(cell) = self.escaping_our_read(name).filter(Value::is_container_ref)
         {
-            return Some(cell);
+            // An `our` of the block is in the store of its own; what was
+            // recorded for the name is the body's `my`.
+            let means_our = self
+                .running_code()
+                .is_some_and(|code| code.our_over_my.contains(&Symbol::intern(name)));
+            return (!means_our).then_some(cell);
         }
         let (cur, key) = self.package_scope_lexical_key(name)?;
         let table = self.lexicals.package_lexicals.read();

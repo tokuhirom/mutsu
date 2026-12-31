@@ -377,7 +377,10 @@ impl Interpreter {
             && !self.lexicals.escaping_our_lexical_names.is_empty()
         {
             for &name in &cc.free_var_syms {
-                if !code.local_slots_of(name).is_empty() || code.is_routine_scoped_free(name) {
+                if !code.local_slots_of(name).is_empty()
+                    || code.is_routine_scoped_free(name)
+                    || code.our_over_my.contains(&name)
+                {
                     continue;
                 }
                 let Some(held) = self
