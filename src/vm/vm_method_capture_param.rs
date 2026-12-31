@@ -96,7 +96,7 @@ impl Interpreter {
     /// variable or an attribute contributes its value. `None` keeps the
     /// general binder (`capture_container_impl`).
     // Cost: O(1) env probes.
-    fn capture_arg_bind(
+    pub(super) fn capture_arg_bind(
         &self,
         named: bool,
         idx: usize,

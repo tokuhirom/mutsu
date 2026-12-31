@@ -423,6 +423,7 @@ impl Registry {
             class_enum_roles,
             class_subs,
             role_composition_scopes,
+            role_body_class_compositions,
             buildplans,
             attribute_build_overrides,
             class_attribute_defaults,
@@ -657,6 +658,11 @@ impl Registry {
             .copied()
             .collect();
         dst.role_composition_scopes.extend(scopes);
+        for (base, classes) in role_body_class_compositions.iter() {
+            for class in classes.iter().filter(|class| names.syms.contains(*class)) {
+                dst.note_role_body_class(base, *class);
+            }
+        }
     }
 }
 

@@ -572,38 +572,32 @@ pub(crate) fn parse_named_regex_lookup_spec(name: &str) -> std::sync::Arc<NamedR
 }
 
 /// The name-keyed view of the captures made so far that code run
-/// mid-match reads: each positional capture's text under its index
-/// (`$0`), the list of them under `/`, and each named capture's text (or
-/// texts) under `<name>` (`$<name>`).
-// Cost: O(c + t), c = captures, t = their total text length.
+/// mid-match reads: each positional capture under its index (`$0`), the
+/// match so far under `/`, and each named capture under `<name>` (`$<name>`). They
+/// are the `Match` objects the finished `$/` holds, so the captures inside of
+/// one are there too (`$<head><size>`, #25914).
+// Cost: O(c), c = captures and their repetitions.
 pub(super) fn regex_capture_env_entries(caps: &RegexCaptures) -> Vec<(String, Value)> {
-    // Mid-match capture texts derive from the engine-scope subject
-    // (ADR-0016 P4); the live accumulator's own `target` is unset.
-    let live_target = super::regex_helpers::current_match_target();
-    let slot_text = |from: usize, to: usize| -> String {
-        live_target
-            .as_ref()
-            .map(|t| t.span_str(from, to))
-            .unwrap_or_default()
-    };
+    // The live accumulator's own `target` is unset; the subject is the one of
+    // the engine scope.
+    let target = super::regex_helpers::current_match_target().unwrap_or_else(|| MatchTarget::new(""));
     let mut entries = Vec::with_capacity(caps.positional.len() + caps.named.len() + 1);
     for (i, slot) in caps.positional.iter().enumerate() {
-        entries.push((i.to_string(), Value::str(slot_text(slot.from, slot.to))));
+        entries.push((i.to_string(), Value::pos_slot_value(slot, &target)));
     }
-    let match_list: Vec<Value> = caps
-        .positional
-        .iter()
-        .map(|s| Value::str(slot_text(s.from, s.to)))
-        .collect();
-    entries.push(("/".to_string(), Value::array(match_list)));
-    for (k, v) in &caps.named {
-        let mut texts: Vec<String> = v.nodes.iter().map(|n| slot_text(n.from, n.to)).collect();
-        let value = if texts.len() == 1 {
-            Value::str(texts.pop().unwrap_or_default())
-        } else {
-            Value::array(texts.into_iter().map(Value::str).collect())
-        };
-        entries.push((format!("<{}>", k), value));
+    let cursor = Value::make_match_object_full(
+        caps.match_from as i64,
+        caps.to.max(caps.match_from) as i64,
+        &caps.positional,
+        &caps.named,
+        target.clone(),
+    );
+    entries.push(("/".to_string(), cursor));
+    for (k, slot) in &caps.named {
+        if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
+            continue;
+        }
+        entries.push((format!("<{}>", k), Value::named_slot_value(slot, &target)));
     }
     entries
 }

@@ -134,7 +134,16 @@ impl Interpreter {
                             let remaining = std::mem::take(&mut react_subs[key].line_buffer);
                             let cb = react_subs[key].callback.clone();
                             match self.call_react_callback(&cb, vec![Value::str(remaining)]) {
-                                Err(e) if e.is_react_done() => return Ok(true),
+                                Err(e)
+                                    if e.is_react_done()
+                                        && !self.ends_block(
+                                            &e,
+                                            react_subs[key].emitter_supplier_id,
+                                        ) =>
+                                {
+                                    return Ok(true);
+                                }
+                                Err(e) if e.is_react_done() => {}
                                 other => {
                                     other?;
                                 }
@@ -285,7 +294,7 @@ impl Interpreter {
     fn drive_react_subscriptions_inner(
         &mut self,
         mut react_subs: Vec<ReactSubscription>,
-        policy: SupplyDrivePolicy,
+        mut policy: SupplyDrivePolicy,
         waker: ReactWaker,
         mut sink_regs: Vec<(u64, u64)>,
     ) -> Result<(), RuntimeError> {
@@ -342,8 +351,13 @@ impl Interpreter {
         // (t/react-whenever-kept-promise-nested-supply.t).
         self.arm_pending_promise_whenevers();
         let synchronous = crate::value::waker::SynchronousDelivery::begin(&waker);
-        let result =
-            self.drive_react_subscriptions_loop(&mut react_subs, policy, &waker, &mut sink_regs);
+        let result = self.drive_react_subscriptions_loop(
+            &mut react_subs,
+            &mut policy,
+            &waker,
+            &mut sink_regs,
+        );
+        let result = self.end_awaited_block(result, &policy);
         // However the loop ended, its taps are closed now.
         self.run_react_close_callbacks(&mut react_subs);
         drop(synchronous);
@@ -476,10 +490,32 @@ impl Interpreter {
         }
     }
 
+    /// The drive loop is over. A `done` that a routine called by a `whenever`
+    /// raised ends the loop without a word to the awaited promise, so the
+    /// promise is kept here, with the last value the block emitted (#25913). A
+    /// program that exits resolves nothing.
+    // Cost: O(1), plus what waits for the promise.
+    fn end_awaited_block(
+        &self,
+        result: Result<(), RuntimeError>,
+        policy: &SupplyDrivePolicy,
+    ) -> Result<(), RuntimeError> {
+        if self.control.is_halted() || !matches!(policy, SupplyDrivePolicy::Promise { .. }) {
+            return result;
+        }
+        match result {
+            Err(err) if !(err.is_react_done() && err.exception.is_none()) => Err(err),
+            _ => {
+                policy.keep_awaited();
+                Ok(())
+            }
+        }
+    }
+
     fn drive_react_subscriptions_loop(
         &mut self,
         react_subs: &mut Vec<ReactSubscription>,
-        mut policy: SupplyDrivePolicy,
+        policy: &mut SupplyDrivePolicy,
         waker: &ReactWaker,
         sink_regs: &mut Vec<(u64, u64)>,
     ) -> Result<(), RuntimeError> {
@@ -534,20 +570,12 @@ impl Interpreter {
             // GC safepoint (§9.2a `react_poll`): one drive-loop poll unit.
             crate::vm::vm_poll::poll(crate::gc::SafepointKind::ReactPoll, 0);
             let mut progressed = false;
-            if let SupplyDrivePolicy::Promise {
-                promise, deadline, ..
-            } = &policy
+            // The supply body's inner `done` keeps this promise through the
+            // supplier registry; once that happens the await is satisfied.
+            if let SupplyDrivePolicy::Promise { promise, .. } = &*policy
+                && promise.is_resolved()
             {
-                // The supply body's inner `done` keeps this promise through the
-                // supplier registry; once that happens the await is satisfied.
-                if promise.is_resolved() {
-                    return Ok(());
-                }
-                // Bound the wait so a stalled source cannot hang the await.
-                if crate::thread_compat::Instant::now() >= *deadline {
-                    promise.keep(Value::NIL, String::new(), String::new());
-                    return Ok(());
-                }
+                return Ok(());
             }
             // A `done` raised by a whenever body that was fed through a
             // StreamConsumer (an `emit` inside a `supply { }` source re-routed to
@@ -564,7 +592,7 @@ impl Interpreter {
             }
             // Phase 1: deliver all queued supplier events in push (= emit)
             // order, honouring per-supplier done/quit.
-            if self.dispatch_waker_events(waker, react_subs, &mut progressed, &policy)? {
+            if self.dispatch_waker_events(waker, react_subs, &mut progressed, policy)? {
                 break 'react_loop;
             }
             // Service any nested-`whenever` on-demand taps whose emitter finished,
@@ -572,7 +600,7 @@ impl Interpreter {
             if self.fire_ready_tap_closes()? {
                 progressed = true;
             }
-            if self.settle_blocks(react_subs, &policy)? {
+            if self.settle_blocks(react_subs, policy)? {
                 break 'react_loop;
             }
             // Phase 2: poll the non-supplier subscriptions (on-demand / channel /
@@ -633,7 +661,7 @@ impl Interpreter {
                             let owner = sub.emitter_supplier_id;
                             let quit_cbs = sub.quit_callbacks.clone();
                             let reason = self.channel_quit_reason(reason);
-                            if self.deliver_block_quit(&quit_cbs, reason, owner, &policy)? {
+                            if self.deliver_block_quit(&quit_cbs, reason, owner, policy)? {
                                 return Ok(());
                             }
                         }
@@ -668,7 +696,7 @@ impl Interpreter {
                     react_subs,
                     si,
                     poll,
-                    &mut policy,
+                    policy,
                     waker,
                     &mut progressed,
                 )? {
@@ -676,7 +704,7 @@ impl Interpreter {
                     ReceiverFlow::EndReact => break 'react_loop,
                     ReceiverFlow::Return => return Ok(()),
                 }
-                if self.settle_blocks(react_subs, &policy)? {
+                if self.settle_blocks(react_subs, policy)? {
                     break 'react_loop;
                 }
             }
@@ -693,18 +721,13 @@ impl Interpreter {
             // waiting to be adopted, or the nested whenever's source is silently
             // dropped (Cro::TCP::Connector.establish never received its response).
             let has_pending_adoptions = !self.async_state.pending_react_subscriptions.is_empty();
-            match &policy {
+            match &*policy {
                 SupplyDrivePolicy::React => {
                     if !has_pending_adoptions && (all_done || react_subs.iter().all(|s| s.done)) {
                         break;
                     }
                 }
-                SupplyDrivePolicy::Promise {
-                    promise,
-                    last_value,
-                    emitter_supplier_id,
-                    ..
-                } => {
+                SupplyDrivePolicy::Promise { promise, .. } => {
                     if promise.is_resolved() {
                         return Ok(());
                     }
@@ -717,33 +740,16 @@ impl Interpreter {
                     // `await (supply { whenever $p { emit … } })` answered Nil
                     // after waiting out the whole 30s deadline.
                     if !has_pending_adoptions && (all_done || react_subs.iter().all(|s| s.done)) {
-                        if let Some(sid) = emitter_supplier_id {
-                            crate::runtime::native_methods::supplier_done(*sid);
-                        }
-                        if !promise.is_resolved() {
-                            promise.keep(last_value.clone(), String::new(), String::new());
-                        }
+                        policy.keep_awaited();
                         return Ok(());
                     }
                 }
             }
             // Nothing moved this round: block until a producer wakes us (or
-            // the cap elapses, for the sources that still poll). Bounded by
-            // the Promise-policy deadline so a stalled source cannot oversleep
-            // the await's completion check.
+            // the cap elapses, for the sources that still poll). An
+            // awaited block waits as long as its sources take (#25919).
             if !progressed {
-                let mut cap = REACT_IDLE_WAIT;
-                if let SupplyDrivePolicy::Promise { deadline, .. } = &policy {
-                    let now = crate::thread_compat::Instant::now();
-                    cap = if *deadline > now {
-                        cap.min(*deadline - now)
-                    } else {
-                        Duration::ZERO
-                    };
-                }
-                if !cap.is_zero() {
-                    waker.wait_activity(cap);
-                }
+                waker.wait_activity(REACT_IDLE_WAIT);
             }
         }
 

@@ -2275,7 +2275,7 @@ impl Interpreter {
                             Value::real_array(
                                 items
                                     .into_iter()
-                                    .map(|v| self.fetched_copy(v).map(assigned_item))
+                                    .map(|v| self.fetched_copy(v).map(read_assigned_slurpy_item))
                                     .collect::<Result<_, _>>()?,
                             )
                         };

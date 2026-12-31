@@ -237,10 +237,10 @@ impl Interpreter {
                 items.push(arg);
             }
         }
-        let items = items.into_iter().map(|v| match v.is_nil() {
-            true => Value::package(crate::symbol::wk::any()),
-            false => v.itemize_for_element_store(),
-        });
+        // Each element has a container of its own, not the argument's.
+        let items = items
+            .into_iter()
+            .map(crate::runtime::types::read_assigned_slurpy_item);
         Value::real_array(items.collect())
     }
 
