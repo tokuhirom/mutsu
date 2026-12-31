@@ -645,7 +645,7 @@ impl Interpreter {
     /// ([`Self::capture_rw_arg_cell`]), carrying the variable's own type and
     /// default, which a store through the Capture obeys (#23222).
     // Cost: O(l), l = locals of the frame, plus the type lookups by name.
-    fn captured_var_cell(
+    pub(super) fn captured_var_cell(
         &mut self,
         code: &CompiledCode,
         name: &str,

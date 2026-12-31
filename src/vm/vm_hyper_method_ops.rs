@@ -577,16 +577,17 @@ impl Interpreter {
         }
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
-        // ADR-0054 S3: spread only the `|EXPR` positions -- this opcode has
-        // never tracked rw-arg sources, so the decoded name list is
-        // discarded (it exists solely to keep the slip-position decoder
-        // in the shared helper).
-        let (args, _arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+        // ADR-0054 S3: spread only the `|EXPR` positions.
+        let decoded = self.decode_arg_sources(code, arg_sources_idx);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
             code,
             raw_args,
             arg_sources_idx,
-            None,
+            decoded,
         );
+        // Every element's method gets the caller's variables themselves.
+        let takes_containers = self.method_name_takes_containers(name.sym);
+        let args = self.hyper_call_args(args, arg_sources, takes_containers);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
@@ -2052,15 +2053,22 @@ impl Interpreter {
         // never spread a slip argument at all -- neither `|EXPR` nor a value
         // merely evaluating to a Slip -- so this also fixes the former
         // under-flattening of `@a>>.$method(|@x)`.
-        let (args, _arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+        let decoded = self.decode_arg_sources(code, arg_sources_idx);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
             code,
             raw_args,
             arg_sources_idx,
-            None,
+            decoded,
         );
         let name_val = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic name")
         })?;
+        let takes_containers = !args.is_empty()
+            && self.code_value_takes_container_at(
+                &name_val,
+                crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize,
+            );
+        let args = self.hyper_call_args(args, arg_sources, takes_containers);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic target")
         })?;

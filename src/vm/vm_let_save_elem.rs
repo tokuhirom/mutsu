@@ -10,7 +10,8 @@ impl Interpreter {
     /// is left alone (#9434). `vivified` is the second half of a save whose
     /// container did not exist yet: the temporizing assignment just created
     /// the element, so it is saved as holding what a new one does.
-    // Cost: O(1), plus the FETCH of a `Proxy` in the element.
+    // Cost: O(1), plus the FETCH of a `Proxy` in the element and what a lazy array
+    // has to produce up to it.
     pub(super) fn exec_let_save_elem_op(
         &mut self,
         is_temp: bool,
@@ -19,7 +20,14 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let raw_container = self.stack.pop().unwrap_or(Value::NIL);
-        let container = raw_container.deref_container().descalarize().clone();
+        let mut container = raw_container.deref_container().into_descalarized();
+        // `temp $p<a>` of a `$p` bound to a Proxy: an element of what it holds.
+        if container.is_proxy_value() {
+            container = self
+                .auto_fetch_proxy(&container)?
+                .deref_container()
+                .into_descalarized();
+        }
         // The elements of an `is Hash` / `is Array` object are its storage's.
         // The save keeps the object, not the storage: a store detaches a
         // storage that something else holds, so the restore looks it up again.
@@ -34,7 +42,12 @@ impl Interpreter {
                 "let"
             }));
         }
+        // `@a[*+0]` names another element once the assignment has made one, so
+        // it cannot be asked again after it.
+        let by_length = matches!(key.view(), ValueView::Sub(_));
         let key = if is_positional && matches!(container.view(), ValueView::Array(..)) {
+            // An element a lazy array has yet to produce exists.
+            self.reify_array_for_index(&container, &key)?;
             self.resolve_whatever_index_for_target(key, Some(&container))
         } else {
             key
@@ -70,6 +83,19 @@ impl Interpreter {
         let by_value = self.element_reference(&container, &key, positional);
         let is_container = by_value.is_some()
             || matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_));
+        // A Set, a Bag or a Mix has no containers and never gets one.
+        if !is_container
+            && matches!(
+                container.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
         if !is_container {
             // Nothing to address yet: ask the compiled code to save the element
             // again once the assignment has vivified the path. The vivified
@@ -87,6 +113,16 @@ impl Interpreter {
             }
             return Ok(());
         }
+        // An element bound to a Proxy: the store goes through it, so what it
+        // fetches is saved, and stored back the same way.
+        if !vivified {
+            let held = element_value_for_save(&container, &key);
+            if held.is_proxy_value() {
+                self.save_referenced_elements(&held, is_temp)?;
+                self.stack.push(Value::FALSE);
+                return Ok(());
+            }
+        }
         // The container of an element is what is saved, so that a store of
         // another one in its place (`@a = 5, 6`, `@a.shift`) is kept.
         if !vivified && let Some(cell) = existing_element_cell(&container, &key) {
@@ -96,8 +132,35 @@ impl Interpreter {
             self.stack.push(Value::FALSE);
             return Ok(());
         }
+        if !is_storable(&container) {
+            // A List without that item: the assignment refuses it, and there
+            // is nothing to restore.
+            if !vivified {
+                self.stack.push(Value::TRUE);
+            }
+            return Ok(());
+        }
         let old = if vivified {
-            missing_element_value(&container)
+            let old = missing_element_value(&container);
+            // The assignment made the element: its container is what is
+            // restored, so that a deleted element does not come back.
+            if let Some(cell) = existing_element_cell(&container, &key) {
+                self.control
+                    .let_saves_push_elem(cell, Value::NIL, old, is_temp);
+                return Ok(());
+            }
+            // Still not there: a shaped array has no such element.
+            if matches!(container.view(), ValueView::Array(_, kind) if kind.is_shaped())
+                && !has_element(&container, &key)
+            {
+                return Ok(());
+            }
+            old
+        } else if !by_length && !has_element(&container, &key) {
+            // The assignment creates the element, or refuses to (a shaped
+            // array): saved once it has.
+            self.stack.push(Value::TRUE);
+            return Ok(());
         } else {
             // A `Proxy` in the element is saved as what it reads.
             self.auto_fetch_proxy(&element_value_for_save(&container, &key))?
@@ -192,6 +255,28 @@ fn existing_element_cell(container: &Value, key: &Value) -> Option<Value> {
                 .flatten()
         }
         _ => None,
+    }
+}
+
+/// Whether an element of `container` can be assigned to: not for a List.
+// Cost: O(1).
+fn is_storable(container: &Value) -> bool {
+    match container.view() {
+        ValueView::Array(_, kind) => kind.is_real_array() || kind.is_shaped(),
+        _ => true,
+    }
+}
+
+/// Whether `container` has the element `key`.
+// Cost: O(1) expected.
+fn has_element(container: &Value, key: &Value) -> bool {
+    match container.view() {
+        ValueView::Array(items, _) => crate::vm::vm_var_multidim_helpers::index_to_usize(key)
+            .is_none_or(|at| at < items.len()),
+        ValueView::Hash(map) => map
+            .map
+            .contains_key(&Interpreter::hash_store_key(&map, key).0),
+        _ => true,
     }
 }
 

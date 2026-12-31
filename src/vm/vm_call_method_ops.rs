@@ -589,6 +589,7 @@ impl Interpreter {
             .map(str::to_string);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         self.note_native_method_args(&name, arity);
+        self.seat_special_arguments(name.sym, &mut args);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallMethod target".to_string())
         })?;

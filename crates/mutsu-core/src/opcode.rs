@@ -4751,7 +4751,8 @@ pub enum OpCode {
     /// `local_map` knows which one a read names; a run-time by-name probe
     /// always found the first, so the inner read saw the OUTER binding. The
     /// slot is read first; when it is still `Nil` the read resolves exactly
-    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe.
+    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe
+    /// ([`Self::NO_CODE_SLOT`]: at once).
     GetCodeVarLocal { name_idx: u32, slot: u32 },
 
     // -- Postfix operators --
@@ -12536,15 +12537,17 @@ impl CompiledCode {
     /// attribute, a dynamic or a special variable). See
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
-    /// Whether this chunk builds a closure (a nested sub, pointy block or
-    /// block closure), has a constant naming `name` (bare or as `&name`), or
-    /// reaches a routine or a term by a name (a call, `&g`, a bare word, a
-    /// user operator) that `declared` says its declaring scope binds: any of
-    /// these could be answered by that scope rather than the running frame.
+    /// What this chunk asks of its declaring scope. [`ScopeReach::Scope`]: it
+    /// builds a closure (a nested sub, pointy block or block closure), names
+    /// `name` other than in a call (bare or as `&name`), or reaches a routine
+    /// or a term by a name (a call, `&g`, a bare word, a user operator) that
+    /// `declared` says its declaring scope binds: any of these could be
+    /// answered by that scope rather than the running frame.
+    /// [`ScopeReach::Family`]: it only calls `name`.
     /// A lexical-import site answers from the chain the chunk holds, and the
     /// op it guards is asked about like any other.
     // Cost: O(ops + constants), plus `declared` once per such op.
-    pub fn makes_closure_or_reaches(&self, name: &str, declared: impl Fn(&str) -> bool) -> bool {
+    pub fn scope_reach(&self, name: &str, declared: impl Fn(&str) -> bool) -> ScopeReach {
         // The dispatch keywords work on the running dispatch frame.
         const DISPATCH_KEYWORDS: [&str; 6] = [
             "callsame", "nextsame", "callwith", "nextwith", "samewith", "lastcall",
@@ -12557,14 +12560,22 @@ impl CompiledCode {
             constant(idx)
                 .is_none_or(|s| !DISPATCH_KEYWORDS.contains(&s.as_str()) && declared(s.as_str()))
         };
-        self.ops.iter().any(|op| match op {
+        let mut calls_name = false;
+        let scoped = self.ops.iter().any(|op| match op {
             OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeLambda(..)
             | OpCode::MakeBlockClosure(..) => true,
-            OpCode::CallFunc { name_idx, .. }
-            | OpCode::CallFuncNamed { name_idx, .. }
-            | OpCode::CallOnCodeVar { name_idx, .. }
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                calls_name |= constant(*name_idx).is_some_and(|s| s.as_str() == name);
+                reaches(*name_idx)
+            }
+            OpCode::GetBareWord(name_idx, _) | OpCode::GetBareWordOverScalar(name_idx, _)
+                if constant(*name_idx).is_some_and(|s| s.as_str() == name) =>
+            {
+                true
+            }
+            OpCode::CallOnCodeVar { name_idx, .. }
             | OpCode::GetCodeVar(name_idx)
             | OpCode::GetBareWord(name_idx, _)
             | OpCode::GetBareWordOverScalar(name_idx, _) => reaches(*name_idx),
@@ -12572,10 +12583,21 @@ impl CompiledCode {
                 constant(*name_idx).is_none_or(|op| declared(&format!("infix:<{}>", op.as_str())))
             }
             _ => false,
-        }) || self.constants.iter().any(|c| {
-            matches!(c.view(), ValueView::Str(s)
-                if s.as_str() == name || s.as_str().strip_prefix('&') == Some(name))
-        })
+        });
+        let named = |spelled: &dyn Fn(&str) -> bool| {
+            self.constants
+                .iter()
+                .any(|c| matches!(c.view(), ValueView::Str(s) if spelled(s.as_str())))
+        };
+        if scoped || named(&|s| s.strip_prefix('&') == Some(name)) {
+            ScopeReach::Scope
+        } else if calls_name {
+            ScopeReach::Family
+        } else if named(&|s| s == name) {
+            ScopeReach::Scope
+        } else {
+            ScopeReach::Nothing
+        }
     }
 
     pub fn reads_outer_vars(&self) -> bool {
@@ -15164,6 +15186,12 @@ impl CompiledCode {
                 arg_sources_idx, ..
             }
             | OpCode::CallOnCodeVar {
+                arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCall {
+                arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCallDynamic {
                 arg_sources_idx, ..
             } => *arg_sources_idx,
             _ => None,
@@ -18917,6 +18945,9 @@ pub struct IndexArgRefMark {
 }
 
 impl OpCode {
+    /// The `slot` of a [`Self::GetCodeVarLocal`] whose name has a slot in the
+    /// frame, but none in scope.
+    pub const NO_CODE_SLOT: u32 = u32::MAX;
     /// What a regex literal holds of the scopes around it, and a substitution
     /// for its pattern: (name, slot or marker) pairs. Empty for other ops.
     // Cost: O(1).
@@ -18971,6 +19002,12 @@ pub enum RwArgCallee {
     /// `<invocant>."$name"(...)` / `<invocant>.$code(...)` — the stack value is
     /// the method's name or the code itself, and the invocant lies below it.
     DynamicMethod,
+    /// `<list>».NAME(...)` — each element decides which method it calls, so
+    /// the answer is that of every method of the name.
+    HyperMethod { name_idx: u32 },
+    /// `<list>»."$name"(...)` / `<list>».&code(...)` — as
+    /// [`Self::DynamicMethod`], for the elements of the list.
+    HyperDynamicMethod,
 }
 
 /// [`RwArgCalleeMark::positional`] for an argument after a `|slip`: its
@@ -19107,6 +19144,18 @@ impl NamedCallPlan {
             | LightParamBind::NamedSlurpy { .. } => false,
         })
     }
+}
+
+/// What the body of a `multi` candidate asks of the scope that declares it
+/// ([`CompiledCode::scope_reach`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeReach {
+    /// Nothing: the running frame, the unit and the package answer it all.
+    Nothing,
+    /// Its own family, by a call of its name.
+    Family,
+    /// Something only the declaring scope can answer.
+    Scope,
 }
 
 /// One parameter's bind entry in a [`NamedCallPlan`].
@@ -20114,9 +20163,9 @@ pub struct CompiledFunction {
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
-    /// Memoized [`CompiledCode::makes_closure_or_reaches`] of [`Self::code`]
+    /// Memoized [`CompiledCode::scope_reach`] of [`Self::code`]
     /// for this routine's own name and declaring scope.
-    pub names_self_or_closes_cache: std::sync::OnceLock<bool>,
+    pub names_self_or_closes_cache: std::sync::OnceLock<ScopeReach>,
 }
 
 impl CompiledFunction {

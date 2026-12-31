@@ -34,7 +34,13 @@ impl Interpreter {
                 ..
             }) => (*name_idx, Some((*arity, *arg_sources_idx, *bare_args))),
             // `&g`: the binding as a value.
-            Some(OpCode::GetCodeVar(name_idx)) => (*name_idx, None),
+            Some(
+                OpCode::GetCodeVar(name_idx)
+                | OpCode::GetCodeVarLocal {
+                    name_idx,
+                    slot: OpCode::NO_CODE_SLOT,
+                },
+            ) => (*name_idx, None),
             // A bare `g`: a call with no arguments.
             Some(OpCode::GetBareWord(name_idx, _)) => (*name_idx, Some((0, None, false))),
             _ => return Ok(false),
