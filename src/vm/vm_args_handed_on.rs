@@ -35,6 +35,17 @@ impl Interpreter {
                 continue;
             }
             let named = key.is_some();
+            // An element of a slipped hash: `callsame` behind `f(|%h)`.
+            if let Some(key) = &key
+                && super::vm_slip_hash_sources::is_slip_marker(source)
+            {
+                if let Some(cell) =
+                    Self::slip_element_cell(&self.dispatch.call_slip_hashes, Some(source), key)
+                {
+                    args[idx] = Value::pair(key.to_string(), cell);
+                }
+                continue;
+            }
             let variable = match source.split_once('=') {
                 Some((_, variable)) if named => variable,
                 _ => source,

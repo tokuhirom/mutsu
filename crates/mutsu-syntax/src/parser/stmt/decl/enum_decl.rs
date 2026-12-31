@@ -522,7 +522,7 @@ pub(super) fn parse_enum_decl_body_with_type(
     // head must resolve to the enum type) is recognized as declared — the
     // module-scan harvest already collects enum names this way for imported
     // enums; this is the same for the file being parsed.
-    super::super::simple::register_user_type(&name_str);
+    super::super::simple::register_unparametric_type(&name_str);
     super::super::simple::register_user_enum_type(&name_str);
     // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`enum E:ver<1>
     // <a b>`, #22962); they are read and dropped.

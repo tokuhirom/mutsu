@@ -48,6 +48,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Str", 0, Handler::Narrow(str_row)),
     row!("container", 0, Handler::Interp(container)),
     row!("auto_viv_container", 0, Handler::Interp(auto_viv_container)),
+    row!("original", 0, Handler::Narrow(original)),
+    row!("inlined", 0, Handler::Interp(inlined)),
+    row!("box_target", 0, Handler::Interp(box_target)),
+    row!("positional_delegate", 0, Handler::Narrow(no_delegate)),
+    row!("associative_delegate", 0, Handler::Narrow(no_delegate)),
     row!("DEPRECATED", 0, Handler::Narrow(deprecated)),
     row!("set_rw", 0, Handler::Interp(set_rw)),
     row!("build", 0, Handler::Interp(build)),
@@ -173,6 +178,56 @@ fn package(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1).
 pub(crate) fn attribute_package(target: &Value) -> Option<Value> {
     package(target, &[]).and_then(Result::ok)
+}
+
+/// `Attribute.original`: the attribute a generic one was instantiated from.
+/// mutsu makes no instantiated copies, so it is the attribute itself.
+// Cost: O(1).
+fn original(target: &Value, _args: &[Value]) -> Answer {
+    with_meta(target, |_| Ok(target.clone()))
+}
+
+/// `Attribute.positional_delegate` and `.associative_delegate`: whether the
+/// bootstrap forwards `[...]`/`{...}` of the type to it, which no program can
+/// ask for.
+// Cost: O(1).
+fn no_delegate(target: &Value, _args: &[Value]) -> Answer {
+    with_meta(target, |_| Ok(Value::int(0)))
+}
+
+/// The type that declares the attribute and the attribute's bare name.
+// Cost: O(n), n = bytes of the names.
+fn declaration(target: &Value) -> Option<(String, String)> {
+    with_meta(target, |meta| {
+        (
+            fact_str(meta, "__mutsu_attr_owner").unwrap_or_default(),
+            fact_str(meta, "__mutsu_attr_name").unwrap_or_default(),
+        )
+    })
+}
+
+/// `Attribute.inlined`: 1 for an attribute declared with `HAS`.
+// Cost: O(1).
+fn inlined(i: &mut Interpreter, target: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
+    let (owner, name) = declaration(target)?;
+    let registry = i.types.registry();
+    let inlined = registry
+        .classes
+        .get(&owner)
+        .is_some_and(|def| def.embedded_attributes.contains(&name));
+    Some(Ok(Value::int(inlined.into())))
+}
+
+/// `Attribute.box_target`: 1 for an attribute declared `is box_target`.
+// Cost: O(1).
+fn box_target(i: &mut Interpreter, target: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
+    let (owner, name) = declaration(target)?;
+    let registry = i.types.registry();
+    let is_target = registry
+        .box_target_attrs
+        .get(&owner)
+        .is_some_and(|attr| *attr == name);
+    Some(Ok(Value::int(is_target.into())))
 }
 
 /// `Attribute.gist`: the type and the name (`Int $!x`).

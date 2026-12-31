@@ -250,6 +250,9 @@ struct SupplierSubscriptions {
     /// the tap is closed or the supply terminates normally — whichever
     /// happens first (taking them empties the list, giving run-once).
     close_callbacks: Vec<Value>,
+    /// The `CLOSE` phasers of the block, in the order it registered them. They
+    /// run after `close_callbacks`, the last one first.
+    close_phasers: Vec<Value>,
     /// The `.on-close` callbacks of a supply block's `whenever` sources, by
     /// `whenever` id. They run when that `whenever` ends, or before the CLOSE
     /// phasers when the block does. A `Tap` in the list is the subscription
@@ -1337,6 +1340,7 @@ pub(in crate::runtime) fn take_supplier_close_callbacks(supplier_id: u64) -> Vec
                 .map(|(_, cb)| cb)
                 .filter(|cb| !is_tap_instance(cb))
                 .chain(std::mem::take(&mut subs.close_callbacks))
+                .chain(std::mem::take(&mut subs.close_phasers).into_iter().rev())
                 .collect()
         } else {
             Vec::new()
@@ -1432,6 +1436,29 @@ pub(in crate::runtime) fn register_supplier_close_callback(supplier_id: u64, clo
             .close_callbacks
             .push(close_cb);
     }
+}
+
+/// Register a `CLOSE` phaser of the block whose emitter is `supplier_id`.
+// Cost: O(1).
+pub(in crate::runtime) fn register_supplier_close_phaser(supplier_id: u64, phaser: Value) {
+    if let Ok(mut map) = supplier_subscriptions_map().lock() {
+        map.entry(supplier_id)
+            .or_default()
+            .close_phasers
+            .push(phaser);
+    }
+}
+
+/// The block whose emitter is `supplier_id` is over, and nothing else has the
+/// emitter: drop what is kept for it.
+// Cost: O(1).
+pub(crate) fn supplier_forget(supplier_id: u64) {
+    let subs = supplier_subscriptions_map()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&supplier_id));
+    drop(subs);
+    super::state::supplier_forget_state(supplier_id);
 }
 
 // --- Whenever done group ---
@@ -2020,7 +2047,7 @@ pub(in crate::runtime) fn visit_supplier_subscription_roots(
             for v in &subs.whenever_quit_callbacks {
                 visitor.visit_value(v);
             }
-            for v in &subs.close_callbacks {
+            for v in subs.close_callbacks.iter().chain(&subs.close_phasers) {
                 visitor.visit_value(v);
             }
             for (_, v) in &subs.whenever_closers {

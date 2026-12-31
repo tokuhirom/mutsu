@@ -1330,6 +1330,17 @@ pub(in crate::runtime) fn supplier_reset(supplier_id: u64) {
     }
 }
 
+/// Drop the state of a supplier nobody can reach any more.
+// Cost: O(1).
+pub(super) fn supplier_forget_state(supplier_id: u64) {
+    let state = supplier_state_map()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&supplier_id));
+    // Dropping its values can run user code; the registry is unlocked by now.
+    drop(state);
+}
+
 /// Reset supplier state but preserve quit_reason and emitted values
 /// so react can observe them.
 pub(in crate::runtime) fn supplier_reset_keep_quit(supplier_id: u64) {

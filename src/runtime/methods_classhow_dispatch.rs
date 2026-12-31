@@ -407,6 +407,7 @@ const ONLY_ON_CLASS_LIKE_HOWS: &[&str] = &[
     "private_method_table",
     "submethod_table",
     "attribute_table",
+    "has_attribute",
     "private_methods",
     "mro_unhidden",
     "role_typecheck_list",

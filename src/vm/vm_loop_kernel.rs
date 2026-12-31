@@ -92,6 +92,23 @@ const GOOD_RUN: u64 = 16;
 /// The longest wait after a bail, in iterations.
 const MAX_WAIT: u32 = 4096;
 
+/// Entries in a row without a kernel after which a loop is taken for none.
+const SETTLED_DECLINES: u32 = 32;
+
+/// Whether this start of a loop that is no kernel asks again all the same: one
+/// in 61 of this thread's, a prime so that every loop of a nest gets its turn.
+// Cost: O(1).
+fn asks_again() -> bool {
+    thread_local! {
+        static STARTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    STARTS.with(|starts| {
+        let n = (starts.get() + 1) % 61;
+        starts.set(n);
+        n == 0
+    })
+}
+
 /// Record a run of the kernel of the loop at `ip`: `iterations` completed, and
 /// whether it bailed. The count and the wait belong to the site, not to one run
 /// of the loop: a loop of one to three iterations that starts again and again
@@ -177,6 +194,9 @@ impl Interpreter {
         {
             return Ok(LoopOutcome::Declined);
         }
+        if fresh && code.jit.loop_kernels.is_settled(ip as u32) && !asks_again() {
+            return Ok(LoopOutcome::Declined);
+        }
         // The site: its carried slots, decided once.
         let (carried_slots_list, elems, obj_sites, str_appended, str_assigned, val_slots) = {
             let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
@@ -202,6 +222,7 @@ impl Interpreter {
                         ip: ip as u32,
                         entries: 0,
                         good: 0,
+                        declined: 0,
                         wait: 0,
                         skip: 0,
                         barred: Vec::new(),
@@ -219,6 +240,9 @@ impl Interpreter {
                         ),
                         variants: Vec::new(),
                     });
+                    // Another loop may have settled the bit the two share.
+                    let never = sites.last().is_some_and(|site| site.carried.is_none());
+                    code.jit.loop_kernels.settle(&sites, ip as u32, never);
                     sites.len() - 1
                 }
             };
@@ -759,7 +783,17 @@ impl Interpreter {
             .iter()
             .find(|(k, _)| k.iter().copied().eq(key()))
         {
-            return v.clone();
+            let found = v.clone();
+            let was_settled = site.declined >= SETTLED_DECLINES;
+            site.declined = match found {
+                Some(_) => 0,
+                None => site.declined.saturating_add(1),
+            };
+            let settled = site.declined >= SETTLED_DECLINES;
+            if settled != was_settled {
+                code.jit.loop_kernels.settle(&sites, ip as u32, settled);
+            }
+            return found;
         }
         let kinds: Box<[u8]> = key().collect();
         // A few kind signatures per site at most; past that, stop compiling.
@@ -829,6 +863,9 @@ impl Interpreter {
             LOOP_KERNEL_COMPILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         site.variants.push((kinds, compiled.clone()));
+        if compiled.is_some() && std::mem::take(&mut site.declined) >= SETTLED_DECLINES {
+            code.jit.loop_kernels.settle(&sites, ip as u32, false);
+        }
         compiled
     }
 

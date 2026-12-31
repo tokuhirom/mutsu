@@ -113,18 +113,21 @@ enum Ready {
     Wake(u64),
 }
 
+// Cost: O(s), s = subscribers.
 fn reserve(subscribers: Vec<Subscriber>) -> Vec<Ready> {
-    subscribers
-        .into_iter()
-        .map(|s| match s {
-            Subscriber::Callback(waiter, group) => Ready::Callback(
-                waiter,
-                group.map(crate::supply_serialize::reserve_supply_serialize),
-            ),
-            Subscriber::Wake(ticket) => Ready::Wake(ticket),
-            Subscriber::Traced(waiter) => Ready::Callback(waiter.into_waiter(), None),
-        })
-        .collect()
+    subscribers.into_iter().map(reserve_one).collect()
+}
+
+// Cost: O(1).
+fn reserve_one(subscriber: Subscriber) -> Ready {
+    match subscriber {
+        Subscriber::Callback(waiter, group) => Ready::Callback(
+            waiter,
+            group.map(crate::supply_serialize::reserve_supply_serialize),
+        ),
+        Subscriber::Wake(ticket) => Ready::Wake(ticket),
+        Subscriber::Traced(waiter) => Ready::Callback(waiter.into_waiter(), None),
+    }
 }
 
 /// A resolution whose subscribers a user scheduler dispatches (ADR-0105 D2).
@@ -133,7 +136,10 @@ fn reserve(subscribers: Vec<Subscriber>) -> Vec<Ready> {
 pub struct UserDispatch {
     promise: SharedPromise,
     scheduler: Value,
-    subscribers: Vec<Ready>,
+    /// Not in a supply block's queue yet: the scheduler may run its cues in
+    /// any order, and one waiting for the place of another that is to run
+    /// after it on the same thread would wait for ever.
+    subscribers: Vec<Subscriber>,
     outcome: Outcome,
 }
 
@@ -159,7 +165,7 @@ impl UserDispatch {
             outcome,
             ..
         } = self;
-        for sub in subscribers {
+        for sub in subscribers.into_iter().map(reserve_one) {
             match sub {
                 Ready::Callback(waiter, ticket) => {
                     let _serialize_guard = ticket.map(|t| t.redeem());
@@ -178,7 +184,7 @@ impl UserDispatch {
     /// Dispatch as a built-in scheduler would: the fallback when the user
     /// scheduler's `.cue` could not be called.
     pub fn run_builtin(self) {
-        SharedPromise::dispatch_builtin(&self.promise, self.subscribers, self.outcome);
+        SharedPromise::dispatch_builtin(&self.promise, reserve(self.subscribers), self.outcome);
     }
 }
 
@@ -352,7 +358,6 @@ impl SharedPromise {
             output,
             stderr,
         };
-        let subscribers = reserve(subscribers);
         match scheduler {
             Some(scheduler) => Ok(Some(UserDispatch {
                 promise: self.clone(),
@@ -361,7 +366,7 @@ impl SharedPromise {
                 outcome,
             })),
             None => {
-                Self::dispatch_builtin(self, subscribers, outcome);
+                Self::dispatch_builtin(self, reserve(subscribers), outcome);
                 Ok(None)
             }
         }
@@ -528,6 +533,46 @@ impl SharedPromise {
             });
             false
         }
+    }
+
+    /// [`Self::on_resolve_in_supply_group`] for a site that can call into a user
+    /// scheduler: when this promise is bound to one and already resolved, the
+    /// subscriber comes back as a [`UserDispatch`] for the caller to cue, as
+    /// rakudo's `.then` starts the block of a resolved promise through its
+    /// scheduler.
+    // Cost: O(1), plus the waiter when it runs here.
+    pub fn subscribe_for_dispatch(
+        &self,
+        waiter: PromiseWaiter,
+        group: Option<u64>,
+    ) -> Option<UserDispatch> {
+        let resolved_under = {
+            let (lock, _) = &*self.inner;
+            let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            // A resolved promise stays so: what is read here still holds below.
+            (state.status != "Planned")
+                .then(|| state.scheduler.clone())
+                .flatten()
+                .map(|scheduler| {
+                    let outcome = Outcome {
+                        status: state.status.clone(),
+                        result: state.result.clone(),
+                        output: state.output.clone(),
+                        stderr: state.stderr_output.clone(),
+                    };
+                    (scheduler, outcome)
+                })
+        };
+        let Some((scheduler, outcome)) = resolved_under else {
+            self.on_resolve_in_supply_group(waiter, group);
+            return None;
+        };
+        Some(UserDispatch {
+            promise: self.clone(),
+            scheduler,
+            subscribers: vec![Subscriber::Callback(waiter, group)],
+            outcome,
+        })
     }
 
     /// Check if promise is resolved (Kept or Broken).

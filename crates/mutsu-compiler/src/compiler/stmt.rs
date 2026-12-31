@@ -2931,7 +2931,8 @@ impl Compiler {
                         && *target_is_sigilless
                         && self.names_free_term(effective_name);
                     if check_read_only && !store_checks {
-                        self.code.emit(Self::read_only_check_op(name_idx, modifies));
+                        let check = self.read_only_check_op(name_idx, modifies);
+                        self.code.emit(check);
                     }
                 }
                 // An assignment whose target is a sigilless binding (`-> \v`
@@ -4348,29 +4349,11 @@ impl Compiler {
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
-            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
-                self.compile_stmt(&crate::ast::react_close::expand(body));
-            }
-            // --- React: event loop scope ---
+            // --- React: a block handed to whoever waits for it ---
             Stmt::React { body, .. } => {
-                let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
-                // The block's own phasers and handlers run when its body ends,
-                // before the first event (#23463).
-                if Self::has_phasers(body) || Self::has_catch_or_control(body) {
-                    self.compile_stmt(&Stmt::Block(body.clone()));
-                // Its declarations end with the block (#23440).
-                } else if self.branch_takes_names_back(body)
-                    || super::body_scans::declares_dynamic_local(body)
-                {
-                    self.with_succeed_barrier(body, false, |c| c.compile_block_local_branch(body));
-                } else {
-                    let saved_scope = self.push_dynamic_scope_lexical();
-                    self.with_succeed_barrier(body, false, |c| {
-                        body.iter().for_each(|s| c.compile_stmt_of_sunk_block(s));
-                    });
-                    self.pop_dynamic_scope_lexical(saved_scope);
-                }
-                self.code.patch_body_end(idx);
+                let body = super::sunk_tail::sunk_body(body).unwrap_or_else(|| body.clone());
+                self.compile_expr(&crate::rakuast::react_block(body));
+                self.code.emit(OpCode::ReactScope);
             }
 
             // ADR-0048 Phase 2: `module`/`package`/`grammar` bodies do not
@@ -4479,6 +4462,7 @@ impl Compiler {
                     // `$?PACKAGE` in the block is the block's package, also
                     // inside a routine whose own enclosing package is set.
                     let saved_enclosing = self.enclosing_package.take();
+                    let around_homes = self.enter_package_homes();
                     self.current_package = qualified_name;
                     // Inside a non-unit `module Foo { ... }` block, runtime
                     // PackageScope handles the package context, so we must
@@ -4551,6 +4535,7 @@ impl Compiler {
                         }
                     }
                     self.current_package = saved_package;
+                    self.leave_package_homes(around_homes);
                     self.enclosing_package = saved_enclosing;
                     self.in_unit_package = saved_in_unit;
                     self.current_package_kind = saved_package_kind;

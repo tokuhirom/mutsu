@@ -874,6 +874,7 @@ impl Compiler {
             if let Stmt::VarDecl {
                 is_our,
                 type_constraint,
+                constant,
                 ..
             } = stmt
                 && let Some(name) = crate::term_names::stmt_decl_storage_name(stmt)
@@ -883,6 +884,9 @@ impl Compiler {
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
                 };
                 frame.note_predeclared(&name, *is_our);
+                if constant.is_some() {
+                    frame.note_constant(&name);
+                }
                 if let Some(ty) = type_constraint {
                     frame.note_predeclared_type(&name, ty);
                 }
@@ -961,7 +965,13 @@ impl Compiler {
             .collect();
         // Sorted: the names come out of hash sets, and the list is part of
         // the precompiled unit, which must be byte-identical across compiles.
-        let mut fresh: Vec<&String> = self.routine_scoped_names_here().collect();
+        // So do those of a block in the package's body. An `our` is in the
+        // store itself.
+        let mut fresh: Vec<&String> = self
+            .routine_scoped_names_here()
+            .chain(&self.body_block_names)
+            .filter(|name| !self.nearest_is_our(name))
+            .collect();
         fresh.sort_unstable();
         let fresh: Vec<crate::symbol::Symbol> = fresh
             .into_iter()
@@ -1449,6 +1459,8 @@ impl Compiler {
     pub(super) fn enter_type_shells(stmts: &[Stmt]) -> Option<Stmt> {
         let shells: Vec<_> = Self::enter_scope_types(stmts)
             .map(|decl| crate::ast::NestedTypeShell {
+                homes: Vec::new(),
+                ours: Vec::new(),
                 packages: Vec::new(),
                 decl: decl.clone(),
             })

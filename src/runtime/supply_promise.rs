@@ -287,11 +287,15 @@ impl Interpreter {
             .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
             .flatten();
         let loop_handler = stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+        // A bare `done` in a routine the body calls completes the block too.
+        let done_handler =
+            stamped.then(crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new);
         let topic = args.first().cloned().unwrap_or(Value::NIL);
         let res = self
             .call_sub_value(tap, args)
             .and_then(|value| self.sink_callback_value(&value).map(|()| value));
         drop(loop_handler);
+        drop(done_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }
@@ -300,6 +304,13 @@ impl Interpreter {
             Err(err) if err.is_last() && err.label.is_none() => {
                 if let Some(marker) = end_marker {
                     self.end_whenever_by_last(&marker, &topic)?;
+                }
+                Err(err)
+            }
+            // The act loop sees this one as well.
+            Err(err) if stamped && err.is_react_done() => {
+                if let Some(emitter) = emitter {
+                    self.call_method_with_values(emitter, "done", vec![])?;
                 }
                 Err(err)
             }
@@ -549,7 +560,9 @@ impl Interpreter {
                 _ => None,
             };
             let mut thread_interp = self.fork_for_callback();
-            promise.on_resolve_in_supply_group(
+            let stand_in = supplier.clone();
+            let subscribed = self.subscribe_to_promise(
+                &promise,
                 Box::new(move |status, result, _output, _stderr| {
                     let method = if status == "Kept" { "emit" } else { "quit" };
                     let _ = thread_interp.call_method_with_values(
@@ -563,6 +576,12 @@ impl Interpreter {
                 }),
                 group,
             );
+            // A scheduler that refuses the cue quits the `whenever`, as a
+            // source whose tap dies does.
+            if let Err(err) = subscribed {
+                let reason = err.exception_value();
+                let _ = self.call_method_with_values(stand_in, "quit", vec![reason]);
+            }
         }
     }
 
@@ -606,7 +625,7 @@ impl Interpreter {
         if attributes.contains_key("on_demand_callback") {
             let attrs_map: ValueMap = attributes.into();
             let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
-            return self.supply_collect_values(&supply, true);
+            return self.supply_collect_values(&supply, Some(std::time::Duration::from_secs(30)));
         }
         Ok(match attributes.get("values").map(Value::view) {
             Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -636,13 +655,10 @@ impl Interpreter {
     /// this function drains (the same ADR-0008 waker primitive
     /// `supply_list_values`'s direct-supplier fast path already uses).
     ///
-    /// `wait_until_done`: `true` blocks (bounded by a 30s deadline, the same
-    /// budget `supply_promise_on_demand` uses) until the tapped supply
-    /// signals done/quit or the deadline elapses — hitting the deadline is a
-    /// mutsu defect to observe, not a silent hang, so whatever was collected
-    /// so far is returned rather than blocking forever. `false` only drains
-    /// whatever the synchronous portion of the `.tap()` call already
-    /// delivered. Either way, a source that completed synchronously (the
+    /// Blocks until the tapped supply signals done/quit. With a `limit`, what
+    /// was collected by then is returned: a combinator that reads its source
+    /// ahead would otherwise never answer over one that does not end. A
+    /// source that completed synchronously (the
     /// common case: a finite/static source, or a cold whenever chain that
     /// fully replays inside the `.tap()` call itself) is already queued
     /// before the first drain, so this returns immediately without ever
@@ -650,7 +666,7 @@ impl Interpreter {
     pub(crate) fn supply_collect_values(
         &mut self,
         supply: &Value,
-        wait_until_done: bool,
+        limit: Option<std::time::Duration>,
     ) -> Result<Vec<Value>, RuntimeError> {
         use crate::value::waker::{ReactWaker, SinkEvent};
         use std::time::Duration;
@@ -679,7 +695,7 @@ impl Interpreter {
 
         let mut out = Vec::new();
         let mut quit_reason: Option<Value> = None;
-        let deadline = crate::thread_compat::Instant::now() + Duration::from_secs(30);
+        let deadline = limit.map(|limit| crate::thread_compat::Instant::now() + limit);
         'drain: loop {
             for (_, event, _) in waker.drain() {
                 match event {
@@ -691,14 +707,10 @@ impl Interpreter {
                     }
                 }
             }
-            if !wait_until_done {
+            if deadline.is_some_and(|at| crate::thread_compat::Instant::now() >= at) {
                 break;
             }
-            let now = crate::thread_compat::Instant::now();
-            if now >= deadline {
-                break;
-            }
-            waker.wait_activity((deadline - now).min(Duration::from_millis(100)));
+            waker.wait_activity(Duration::from_millis(100));
         }
         crate::runtime::native_methods::unregister_supply_collector(collector_id);
         let _ = self.call_method_with_values(tap_handle, "close", vec![]);
@@ -753,6 +765,17 @@ impl Interpreter {
         }
     }
 
+    /// Drop what opening the sources of an awaited block registered beyond
+    /// `bases` (stream consumers, promise arms, nested subscriptions): nothing
+    /// will drive it.
+    // Cost: O(r), r = registrations dropped.
+    fn drop_drive_registrations(&mut self, bases: (usize, usize, usize)) {
+        let state = &mut self.async_state;
+        state.supply_stream_consumers.truncate(bases.0);
+        state.pending_promise_whenever_arms.truncate(bases.1);
+        state.pending_react_subscriptions.truncate(bases.2);
+    }
+
     /// Run the block behind [`Self::supply_promise_on_demand`] until `promise`
     /// is resolved. Once only live sources are left, a worker does that and
     /// then resolves `awaited`.
@@ -765,7 +788,6 @@ impl Interpreter {
         awaited: &crate::value::SharedPromise,
     ) -> Result<(), RuntimeError> {
         use crate::runtime::native_methods::take_supply_channel;
-        use std::time::Duration;
 
         let on_demand_cb = match attributes.get("on_demand_callback") {
             Some(cb) => cb.clone(),
@@ -855,11 +877,32 @@ impl Interpreter {
         // in a `whenever` body) queue here during the replay below; the drive
         // loop adopts them.
         let nested_subs_base = self.async_state.pending_react_subscriptions.len();
+        let drive_bases = (stream_consumers_base, promise_arms_base, nested_subs_base);
         for sub_val in &subscriptions {
             if let ValueView::Array(items, ..) = sub_val.view()
                 && items.len() >= 2
             {
-                let source = items[0].clone();
+                // A live per-tap recipe gets an instance of its own, as in a
+                // `react` (`build_react_subscriptions`): the end of the drive
+                // closes it, and with it its source.
+                // The awaiter's `CATCH` does not see what opening it dies of:
+                // that is the block's failure.
+                let source = if Self::is_live_recipe_for_react(&items[0]) {
+                    let hidden = std::mem::take(&mut self.control.catch_handlers);
+                    let instance = self.instantiate_live_recipe(&items[0], true);
+                    self.control.catch_handlers = hidden;
+                    match instance {
+                        Ok(instance) => instance,
+                        Err(err) if err.control.is_none() => {
+                            self.drop_drive_registrations(drive_bases);
+                            promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    }
+                } else {
+                    items[0].clone()
+                };
                 let callback = items[1].clone();
                 let last_cbs = items
                     .get(2)
@@ -875,10 +918,21 @@ impl Interpreter {
                 // whenever's QUIT phaser) instead of emitting its cause as a
                 // value (#12789).
                 if let ValueView::Promise(shared) = source.view() {
-                    let rx =
+                    let hidden = std::mem::take(&mut self.control.catch_handlers);
+                    let events =
                         crate::runtime::native_methods::supply_channel::promise_source_events(
-                            &shared,
+                            self, &shared,
                         );
+                    self.control.catch_handlers = hidden;
+                    let rx = match events {
+                        Ok(rx) => rx,
+                        Err(err) if err.control.is_none() => {
+                            self.drop_drive_registrations(drive_bases);
+                            promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    };
                     react_subs.push(crate::runtime::react_whenever::ReactSubscription {
                         receiver: Some(rx),
                         promise: Some(shared.clone()),
@@ -984,15 +1038,7 @@ impl Interpreter {
                     self.control.catch_handlers = hidden;
                     let nested = match nested {
                             Err(err) if err.control.is_none() => {
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_consumers_base);
-                                self.async_state
-                                    .pending_promise_whenever_arms
-                                    .truncate(promise_arms_base);
-                                self.async_state
-                                    .pending_react_subscriptions
-                                    .truncate(nested_subs_base);
+                                self.drop_drive_registrations(drive_bases);
                                 promise.break_with(quit_reason_of(&err), String::new(), String::new());
                                 return Ok(());
                             }
@@ -1048,15 +1094,7 @@ impl Interpreter {
                         &quit_cbs,
                         &mut lv,
                     )? {
-                        self.async_state
-                            .supply_stream_consumers
-                            .truncate(stream_consumers_base);
-                        self.async_state
-                            .pending_promise_whenever_arms
-                            .truncate(promise_arms_base);
-                        self.async_state
-                            .pending_react_subscriptions
-                            .truncate(nested_subs_base);
+                        self.drop_drive_registrations(drive_bases);
                         promise.break_with(reason, String::new(), String::new());
                         return Ok(());
                     }
@@ -1096,8 +1134,7 @@ impl Interpreter {
         // Drive the channel-backed subscriptions through the shared react loop
         // under the Promise policy: it polls until the supply block's `done`
         // keeps this promise (via the Supplier.done handler / supplier registry)
-        // or the deadline elapses, keeping the promise with the last emitted
-        // value. Seed that value from anything emitted synchronously before the
+        // with the last emitted value. Seed that value from anything emitted synchronously before the
         // subscriptions.
         //
         // This drive runs on a `$*SCHEDULER` pool worker, not the calling
@@ -1119,7 +1156,6 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         let policy = crate::runtime::react_whenever::SupplyDrivePolicy::Promise {
             promise: promise.clone(),
-            deadline: crate::thread_compat::Instant::now() + Duration::from_secs(30),
             last_value: seed,
             emitter_supplier_id: Some(emitter_supplier_id),
         };

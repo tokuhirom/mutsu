@@ -974,7 +974,34 @@ pub(crate) struct LexicalPackageMemo {
     pub(crate) package: Option<Symbol>,
 }
 
+/// The two capture keys that a package body of an `EVAL` unit replaces.
+pub(crate) struct UnitCaptureKeys {
+    unit: Option<std::sync::Arc<str>>,
+    package: Option<std::sync::Arc<str>>,
+}
+
 impl ModuleState {
+    /// The body of a package or a class starts. It is not the top level of the
+    /// `EVAL` unit it sits in: its routines keep their lexicals in the package
+    /// store, and two bodies of one unit may each declare the same name
+    /// (#17944). The variables of the caller still go to the unit's bucket.
+    // Cost: O(1).
+    pub(crate) fn enter_package_of_unit(&mut self) -> UnitCaptureKeys {
+        let unit = self.eval_unit_capture_key.take();
+        let package = match &unit {
+            Some(key) => self.eval_package_capture_key.replace(key.clone()),
+            None => self.eval_package_capture_key.clone(),
+        };
+        UnitCaptureKeys { unit, package }
+    }
+
+    /// The body that [`Self::enter_package_of_unit`] started ends.
+    // Cost: O(1).
+    pub(crate) fn leave_package_of_unit(&mut self, around: UnitCaptureKeys) {
+        self.eval_unit_capture_key = around.unit;
+        self.eval_package_capture_key = around.package;
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             world: ModuleWorld::default(),

@@ -385,6 +385,13 @@ impl Value {
     /// assign to an immutable value" (`ContainerCell::new_readonly`).
     // Cost: O(1).
     pub fn bound_element(value: Value) -> Self {
+        // The cell that carries a term's value to a closure is no container
+        // of the program (`my \t = 4; { f(k => t) }`).
+        let value = if value.is_term_value_cell() {
+            value.deref_container()
+        } else {
+            value
+        };
         // A `Proxy` is a container of its own: a store runs its STORE.
         if matches!(
             value.view(),
@@ -402,6 +409,15 @@ impl Value {
         Value::container_ref(Gc::new(crate::value::ContainerCell::new_readonly(
             value.descalarize().clone(),
         )))
+    }
+
+    /// Whether this is the cell that carries the value a sigilless term is
+    /// bound to into the closures that read the term.
+    // Cost: O(1).
+    pub fn is_term_value_cell(&self) -> bool {
+        self.is_container_ref()
+            && matches!(self.view(), ValueView::ContainerRef(cell)
+                if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::ImmutableValue))
     }
 
     /// Whether this element slot stands for a bare value: it holds the

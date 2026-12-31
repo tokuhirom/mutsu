@@ -105,7 +105,8 @@ impl Interpreter {
                 return None;
             }
             let table = self.lexicals.package_lexicals.read();
-            table.get(data.package.as_str())?.get(name).cloned()
+            let package = cc.package_home(sym).unwrap_or(data.package);
+            table.get(package.as_str())?.get(name).cloned()
         })
     }
 }

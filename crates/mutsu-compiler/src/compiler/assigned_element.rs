@@ -310,7 +310,10 @@ impl Compiler {
             || Self::assigns_to_container(expr)
             || Self::is_element_method_call(expr)
             || matches!(expr, Expr::MethodCall { .. }) && Self::is_accessor_shaped_arg(expr)
-            || matches!(expr.peel_parens(), Expr::Ternary { .. }) && self.is_container_choice(expr)
+            || matches!(
+                expr.peel_parens(),
+                Expr::Ternary { .. } | Expr::Binary { .. }
+            ) && self.is_container_choice(expr)
             || super::topic_container::is_block_topic(expr)
             || Self::reads_variable_element(expr)
             || Self::reads_variable_slice(expr)
@@ -319,11 +322,22 @@ impl Compiler {
     /// Compile `expr`, for which [`Self::names_tail_container`] holds, as the
     /// container it names: for a slice the List of its elements' containers.
     // Cost: O(n), n = nodes of `expr`.
+    // ast-walkers: allow -- a spine: follows the operands a conditional chooses from
     pub(super) fn compile_tail_container(&mut self, expr: &Expr) {
         if Self::reads_variable_slice(expr) {
             let slice = expr.peel_parens();
             self.compile_expr(slice);
             self.keep_slice_containers(slice);
+        } else if matches!(expr.peel_parens(), Expr::Binary { .. })
+            && self.compile_container_choice(expr, |c, arm| {
+                // `do { %h<a> // 3 }`: the operand chosen is the tail.
+                if c.names_tail_container(arm) {
+                    c.compile_tail_container(arm);
+                } else {
+                    c.compile_expr(arm);
+                }
+            })
+        {
         } else {
             self.compile_return_rw_arg(expr);
         }
