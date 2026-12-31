@@ -12,6 +12,37 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether dropping `val` in sink context certainly does nothing: the
+    /// question the generic op and a compiled body (`SOp::Sink`) share, so
+    /// that the two cannot disagree on what a dropped value may still do.
+    /// `false` only means that the full op has to look. `user_sink` as in
+    /// [`OpCode::SinkPop`].
+    // Cost: O(1); O(d) once per class for the `sink` lookup, d = MRO depth.
+    pub(super) fn sinks_to_nothing(&mut self, val: &Value, user_sink: bool) -> bool {
+        // A plain Array or Hash (no composed role, so no `sink` of its
+        // own): it is no Proxy, Failure, Proc, Seq or LazyList, and has no
+        // class `sink` method. The common case is a sunk `@a.push(...)`,
+        // which hands back the array itself.
+        if match val.view() {
+            ValueView::Array(node, _) => !node.composition.is_composed(),
+            ValueView::Hash(node) => !node.composition.is_composed(),
+            _ => false,
+        } {
+            return true;
+        }
+        // A plain object, unless its class has a `sink` of its own (or
+        // answers one through `^find_method`), or it is a `Proc` or a
+        // `Failure`, which the op may throw for. The common case is a sunk
+        // fluent call (`$o.setKey($k);` hands back `self`).
+        val.plain_instance_class().is_some_and(|class| {
+            class != crate::sym!("Proc")
+                && !crate::value::failure_class::is_failure_class(class)
+                && (!user_sink
+                    || (!self.has_user_method_of(class, crate::sym!("sink"))
+                        && !self.user_find_method_declares(val)))
+        })
+    }
+
     // Cost: O(1) for a plain value; O(k) when a lazy list or untouched Seq
     // is drained, k = elements; O(d) for a `user_sink` instance, d = MRO
     // depth; with a user `sink` method, plus its call and the drain of any
@@ -63,30 +94,7 @@ impl Interpreter {
                 *ip += 1;
                 return Ok(());
             }
-            // A plain Array or Hash (no composed role, so no `sink` of its
-            // own) sinks to nothing: it is no Proxy, Failure, Proc, Seq or
-            // LazyList, and has no class `sink` method. The common case is a
-            // sunk `@a.push(...)`, which hands back the array itself.
-            if match val.view() {
-                ValueView::Array(node, _) => !node.composition.is_composed(),
-                ValueView::Hash(node) => !node.composition.is_composed(),
-                _ => false,
-            } {
-                *ip += 1;
-                return Ok(());
-            }
-            // A plain object sinks to nothing unless its class has a `sink`
-            // of its own (or answers one through `^find_method`), or it is
-            // a `Proc` or a `Failure`, which the tail below may throw for.
-            // The common case is a sunk fluent call (`$o.setKey($k);`
-            // hands back `self`).
-            if let Some(class) = val.plain_instance_class()
-                && class != crate::sym!("Proc")
-                && !crate::value::failure_class::is_failure_class(class)
-                && (!user_sink
-                    || (!self.has_user_method_of(class, crate::sym!("sink"))
-                        && !self.user_find_method_declares(&val)))
-            {
+            if self.sinks_to_nothing(&val, user_sink) {
                 *ip += 1;
                 return Ok(());
             }
