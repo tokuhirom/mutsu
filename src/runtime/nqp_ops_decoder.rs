@@ -34,10 +34,10 @@ fn iarg(args: &[Value], i: usize) -> i64 {
     args.get(i).map(crate::runtime::to_int).unwrap_or(0)
 }
 
-/// nqp's null string: mutsu's one absent value, which `isnull_s` reads as
-/// null.
+/// `s`, or nqp's null string, which a `str` variable takes.
+// Cost: O(1).
 fn str_or_null(s: Option<String>) -> Value {
-    s.map_or(Value::NIL, Value::str)
+    s.map_or_else(crate::runtime::nqp_hash_key::vm_null, Value::str)
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -2030,7 +2030,10 @@ pub(super) fn fast_type_check(val: &Value, type_name: &str) -> bool {
             val.view(),
             ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
         ),
-        "str" => matches!(val.view(), ValueView::Str(_)),
+        "str" => {
+            matches!(val.view(), ValueView::Str(_))
+                || crate::runtime::box_native::is_null_string("a str", val)
+        }
         "num" => matches!(val.view(), ValueView::Num(_)),
         "Any" | "Mu" => true,
         _ => {
