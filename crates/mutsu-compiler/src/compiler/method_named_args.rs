@@ -167,6 +167,7 @@ impl Compiler {
     /// is compiled as its container here, as an in-band Pair compiles it; so is
     /// one that a conditional chooses (`k => %h<a> // 3`).
     // Cost: O(n), n = nodes of `value`.
+    // ast-walkers: allow -- a spine: follows the operands a conditional chooses from
     pub(super) fn compile_named_value(&mut self, value: &Expr, escaping: bool) {
         if matches!(value.peel_parens(), Expr::Index { .. }) {
             self.compile_rw_chain_index_arg(value.peel_parens());
