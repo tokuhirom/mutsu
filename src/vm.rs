@@ -987,6 +987,7 @@ mod vm_spec_body_finish;
 mod vm_spec_body_given;
 mod vm_spec_body_hash;
 mod vm_spec_body_kinds;
+mod vm_spec_body_ladder;
 mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_nested;

@@ -1103,6 +1103,7 @@ impl Interpreter {
             SOp::TypeCheck { .. }
             | SOp::TypeMatch { .. }
             | SOp::MatchNums { .. }
+            | SOp::LitMatch(..)
             | SOp::AttrElems(_)
             | SOp::NumMethod(_)
             | SOp::LocalMeta(..) => self.spec_typed_step(run, op, stack, locals)?,
