@@ -76,11 +76,14 @@ impl Interpreter {
     // Cost: O(1) plus the operator.
     fn compound_result(
         &mut self,
-        (op, fatal): (crate::opcode::CompoundBaseOp, bool),
+        (op, fatal, wraps): (crate::opcode::CompoundBaseOp, bool, bool),
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let result = self.apply_compound_base_op(op, left, right)?;
+        let mut result = self.apply_compound_base_op(op, left, right)?;
+        if wraps {
+            super::vm_arith_ops::keep_64_bits(&mut result);
+        }
         if fatal && let Some(mut err) = self.failure_to_runtime_error(&result, true) {
             self.attach_backtrace_to_error(&mut err);
             return Err(err);
@@ -123,7 +126,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
-        (op, fatal): (crate::opcode::CompoundBaseOp, bool),
+        (op, fatal, wraps): (crate::opcode::CompoundBaseOp, bool, bool),
         identity: Option<crate::token_kind::MetaAssignIdentity>,
     ) -> Result<(), RuntimeError> {
         let rhs = self.stack.pop().unwrap();
@@ -171,7 +174,7 @@ impl Interpreter {
             // A cell around the token of a missing element (`for %h<b>`).
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
-                let new_val = self.compound_result((op, fatal), old, rhs)?;
+                let new_val = self.compound_result((op, fatal, wraps), old, rhs)?;
                 let new_val = self.write_missing_element(&held, new_val)?;
                 self.stack.push(new_val);
                 return Ok(());
@@ -216,7 +219,7 @@ impl Interpreter {
             let mut attempt = 0;
             let new_val = loop {
                 let old = seed_meta_assign_identity(current.clone(), identity)?;
-                let new_val = self.compound_result((op, fatal), old, rhs.clone())?;
+                let new_val = self.compound_result((op, fatal, wraps), old, rhs.clone())?;
                 // The compound result is still a write through the declared
                 // variable's cell.  User infix dispatch can take this fused path
                 // instead of the ordinary typed assignment path, so enforce the
@@ -243,7 +246,7 @@ impl Interpreter {
             && let Some(terminal) = self.entry_terminal(&raw_val)?
         {
             let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
-            let new_val = self.compound_result((op, fatal), old, rhs)?;
+            let new_val = self.compound_result((op, fatal, wraps), old, rhs)?;
             if !self.materialize_entry_in_captured_cell(
                 name,
                 name_sym,
@@ -265,7 +268,7 @@ impl Interpreter {
         // Plain env scalar: compute old OP rhs, store via the shared `++` tail so
         // METHOD captured-outer propagation is identical to `++` by construction.
         let raw_val = seed_meta_assign_identity(raw_val, identity)?;
-        let mut new_val = self.compound_result((op, fatal), raw_val, rhs)?;
+        let mut new_val = self.compound_result((op, fatal, wraps), raw_val, rhs)?;
         // `$v ~= "1"` of a `my Int() $v` stores a number.
         if let (Some(constraint), _) = self.by_name_store_scalar_constraint(name, name_sym, true)
             && constraint.ends_with(')')

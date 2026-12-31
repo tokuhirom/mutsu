@@ -190,10 +190,11 @@ impl Compiler {
         expr: &Expr,
         check_read_only: Option<(u32, bool)>,
     ) -> bool {
+        let native = self
+            .native_int_operand_signedness(&Expr::Var(name.to_string()))
+            .is_some();
         if self.local_map.contains_key(name)
-            || self
-                .native_int_operand_signedness(&Expr::Var(name.to_string()))
-                .is_some()
+            || native && !self.outer_native_ints.contains(name)
             || !Self::is_plain_compound_target(name)
         {
             return false;
@@ -227,6 +228,20 @@ impl Compiler {
         let Some(compound_op) = crate::opcode::CompoundBaseOp::from_opcode(&base_op) else {
             return false;
         };
+        // A native integer: `+`, `-` and `*` of two `int`s wrap the answer;
+        // the other native forms have ops of their own.
+        let mode = native.then(|| self.native_int_binary_mode(left, right, &base_op));
+        let wraps = matches!(mode, Some(Some(false)));
+        let fuses = match mode {
+            Some(Some(unsigned)) => {
+                !unsigned && matches!(base_op, OpCode::Add | OpCode::Sub | OpCode::Mul)
+            }
+            Some(None) => !matches!(base_op, OpCode::IntDiv | OpCode::IntMod | OpCode::Mod),
+            None => true,
+        };
+        if !fuses {
+            return false;
+        }
         // Compile the rhs as a plain expression (matching the `Binary` path the
         // unfused `$x = $x OP rhs` would take); a call-arg compile can itemize /
         // escape-box the operand, which is wrong for a scalar binary operand.
@@ -239,6 +254,9 @@ impl Compiler {
         }
         let name_idx = self.variable_name_constant(name);
         self.emit_lex_import_builtin_compound(compound_op);
+        if wraps {
+            self.code.native_divisions.push(self.code.ops.len() as u32);
+        }
         self.code.emit(OpCode::AtomicCompoundVar {
             name_idx,
             op: compound_op,

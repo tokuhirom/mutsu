@@ -1074,7 +1074,7 @@ impl Compiler {
         // multi candidate inside the body. Keep this temporary compiler-side
         // entry scoped to the loop body so an untyped shadow cannot inherit the
         // enclosing parameter's native shape.
-        let loop_param_types: Vec<(String, Option<String>)> = if let Some(def) = param_def
+        let mut loop_param_types: Vec<(String, Option<String>)> = if let Some(def) = param_def
             .as_ref()
             .filter(|def| def.type_constraint.is_some())
         {
@@ -1100,6 +1100,13 @@ impl Compiler {
                 })
                 .collect()
         };
+        for name in param.iter().chain(params) {
+            if !loop_param_types.iter().any(|(typed, _)| typed == name)
+                && let Some(outer) = self.local_types.remove(name)
+            {
+                loop_param_types.push((name.clone(), Some(outer)));
+            }
+        }
         // A single scalar for-loop param is this compiled code's OWN
         // declaration, not something it could ever need to capture from an
         // enclosing scope -- record it so `compute_free_vars` (opcode.rs)

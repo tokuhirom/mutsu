@@ -1154,7 +1154,12 @@ impl Compiler {
     /// operators whose native candidates wrap (`+`, `-`, `*`, `+<`, `**`). A signed and
     /// unsigned operand must not be mixed; the generic path handles that case
     /// as boxed numeric arithmetic.
-    fn native_int_binary_mode(&self, left: &Expr, right: &Expr, opcode: &OpCode) -> Option<bool> {
+    pub(super) fn native_int_binary_mode(
+        &self,
+        left: &Expr,
+        right: &Expr,
+        opcode: &OpCode,
+    ) -> Option<bool> {
         if !matches!(
             opcode,
             OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::BitShiftLeft | OpCode::Pow
@@ -1162,8 +1167,43 @@ impl Compiler {
             return None;
         }
         let step = NativeOperand::step(left, right, &|leaf| self.native_variable_signedness(leaf))?;
-        // A power of two `uint`s is an `Int`.
-        (!(step.unsigned && matches!(opcode, OpCode::Pow))).then_some(step.unsigned)
+        // There is no `**` for `uint`: two of them go to the `int` one.
+        Some(step.unsigned && !matches!(opcode, OpCode::Pow))
+    }
+
+    /// The infix that a call of its routine with native integers
+    /// (`infix:<+>($i, 1)`) is, where that wraps.
+    // Cost: O(n), n = operators of the arguments; O(1) for any other routine.
+    pub(super) fn native_infix_call(&self, name: Symbol, args: &[Expr]) -> Option<Expr> {
+        let [left, right] = args else {
+            return None;
+        };
+        let op = match name.as_str() {
+            "infix:<+>" => TokenKind::Plus,
+            "infix:<->" => TokenKind::Minus,
+            "infix:<*>" => TokenKind::Star,
+            "infix:<**>" => TokenKind::StarStar,
+            _ => return None,
+        };
+        NativeOperand::step(left, right, &|leaf| self.native_variable_signedness(leaf))?;
+        (!self.routine_name_taken(name, name.as_str())).then(|| Expr::Binary {
+            left: Box::new(left.clone()),
+            op,
+            right: Box::new(right.clone()),
+            form: crate::ast::BinaryForm::Infix,
+        })
+    }
+
+    /// Record that the `-` emitted next negates a native integer
+    /// ([`CompiledCode::native_divisions`]). Two of them in a row are `Int`s.
+    // Cost: O(n), n = operators of the expression.
+    pub(super) fn note_native_negation(&mut self, operand: &Expr) {
+        if matches!(
+            self.native_operand(operand),
+            Some(NativeOperand::Variable { .. } | NativeOperand::Computed | NativeOperand::Loose)
+        ) {
+            self.code.native_divisions.push(self.code.ops.len() as u32);
+        }
     }
 
     /// The native form of an operator that is written several times in a row

@@ -131,6 +131,21 @@ pub(super) fn text_enum_failure(value: &Value) -> Option<Value> {
     }
 }
 
+/// Bring an integer past 64 bits back to its lowest 64, as an `int`.
+// Cost: O(1); O(n) for a number past 64 bits, n = its digits.
+pub(super) fn keep_64_bits(value: &mut Value) {
+    let ValueView::BigInt(big) = value.view() else {
+        return;
+    };
+    let low = big.iter_u64_digits().next().unwrap_or(0) as i64;
+    let low = if big.sign() == num_bigint::Sign::Minus {
+        crate::runtime::nqp_native::neg_i(low)
+    } else {
+        low
+    };
+    *value = Value::int(low);
+}
+
 impl Interpreter {
     /// Execute a compiler-proven native integer `+`, `-`, `*`, `+<` or `**`. Native
     /// declarations use machine-width registers for arithmetic: signed values
@@ -195,14 +210,15 @@ impl Interpreter {
                 _ => None,
             }
         } else {
+            // A `uint` past the `int`s is taken by its bits (`$u ** 2`).
             let left_value = match left.view() {
                 ValueView::Int(value) => Some(value),
-                ValueView::BigInt(value) => value.to_i64(),
+                ValueView::BigInt(value) => value.to_u64().map(|bits| bits as i64),
                 _ => None,
             };
             let right_value = match right.view() {
                 ValueView::Int(value) => Some(value),
-                ValueView::BigInt(value) => value.to_i64(),
+                ValueView::BigInt(value) => value.to_u64().map(|bits| bits as i64),
                 _ => None,
             };
             match (left_value, right_value) {
@@ -916,6 +932,21 @@ impl Interpreter {
         })?;
         self.stack.push(result);
         Ok(())
+    }
+
+    /// Bring the answer of the `Negate` at `ip` back into 64 bits when its
+    /// operand was a native integer: `-$v` is `$v` for the smallest `int`.
+    // Cost: O(1); O(log n) for an answer past 64 bits, n = the native
+    // operations of the chunk.
+    pub(super) fn wrap_native_negation(&mut self, code: &crate::opcode::CompiledCode, ip: usize) {
+        let Some(top) = self.stack.last_mut() else {
+            return;
+        };
+        if matches!(top.view(), ValueView::BigInt(_))
+            && code.native_divisions.binary_search(&(ip as u32)).is_ok()
+        {
+            keep_64_bits(top);
+        }
     }
 
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {

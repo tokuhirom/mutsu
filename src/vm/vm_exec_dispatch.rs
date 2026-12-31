@@ -3420,6 +3420,9 @@ impl Interpreter {
             // Cost: O(1) (O(n) to numify a Str operand, O(d) on BigInt).
             OpCode::Negate => {
                 self.with_named_operand_site(code, *ip, |vm| vm.exec_negate_op())?;
+                if !code.native_divisions.is_empty() {
+                    self.wrap_native_negation(code, *ip);
+                }
                 *ip += 1;
             }
             // Cost: O(1) (O(d) on BigInt).
@@ -7024,7 +7027,10 @@ impl Interpreter {
                 identity,
                 fatal,
             } => {
-                self.exec_atomic_compound_var_op(code, *name_idx, (*op, *fatal), *identity)?;
+                // `$n = $n + 1` of native integers stays within 64 bits.
+                let wraps = !code.native_divisions.is_empty()
+                    && code.native_divisions.binary_search(&(*ip as u32)).is_ok();
+                self.exec_atomic_compound_var_op(code, *name_idx, (*op, *fatal, wraps), *identity)?;
                 *ip += 1;
             }
 
