@@ -34,9 +34,13 @@ impl Compiler {
                 Expr::SymbolicDerefAssign { .. }
                     | Expr::LvalueCall { .. }
                     | Expr::CompoundAssign { .. }
-            ))
+            )
+            || Self::assigns_through_accessor(expr))
             && let Some(source) = self.symbolic_container_source(expr)
         {
+            if self.step_assigned_call(&source, op == TokenKind::PlusPlus, !postfix) {
+                return true;
+            }
             // `DYNAMIC::{$k}++`, `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`, `($k //= 3)++`
             self.compile_expr(&Self::incdec_of(Box::new(source), &op, postfix));
             return true;

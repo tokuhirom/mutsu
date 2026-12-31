@@ -36,9 +36,6 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
-        if self.compile_accessor_assign_container(arg) {
-            return;
-        }
         let source = self
             .symbolic_container_source(arg)
             .or_else(|| self.assigned_element_source(arg))

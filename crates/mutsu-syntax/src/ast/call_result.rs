@@ -132,6 +132,15 @@ pub fn bind_chosen_root(choice: Expr) -> (Stmt, Expr) {
     )
 }
 
+/// Bind the temporary `result` to `call` again.
+// Cost: O(n), n = length of the temporary's name (`call` is moved).
+pub fn rebind_call_result(result: &Expr, call: Expr) -> Option<Stmt> {
+    match result {
+        Expr::Var(name) if is_call_result_name(name) => Some(bind_to_name(name.clone(), call).0),
+        _ => None,
+    }
+}
+
 /// `my $name := call`, and the variable.
 // Cost: O(1) (`call` is moved).
 fn bind_to_name(name: String, call: Expr) -> (Stmt, Expr) {

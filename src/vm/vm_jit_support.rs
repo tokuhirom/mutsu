@@ -234,7 +234,6 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
             | OpCode::BindsWithoutScalar(..)
-            | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::EvalSite(_)
