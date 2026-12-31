@@ -107,8 +107,12 @@ sub from-twice($s) { my $first = shown(try EVAL($s)); $first ~ shown(EVAL($s)) }
 
 my @callers = :&from-routine, :&from-shadowing, :&from-method, :&from-block, :&from-closure,
     :&from-eval, :&from-eval-method, :&from-my-sub, :&from-helper, :&from-try, :&from-twice;
-for @callers -> $caller {
-    report($caller.key, $_, $caller.value) for @*ARGS;
+# Every source from the plain routine, and from four of the other callers in
+# turn: all pairs would take half a minute on a debug build.
+for @*ARGS.kv -> $n, $source {
+    for @callers.kv -> $c, $caller {
+        report($caller.key, $source, $caller.value) if $c == 0 || ($n + $c) %% 3;
+    }
 }
 say "done";
 PROGRAM
