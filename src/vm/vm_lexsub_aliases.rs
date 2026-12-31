@@ -39,13 +39,80 @@ pub(crate) type LexSubAliasOwners = rustc_hash::FxHashMap<Symbol, LexSubOwner>;
 /// rather than whatever its caller has under the name. Before any activation
 /// ran, an exported sub's entry is its static outer's fresh container
 /// (mutsu#10114, seeded by `seed_lexsub_static_cells`).
-pub(crate) type LexSubLatestCells = rustc_hash::FxHashMap<(Symbol, Symbol), LexSubLatestCell>;
+#[derive(Clone, Default)]
+pub(crate) struct LexSubLatestCells {
+    /// Per key the entries of its owners, the one bound last at the end.
+    entries: rustc_hash::FxHashMap<(Symbol, Symbol), Vec<LexSubLatestCell>>,
+}
+
+impl LexSubLatestCells {
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The entry of `owner`'s sub, or else the one bound last for another sub
+    /// of the name, whose use the caller decides ([`LexSubOwner`]).
+    // Cost: O(o), o = subs of the name with an entry for the variable.
+    #[inline]
+    pub(crate) fn get(
+        &self,
+        key: (Symbol, Symbol),
+        owner: LexSubOwner,
+    ) -> Option<&LexSubLatestCell> {
+        let own = self.entries.get(&key)?;
+        own.iter()
+            .find(|entry| entry.owner == owner)
+            .or_else(|| own.last())
+    }
+
+    /// Mutable counterpart of [`Self::get`].
+    // Cost: as `get`.
+    fn get_mut(
+        &mut self,
+        key: (Symbol, Symbol),
+        owner: LexSubOwner,
+    ) -> Option<&mut LexSubLatestCell> {
+        let own = self.entries.get_mut(&key)?;
+        let at = own
+            .iter()
+            .position(|entry| entry.owner == owner)
+            .or_else(|| own.len().checked_sub(1))?;
+        own.get_mut(at)
+    }
+
+    // Cost: O(o), as `get`.
+    fn holds(&self, key: (Symbol, Symbol), owner: LexSubOwner) -> bool {
+        self.entries
+            .get(&key)
+            .is_some_and(|own| own.iter().any(|entry| entry.owner == owner))
+    }
+
+    /// Bind `cell` as the latest one of `owner`'s sub.
+    // Cost: O(o), as `get`.
+    fn bind(&mut self, key: (Symbol, Symbol), owner: LexSubOwner, cell: Value) {
+        let own = self.entries.entry(key).or_default();
+        own.retain(|entry| entry.owner != owner);
+        own.push(LexSubLatestCell { owner, cell });
+    }
+
+    /// Drop the entries `drops` picks by sub, variable and owner.
+    // Cost: O(c), c = the table's entries.
+    fn drop_where(&mut self, drops: impl Fn(Symbol, Symbol, LexSubOwner) -> bool) {
+        self.entries.retain(|(sub, var), own| {
+            own.retain(|entry| !drops(*sub, *var, entry.owner));
+            !own.is_empty()
+        });
+    }
+}
 
 /// Which routine a [`LexSubLatestCells`] entry belongs to: the nested sub's
 /// declaring package and the file its body lives in, i.e. what a
 /// `RoutineFrame` of that sub records as `package` / `def_file`.
 ///
-/// The table is keyed by the sub's bare name (ADR-0114 §4). An entry whose
+/// The table is keyed by the sub's bare name (ADR-0114 §4), with one entry per
+/// owner: the `our sub f` of two classes keep a cell each. An entry whose
 /// owner matches the running routine answers even where the caller's env
 /// holds a same-named variable — the sub's free variable is never the
 /// caller's (mutsu#10114). One whose owner does not match (an unrelated
@@ -60,10 +127,16 @@ pub(crate) type EscapedOurSubs = rustc_hash::FxHashMap<String, Vec<LexSubOwner>>
 /// Whether a routine of `frame` is another sub that only shares its name with
 /// the one of `owner`: an imported `bump` beside a block's
 /// `module P { my $n; our sub bump { $n } }`. The file alone does not decide:
-/// the program's own is recorded as `None` or by its path.
+/// the program's own is recorded as `None` or by its path. Nor is a sub of one
+/// named package ever that of another: `class A { … our sub f … }` beside
+/// `class B { … our sub f … }`.
 // Cost: O(1).
 pub(crate) fn foreign_owner(owner: LexSubOwner, frame: LexSubOwner) -> bool {
-    owner.0 != frame.0 && owner.1 != frame.1
+    let named = |package: Symbol| {
+        !crate::qualified::is_global_package(package)
+            && !crate::qualified::is_routine_scoped_package(package)
+    };
+    owner.0 != frame.0 && (owner.1 != frame.1 || (named(owner.0) && named(frame.0)))
 }
 
 /// One [`LexSubLatestCells`] entry.
@@ -86,6 +159,7 @@ impl Interpreter {
         };
         let sub = plan.name;
         self.note_exported_sub_self(plan, compiled_fns);
+        let owner = lexsub_plan_owner(plan, compiled_fns);
         if plan.lexsub_free_aliases.is_empty() {
             // A same-named sub with no routine-nested free variables (a
             // mainline block's `my sub reset`) now shadows any routine-nested
@@ -97,12 +171,16 @@ impl Interpreter {
             // A `multi` candidate does not shadow its siblings: they share the
             // name and each keeps the cells it bound.
             if !plan.multi && self.lexicals.lexsub_free_aliases.contains_key(&sub) {
-                crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
-                    .retain(|(name, var), _| *name != sub || *var == crate::symbol::wk::self_());
+                crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).drop_where(
+                    |name, var, of| {
+                        name == sub
+                            && var != crate::symbol::wk::self_()
+                            && owner.is_none_or(|owner| of == owner)
+                    },
+                );
             }
             return;
         }
-        let owner = lexsub_plan_owner(plan, compiled_fns);
         // Only the hoisted registration can run before a free variable's
         // declaration (see `lexsub_alias_cell`).
         let hoisted_pass = plan.pass.hoisted;
@@ -138,13 +216,11 @@ impl Interpreter {
                 // pass before its `my` ran, or a variable that cannot be
                 // boxed): a stale entry from an earlier activation or the
                 // static seed must not answer for it instead of the env.
-                if self
-                    .lexicals
-                    .lexsub_latest_cells
-                    .contains_key(&(sub, a.var))
+                if let Some(owner) = owner
+                    && self.lexicals.lexsub_latest_cells.holds((sub, a.var), owner)
                 {
                     crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
-                        .remove(&(sub, a.var));
+                        .drop_where(|name, var, of| (name, var, of) == (sub, a.var, owner));
                 }
                 // After the declaration ran and the variable still cannot be
                 // boxed (a constrained scalar such as `my Bool $c = True`), the
@@ -183,8 +259,11 @@ impl Interpreter {
             }
             self.env_mut().insert_sym(a.alias, cell.clone());
             if let Some(owner) = owner {
-                crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
-                    .insert((sub, a.var), LexSubLatestCell { owner, cell });
+                crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).bind(
+                    (sub, a.var),
+                    owner,
+                    cell,
+                );
             }
             self.lexicals.note_lexsub_alias(sub, a, owner);
         }
@@ -217,12 +296,10 @@ impl Interpreter {
         let Some(self_val) = self.frame_invocant() else {
             return;
         };
-        crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).insert(
+        crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells).bind(
             (plan.name, crate::symbol::wk::self_()),
-            LexSubLatestCell {
-                owner,
-                cell: self_val,
-            },
+            owner,
+            self_val,
         );
     }
 
@@ -238,11 +315,12 @@ impl Interpreter {
         if frame.is_block || frame.is_method {
             return None;
         }
+        let owner = (frame.package, frame.def_file);
         let entry = self
             .lexicals
             .lexsub_latest_cells
-            .get(&(frame.name, crate::symbol::wk::self_()))?;
-        (entry.owner == (frame.package, frame.def_file)).then(|| entry.cell.clone())
+            .get((frame.name, crate::symbol::wk::self_()), owner)?;
+        (entry.owner == owner).then(|| entry.cell.clone())
     }
 
     /// The cell `a`'s free variable is bound to in the running (declaring)
@@ -358,14 +436,33 @@ impl Interpreter {
             .is_some_and(|alias| !alias.is_container_ref() && alias.same_binding(resolved))
     }
 
-    /// Whether `alias` was made for a sub a routine of `owner` can be (see
-    /// [`foreign_owner`]).
-    // Cost: O(1).
-    pub(super) fn lexsub_alias_is_of(&self, alias: Symbol, owner: LexSubOwner) -> bool {
-        self.lexicals
-            .lexsub_alias_owners
-            .get(&alias)
-            .is_none_or(|made_for| !foreign_owner(*made_for, owner))
+    /// The hidden aliases in `list`, one sub name's, of the variable `is_var`
+    /// picks that were made for a sub a routine of `owner` can be: its own
+    /// where there are any, so that the `our sub f` of another class of the
+    /// file does not answer, else those of a sub that is not
+    /// [`foreign_owner`]'s.
+    // Cost: O(a), a = the aliases of the name.
+    pub(super) fn lexsub_aliases_of<'a>(
+        &'a self,
+        list: &'a [(Symbol, Symbol)],
+        owner: LexSubOwner,
+        is_var: impl Fn(Symbol) -> bool + Copy + 'a,
+    ) -> impl Iterator<Item = Symbol> + 'a {
+        let owners = &self.lexicals.lexsub_alias_owners;
+        let own = list.len() > 1
+            && list
+                .iter()
+                .any(|(var, alias)| is_var(*var) && owners.get(alias) == Some(&owner));
+        list.iter()
+            .filter(move |(var, alias)| {
+                is_var(*var)
+                    && match owners.get(alias) {
+                        Some(made_for) if own => *made_for == owner,
+                        Some(made_for) => !foreign_owner(*made_for, owner),
+                        None => true,
+                    }
+            })
+            .map(|(_, alias)| *alias)
     }
 
     /// The one of `aliases` (hidden aliases of one variable of a sub's name)
@@ -407,7 +504,8 @@ impl Interpreter {
             return None;
         }
         let frame = self.routine_stack().last()?;
-        if frame.is_block {
+        // A method only shares its name with such a sub.
+        if frame.is_block || frame.is_method {
             return None;
         }
         let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
@@ -416,14 +514,10 @@ impl Interpreter {
             return Some(cell);
         }
         let owner = (frame.package, frame.def_file);
-        let aliases = list
-            .iter()
-            .filter(|(var, _)| match name_sym {
-                Some(sym) => *var == sym,
-                None => var.as_str() == name,
-            })
-            .map(|(_, alias)| *alias)
-            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        let aliases = self.lexsub_aliases_of(list, owner, |var| match name_sym {
+            Some(sym) => var == sym,
+            None => var.as_str() == name,
+        });
         Self::innermost_lexsub_alias(env, aliases).map(|(_, cell)| cell)
     }
 
@@ -440,7 +534,8 @@ impl Interpreter {
             return None;
         }
         let frame = self.routine_stack().last()?;
-        if frame.is_block {
+        // A method only shares its name with such a sub.
+        if frame.is_block || frame.is_method {
             return None;
         }
         let list = self.lexicals.lexsub_free_aliases.get(&frame.name)?;
@@ -450,11 +545,7 @@ impl Interpreter {
             return Some(alias);
         }
         let owner = (frame.package, frame.def_file);
-        let aliases = list
-            .iter()
-            .filter(|(var, _)| var.as_str() == name)
-            .map(|(_, alias)| *alias)
-            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        let aliases = self.lexsub_aliases_of(list, owner, |var| var.as_str() == name);
         Self::innermost_lexsub_alias(self.env(), aliases).map(|(alias, _)| alias)
     }
 
@@ -465,9 +556,9 @@ impl Interpreter {
         if self.lexicals.lexsub_free_aliases.is_empty() {
             return false;
         }
-        self.routine_stack()
-            .last()
-            .is_some_and(|f| !f.is_block && self.lexicals.lexsub_free_aliases.contains_key(&f.name))
+        self.routine_stack().last().is_some_and(|f| {
+            !f.is_block && !f.is_method && self.lexicals.lexsub_free_aliases.contains_key(&f.name)
+        })
     }
 
     /// The running routine-nested sub's own binding of its free variable
@@ -516,10 +607,12 @@ impl Interpreter {
         if frame.is_block || frame.is_method {
             return None;
         }
+        let running = (frame.package, frame.def_file);
+        let var = name_sym.unwrap_or_else(|| Symbol::intern(name));
         let entry = self
             .lexicals
             .lexsub_latest_cells
-            .get(&(frame.name, name_sym.unwrap_or_else(|| Symbol::intern(name))))?;
+            .get((frame.name, var), running)?;
         // A program-scope routine of the same name, package and file (a
         // `sub sv { $s }` beside a routine's nested `sub sv { $s }`) runs a
         // body of its own with its own captured cells: the nested sub's
@@ -527,7 +620,6 @@ impl Interpreter {
         if self.active_unit_lexical_bucket().is_some() {
             return None;
         }
-        let running = (frame.package, frame.def_file);
         (entry.owner == running
             || (!foreign_owner(entry.owner, running) && self.env().get(name).is_none()))
         .then_some(&entry.cell)
@@ -542,9 +634,10 @@ impl Interpreter {
             Some(alias) => self.env_mut().get_mut_sym(alias),
             None => {
                 self.lexsub_latest_cell(name, None)?;
-                let frame = self.routine_stack().last()?.name;
+                let frame = self.routine_stack().last()?;
+                let (sub, running) = (frame.name, (frame.package, frame.def_file));
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
-                    .get_mut(&(frame, Symbol::intern(name)))
+                    .get_mut((sub, Symbol::intern(name)), running)
                     .map(|entry| &mut entry.cell)
             }
         }
@@ -565,13 +658,9 @@ impl Interpreter {
             .get(&callee)
             .is_some_and(|list| {
                 list.len() > 1
-                    && list
-                        .iter()
-                        .filter(|(var, alias)| {
-                            var.as_str() == name
-                                && self.lexsub_alias_is_of(*alias, owner)
-                                && self.env().get_sym(*alias).is_some()
-                        })
+                    && self
+                        .lexsub_aliases_of(list, owner, |var| var.as_str() == name)
+                        .filter(|alias| self.env().get_sym(*alias).is_some())
                         .nth(1)
                         .is_some()
             })
@@ -590,18 +679,14 @@ impl Interpreter {
             return None;
         }
         let list = self.lexicals.lexsub_free_aliases.get(&callee)?;
-        let aliases = list
-            .iter()
-            .filter(|(var, _)| var.as_str() == name)
-            .map(|(_, alias)| *alias)
-            .filter(|alias| self.lexsub_alias_is_of(*alias, owner));
+        let aliases = self.lexsub_aliases_of(list, owner, |var| var.as_str() == name);
         Self::innermost_lexsub_alias(self.env(), aliases)
             .map(|(_, cell)| cell.clone())
             .or_else(|| {
                 let entry = self
                     .lexicals
                     .lexsub_latest_cells
-                    .get(&(callee, Symbol::intern(name)))?;
+                    .get((callee, Symbol::intern(name)), owner)?;
                 (entry.owner == owner
                     || (!foreign_owner(entry.owner, owner) && self.env().get(name).is_none()))
                 .then(|| entry.cell.clone())
@@ -640,7 +725,7 @@ impl Interpreter {
             // variables resolve here, on the write paths too.
             self.lexicals.note_lexsub_alias(plan.name, a, Some(owner));
             let key = (plan.name, a.var);
-            if self.lexicals.lexsub_latest_cells.contains_key(&key) {
+            if self.lexicals.lexsub_latest_cells.holds(key, owner) {
                 continue;
             }
             let cell = statics
@@ -655,7 +740,7 @@ impl Interpreter {
                 })
                 .clone();
             crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
-                .insert(key, LexSubLatestCell { owner, cell });
+                .bind(key, owner, cell);
         }
     }
 

@@ -305,6 +305,7 @@ fn method_decl_body_with_my(
         Stmt::MethodDecl {
             is_hidden_from_backtrace: traits.is_hidden_from_backtrace,
             nested_capture_index: None,
+            nested_capture_names: Vec::new(),
             spans,
             value_prototype: None,
             name: Symbol::intern(&name),

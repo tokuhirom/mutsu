@@ -37,17 +37,46 @@ impl Compiler {
     /// package, file), so the latest activation's cells answer the import
     /// alias's call as they answer every other one. A mainline block of
     /// `GLOBAL` keeps ADR-0024's per-block bucket.
-    // Cost: O(1).
     ///
     /// A compilation unit's mainline is no routine body even when it is
     /// compiled under a routine's frame: a module `require`d inside a routine
     /// runs its body there, in that routine's env, but its top-level subs
     /// read the module's file-scope lexicals, not an alias of a routine
     /// activation that never declared them (#18017).
+    // Cost: O(1) outside a statement of a class or role body; else O(s), s =
+    // the scopes open around the site.
     pub(super) fn binds_lexsub_free_vars(&self) -> bool {
         ((self.is_routine || self.lexically_in_routine) && !self.is_mainline)
-            || (self.lexically_in_block
+            || ((self.lexically_in_block || self.in_block_of_type_body())
                 && !crate::qualified::is_global_package(Symbol::intern(&self.current_package)))
+    }
+
+    /// Whether the site is in a block of a class or role body, also in one that
+    /// `lexically_in_block` does not stand for (`given`).
+    // Cost: as `binds_lexsub_free_vars`.
+    fn in_block_of_type_body(&self) -> bool {
+        match self.split_body_scopes {
+            Some(open) => self.local_scopes.len() > open,
+            None => {
+                self.body_statement_unit && self.local_scopes.iter().any(|frame| !frame.no_block)
+            }
+        }
+    }
+
+    /// Whether `name`, read in a block of a split package body, is the body's
+    /// own variable, which the package holds: `local_map` can still have the
+    /// slot of a block that ended (`{ my $z }; our sub f { $z }`).
+    // Cost: O(s), s = the scopes open around the site; O(1) elsewhere.
+    fn means_split_body_variable(&self, name: &str) -> bool {
+        self.split_body_scopes.is_some_and(|open| {
+            (self.package_body_lexicals.contains(name)
+                || self.enclosing_package_ours.contains(name))
+                && !self
+                    .local_scopes
+                    .iter()
+                    .skip(open)
+                    .any(|frame| frame.declares(name))
+        })
     }
 
     /// Allocate the hidden alias locals for the sub `name` whose bodies were
@@ -93,6 +122,9 @@ impl Compiler {
                 || self.sigilless_locals.contains(&var_name)
                 || self.enclosing_sigilless.contains(&var_name)
             {
+                continue;
+            }
+            if self.means_split_body_variable(&var_name) {
                 continue;
             }
             let var_slot = self.local_map.get(&var_name).copied();

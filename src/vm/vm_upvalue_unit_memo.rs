@@ -314,6 +314,7 @@ impl Interpreter {
         if self.lexicals.our_scalar_cell_names.is_empty()
             || !code.is_routine
             || code.is_routine_scoped_free(name)
+            || code.body_block_free.contains(&name)
             || self.topic_state.name_bound_by_loop_param(name.as_str())
         {
             return None;
