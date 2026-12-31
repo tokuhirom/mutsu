@@ -2392,8 +2392,15 @@ impl Compiler {
                 // A `&name` local in scope here is read through ITS slot: the
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
-                match self.local_map.get(format!("&{name}").as_str()) {
-                    Some(&slot) if !self.import_hides_amp(name) => {
+                let slot = self.local_map.get(format!("&{name}").as_str()).copied();
+                // `local_map` keeps the slots of blocks that are over. An
+                // operator has candidates beside the slot, so the one of a
+                // `my &infix:<+>` that is out of scope is not read (#25883).
+                let is_over = slot.is_some()
+                    && name.contains("fix:<")
+                    && self.amp_binding_state(name) == AmpBinding::None;
+                match slot {
+                    Some(slot) if !is_over && !self.import_hides_amp(name) => {
                         self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot });
                     }
                     // A bare `&` of the mainline, which has no implicit
@@ -2413,7 +2420,14 @@ impl Compiler {
                         } else {
                             self.register_late_import_fallback(Symbol::intern(name));
                         }
-                        self.code.emit(OpCode::GetCodeVar(name_idx));
+                        self.code.emit(if is_over {
+                            OpCode::GetCodeVarLocal {
+                                name_idx,
+                                slot: OpCode::NO_CODE_SLOT,
+                            }
+                        } else {
+                            OpCode::GetCodeVar(name_idx)
+                        });
                     }
                 }
             }
