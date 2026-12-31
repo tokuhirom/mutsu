@@ -7026,8 +7026,14 @@ impl Interpreter {
                 op,
                 identity,
                 fatal,
+                native,
             } => {
-                self.exec_atomic_compound_var_op(code, *name_idx, (*op, *fatal), *identity)?;
+                let update = super::vm_var_assign_post_incdec::CompoundUpdate {
+                    op: *op,
+                    fatal: *fatal,
+                    native: *native,
+                };
+                self.exec_atomic_compound_var_op(code, *name_idx, update, *identity)?;
                 *ip += 1;
             }
 

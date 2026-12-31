@@ -74,17 +74,26 @@ impl NativeKind {
     }
 }
 
+/// A natively typed attribute.
+#[derive(Debug, Clone)]
+pub(super) struct NativeAttribute {
+    pub(super) ty: String,
+    /// `has int $x`, also read as `$x`: Rakudo computes with it as an `Int`.
+    pub(super) is_alias: bool,
+}
+
 impl Compiler {
     /// The natively typed attributes a type body declares, as
     /// `native_attributes` keeps them.
     // Cost: O(s), s = the body's top-level statements.
-    pub(super) fn native_attributes_of(body: &[Stmt]) -> HashMap<String, String> {
+    pub(super) fn native_attributes_of(body: &[Stmt]) -> HashMap<String, NativeAttribute> {
         crate::ast::scope_members(body)
             .filter_map(|stmt| match stmt {
                 Stmt::HasDecl {
                     name,
                     sigil,
                     type_constraint: Some(ty),
+                    is_alias,
                     ..
                 } if crate::native_types::is_native_array_element_type(ty) => {
                     let key = match sigil {
@@ -92,11 +101,23 @@ impl Compiler {
                         '@' => format!("@!{name}"),
                         _ => return None,
                     };
-                    Some((key, ty.clone()))
+                    let attribute = NativeAttribute {
+                        ty: ty.clone(),
+                        is_alias: *is_alias,
+                    };
+                    Some((key, attribute))
                 }
                 _ => None,
             })
             .collect()
+    }
+
+    /// The native type of the attribute whose variable is `name` (`!x`).
+    // Cost: O(1).
+    pub(super) fn native_attribute_type(&self, name: &str) -> Option<&String> {
+        self.native_attributes
+            .get(name)
+            .map(|attribute| &attribute.ty)
     }
 
     /// The constant of the method `name` of a call with `args`. A call that
@@ -340,7 +361,9 @@ impl Compiler {
         NativeKind::of(
             self.local_types
                 .get(name)
-                .or_else(|| self.native_attributes.get(name))?,
+                .or_else(|| self.native_attribute_type(name))
+                .map(String::as_str)
+                .or_else(|| self.type_in_scopes_around(name))?,
         )
     }
 }

@@ -1777,7 +1777,7 @@ pub struct Compiler {
     pub class_body_our_code_vars: HashSet<String>,
     /// The native type of each natively typed attribute of the type whose
     /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
-    native_attributes: std::sync::Arc<HashMap<String, String>>,
+    native_attributes: std::sync::Arc<HashMap<String, native_args::NativeAttribute>>,
     /// The aliases of native variables and elements, with their type: `$m` and
     /// `\m` of `:= $n`, the topic or raw parameter of a loop over
     /// `my int @n` (see `native_views.rs`).
