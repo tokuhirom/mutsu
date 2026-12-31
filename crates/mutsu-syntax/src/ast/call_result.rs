@@ -120,6 +120,17 @@ pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
     bind_to_name(format!("{PREFIX}{}", crate::compile_session::mint()), call)
 }
 
+/// `my $tmp := $_`, or a sigilless variable: the temporary is an alias of the
+/// variable like one the program declares, which a `__mutsu_` name is not. The
+/// space keeps the name out of the program's reach.
+// Cost: O(1) (`variable` is moved).
+pub fn bind_variable(variable: Expr) -> (Stmt, Expr) {
+    bind_to_name(
+        format!("alias {}", crate::compile_session::mint()),
+        variable,
+    )
+}
+
 /// `my $tmp := choice`, and the variable that names the temporary, for the
 /// root of a subscript chain that is a conditional, a block or a statement.
 /// The name is one that is read only through its own slot, which keeps the

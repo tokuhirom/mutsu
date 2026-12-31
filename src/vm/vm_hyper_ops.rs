@@ -103,7 +103,10 @@ impl Interpreter {
                 Some(ValueView::ContainerRef(cell)) => Some(cell.clone()),
                 _ => None,
             };
-            if let Some(cell) = &topic_cell {
+            let topic_proxy = self.proxy_of_topic();
+            if let Some(proxy) = &topic_proxy {
+                self.store_proxy_lvalue(proxy, translated_value.clone())?;
+            } else if let Some(cell) = &topic_cell {
                 let stored = self.coerce_container_cell_store(cell, translated_value.clone())?;
                 crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
                     "_", cell, &stored,
@@ -116,7 +119,7 @@ impl Interpreter {
             self.coherence.note_caller_env_write("_");
             // The shared topic-source writer also updates an attribute's
             // actual cell, not only its env mirror (#19597).
-            if !self.in_own_smartmatch_rhs() {
+            if !self.in_own_smartmatch_rhs() && topic_proxy.is_none() {
                 self.write_topic_to_source_var(code, &translated_value);
             }
         }

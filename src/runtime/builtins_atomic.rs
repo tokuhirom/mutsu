@@ -320,6 +320,7 @@ impl Interpreter {
         }
         // A binding that already lives in a shared cell reads through it — see
         // `atomic_cell_update`.
+        self.refuse_native_element(name, slot, "an atomic load")?;
         if let Some(cell) = self.atomic_value_cell(name, slot) {
             let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             return Ok(guard.clone());
@@ -341,7 +342,20 @@ impl Interpreter {
             ));
         }
         let (name, slot) = self.atomic_target_arg(&args[0]);
-        let value = self.atomic_assign_coerced_value(&name, args[1].clone())?;
+        self.refuse_native_element(&name, slot, "an atomic store")?;
+        let is_attribute = self.self_attr_cell_target(&name).is_some();
+        let cell = if is_attribute {
+            None
+        } else {
+            self.atomic_value_cell(&name, slot)
+        };
+        let value = match &cell {
+            Some(cell) => {
+                self.check_readonly_for_modify(&name)?;
+                self.atomic_target_store_value(&name, slot, cell, args[1].clone())?
+            }
+            None => self.atomic_assign_coerced_value(&name, args[1].clone())?,
+        };
         // Phase 3 cell-CAS: attribute targets store into the receiver's cell.
         if let Some((attrs, key)) = self.self_attr_cell_target(&name) {
             attrs.insert(key, value.clone());
@@ -351,7 +365,7 @@ impl Interpreter {
         // Store through the cell, never over it: `env` holds the `ContainerRef`
         // itself, so writing the plain value under `name` would replace the
         // binding's container and disconnect every other alias.
-        if let Some(cell) = self.atomic_value_cell(&name, slot) {
+        if let Some(cell) = cell {
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             *guard = value.clone();
             return Ok(value);
