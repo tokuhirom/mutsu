@@ -34,8 +34,11 @@ pub enum DefaultRun {
     Attribute,
     /// By reading the attribute that a generated accessor of the invocant
     /// answers: the expression is `$.x` or `self.x` ([`accessor_call`]).
-    /// Another method of that name leaves it to [`Self::Scoped`].
+    /// Another method of that name is called on the frame's own stack.
     Accessor,
+    /// On the frame's own stack, for the container the call gives: `$.x` or
+    /// `self.x` as the default of an `is rw` or `is raw` parameter.
+    AccessorRef,
 }
 
 impl DefaultRun {
@@ -44,6 +47,9 @@ impl DefaultRun {
     pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
         if accessor_call(&chunk.code).is_some() {
             return Self::Accessor;
+        }
+        if is_accessor_ref_call(&chunk.code) {
+            return Self::AccessorRef;
         }
         // An `is rw` or `is raw` parameter keeps the container a default gives.
         if pd.traits.iter().any(|t| t == "raw" || t == "rw") {
@@ -103,6 +109,31 @@ pub fn accessor_call(code: &crate::opcode::CompiledCode) -> Option<(crate::symbo
     let [receiver, call] = ops else {
         return None;
     };
+    self_call(code, receiver, call).map(|method| (method, itemized))
+}
+
+/// Whether `code` is one call without arguments on the invocant that gives the
+/// container the method answers with ([`DefaultRun::AccessorRef`]).
+// Cost: O(1).
+fn is_accessor_ref_call(code: &crate::opcode::CompiledCode) -> bool {
+    use crate::opcode::OpCode;
+    let ops = match code.ops.as_slice() {
+        [ops @ .., OpCode::SetTopic] => ops,
+        ops => ops,
+    };
+    matches!(ops, [receiver, OpCode::MarkAccessorRefContext, call]
+        if self_call(code, receiver, call).is_some())
+}
+
+/// The method of `call` when it is made without arguments on `receiver`, the
+/// invocant.
+// Cost: O(1).
+fn self_call(
+    code: &crate::opcode::CompiledCode,
+    receiver: &crate::opcode::OpCode,
+    call: &crate::opcode::OpCode,
+) -> Option<crate::symbol::Symbol> {
+    use crate::opcode::OpCode;
     match receiver {
         OpCode::GetSelfOrNoSelf(_) => {}
         OpCode::GetGlobal(name, _)
@@ -125,7 +156,7 @@ pub fn accessor_call(code: &crate::opcode::CompiledCode) -> Option<(crate::symbo
             modifier_idx: None,
             quoted: false,
             ..
-        } => Some((code.const_sym(*name_idx), itemized)),
+        } => Some(code.const_sym(*name_idx)),
         _ => None,
     }
 }

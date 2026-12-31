@@ -1,6 +1,6 @@
 use Test;
 
-plan 34;
+plan 42;
 
 # An omitted parameter whose default is a method call on the invocant.
 my @log;
@@ -97,3 +97,27 @@ sub raw-typed(Int :$t is raw = proxy()) { $t = 6; $held }
 is raw-typed(), 6, 'the value a Proxy gives has the type';
 $held = 'text';
 throws-like { raw-typed() }, X::TypeCheck, '... or has not';
+
+# A raw parameter takes the container that the method hands out.
+class A {
+    has $.a is rw = 1;
+    has $.b = 2;
+    method over is raw { $!a }
+    method accessor(:$t is raw = self.a) { $t = 10; $!a }
+    method twigil(:$t is raw = $.a) { $t = 11; $!a }
+    method method(:$t is raw = self.over, :$u is raw = self.a) { $t++; $u++; $!a }
+    method read-only(:$t is raw = self.b) { $t = 3 }
+    method plain-after(:$t is raw = self.a, :$v = self.a) { $t = 20; $v }
+}
+class B is A { has $.other = 5; method a is raw { $!other } }
+my $o = A.new;
+is warm({ $o.accessor }), 10, 'an `is rw` accessor gives the attribute';
+is warm({ $o.twigil }), 11, '... and so does `$.a`';
+is warm({ $o.method }), 21, 'two parameters share the container';
+dies-ok { $o.read-only }, 'a read-only accessor gives a value';
+is $o.b, 2, '... and the attribute stays';
+$o.a = 1;
+is $o.plain-after, 1, 'a value parameter after a raw one copies the value';
+my $b = B.new;
+is warm({ $b.accessor }), 1, 'a method that overrides the accessor';
+is $b.other, 10, '... gives its own container';

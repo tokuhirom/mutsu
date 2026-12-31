@@ -123,11 +123,9 @@ impl Interpreter {
             },
             Some(DefaultRun::Accessor) => match self.read_accessor_default(pd) {
                 Some(value) => Ok(value),
-                // The method may read a dynamic variable that the parameter
-                // is: its undefined self has to be in scope.
-                None if pd.name.contains('*') => self.eval_param_default_scoped(pd, default_expr),
                 None => self.run_default_in_frame(pd, default_expr),
             },
+            Some(DefaultRun::AccessorRef) => self.run_default_in_frame(pd, default_expr),
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
         }
     }
@@ -209,16 +207,20 @@ impl Interpreter {
     }
 
     /// The value of `pd`'s default when it is one method call on the invocant
-    /// ([`DefaultRun::Accessor`]) that no plain attribute read answers: the
-    /// call is made as the body would make it. An `is raw` parameter keeps the
-    /// container the method gives; any other fetches a `Proxy`.
+    /// ([`DefaultRun::Accessor`] that no plain attribute read answers, or
+    /// [`DefaultRun::AccessorRef`]): the call is made as the body would make
+    /// it. A raw parameter keeps the container the method gives; any other
+    /// fetches a `Proxy`.
     // Cost: as `run_default_ops`.
     fn run_default_in_frame(
         &mut self,
         pd: &crate::ast::ParamDef,
         default_expr: &crate::ast::Expr,
     ) -> Result<Value, RuntimeError> {
-        let Some(chunk) = pd.code.chunks().and_then(|c| c.default_chunk.as_ref()) else {
+        let chunk = pd.code.chunks().and_then(|c| c.default_chunk.as_ref());
+        // The method may read a dynamic variable that the parameter is: its
+        // undefined self has to be in scope.
+        let Some(chunk) = chunk.filter(|_| !pd.name.contains('*')) else {
             return self.eval_param_default_scoped(pd, default_expr);
         };
         let value = self.run_default_ops(chunk)?;
