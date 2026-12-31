@@ -3,7 +3,7 @@ use Test;
 # The `R` and the hyper form of an operator declared `is tighter` or `is looser`
 # keep its level (#25830). What rakudo 2026.11 answers.
 
-plan 43;
+plan 46;
 
 {
     sub infix:<op>($a, $b) is tighter(&infix:<+>) { $a * 10 + $b }
@@ -88,6 +88,12 @@ plan 43;
     sub infix:<op>(*@a) is tighter(&infix:<+>) is assoc<chain> { "(@a[])" }
     is (1 Rop 2 Rop 3), '(3 (2 1))', 'an operator that is assoc<chain>, twice under R';
     is (1 op 2 Rop 3), '(3 (1 2))', '... after its plain form';
+    is (1 op 2 op 3), '(2 3)', '... and the value of a plain chain is that of its last pair';
+}
+{
+    sub infix:<op>($a, $b) is assoc<chain> { $a < $b ?? $b !! 0 }
+    is (1 op 5 op 3 op 9), 0, 'a chain ends at the first pair that is false';
+    is (1 op 2 op 3), 3, '... or with the last one';
 }
 {
     sub infix:<mul>($a, $b) is looser(&infix:<||>) is assoc<left> { "($a $b)" }
