@@ -50,6 +50,7 @@ impl Compiler {
             .declaring_scopes
             .extend(self.full_scope_chain());
         self.seed_type_body_scopes(&mut chunk_compiler);
+        chunk_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         chunk_compiler
             .class_body_types
             .clone_from(&self.class_body_types);
@@ -275,6 +276,17 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl {
+                name,
+                type_constraint: Some(ty),
+                is_our: false,
+                ..
+            } = stmt
+            {
+                frame.note_predeclared_type(name, ty);
+            }
+        }
         for term in Self::sigilless_predecls(body) {
             frame.note_future_sigilless(&term);
         }

@@ -4921,6 +4921,9 @@ pub enum OpCode {
         /// Under `use fatal` or in a `try`: a Failure that the operator answers
         /// is thrown before the store.
         fatal: bool,
+        /// The operation on native integers (`unsigned` or not) that computes
+        /// it, as in `NativeIntArithmetic`.
+        native: Option<bool>,
     },
     /// Nested index assignment: `var[outer][inner] = value` (sigil included in name).
     /// `outer_positional` is true if the outer subscript was `[...]` (positional),
