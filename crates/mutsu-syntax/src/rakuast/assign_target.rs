@@ -300,11 +300,10 @@ pub fn temporized_lvalue(target: Expr) -> Result<(Vec<Stmt>, Expr), Expr> {
     };
     let mut body = Vec::new();
     // `(temp g().x)`: the call is bound before the save.
-    if let Stmt::SyntheticBlock(stmts) = stmt.as_mut()
-        && matches!(stmts.last(), Some(Stmt::Let { .. }))
-        && let Some(save) = stmts.pop_if(|save| temporized_lvalue_of(save).is_some())
-    {
-        body.append(stmts);
+    if let Some((held, save)) = crate::ast::temporize::split_held_save(&mut stmt, |save| {
+        temporized_lvalue_of(save).is_some()
+    }) {
+        body = held;
         *stmt = save;
     }
     if temporized_lvalue_of(&stmt).is_some() {
