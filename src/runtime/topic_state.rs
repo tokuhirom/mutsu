@@ -128,6 +128,9 @@ pub(crate) struct TopicState {
     /// The value that the `:=` of an element in progress binds, when it is an
     /// element that does not exist: the store settles one bound to itself.
     pub(crate) bound_missing_element: Option<Value>,
+    /// `Some` while an assignment through a method (`$o.x = v`) runs whose
+    /// container is wanted: the one the last store went into, once known.
+    pub(crate) assigned_container: Option<Option<Value>>,
     pub(crate) topic_source_var: Option<String>,
     /// The name of the container the current topic is an element of (`@a` in
     /// `@a.map({ .Str })`), for the "Use of uninitialized value" warnings

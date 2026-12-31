@@ -524,7 +524,9 @@ impl Compiler {
                     // `with OUTER::<$x> { ... }`: the topic is the variable.
                     None if Self::is_outer_entry(expr) => self.compile_outer_entry_cell(expr),
                     // `with DYNAMIC::<$*x>`, `with $::($name)`.
-                    None if Self::names_symbolic_variable(expr)
+                    // `with $o.a = 3 { $_ = 4 }`: the attribute.
+                    None if (Self::names_symbolic_variable(expr)
+                        || holds_element && Self::assigns_through_accessor(expr))
                         && let Some(source) = self.symbolic_container_source(expr) =>
                     {
                         self.compile_return_rw_arg(&source);

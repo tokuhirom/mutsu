@@ -188,8 +188,8 @@ impl Compiler {
             self.compile_expr(arg);
             self.code.emit(OpCode::Pop);
             split(self, &scalar);
-        } else if self.compile_accessor_assign_container(arg) {
-            // Its container is what the callee binds.
+        } else if let Some(source) = self.assigned_accessor_source(arg) {
+            split(self, &source);
         } else if let Some(element) = self.stored_element(arg) {
             if let Expr::Ternary {
                 cond,

@@ -1586,6 +1586,10 @@ impl Interpreter {
         {
             return false;
         }
+        // Nor is the variable of a block in a class body.
+        if self.running_code_means_block_variable(name_sym) {
+            return false;
+        }
         if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
             && !self.running_code_means_enclosing_my(name_sym)

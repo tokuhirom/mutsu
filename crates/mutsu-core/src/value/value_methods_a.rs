@@ -1516,6 +1516,13 @@ impl Value {
                 drop(inner);
                 return Self::with_deref_chain(nested, f);
             }
+            if inner.is_hash_entry_ref_value() {
+                // The way to a missing element can lead through this very cell
+                // (`@a[0] := @a[0][1]`), so `f` reads it without the lock.
+                let token = inner.clone();
+                drop(inner);
+                return f(&token);
+            }
             if self.container_ref_is_itemized() {
                 let itemized = inner.clone().itemize_for_element_store();
                 f(&itemized)
@@ -1578,6 +1585,12 @@ impl Value {
                 let _cross_thread =
                     crate::value::container_lock::ContainerStructGuard::acquire_for_cell(&arc);
                 let inner = arc.lock().unwrap_or_else(|e| e.into_inner());
+                if inner.is_hash_entry_ref_value() {
+                    // As in `with_deref`.
+                    let token = inner.clone();
+                    drop(inner);
+                    return f(&token);
+                }
                 if self.container_ref_is_itemized() {
                     let itemized = inner.clone().itemize_for_element_store();
                     f(&itemized)
@@ -1728,48 +1741,17 @@ impl Value {
         // Tag probes only, never `view()`: a lazy Match on either side (the
         // `$/` cell a substitution publishes each occurrence through) would
         // otherwise be materialized just to see it is neither shape.
-        if inner.is_hash_entry_ref_value()
-            && let Some(terminal) = inner.hash_entry_terminal()
-        {
-            // The element has a container of its own by now: this cell is
-            // bound to it, and a value goes there. `val` can be that container
-            // (`sub s { $x++ }` makes the element first), but not the word of
-            // an Array or a Hash that is assigned.
-            let is_container = |v: &Value| v.is_container_ref() && !v.is_element_share_word();
-            let made = if is_container(val) {
-                Some(val.clone())
-            } else {
-                terminal.peek().filter(is_container)
-            };
-            match made.as_ref().map(Value::view) {
-                Some(ValueView::ContainerRef(cell)) if !crate::gc::Gc::ptr_eq(&cell, arc) => {
-                    let cell = cell.clone();
-                    inner.clone_from(&Value::ContainerRef(cell.clone()));
-                    drop(inner);
-                    let is_made = matches!(
-                        val.view(),
-                        ValueView::ContainerRef(held) if crate::gc::Gc::ptr_eq(&held, &cell)
-                    );
-                    if !is_made {
-                        Self::store_through_cell(&cell, val);
-                    }
-                }
-                _ => {
-                    // The element's container has its default and its type.
-                    if let Some(default) = terminal.declared_default()
-                        && arc.default_value().is_none()
-                    {
-                        arc.set_default(default);
-                    }
-                    if let Some((ty, owner)) = terminal.element_constraint()
-                        && crate::value::lookup_container_constraint(arc).is_none()
-                    {
-                        crate::value::register_element_constraint(arc, &ty, &owner);
-                    }
-                    terminal.insert(Value::ContainerRef(arc.clone()));
-                    inner.clone_from(val);
-                }
+        if inner.is_hash_entry_ref_value() {
+            // The way to the element can lead through this very cell
+            // (`@a[0] := @a[0][1]`), so the walk runs without its lock. It
+            // may take the cell out of the element `arc` was borrowed from.
+            let (arc, token) = (arc.clone(), inner.clone());
+            drop(inner);
+            if let Some(terminal) = token.hash_entry_terminal() {
+                return Self::store_into_missing_element(&arc, &terminal, val);
             }
+            let mut inner = arc.lock().unwrap_or_else(|e| e.into_inner());
+            inner.clone_from(val);
             return;
         }
         // A cell whose CONTENTS is itself a `ContainerRef` is a nested-cell
@@ -1801,6 +1783,61 @@ impl Value {
             return;
         }
         inner.clone_from(val);
+    }
+
+    /// [`Self::store_through_cell`] for the cell `arc` of a variable or an
+    /// element bound to the missing element `terminal`.
+    // Cost: O(1) amortized.
+    fn store_into_missing_element(
+        arc: &crate::gc::Gc<crate::value::ContainerCell>,
+        terminal: &crate::value::EntryTerminal,
+        val: &Value,
+    ) {
+        let mut inner = arc.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.is_hash_entry_ref_value() {
+            // Another thread has made the element meanwhile.
+            drop(inner);
+            return Self::store_through_cell(arc, val);
+        }
+        // The element has a container of its own by now: this cell is
+        // bound to it, and a value goes there. `val` can be that container
+        // (`sub s { $x++ }` makes the element first), but not the word of
+        // an Array or a Hash that is assigned.
+        let is_container = |v: &Value| v.is_container_ref() && !v.is_element_share_word();
+        let made = if is_container(val) {
+            Some(val.clone())
+        } else {
+            terminal.peek().filter(is_container)
+        };
+        match made.as_ref().map(Value::view) {
+            Some(ValueView::ContainerRef(cell)) if !crate::gc::Gc::ptr_eq(&cell, arc) => {
+                let cell = cell.clone();
+                inner.clone_from(&Value::ContainerRef(cell.clone()));
+                drop(inner);
+                let is_made = matches!(
+                    val.view(),
+                    ValueView::ContainerRef(held) if crate::gc::Gc::ptr_eq(&held, &cell)
+                );
+                if !is_made {
+                    Self::store_through_cell(&cell, val);
+                }
+            }
+            _ => {
+                // The element's container has its default and its type.
+                if let Some(default) = terminal.declared_default()
+                    && arc.default_value().is_none()
+                {
+                    arc.set_default(default);
+                }
+                if let Some((ty, owner)) = terminal.element_constraint()
+                    && crate::value::lookup_container_constraint(arc).is_none()
+                {
+                    crate::value::register_element_constraint(arc, &ty, &owner);
+                }
+                terminal.insert(Value::ContainerRef(arc.clone()));
+                inner.clone_from(val);
+            }
+        }
     }
 
     /// Assign a value into a `ContainerRef`.
