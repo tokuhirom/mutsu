@@ -387,7 +387,8 @@ impl Interpreter {
                 (rem, quot)
             } else {
                 let quot = crate::builtins::arith::int_div(&n, d);
-                if failed(&quot) {
+                // (`mod` refuses an infinite one below.)
+                if failed(&quot) && d.as_num().is_none_or(f64::is_finite) {
                     break;
                 }
                 let rem = crate::builtins::arith::arith_mod_op(n.clone(), d.clone())?;
