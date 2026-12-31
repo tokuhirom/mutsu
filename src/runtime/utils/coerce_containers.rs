@@ -46,12 +46,8 @@ fn hash_stored_value_or(v: Value, nil_value: Option<&Value>) -> Value {
     // containers, storing the pair value as-is aliased the two hashes together,
     // so a later in-place mutation of one silently rewrote the other
     // (roast/S03-metaops/infix.t's `%a = %reset.pairs` reset lines).
-    let v = if v.is_hash_entry_ref_value() {
-        // A Pair of an element that does not exist (`q => %h<z>`).
-        v.hash_entry_read()
-    } else {
-        v.into_deref()
-    };
+    // So is a Pair of an element that does not exist (`q => %h<z>`).
+    let v = v.into_copied_element();
     let v = match nil_value {
         Some(nil_value) if v.is_nil() => nil_value.clone(),
         _ => decay_nil_hash_value(v),
