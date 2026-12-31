@@ -92,7 +92,7 @@ impl HashData {
     pub fn adopt_state_from(&mut self, src: &HashData) {
         let identity = std::mem::take(&mut self.which_id);
         let composition = std::mem::take(&mut self.composition);
-        *self = src.clone();
+        drop(self.refill(src.clone()));
         self.which_id = identity;
         // The same object keeps the role `does` gave it (ADR-20967).
         self.composition = composition;
@@ -299,7 +299,7 @@ impl ArrayData {
     pub fn adopt_state_from(&mut self, src: &ArrayData) {
         let identity = std::mem::take(&mut self.which_id);
         let composition = std::mem::take(&mut self.composition);
-        *self = src.clone();
+        drop(self.refill(src.clone()));
         self.which_id = identity;
         // The same object keeps the role `does` gave it (ADR-20967).
         self.composition = composition;

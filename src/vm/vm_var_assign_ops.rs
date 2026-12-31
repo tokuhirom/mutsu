@@ -1548,7 +1548,7 @@ fn array_inplace_reassign_inner(
     new_data.lazy_tail = old_gc.tail_after_store(new_data.lazy_tail.take());
     // SAFETY: single audited aliased in-place write; `new_data` is a fresh
     // clone and no borrow into `old_gc`'s contents is live across the write.
-    let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
+    let old_data = unsafe { crate::value::gc_contents_mut(old_gc) }.refill(new_data);
     drop(target);
     // A live `for` loop over this node keeps the elements it started with,
     // as rakudo's iterator keeps the storage the assignment replaced (#22125).
@@ -1869,7 +1869,7 @@ fn hash_refill_from(
     new_data.which_id.inherit(&old_gc.which_id);
     new_data.composition = old_gc.composition.copy_for_clone();
     // SAFETY: as above — single audited aliased in-place write.
-    let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
+    let old_data = unsafe { crate::value::gc_contents_mut(old_gc) }.refill(new_data);
     drop(target);
     drop(old_data);
     Value::hash_with_data(old_gc.clone())
