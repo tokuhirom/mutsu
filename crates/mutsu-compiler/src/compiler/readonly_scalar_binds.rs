@@ -133,6 +133,21 @@ impl Compiler {
         }
     }
 
+    /// Record a parameter that is in a container for the whole body: a plain
+    /// scalar that is `is copy` or `is rw`, which nothing in the unit rebinds.
+    // Cost: O(|name| + t), t = the parameter's traits.
+    pub(super) fn note_writable_scalar_param(&mut self, pd: &crate::ast::ParamDef) {
+        if !pd.sigilless
+            && !pd.is_invocant
+            && !pd.is_variadic()
+            && Self::is_plain_scalar_name(&pd.name)
+            && pd.traits.iter().any(|t| t == "copy" || t == "rw")
+            && self.rebound_scalars.keeps_binding(&pd.name)
+        {
+            self.writable_scalar_params.insert(pd.name.clone());
+        }
+    }
+
     /// Fill `CompiledCode::writable_free_scalars`, once the code's free
     /// variables are final.
     // Cost: O(f * d), f = the code's free variables, d = the depth of the
@@ -140,13 +155,14 @@ impl Compiler {
     pub(super) fn record_writable_free_scalars(&mut self) {
         let writable = |sym: &Symbol| {
             sym.with_str(|name| {
-                Self::is_plain_scalar_name(name)
-                    && self
-                        .enclosing_scopes
-                        .iter()
-                        .rev()
-                        .find(|frame| frame.contains_key(name))
-                        .is_some_and(|frame| frame.writable_scalar(name))
+                self.enclosing_writable_scalar_params.contains(name)
+                    || Self::is_plain_scalar_name(name)
+                        && self
+                            .enclosing_scopes
+                            .iter()
+                            .rev()
+                            .find(|frame| frame.contains_key(name))
+                            .is_some_and(|frame| frame.writable_scalar(name))
             })
         };
         self.code.writable_free_scalars = self

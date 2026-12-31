@@ -218,10 +218,30 @@ impl Interpreter {
         for item in &mut items {
             if item.is_container_ref() || item.is_nil() || item.needs_element_itemization() {
                 let held = std::mem::replace(item, Value::NIL);
-                *item = self.assigned_slurpy_item(held);
+                *item = crate::runtime::types::read_assigned_slurpy_item(held);
             }
         }
         Value::real_array(items)
+    }
+
+    /// The Array `**@x` binds: every positional argument of `args` as one
+    /// element, a Slip's elements in its place.
+    // Cost: O(a + e), a = arguments, e = elements of the Slips.
+    pub(crate) fn bind_lol_slurpy(&mut self, args: &[Value]) -> Value {
+        let mut items = Vec::with_capacity(args.len());
+        for arg in args {
+            let arg = crate::runtime::types::unwrap_varref_value(arg.clone());
+            if let ValueView::Slip(slipped) = arg.view() {
+                items.extend(slipped.iter().cloned());
+            } else if !arg.is_string_pair_value() {
+                items.push(arg);
+            }
+        }
+        // Each element has a container of its own, not the argument's.
+        let items = items
+            .into_iter()
+            .map(crate::runtime::types::read_assigned_slurpy_item);
+        Value::real_array(items.collect())
     }
 
     /// The Array `*@x` binds: the positional arguments of `args`, flattened
@@ -248,7 +268,7 @@ impl Interpreter {
         for item in &mut items {
             if item.is_container_ref() || item.is_hash_entry_ref_value() {
                 let held = std::mem::replace(item, Value::NIL);
-                *item = self.slurpy_item(held);
+                *item = crate::runtime::types::read_slurpy_item(held);
             }
         }
         if bare {

@@ -41,6 +41,8 @@ pub(crate) struct MethodDefSyms {
     attr_bases: OnceLock<Box<[Option<Symbol>]>>,
     /// Memo of [`super::MethodDef::default_prologue`].
     default_prologue: OnceLock<Box<[bool]>>,
+    /// Memo of [`super::MethodDef::where_prologue`].
+    where_prologue: OnceLock<Box<[u32]>>,
     /// Memo of [`super::MethodDef::rw_scalar_positionals`].
     rw_scalar_positionals: OnceLock<std::sync::Arc<[(usize, String)]>>,
     /// Memo of [`super::MethodDef::has_container_params`].
@@ -390,6 +392,42 @@ impl super::MethodDef {
             .get(i)
             .copied()
             .unwrap_or(false)
+    }
+
+    /// The positional parameters whose `where` clause the method fast binder
+    /// runs in the finished frame, ahead of the body, in binding order
+    /// (`run_method_where_prologue`): the clauses the light sub call runs
+    /// there (`positional_where_deferrable`), of a parameter that is always
+    /// given an argument. A clause with a `once` keeps the general binder,
+    /// which gives a wrapped method's call a `once` of its own. Empty for a
+    /// multi, whose dispatch runs them.
+    // Cost: O(1) after the first call; O(p * (w + p)) once, p = parameters,
+    // w = size of a clause.
+    #[inline]
+    pub(crate) fn where_prologue(&self) -> &[u32] {
+        self.syms.where_prologue.get_or_init(|| {
+            if self.is_multi {
+                return Box::default();
+            }
+            use crate::opcode::positional_prologue::positional_where_deferrable;
+            use crate::param_code::ParamCode;
+            self.param_defs
+                .iter()
+                .enumerate()
+                .filter(|(i, pd)| {
+                    pd.where_constraint.is_some()
+                        && pd.default.is_none()
+                        && !pd.optional_marker
+                        && positional_where_deferrable(&self.param_defs, *i)
+                        && !pd
+                            .code
+                            .chunks()
+                            .and_then(|chunks| chunks.where_chunk.as_ref())
+                            .is_some_and(|chunk| chunk.code.has_once)
+                })
+                .map(|(i, _)| i as u32)
+                .collect()
+        })
     }
 
     /// `rw_scalar_positional_params` of this def's signature, shared: a

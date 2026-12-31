@@ -1333,7 +1333,10 @@ impl Interpreter {
                 // on with that.
                 Ok(self.settle_native_warning(result)?.to_string_value())
             }
-            _ => Ok(value.to_string_value()),
+            _ => {
+                self.reify_for_pure_text(&value)?;
+                Ok(value.to_string_value())
+            }
         }
     }
 

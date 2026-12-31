@@ -56,6 +56,7 @@ impl Interpreter {
             if self.types.has_any_wrap_chains() || self.types.find_method_on(class_sym) {
                 return None;
             }
+            self.note_proxy_var_site(class_sym, method_sym, args.len());
             return self.dispatch_private_method_on_proxy_subclass(target, method, args);
         }
         // Only a *public* attribute of that name has an accessor that could

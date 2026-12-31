@@ -123,6 +123,102 @@ pub(super) fn insert_own_attribute(attrs: &mut Vec<ClassAttributeDef>, own: Clas
 }
 
 impl Interpreter {
+    /// Leave the arguments of the role around a class body that is about to run
+    /// (`LexicalState::role_body_arguments`) without the names `body` declares
+    /// itself, and answer what they were, to put back after it.
+    // Cost: O(1) outside a role's body; else O(b * v), b = arguments, v =
+    // variables of the class body.
+    pub(super) fn narrow_role_body_arguments(
+        &mut self,
+        body: &crate::opcode::ClassBodyNames,
+    ) -> Option<RoleArguments> {
+        let outer = self.lexicals.role_body_arguments.clone()?;
+        let hidden = |name: &str| body.vars.iter().any(|var| var.as_str() == name);
+        if outer.iter().any(|(name, _)| hidden(name)) {
+            let narrowed = outer.iter().filter(|(name, _)| !hidden(name)).cloned();
+            self.lexicals.role_body_arguments = Some(Arc::new(narrowed.collect()));
+        }
+        Some(outer)
+    }
+
+    /// Let the subs in the body of `class` read the arguments of the role
+    /// around it, as they read the variables of that body.
+    // Cost: O(1) outside a role's body, else O(b), b = arguments.
+    pub(super) fn publish_role_body_arguments(&mut self, class: &str) {
+        let Some(arguments) = self.lexicals.role_body_arguments.clone() else {
+            return;
+        };
+        self.lexicals.package_lexicals_write(|table| {
+            let store = table.entry(class.to_string()).or_default();
+            for (name, value) in arguments.iter() {
+                store.insert(name.clone(), value.clone());
+            }
+        });
+    }
+
+    /// Give the methods of `class`, which an earlier composition of the role
+    /// around it registered, the arguments of the composition that reaches its
+    /// declaration now.
+    // Cost: O(1) outside a role's body; else that of
+    // `narrow_role_body_arguments` and O(m), m = methods of the class.
+    pub(crate) fn renew_role_body_arguments(
+        &mut self,
+        class: &str,
+        body: &crate::opcode::ClassBodyNames,
+    ) {
+        let Some(outer) = self.narrow_role_body_arguments(body) else {
+            return;
+        };
+        self.publish_role_body_arguments(class);
+        if let Some(own) = self.lexicals.role_body_arguments.replace(outer) {
+            self.types
+                .registry_mut()
+                .map_user_methods_in_place(Symbol::intern(class), |def| {
+                    if def.declaring_role().is_none() {
+                        def.role_param_bindings = Some(own.clone());
+                    }
+                });
+        }
+    }
+
+    /// Give the methods of the classes that earlier compositions made of the
+    /// declaration `base` (`R::K[Int]`) the arguments of the newest one,
+    /// `newest`: Rakudo has one class for them all.
+    // Cost: O(s * m), s = those classes, m = the methods of one. Only a class
+    // declared in a role with type parameters asks.
+    pub(super) fn renew_sibling_compositions(&mut self, base: &str, newest: Symbol) {
+        let mut registry = self.types.registry_mut();
+        let siblings: Vec<Symbol> = registry
+            .note_role_body_class(base, newest)
+            .iter()
+            .copied()
+            .filter(|class| *class != newest)
+            .collect();
+        if siblings.is_empty() {
+            return;
+        }
+        let own = |def: &MethodDef| {
+            def.declaring_role()
+                .is_none()
+                .then(|| def.role_param_bindings.clone())
+                .flatten()
+        };
+        let arguments = registry
+            .owner_method_names(newest.as_str())
+            .into_iter()
+            .find_map(|name| registry.user_methods(newest, name)?.iter().find_map(own));
+        let Some(arguments) = arguments else {
+            return;
+        };
+        for sibling in siblings {
+            registry.map_user_methods_in_place(sibling, |def| {
+                if def.declaring_role().is_none() {
+                    def.role_param_bindings = Some(arguments.clone());
+                }
+            });
+        }
+    }
+
     /// The type object the `is default(...)` argument `arg` of a role's
     /// attribute names when the role is composed with `values` for its
     /// parameters `names`. `None` when the argument is anything else, which
@@ -196,6 +292,22 @@ impl Interpreter {
             }
         }
         saved
+    }
+}
+
+impl Registry {
+    /// Record that a composition made `class` (`R::K[Int]`) of the declaration
+    /// `base` (`R::K`), and answer all the classes made of it.
+    // Cost: O(s), s = those classes.
+    pub(super) fn note_role_body_class(&mut self, base: &str, class: Symbol) -> &[Symbol] {
+        let classes = self
+            .role_body_class_compositions
+            .entry(base.to_string())
+            .or_default();
+        if !classes.contains(&class) {
+            classes.push(class);
+        }
+        classes
     }
 }
 

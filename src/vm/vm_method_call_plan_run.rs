@@ -169,6 +169,9 @@ impl Interpreter {
             self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args)
         });
         let owner = plan.owner;
+        if self.seat_special_arguments(method_sym, &mut args) {
+            lean_args = None;
+        }
         let pushed_dispatch = loan_env!(
             self,
             push_method_dispatch_frame_sym_ref(
@@ -399,6 +402,7 @@ impl Interpreter {
                 },
                 can_skip_merge: plan.can_skip_merge,
                 installs_role_bindings: plan.installs_role_bindings,
+                runs_wheres: plan.lean_but_defaults,
                 slot_body,
                 slot_overlay: plan.slot_overlay,
                 slot_marks_params: plan.slot_marks_params,

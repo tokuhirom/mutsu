@@ -274,7 +274,8 @@ impl Compiler {
                 }
                 if !*is_statement_modifier
                     && !self.rw_tail_branch
-                    && let Some(given) = super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                    && let Some(given) =
+                        super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
                 {
                     self.with_element_tag_pending = false;
                     self.compile_expr_do_stmt(&given);
@@ -524,7 +525,9 @@ impl Compiler {
                     // `with OUTER::<$x> { ... }`: the topic is the variable.
                     None if Self::is_outer_entry(expr) => self.compile_outer_entry_cell(expr),
                     // `with DYNAMIC::<$*x>`, `with $::($name)`.
-                    None if Self::names_symbolic_variable(expr)
+                    // `with $o.a = 3 { $_ = 4 }`: the attribute.
+                    None if (Self::names_symbolic_variable(expr)
+                        || holds_element && Self::assigns_through_accessor(expr))
                         && let Some(source) = self.symbolic_container_source(expr) =>
                     {
                         self.compile_return_rw_arg(&source);
@@ -649,7 +652,11 @@ impl Compiler {
                 where_constraint,
                 ..
             } => {
-                let anonymous_scalar = *anonymous && !name.starts_with(['@', '%', '&']);
+                // `my $` declares a variable like any other, of a name nothing
+                // writes.
+                let anonymous_scalar = *anonymous
+                    && !name.starts_with(['@', '%', '&'])
+                    && !crate::ast::anon_state::is_declared(name);
                 // `use variables :D/:U`'s implicit smiley (#9990).
                 let pragma_type_constraint = self
                     .variables_pragma_constraint(
@@ -1637,62 +1644,6 @@ impl Compiler {
                         ));
                     }
                 }
-                // `my $ = expr` (anonymous scalar without type constraint) returns
-                // a Scalar container so the caller can store it in an immutable
-                // List and later mutate the element via index assignment.
-                // Typed anonymous scalars (`my num $`, `my int $`, etc.) must NOT
-                // be wrapped -- their value must be used directly for numeric ops.
-                // An anonymous `constant $ = expr` shares this synthetic name but
-                // must ALSO stay unwrapped: a Raku constant has no Scalar
-                // container at all (see `is_constant_decl` above), so wrapping it
-                // here undid the unitemized `SetGlobalRaw` store just above and
-                // turned a flattening consumer (e.g. a `Z` zip, or binding into a
-                // typed positional parameter) into a one-item read of the whole
-                // aggregate.
-                let untyped = type_constraint
-                    .as_deref()
-                    .is_none_or(|tc| matches!(tc, "Any" | "Mu" | ""));
-                let default_of = (anonymous_scalar && scalar_default)
-                    .then(|| self.code.add_constant(Value::str(name.clone())));
-                if anonymous_scalar
-                    && untyped
-                    && !is_constant_decl
-                    && (std::mem::take(&mut self.anon_scalar_as_cell) || default_of.is_some())
-                {
-                    // The value of a Pair (`k => my $ = v`): the container
-                    // itself, writable (see `Compiler::anon_scalar_as_cell`).
-                    self.code.emit(OpCode::Itemize);
-                    let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
-                    self.code.emit(OpCode::WrapTypedContainer {
-                        type_idx: tc_idx,
-                        default_of,
-                    });
-                } else if anonymous_scalar && untyped && !is_constant_decl {
-                    // See `Compiler::anon_scalar_arg`.
-                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
-                        self.code.emit(OpCode::Itemize);
-                    } else {
-                        self.code.emit(OpCode::WrapScalar);
-                    }
-                } else if anonymous_scalar
-                    && !is_constant_decl
-                    && let Some(tc) = type_constraint
-                    && !crate::native_types::is_native_array_element_type(
-                        &self.resolve_type_alias_constraint(tc),
-                    )
-                {
-                    // A typed anonymous scalar (`my Int $`) used as a value: wrap
-                    // it in a typed ContainerRef so the `of`-type constraint
-                    // travels with the value (e.g. into a Pair value) and is
-                    // enforced on assignment. Native types stay unwrapped (their
-                    // raw value is needed for numeric ops).
-                    self.code.emit(OpCode::Itemize);
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
-                    self.code.emit(OpCode::WrapTypedContainer {
-                        type_idx: tc_idx,
-                        default_of,
-                    });
-                }
             }
             Stmt::Expr(inner_expr) => {
                 self.compile_expr(inner_expr);
@@ -1800,7 +1751,9 @@ impl Compiler {
                     run @ (Stmt::While { .. } | Stmt::Loop { repeat: true, .. }),
                 ] = inner.as_slice()
                     && !decls.is_empty()
-                    && decls.iter().all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
+                    && decls
+                        .iter()
+                        .all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
             {
                 self.compile_do_pointy_while_expr(decls, run);
             }
@@ -1816,12 +1769,11 @@ impl Compiler {
                 // `DoBlockOrigin::SourceBlock` instead (GH-7635).
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            // A term that hides an outer one gets its slot in the enclosing
-            // scope, as a variable does (the first `BindGroup` arm below).
+            // The enclosing scope declares a term, as it does a variable (the
+            // first `BindGroup` arm below).
             Stmt::TermDeclGroup(inner) | Stmt::BindGroup(inner)
                 if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
-                    && marks.sigilless_decl
-                    && self.shadows_outer_local(&crate::term_names::term_key(name)) =>
+                    && marks.sigilless_decl =>
             {
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::BareWord(name.clone()));
@@ -1838,16 +1790,19 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
-            // A name that hides an outer one gets a slot of its own here, in the
-            // enclosing scope: inlined, it would live in the group's own scope,
-            // and what follows would read the outer variable again.
+            // The enclosing scope declares the name, not the group: a name that
+            // hides an outer one has to be what the rest of the scope reads,
+            // and a block after the declaration that declares the name again
+            // needs a slot of its own.
+            // An array or hash group ends in a read of the variable.
             Stmt::BindGroup(inner)
-                if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
+                if let [decl @ Stmt::VarDecl { name, marks, .. }]
+                | [decl @ Stmt::VarDecl { name, marks, .. }, Stmt::Expr(_)] =
+                    inner.as_slice()
                     && !marks.sigilless_decl
-                    && !name.starts_with('&')
-                    && self.shadows_outer_local(name) =>
+                    && !name.starts_with('&') =>
             {
-                self.compile_stmt(stmt);
+                self.compile_stmt(decl);
                 self.compile_expr(&crate::ast::temporize::variable_expr(name));
             }
             Stmt::BindGroup(inner) => {
@@ -1900,13 +1855,10 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
-            // As the first `BindGroup` arm: a name that hides an outer one gets
-            // its slot in the enclosing scope.
+            // As the first `BindGroup` arm: the enclosing scope declares them.
             Stmt::DestructureGroup(inner)
                 if let Some((value, decls)) = inner.split_last()
-                    && decls.iter().any(|decl| {
-                        matches!(decl, Stmt::VarDecl { name, .. } if self.shadows_outer_local(name))
-                    }) =>
+                    && !decls.is_empty() =>
             {
                 for decl in decls {
                     self.compile_stmt(decl);
@@ -2252,7 +2204,7 @@ impl Compiler {
                 // `f($buf.list[0])` hands over the element's container.
                 let cells =
                     self.core_list_cells(arg, super::list_item_cells::element_of_containers);
-                let arg = cells.as_ref().unwrap_or(arg);
+                let arg = Self::peel_variable_parens(cells.as_ref().unwrap_or(arg));
                 // The parser's callsite-line marker (`c()`) is a constant
                 // named Pair: load it whole instead of building it with
                 // `MakeNamedArg` on every call (ADR-15737 D1).
@@ -2320,11 +2272,21 @@ impl Compiler {
                 if !Self::is_named_arg_expr(arg) {
                     self.code.emit(OpCode::ContainerizePair);
                 }
+                let names_container = match arg {
+                    Expr::Var(_) => !self.is_readonly_param_operand(arg),
+                    // A term too: untagged, its value alone would arrive.
+                    Expr::BareWord(name) => {
+                        self.names_sigilless_binding(name) && !self.reads_scalar_constant(arg)
+                    }
+                    _ => false,
+                };
                 if by_name
-                    && matches!(arg, Expr::Var(_))
-                    && !self.is_readonly_param_operand(arg)
+                    && names_container
                     && !matches!(self.code.ops.last(), Some(OpCode::WrapVarRef { .. }))
-                    && let Some(name) = self.lvalue_root_key(arg, crate::ast::LvaluePeel::ASSIGN)
+                    && let Some(name) = self.lvalue_root_key(
+                        arg,
+                        crate::ast::LvaluePeel::ASSIGN | crate::ast::LvaluePeel::SIGILLESS,
+                    )
                 {
                     self.emit_wrap_var_ref_arg_tag(&name);
                 }

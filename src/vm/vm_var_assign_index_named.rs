@@ -169,6 +169,7 @@ impl Interpreter {
                 | ValueView::RangeExclStart(..)
                 | ValueView::RangeExclBoth(..)
                 | ValueView::GenericRange { .. }
+                | ValueView::Version { .. }
         );
         if !bare_scalar && !positional_only {
             return None;
@@ -1374,10 +1375,15 @@ impl Interpreter {
                 || (is_positional && self.is_hash_object_without_positions(&target)))
             && crate::runtime::types::value_is_defined(&target)
             && let Some(err) = if is_positional
-                && (is_keyed_container(&target) || self.is_hash_object_without_positions(&target))
+                && (is_keyed_container(&target)
+                    || matches!(
+                        target.view(),
+                        ValueView::Version { .. } | ValueView::Pair(..) | ValueView::ValuePair(..)
+                    )
+                    || self.is_hash_object_without_positions(&target))
             {
-                // A Hash or a QuantHash is not Positional: index 0 is the
-                // variable that holds it.
+                // A Hash, a QuantHash, a Pair or a Version is not Positional:
+                // index 0 is the variable that holds it.
                 Some(RuntimeError::assignment_ro_value(target.clone()))
             } else {
                 self.scalar_subscript_protocol_error(&target, is_positional)
@@ -1809,20 +1815,21 @@ impl Interpreter {
         // `my $p = (c => [1,2]); $p<c> = [3,4]` STOREs into the Array the Pair
         // holds, leaving the Pair itself (and every other alias of that Array)
         // in place.
-        // A Pair is not Positional: `$p[0]` is the variable's own container,
-        // as for a scalar (#18960), and any other index is out of range.
+        // The variable may hold its value in a container (a `\h` bound to it, a
+        // captured variable).
+        let held_pair = self
+            .place_env_get_sym(place, var_sym)
+            .filter(|t| {
+                t.with_deref(|held| {
+                    matches!(
+                        held.descalarize().view(),
+                        ValueView::Pair(..) | ValueView::ValuePair(..)
+                    )
+                })
+            })
+            .map(|t| t.deref_container().into_descalarized());
         if !bind_mode
-            && is_positional
-            && !var_name.starts_with(['@', '%'])
-            && let ValueView::Int(i) = idx.view()
-            && self
-                .place_env_get_sym(place, var_sym)
-                .is_some_and(|t| matches!(t.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-        {
-            return self.store_index_zero_into_var(code, name_idx, target_slot, i, val);
-        }
-        if !bind_mode
-            && let Some(aggregate) = self.place_env_get_sym(place, var_sym).and_then(|t| {
+            && let Some(aggregate) = held_pair.as_ref().and_then(|t| {
                 Self::pair_subscript_aggregate(t, Some(idx.to_string_value().as_str()))
             })
         {
@@ -1830,13 +1837,16 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
-        if let Some(target_val) = self.place_env_get_sym(place, var_sym)
+        if let Some(target_val) = &held_pair
             && let Some((pair_key, pair_value)) = match target_val.view() {
                 ValueView::Pair(k, v) => Some((k.clone(), v.clone())),
                 ValueView::ValuePair(k, v) => Some((k.to_string_value(), v.clone())),
                 _ => None,
             }
         {
+            if bind_mode && is_positional {
+                return Err(RuntimeError::bind_lhs());
+            }
             if bind_mode {
                 return Err(RuntimeError::typed(
                     "X::Bind",
@@ -1848,7 +1858,15 @@ impl Interpreter {
                     .collect(),
                 ));
             }
-            let elem_value = if pair_key == idx.to_string_value() {
+            // A slice stops at its first key.
+            let first_key = match idx.view() {
+                ValueView::Array(keys, kind) if !kind.is_itemized() => {
+                    keys.first().map(Value::to_string_value)
+                }
+                _ => None,
+            };
+            let key = first_key.unwrap_or_else(|| idx.to_string_value());
+            let elem_value = if pair_key == key {
                 pair_value.deref_container()
             } else {
                 Value::NIL
@@ -2640,13 +2658,17 @@ impl Interpreter {
                             crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(sym.as_str());
                         self.place_env_insert(place, &var_name, empty);
                     }
-                    let (is_set, is_bag, is_mix, is_mut) =
-                        match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                            Some(ValueView::Set(_, m)) => (true, false, false, m),
-                            Some(ValueView::Bag(_, m)) => (false, true, false, m),
-                            Some(ValueView::Mix(_, m)) => (false, false, true, m),
-                            _ => (false, false, false, false),
-                        };
+                    // Worked on past the container that may hold it: the clone
+                    // shares the elements, which are changed in place.
+                    let mut quanthash = self
+                        .place_env_get_sym(place, var_sym)
+                        .map_or(Value::NIL, |t| t.deref_container().into_descalarized());
+                    let (is_set, is_bag, is_mix, is_mut) = match quanthash.view() {
+                        ValueView::Set(_, m) => (true, false, false, m),
+                        ValueView::Bag(_, m) => (false, true, false, m),
+                        ValueView::Mix(_, m) => (false, false, true, m),
+                        _ => (false, false, false, false),
+                    };
                     if is_set || is_bag || is_mix {
                         let what = if is_set {
                             "Set"
@@ -2675,72 +2697,54 @@ impl Interpreter {
                             let key_val = &key_val;
                             if is_bag {
                                 let count = Self::bag_assignment_count(&v)?;
-                                if let Some(container) = self.place_env_get_mut_sym(place, var_sym)
-                                {
-                                    container.with_bag_mut(|bag, _| {
-                                        let b = crate::value::gc_data_mut(bag);
-                                        if !num_traits::Signed::is_positive(&count) {
-                                            b.remove(&str_key);
-                                            forget_quanthash_object_key(
-                                                &mut b.original_keys,
-                                                &str_key,
-                                            );
-                                        } else {
-                                            b.insert(str_key.clone(), count.clone());
-                                            record_quanthash_object_key(
-                                                &mut b.original_keys,
-                                                &str_key,
-                                                key_val,
-                                            );
-                                        }
-                                    });
-                                }
+                                quanthash.with_bag_mut(|bag, _| {
+                                    let b = crate::value::gc_data_mut(bag);
+                                    if !num_traits::Signed::is_positive(&count) {
+                                        b.remove(&str_key);
+                                        forget_quanthash_object_key(&mut b.original_keys, &str_key);
+                                    } else {
+                                        b.insert(str_key.clone(), count.clone());
+                                        record_quanthash_object_key(
+                                            &mut b.original_keys,
+                                            &str_key,
+                                            key_val,
+                                        );
+                                    }
+                                });
                                 results.push(Value::bigint(count));
                             } else if is_mix {
                                 let weight = Self::mix_assignment_weight(&v)?;
-                                if let Some(container) = self.place_env_get_mut_sym(place, var_sym)
-                                {
-                                    container.with_mix_mut(|mix, _| {
-                                        let m = crate::value::gc_data_mut(mix);
-                                        if weight == 0.0 {
-                                            m.remove(&str_key);
-                                            forget_quanthash_object_key(
-                                                &mut m.original_keys,
-                                                &str_key,
-                                            );
-                                        } else {
-                                            m.insert(str_key.clone(), weight.clone());
-                                            record_quanthash_object_key(
-                                                &mut m.original_keys,
-                                                &str_key,
-                                                key_val,
-                                            );
-                                        }
-                                    });
-                                }
+                                quanthash.with_mix_mut(|mix, _| {
+                                    let m = crate::value::gc_data_mut(mix);
+                                    if weight == 0.0 {
+                                        m.remove(&str_key);
+                                        forget_quanthash_object_key(&mut m.original_keys, &str_key);
+                                    } else {
+                                        m.insert(str_key.clone(), weight.clone());
+                                        record_quanthash_object_key(
+                                            &mut m.original_keys,
+                                            &str_key,
+                                            key_val,
+                                        );
+                                    }
+                                });
                                 results.push(crate::value::mix_weight_to_value(weight));
                             } else {
                                 let present = v.truthy();
-                                if let Some(container) = self.place_env_get_mut_sym(place, var_sym)
-                                {
-                                    container.with_set_mut(|set, _| {
-                                        let s = crate::value::gc_data_mut(set);
-                                        if present {
-                                            s.insert(str_key.clone());
-                                            record_quanthash_object_key(
-                                                &mut s.original_keys,
-                                                &str_key,
-                                                key_val,
-                                            );
-                                        } else {
-                                            s.remove(&str_key);
-                                            forget_quanthash_object_key(
-                                                &mut s.original_keys,
-                                                &str_key,
-                                            );
-                                        }
-                                    });
-                                }
+                                quanthash.with_set_mut(|set, _| {
+                                    let s = crate::value::gc_data_mut(set);
+                                    if present {
+                                        s.insert(str_key.clone());
+                                        record_quanthash_object_key(
+                                            &mut s.original_keys,
+                                            &str_key,
+                                            key_val,
+                                        );
+                                    } else {
+                                        s.remove(&str_key);
+                                        forget_quanthash_object_key(&mut s.original_keys, &str_key);
+                                    }
+                                });
                                 results.push(Value::truth(present));
                             }
                         }
@@ -2819,14 +2823,19 @@ impl Interpreter {
                 // Treating the cell as "not a Hash" replaced the whole
                 // container with a fresh one holding only the sliced keys,
                 // detached from every other closure sharing the cell (#9488).
-                let celled_hash = match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                    Some(ValueView::ContainerRef(cell))
-                        if matches!(cell.lock().unwrap().view(), ValueView::Hash(_)) =>
-                    {
-                        Some(cell.clone())
-                    }
-                    _ => None,
-                };
+                let held_cell = self
+                    .place_env_get_sym(place, var_sym)
+                    .and_then(|held| descend_container_cells(held, &mut None));
+                // An undefined value in the cell gives way to a new hash there.
+                if let Some(cell) = &held_cell
+                    && !crate::runtime::types::value_is_defined(&cell.load())
+                {
+                    let fresh =
+                        self.element_store_through_cell(cell, Value::hash(ValueMap::default()))?;
+                    Value::store_through_cell(cell, &fresh);
+                }
+                let celled_hash = held_cell
+                    .filter(|cell| matches!(cell.load().descalarize().view(), ValueView::Hash(_)));
                 if celled_hash.is_none()
                     && !matches!(
                         self.place_env_get_sym(place, var_sym).map(Value::view),
@@ -2835,7 +2844,9 @@ impl Interpreter {
                 {
                     self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
                 }
-                let mut celled_inner = celled_hash.as_ref().map(|cell| cell.load());
+                let mut celled_inner = celled_hash
+                    .as_ref()
+                    .map(|cell| cell.load().into_descalarized());
                 let slice_is_object_hash = key_constraint.is_some();
                 // Phase 2 Stage 2 (hash slice bind): pre-read each bind source
                 // before the mutable container borrow, reusing an existing
@@ -2939,7 +2950,10 @@ impl Interpreter {
                         }
                     });
                 }
-                if let (Some(cell), Some(inner)) = (celled_hash, celled_inner) {
+                // An itemized hash was changed in place, and stays itemized.
+                if let (Some(cell), Some(inner)) = (celled_hash, celled_inner)
+                    && !matches!(cell.load().view(), ValueView::Scalar(_))
+                {
                     cell.store(inner);
                 }
                 for (source_name, cell) in pending_source_cells {
@@ -4893,7 +4907,7 @@ impl Interpreter {
                     if storer.is_nil() {
                         return Err(RuntimeError::assignment_ro(None));
                     }
-                    self.call_sub_value(storer.clone(), vec![elem.clone(), val.clone()])?;
+                    self.call_sub_value(storer.clone(), vec![elem.proxy_object(), val.clone()])?;
                     self.stack.push(val);
                     return Ok(());
                 }
@@ -5029,9 +5043,16 @@ impl Interpreter {
                 _ => None,
             };
             drop(structure);
-            refuse_before_start(
-                self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref()),
-            )?
+            let index = self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref());
+            // A row without containers refuses any index (a `Range` or a `Seq`
+            // is not counted above, so `*-1` is before its start).
+            if matches!(index.view(), ValueView::Int(i) if i < 0)
+                && !is_bind_value
+                && let Some(row) = inner_container.as_ref().and_then(row_without_containers)
+            {
+                return Err(RuntimeError::assignment_ro_value(row));
+            }
+            refuse_before_start(index)?
         } else {
             outer_idx
         };
@@ -5910,7 +5931,7 @@ impl Interpreter {
     /// index 0 is the variable's own container, which takes `val` through the
     /// ordinary scalar assignment (type check and container identity kept);
     /// any other index is out of range `0..0` (#18952, #18960).
-    // Cost: O(1) besides the assignment.
+    // Cost: O(1) besides the assignment, O(n) into a bound hash, n = its new pairs.
     pub(super) fn store_index_zero_into_var(
         &mut self,
         code: &CompiledCode,
@@ -5927,6 +5948,21 @@ impl Interpreter {
             ));
         }
         let name_sym = code.const_sym(name_idx);
+        // A name bound to a hash (`\h`, `$h is raw`, `my $h := %h`) has no
+        // container of its own: the hash takes the assignment.
+        let bound = match target_slot {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(name_sym),
+        };
+        if let Some(hash) = bound
+            .map(Value::deref_container)
+            .filter(Self::is_sigilless_assignable_aggregate)
+        {
+            let val = val.into_deref();
+            let stored = self.store_into_aggregate_lvalue(&hash, val.clone())?;
+            self.stack.push(stored.unwrap_or(val));
+            return Ok(());
+        }
         let bound_to_value = self
             .lexicals
             .readonly_kind_sym(name_sym)
@@ -9348,4 +9384,18 @@ fn refuse_before_start(index: Value) -> Result<Value, RuntimeError> {
         }
         _ => Ok(index),
     }
+}
+
+/// `row`, what a subscript of a store led to, when it is a list whose elements
+/// have no containers: a `Range`, a `List` or a `Seq`.
+// Cost: O(1).
+fn row_without_containers(row: &Value) -> Option<Value> {
+    let row = row.deref_container().descalarize().clone();
+    let refuses = row.is_range()
+        || match row.view() {
+            ValueView::Array(_, kind) => kind.is_immutable_list(),
+            ValueView::Seq(_) => true,
+            _ => false,
+        };
+    refuses.then_some(row)
 }

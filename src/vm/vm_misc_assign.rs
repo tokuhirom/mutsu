@@ -1330,6 +1330,9 @@ impl Interpreter {
         name_idx: u32,
         slot: u32,
     ) -> bool {
+        if self.hand_on_result_aggregate(code, name_idx, slot) {
+            return true;
+        }
         if !code.const_sym(name_idx).as_str().starts_with('\\') {
             return false;
         }
@@ -1348,6 +1351,37 @@ impl Interpreter {
         };
         self.stack.pop();
         self.stack.push(bound);
+        true
+    }
+
+    /// The same for a temporary of the compiler that is bound to the Array or
+    /// the Hash itself that a call or an assignment answered (`($o.list = 4,
+    /// 5)`): the temporary is no container either.
+    // Cost: O(c), c = binding cells in front of the container.
+    pub(super) fn hand_on_result_aggregate(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+    ) -> bool {
+        if !self
+            .stack
+            .last()
+            .is_some_and(Self::is_sigilless_assignable_aggregate)
+            || !crate::ast::call_result::is_call_result_name(code.const_sym(name_idx).as_str())
+        {
+            return false;
+        }
+        let Some(held) = self
+            .locals
+            .get(slot as usize)
+            .map(Value::deref_container)
+            .filter(Self::is_sigilless_assignable_aggregate)
+        else {
+            return false;
+        };
+        self.stack.pop();
+        self.stack.push(held);
         true
     }
 

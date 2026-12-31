@@ -74,7 +74,65 @@ impl Interpreter {
     }
 
 
+    /// Assign `value` through what `method` answers on `target`. When the
+    /// caller wants the container (`assigned_container`), it is noted: that of
+    /// a plain accessor's attribute here, any other where the store goes.
+    // Cost: that of the method called, plus the store.
     pub(crate) fn assign_method_lvalue_with_values(
+        &mut self,
+        target_var: Option<&str>,
+        target: Value,
+        method: &str,
+        method_args: Vec<Value>,
+        value: Value,
+        preserve_hash_entries: bool,
+    ) -> Result<Value, RuntimeError> {
+        let substring = matches!(method, "substr-rw" | "subbuf-rw");
+        let accessor = (self.topic_state.assigned_container.is_some() && method_args.is_empty())
+            .then(|| target.unwrap_varref().deref_container());
+        let stored = self.store_through_method(
+            target_var,
+            target,
+            method,
+            method_args,
+            value,
+            preserve_hash_entries,
+        )?;
+        if let Some(invocant) = accessor
+            && let Some(cell) = self.plain_accessor_container(&invocant, method)
+        {
+            self.topic_state.assigned_container = Some(Some(cell));
+        } else if substring && let Some(noted) = &mut self.topic_state.assigned_container {
+            // The store went into the whole string, of which a part was meant.
+            *noted = None;
+        }
+        Ok(stored)
+    }
+
+    /// `container` took the value of the assignment that is running.
+    // Cost: O(1).
+    pub(crate) fn note_assigned_container(&mut self, container: &Value) {
+        if let Some(noted) = &mut self.topic_state.assigned_container {
+            *noted = Some(container.clone());
+        }
+    }
+
+    /// Leave the object an assignment went through in the variable `name` it
+    /// was read from, unless the value put another object there meanwhile
+    /// (`$o.x = do { $o = P.new; 4 }`).
+    // Cost: O(d), d = env depth.
+    fn write_back_invocant(&mut self, name: &str, written: Value) {
+        let id = |value: &Value| match value.view() {
+            ValueView::Instance { id, .. } => Some(id),
+            _ => None,
+        };
+        let held = self.env.get(name).and_then(|held| held.with_deref(id));
+        if held.is_none() || held == id(&written) {
+            self.env.insert_through(name.to_string(), written);
+        }
+    }
+
+    fn store_through_method(
         &mut self,
         target_var: Option<&str>,
         target: Value,
@@ -239,6 +297,19 @@ impl Interpreter {
                 self.env.insert_through(var_name.to_string(), arr);
                 return Ok(value);
             }
+        }
+        // `$p.AT-KEY("a") = v`: the element of what the `Proxy` holds. The
+        // target may have been FETCHed already.
+        if matches!(method, "AT-KEY" | "AT-POS")
+            && (target.with_deref(Value::is_proxy_value)
+                || target_var
+                    .and_then(|name| self.env.get(name))
+                    .is_some_and(|held| held.with_deref(Value::is_proxy_value)))
+            && let Some(element) =
+                self.element_container_call(&target, Symbol::intern(method), &method_args)
+            && let Some(assigned) = self.assign_lvalue_container(&element?, value.clone())
+        {
+            return assigned;
         }
         // Handle AT-KEY assignment on Hash: h.AT-KEY("k") = v  =>  ASSIGN-KEY("k", v)
         if method == "AT-KEY" && method_args.len() == 1 {
@@ -440,10 +511,8 @@ impl Interpreter {
             let cn = class_name;
             attributes.commit_attrs(updated);
             if let Some(var_name) = target_var {
-                self.env.insert_through(
-                    var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, cn, target_id).with_itemization_of(&target),
-                );
+                let written = Value::instance_sharing_cell(&attributes, cn, target_id).with_itemization_of(&target);
+                self.write_back_invocant(var_name, written);
             }
             return Ok(value);
         }
@@ -530,7 +599,7 @@ impl Interpreter {
                     // caller variable to rebind (`D.^lookup('x')($e) = 5`).
                     let written = Value::write_back_sharing(&attributes, cn, updated, target_id).with_itemization_of(&target);
                     if let Some(var_name) = target_var {
-                        self.env.insert_through(var_name.to_string(), written);
+                        self.write_back_invocant(var_name, written);
                     }
                     return Ok(assigned_value);
                 }
@@ -611,7 +680,7 @@ impl Interpreter {
                     // caller variable to rebind (`D.^lookup('x')($e) = 5`).
                     let written = Value::write_back_sharing(&attributes, cn, updated, target_id).with_itemization_of(&target);
                     if let Some(var_name) = target_var {
-                        self.env.insert_through(var_name.to_string(), written);
+                        self.write_back_invocant(var_name, written);
                     }
                     return Ok(assigned_value);
                 }
@@ -1015,10 +1084,8 @@ impl Interpreter {
             let mut updated = attributes.to_map();
             updated.insert(attr_key, updated_delegate);
             if let Some(var_name) = target_var {
-                self.env.insert_through(
-                    var_name.to_string(),
-                    Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target),
-                );
+                let written = Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
+                self.write_back_invocant(var_name, written);
             }
             return Ok(result);
         }
@@ -1421,7 +1488,7 @@ impl Interpreter {
                 if let Some(var_name) = target_var {
                     let shared = Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
                     if !self.store_invocant_by_name(var_name, &shared) {
-                        self.env.insert_through(var_name.to_string(), shared);
+                        self.write_back_invocant(var_name, shared);
                     }
                     // Also update attribute env variables so compiled method
                     // writeback picks up the change (e.g. $.cnt += 4 inside a
@@ -1454,10 +1521,8 @@ impl Interpreter {
                 ) {
                     Ok(result) => {
                         if let Some(var_name) = target_var {
-                            self.env.insert_through(
-                                var_name.to_string(),
-                                Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target),
-                            );
+                            let written = Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
+                self.write_back_invocant(var_name, written);
                         }
                         return Ok(result);
                     }
@@ -1535,7 +1600,7 @@ impl Interpreter {
                 // accessor, `$o.conv{k} = v`), the in-place write into the
                 // shared attribute cell is the whole store.
                 if let Some(var_name) = target_var {
-                    self.env.insert_through(var_name.to_string(), written);
+                    self.write_back_invocant(var_name, written);
                 }
                 return Ok(result);
             }
@@ -1644,6 +1709,8 @@ impl Interpreter {
                     map.get(owner_key.as_deref().unwrap_or(attr_name.as_str())).cloned()
                 };
                 if let Some(stored) = self.store_into_bound_attr_cell(slot, &decl_class, &attr_name, &value)? {
+                    let key = owner_key.as_deref().unwrap_or(attr_name.as_str());
+                    self.note_assigned_attribute(&attributes, key, &decl_class, &attr_name);
                     return Ok(stored);
                 }
             }
@@ -1744,7 +1811,10 @@ impl Interpreter {
             // `target_var` and silently dropped the write before (#10220).
             let written = Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
             if let Some(var_name) = target_var {
-                self.env.insert_through(var_name.to_string(), written);
+                self.write_back_invocant(var_name, written);
+            }
+            if attr_sigil == '$' && takes_no_arguments {
+                self.note_assigned_attribute(&attributes, store_key, &decl_class, &attr_name);
             }
             return Ok(assigned_value);
         }
@@ -1811,10 +1881,8 @@ impl Interpreter {
                 let mut updated = attributes.to_map();
                 updated.insert(attr_key.to_string(), updated_delegate);
                 if let Some(var_name) = target_var {
-                    self.env.insert_through(
-                        var_name.to_string(),
-                        Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target),
-                    );
+                    let written = Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
+                self.write_back_invocant(var_name, written);
                 }
                 return Ok(result);
             }

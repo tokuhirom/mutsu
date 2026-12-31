@@ -654,10 +654,11 @@ pub(crate) struct ResolutionCaches {
     /// an instance, type asked for)` (`vm_type_question_lane`). Cleared with
     /// `fallback_sites`.
     pub(crate) type_answers: rustc_hash::FxHashMap<(Symbol, Symbol, bool, Symbol), bool>,
-    /// Memoized `(class, method) -> can this name's deferral frame be built
-    /// after the call has started` (see `method_dispatch_lazy`). Structural,
-    /// cleared with `dispatch_multi_candidate`.
-    pub(crate) deferral_build_context_free: rustc_hash::FxHashMap<(Symbol, Symbol), bool>,
+    /// Memoized `(class, method) -> what the deferral frame of the name asks
+    /// of the call site` (see `method_dispatch_lazy`). Structural, cleared
+    /// with `dispatch_multi_candidate`.
+    pub(crate) deferral_site_needs:
+        rustc_hash::FxHashMap<(Symbol, Symbol), super::method_dispatch_lazy::DeferralSiteNeeds>,
     /// Memoized `class -> is a user HOW (a subclass of a builtin metamodel
     /// class)` (`Interpreter::is_metamodel_how_class_sym`). A function of the
     /// class's MRO and parents, cleared with the other method caches.

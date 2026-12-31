@@ -734,7 +734,10 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(_)
                 | OpCode::SlipArgCells(_)
                 | OpCode::MarkRwArgRefContextCallee(_) => match gated_callee(op)? {
-                    RwArgCallee::Code | RwArgCallee::DynamicMethod => {}
+                    RwArgCallee::Code
+                    | RwArgCallee::DynamicMethod
+                    | RwArgCallee::HyperMethod { .. }
+                    | RwArgCallee::HyperDynamicMethod => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
                     // The call that follows resolves the same name.
                     RwArgCallee::Named { name_idx }
@@ -1008,7 +1011,6 @@ impl LightClosureShape {
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopKeepProxy(..)
                 | OpCode::SinkPopAssign
-                | OpCode::AssignedAccessorContainer(..)
                 | OpCode::ExistsIndexAdv(_)
                 | OpCode::MetaAssignIdentity(_)
                 // A plain parameter handed out as the body's value (#17134).

@@ -18,6 +18,8 @@ struct ParamChunkScope {
     /// The names the whole signature binds: the scope `OUTER::` names from one
     /// of its expressions.
     bound: Vec<String>,
+    /// The natively typed scalars among them, with their types.
+    natives: Vec<(String, String)>,
 }
 
 impl Compiler {
@@ -61,6 +63,7 @@ impl Compiler {
             scope: format!("{package}::&{routine}"),
             package,
             bound,
+            natives: self.native_params(param_defs),
         };
         let mut sigilless = Vec::new();
         Self::collect_signature_sigilless(param_defs, &mut sigilless);
@@ -390,6 +393,19 @@ impl Compiler {
         }
     }
 
+    /// The parameters of `param_defs` that hold a native integer, with their
+    /// types.
+    // Cost: O(p), p = parameters.
+    fn native_params(&self, param_defs: &[crate::ast::ParamDef]) -> Vec<(String, String)> {
+        param_defs
+            .iter()
+            .filter(|pd| !pd.slurpy && !pd.double_slurpy && !pd.name.starts_with(['@', '%', '&']))
+            .filter_map(|pd| Some((&pd.name, pd.type_constraint.as_deref()?)))
+            .filter(|(_, ty)| self.is_native_type_constraint(ty))
+            .map(|(name, ty)| (name.clone(), self.resolve_type_alias_constraint(ty)))
+            .collect()
+    }
+
     fn signature_needs_chunks(pd: &crate::ast::ParamDef) -> bool {
         (!pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd))
             || [&pd.sub_signature, &pd.outer_sub_signature]
@@ -414,6 +430,7 @@ impl Compiler {
             Self::collect_signature_bound_names(std::slice::from_ref(pd), &mut bound);
             let scope = ParamChunkScope {
                 bound,
+                natives: self.native_params(std::slice::from_ref(pd)),
                 package: self
                     .enclosing_package
                     .clone()
@@ -490,17 +507,22 @@ impl Compiler {
                     .as_ref()
                     .map(|chunk| crate::param_code::default_shares(chunk, &param_defs[..nth]))
                     .unwrap_or_default();
+                let where_chunk = pd.where_constraint.as_deref().map(|w| {
+                    let body = inline_where
+                        .clone()
+                        .unwrap_or_else(|| Self::where_chunk_body(w));
+                    self.compile_param_chunk(&body, sigilless, package, &own_amps, 0, None)
+                });
                 pd.code.fill_chunks(|| crate::param_code::ParamChunks {
                     where_inline_predicate: inline_where.is_some(),
                     where_int_compare: inline_where.as_deref().and_then(|body| {
                         crate::predicate_shape::TopicIntCompare::of_body(body, "_")
                     }),
-                    where_chunk: pd.where_constraint.as_deref().map(|w| {
-                        let body = inline_where
-                            .clone()
-                            .unwrap_or_else(|| Self::where_chunk_body(w));
-                        self.compile_param_chunk(&body, sigilless, package, &own_amps, 0, None)
-                    }),
+                    where_placeholders: Self::where_placeholders(pd),
+                    where_may_read_param: where_chunk
+                        .as_ref()
+                        .is_some_and(|chunk| crate::param_code::where_may_read_param(chunk, pd)),
+                    where_chunk,
                     default_chunk,
                     default_run,
                     default_shares,
@@ -531,6 +553,26 @@ impl Compiler {
                 self.attach_param_chunks_with(nested, sigilless, package);
             }
         }
+    }
+
+    /// The placeholders a `where { ... }` block of `pd` names, those it
+    /// assigns included, without their sigils.
+    // Cost: O(n log n), n = size of the block.
+    fn where_placeholders(pd: &crate::ast::ParamDef) -> Vec<String> {
+        let Some(Expr::AnonSub { body, .. }) = pd.where_constraint.as_deref() else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = Vec::new();
+        for name in crate::ast::collect_placeholders(body)
+            .iter()
+            .chain(&crate::ast::collect_where_assign_placeholders(body))
+        {
+            let name = name.trim_start_matches(['$', '@', '%', '&']);
+            if !names.iter().any(|seen| seen == name) {
+                names.push(name.to_string());
+            }
+        }
+        names
     }
 
     /// The statements the binder evaluates for a `where` clause: a block's own
@@ -755,6 +797,9 @@ impl Compiler {
         chunk_compiler
             .routine_scoped_names
             .extend(package.bound.iter().cloned());
+        chunk_compiler
+            .local_types
+            .extend(package.natives.iter().cloned());
         let hands_out_container = chunk_compiler.raw_default_tail;
         let (mut code, fns) = chunk_compiler.compile(body);
         // The routine can write to the variable it takes the container of, so

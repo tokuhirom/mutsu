@@ -176,6 +176,29 @@ impl Interpreter {
         (inherited && declares_multi).then_some(owner)
     }
 
+    /// The arguments of a `samewith` call with the variables among them tagged
+    /// as such. The call site names them on the side, where the entry of an
+    /// already resolved routine does not look, and a `\h` would get the value
+    /// only. `None` when no argument is a `$` variable or a term.
+    // Cost: O(a), a = arguments.
+    fn samewith_variable_args(&mut self, args: &[Value]) -> Option<Vec<Value>> {
+        let sources = self.dispatch.pending_call_arg_sources()?;
+        let named = |i: usize, arg: &Value| {
+            let source = sources.get(i)?.as_deref()?;
+            (names_plain_variable(source) && !arg.is_varref() && !arg.is_any_pair_value())
+                .then(|| crate::symbol::Symbol::intern(source))
+        };
+        let names: Vec<_> = args.iter().enumerate().map(|(i, a)| named(i, a)).collect();
+        if names.iter().all(Option::is_none) {
+            return None;
+        }
+        let tagged = args.iter().zip(names).map(|(arg, name)| match name {
+            Some(name) => Value::varref(name, arg.clone(), None),
+            None => arg.clone(),
+        });
+        Some(tagged.collect())
+    }
+
     pub(super) fn builtin_samewith(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // Use the samewith context stack to find the enclosing multi sub/method.
         // A lazy `gather` body re-pushes the context it captured at creation for
@@ -218,7 +241,21 @@ impl Interpreter {
                 if let Some((first, rest)) = args.split_first()
                     && self.types.method_name_is_only_routine(&inv, &ctx.name)
                 {
-                    return self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
+                    // The names the site gave count the invocant.
+                    let sources = self.dispatch.take_pending_call_arg_sources();
+                    // An attribute or a dynamic variable is handed on by value:
+                    // the binder would alias a variable of that name instead,
+                    // and a store would be lost.
+                    let of_rest = sources.map(|names| {
+                        let rest = names.into_iter().skip(1);
+                        rest.map(|name| name.filter(|name| names_plain_variable(name)))
+                            .collect()
+                    });
+                    self.dispatch.set_pending_call_arg_sources(of_rest);
+                    let result =
+                        self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
+                    self.dispatch.discard_pending_call_arg_sources();
+                    return result;
                 }
                 if let Some(owner) = self.inherited_dispatcher_owner(&inv, &ctx.name) {
                     let qualified = crate::qualified::qualified_text(owner.as_str(), &ctx.name);
@@ -227,9 +264,15 @@ impl Interpreter {
                 return self.call_method_with_values(inv, &ctx.name, args.to_vec());
             } else {
                 // Sub dispatch: re-call the function by name
+                let tagged = self.samewith_variable_args(args);
+                let args = tagged.as_deref().unwrap_or(args);
                 // A routine of the program takes its Seqs unread, which the
-                // front of the core routines' arms would read.
-                if !Self::is_builtin_routine_name(&ctx.name) {
+                // front of the core routines' arms would read. An `only` sub
+                // hides the core routine of its name.
+                if !Self::is_builtin_routine_name(&ctx.name)
+                    || self.has_declared_function(&ctx.name)
+                        && !self.has_multi_candidates(&ctx.name)
+                {
                     return self.call_function_fallback(&ctx.name, args);
                 }
                 return self.call_function(&ctx.name, args.to_vec());
@@ -1012,6 +1055,48 @@ impl Interpreter {
         self.env.get(first_param).cloned()
     }
 
+    /// Give the next candidate the containers that the `\x` parameters of the
+    /// running one are bound to, in place of the variables they came from. The
+    /// variable's name would be looked up from the running candidate's frame,
+    /// where it can name another variable.
+    // Cost: O(c + p + a), c = candidates, p = parameters, a = arguments.
+    fn hand_on_term_containers(
+        &self,
+        name: &str,
+        candidates: &super::decl_types::MultiRemaining,
+        call_args: &mut [Value],
+    ) {
+        if !call_args.iter().any(Value::is_varref)
+            || self
+                .routine_stack
+                .last()
+                .is_none_or(|frame| frame.name.as_str() != name)
+        {
+            return;
+        }
+        let Some(running) = candidates.running_selected() else {
+            return;
+        };
+        let positionals = call_args.iter_mut().filter(|arg| {
+            !matches!(arg.view(), ValueView::Pair(..)) && !Self::is_callsite_line_marker(arg)
+        });
+        let params = running
+            .param_defs
+            .iter()
+            .filter(|pd| !pd.named)
+            .take_while(|pd| !pd.slurpy && !pd.double_slurpy && !pd.onearg);
+        for (arg, pd) in positionals.zip(params) {
+            if pd.sigilless
+                && arg.is_varref()
+                && let Some(bound) =
+                    self.first_candidate_rw_value(&crate::term_names::term_key(&pd.name))
+                && bound.is_container_ref()
+            {
+                *arg = bound;
+            }
+        }
+    }
+
     pub(super) fn dispatch_next_candidate(
         &mut self,
         func_name: &str,
@@ -1691,7 +1776,9 @@ impl Interpreter {
                 if !rw_params.is_empty() && !is_override {
                     rw_sources = vec![None; call_args.len()];
                     for (pos, first_param) in &rw_params {
-                        if *pos >= call_args.len() {
+                        // An argument that is the caller's container needs no
+                        // name to write back to.
+                        if call_args.get(*pos).is_none_or(Value::is_container_ref) {
                             continue;
                         }
                         if let Some(cur) = self.first_candidate_rw_value(first_param) {
@@ -1942,6 +2029,9 @@ impl Interpreter {
                         have_rw_source = true;
                     }
                 }
+            }
+            if !is_override {
+                self.hand_on_term_containers(&_name, &candidates, &mut call_args);
             }
             // `idx` is the candidate's absolute index in the shared list
             // (#8727), which is what `advanced_past` below consumes.
@@ -2667,4 +2757,15 @@ impl crate::runtime::dispatch_state::DispatchState {
             self.pop_samewith_context();
         }
     }
+}
+
+/// Whether the source name a call site gives for an argument is that of a `$`
+/// variable or a term: no topic, attribute, dynamic variable, array or hash,
+/// named argument or name made up by the compiler.
+// Cost: O(n), n = length of `source`.
+fn names_plain_variable(source: &str) -> bool {
+    source != "_"
+        && source.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\')
+        && !source.starts_with("__mutsu_")
+        && !source.contains(['=', ':'])
 }

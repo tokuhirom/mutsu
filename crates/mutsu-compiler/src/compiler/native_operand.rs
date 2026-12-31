@@ -14,6 +14,10 @@ use crate::token_kind::TokenKind;
 pub(crate) enum NativeOperand {
     /// A variable (or a call) of a native type.
     Variable { signed: bool },
+    /// An element of a native array, a sigilless name for a native variable,
+    /// `abs($i)`: a native integer beside another one, an `Int` beside a
+    /// constant.
+    Element { signed: bool },
     /// `$i * $i`: the answer of a native operator.
     Computed,
     /// `-$i`.
@@ -37,10 +41,10 @@ pub(crate) struct NativeStep {
 
 impl NativeOperand {
     /// Classify `expr`; `None` when it is an `Int` to Rakudo's candidate
-    /// selection. `variable` answers the signedness of an operand that is not
-    /// an operator, a literal or a wrapping `nqp::` call, if it is native.
+    /// selection. `variable` answers what an operand is that is not an
+    /// operator, a literal or a wrapping `nqp::` call.
     // Cost: O(n), n = operators of the expression.
-    pub(crate) fn of(expr: &Expr, variable: &dyn Fn(&Expr) -> Option<bool>) -> Option<Self> {
+    pub(crate) fn of(expr: &Expr, variable: &dyn Fn(&Expr) -> Option<Self>) -> Option<Self> {
         Some(classify(expr, variable)?.0)
     }
 
@@ -50,7 +54,7 @@ impl NativeOperand {
     pub(crate) fn step(
         left: &Expr,
         right: &Expr,
-        variable: &dyn Fn(&Expr) -> Option<bool>,
+        variable: &dyn Fn(&Expr) -> Option<Self>,
     ) -> Option<NativeStep> {
         let left_kind = Self::of(left, variable)?;
         left_kind.beside(left, Self::of(right, variable)?, right)
@@ -73,7 +77,7 @@ impl NativeOperand {
     /// The native infix over `self` and `right`.
     // Cost: O(1).
     pub(crate) fn combined(self, right: Self) -> Option<NativeStep> {
-        use NativeOperand::{Computed, Folded, Literal, Loose, Variable};
+        use NativeOperand::{Computed, Element, Folded, Literal, Loose, Negated, Variable};
         let signed = |answer| {
             Some(NativeStep {
                 unsigned: false,
@@ -85,7 +89,16 @@ impl NativeOperand {
                 unsigned: true,
                 answer: None,
             }),
+            (Element { signed: a }, Variable { signed: b } | Element { signed: b })
+            | (Variable { signed: a }, Element { signed: b }) => (a == b).then_some(NativeStep {
+                unsigned: !a,
+                answer: None,
+            }),
             (Variable { signed: false }, _) | (_, Variable { signed: false }) => None,
+            (Element { signed: true }, Computed | Loose)
+            | (Computed | Loose, Element { signed: true }) => signed(None),
+            (Element { .. }, Literal | Folded | Negated | Computed | Loose)
+            | (Literal | Folded | Negated | Computed | Loose, Element { .. }) => None,
             (Literal | Folded, Literal | Folded) => None,
             (Variable { .. }, Loose) => signed(Some(Computed)),
             (Loose, Variable { .. } | Computed | Loose) | (Computed, Loose) => signed(None),
@@ -104,7 +117,7 @@ impl NativeOperand {
 // Cost: O(n), n = operators of the expression.
 fn classify(
     expr: &Expr,
-    variable: &dyn Fn(&Expr) -> Option<bool>,
+    variable: &dyn Fn(&Expr) -> Option<NativeOperand>,
 ) -> Option<(NativeOperand, Option<i64>)> {
     let native = |signed| Some((NativeOperand::Variable { signed }, None));
     let folded = |value| Some((NativeOperand::Folded, Some(value)));
@@ -127,7 +140,12 @@ fn classify(
             ..
         } => match classify(expr, variable)? {
             (_, Some(value)) => folded(value.checked_neg()?),
-            (NativeOperand::Variable { signed: false } | NativeOperand::Loose, _) => None,
+            (
+                NativeOperand::Variable { signed: false }
+                | NativeOperand::Element { .. }
+                | NativeOperand::Loose,
+                _,
+            ) => None,
             _ => Some((NativeOperand::Negated, None)),
         },
         Expr::Unary {
@@ -170,7 +188,7 @@ fn classify(
         {
             native(true)
         }
-        leaf => native(variable(leaf)?),
+        leaf => Some((variable(leaf)?, None)),
     }
 }
 
@@ -184,7 +202,7 @@ pub(crate) struct NativeChain<'a> {
 
 impl<'a> NativeChain<'a> {
     // Cost: O(n), n = operators of `first`.
-    pub(crate) fn new(first: &'a Expr, variable: &dyn Fn(&Expr) -> Option<bool>) -> Self {
+    pub(crate) fn new(first: &'a Expr, variable: &dyn Fn(&Expr) -> Option<NativeOperand>) -> Self {
         Self {
             first: Some(first),
             so_far: classify(first, variable),
@@ -198,7 +216,7 @@ impl<'a> NativeChain<'a> {
         &mut self,
         op: &TokenKind,
         right: &Expr,
-        variable: &dyn Fn(&Expr) -> Option<bool>,
+        variable: &dyn Fn(&Expr) -> Option<NativeOperand>,
     ) -> Option<NativeStep> {
         let first = self.first.take();
         let (left_kind, left_value) = self.so_far.take()?;
@@ -221,7 +239,14 @@ impl<'a> NativeChain<'a> {
 /// and the answer fits.
 // Cost: O(n), n = operators of both expressions.
 pub(crate) fn wraps_or_fits(left: &Expr, op: &TokenKind, right: &Expr) -> bool {
-    let variable = |_: &Expr| Some(true);
+    let variable = |leaf: &Expr| {
+        Some(match leaf {
+            Expr::Index { .. } | Expr::MultiDimIndex { .. } => {
+                NativeOperand::Element { signed: true }
+            }
+            _ => NativeOperand::Variable { signed: true },
+        })
+    };
     let (Some((left_kind, a)), Some((right_kind, b))) =
         (classify(left, &variable), classify(right, &variable))
     else {

@@ -1080,6 +1080,11 @@ impl Interpreter {
                     .is_none_or(|name| name.starts_with(['@', '%']));
                 // An `@`/`%` one owns the container a routine's `is copy`
                 // parameter would (`for (1..2, 3..4) -> @p is copy`).
+                // A copy holds what a `Proxy` reads, and does not write through it.
+                let item = match param_is_copy {
+                    true => self.read_copy(item)?,
+                    false => item,
+                };
                 let mut item = match param_name.as_deref() {
                     Some(name) if param_is_copy && copies_aggregate => {
                         self.param_container_copy(name, item.deref_container())?
@@ -1108,6 +1113,12 @@ impl Interpreter {
                         // The copy leaves the caller's container.
                         let value = if value.is_container_ref() {
                             let value = value.deref_container();
+                            let value = self.auto_fetch_proxy(&value)?.into_deref();
+                            data.replace_elem_raw(index, value.clone());
+                            changed = true;
+                            value
+                        } else if value.is_proxy_value() {
+                            let value = self.auto_fetch_proxy(&value)?.into_deref();
                             data.replace_elem_raw(index, value.clone());
                             changed = true;
                             value
@@ -1147,10 +1158,11 @@ impl Interpreter {
                 // (`<->`) keeps the Proxy so writes go through STORE, and so does
                 // the implicit topic: `$_` is an rw alias of the element
                 // (`$_ = "x" for @proxies` calls each STORE).
-                let item = if !spec.is_rw && !binds_implicit_topic && item.is_proxy_value() {
-                    loan_env!(self, auto_fetch_proxy(&item))?
-                } else {
+                // (The element of an array holds it in a cell.)
+                let item = if spec.is_rw || spec.param_raw || binds_implicit_topic {
                     item
+                } else {
+                    self.fetched_copy(item)?
                 };
                 // Enforce declared loop-parameter types at BIND time, not via the
                 // bind-prefix `Stmt::Assign`'s plain, untyped `SetLocal` (which

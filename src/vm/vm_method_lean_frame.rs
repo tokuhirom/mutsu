@@ -31,6 +31,7 @@
 
 use super::vm_call_light_raw::light_raw_param_ok;
 use super::vm_method_capture_param::capture_signature_light;
+use super::vm_method_container_params::method_named_container_param_ok as raw_named_param_ok;
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
@@ -96,7 +97,8 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] with parameters whose omitted value is computed too,
     /// by the default prologue the frame runs before the body
     /// (`vm_method_default_prologue`, `MethodCallPlan::lean_but_defaults`),
-    /// and with a plain `*%h`, a `$x is raw` or a trailing `|c`, whose
+    /// or with a `where` clause it runs there (`vm_method_where_prologue`),
+    /// and with a plain `*%h`, a `$x is raw`, a `:$x is raw` or a trailing `|c`, whose
     /// arguments the plan's replay checked and promoted
     /// (`method_call_plan_admits`).
     DefaultedMethod,
@@ -122,6 +124,9 @@ const LEAN_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::STATE)
     .with(FrameNeeds::CLASS_DECL)
     .with(FrameNeeds::INNER_ROUTINE);
+
+/// What a default or a `where` clause the frame runs may not use either.
+pub(super) const LEAN_CHUNK_REFUSES: FrameNeeds = LEAN_REFUSES.with(FrameNeeds::DISPATCHER);
 
 impl LeanShapes {
     /// The body features the frame does not provide for these shapes. A body
@@ -203,9 +208,12 @@ pub(crate) fn lean_frame_eligible_with(
             );
             let deferred =
                 shapes == LeanShapes::DefaultedMethod && lean_default_deferred(def, idx, pd);
+            // The frame runs such a clause ahead of the body.
+            let where_deferred = shapes == LeanShapes::DefaultedMethod
+                && super::vm_method_where_prologue::lean_where_deferred(def, idx, pd);
             (lean_param_ok_where(
                 pd,
-                shapes == LeanShapes::GuardedMethod,
+                shapes == LeanShapes::GuardedMethod || where_deferred,
                 shapes != LeanShapes::PhaseStep,
                 deferred,
             )
@@ -215,6 +223,7 @@ pub(crate) fn lean_frame_eligible_with(
                 || (shapes == LeanShapes::DefaultedMethod
                     && (crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
                         || light_raw_param_ok(pd)
+                        || (raw_named_param_ok(pd) && (pd.default.is_none() || deferred))
                         || (pd.is_plain_capture()
                             && capture_signature_light(&def.param_defs))))
                 || (shapes == LeanShapes::SlurpyMethod
@@ -244,6 +253,7 @@ pub(crate) fn lean_frame_eligible_with(
                     ) && (lean_type_ok(tc)
                         // Asked by the replay's admission of the argument.
                         || light_raw_param_ok(pd)
+                        || raw_named_param_ok(pd)
                         // The element type of an `int @x`, compared with the
                         // argument's own per call.
                         || crate::opcode::FastParamCheck::typed_aggregate(pd).is_some()
@@ -276,12 +286,7 @@ pub(super) fn lean_default_deferred(
             .code
             .chunks()
             .and_then(|chunks| chunks.default_chunk.as_ref())
-            .is_none_or(|chunk| {
-                !chunk
-                    .code
-                    .frame_needs()
-                    .any_of(LEAN_REFUSES.with(FrameNeeds::DISPATCHER))
-            })
+            .is_none_or(|chunk| !chunk.code.frame_needs().any_of(LEAN_CHUNK_REFUSES))
 }
 
 /// Whether a name a lean frame's env holds is the frame's own, kept out of
@@ -332,6 +337,9 @@ pub(super) struct LeanMethodCall<'a> {
     pub(super) slot_body: Option<&'a CompiledCode>,
     /// The slot body declares a `my` (`MethodCallPlan::slot_overlay`).
     pub(super) slot_overlay: bool,
+    /// No one has asked the parameters' `where` clauses: the frame runs those
+    /// it may (`MethodDef::where_prologue`), and the plan has no others.
+    pub(super) runs_wheres: bool,
     /// The slot body passes a parameter on (`MethodCallPlan::slot_marks_params`).
     pub(super) slot_marks_params: bool,
     /// The phase step's attributive-parameter slots
@@ -357,6 +365,11 @@ impl Interpreter {
         // precomputed plan, an omitted one by its constant default.
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             if !pd.named {
+                return true;
+            }
+            // A `:$x is raw`, given or not: `method_call_plan_admits` asked
+            // (`method_container_args_light`).
+            if raw_named_param_ok(pd) {
                 return true;
             }
             if let Some(plan) = def.plain_named_fast(idx)
@@ -545,6 +558,7 @@ impl Interpreter {
             slot_overlay: _,
             slot_marks_params: _,
             attr_slots,
+            runs_wheres,
         } = call;
         let owner_class: &str = owner_sym.as_str();
         let (role_attrs_cell, inner_attrs_cell) =
@@ -605,7 +619,7 @@ impl Interpreter {
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         let mut own_constraint_binds: Vec<usize> = Vec::new();
-        // `$x is raw` parameters bound to a value, not a container.
+        // `$x is raw` and `:$x is raw` parameters bound to a value, not a container.
         let mut raw_readonly_params: Vec<Symbol> = Vec::new();
         // Omitted parameters whose default the prologue runs
         // (`LeanShapes::DefaultedMethod`).
@@ -675,6 +689,10 @@ impl Interpreter {
                             }
                         }
                     }
+                    super::vm_named_param_bind::NamedParamBind::RawReadonly => {
+                        raw_readonly_params.push(param_syms[idx]);
+                        val
+                    }
                     _ => val,
                 };
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
@@ -731,6 +749,11 @@ impl Interpreter {
             }
         }
         drop(args);
+        let where_values = if runs_wheres {
+            super::vm_method_where_prologue::where_values(method_def, &param_values)
+        } else {
+            Vec::new()
+        };
 
         let class_val = Value::package(owner_sym);
         self.inject_method_body_statics(owner_sym, method_def);
@@ -747,7 +770,10 @@ impl Interpreter {
             &param_values,
             method_def,
             cc,
-            cc.static_name_lookup || cc.needs_reflective_capture || !deferred_defaults.is_empty(),
+            cc.static_name_lookup
+                || cc.needs_reflective_capture
+                || !deferred_defaults.is_empty()
+                || !where_values.is_empty(),
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
         for i in own_constraint_binds {
@@ -900,10 +926,14 @@ impl Interpreter {
             explicit_return,
             explicit_origin,
             fail_bypass,
-        } = match if deferred_defaults.is_empty() {
+        } = match if deferred_defaults.is_empty() && where_values.is_empty() {
             Ok(())
         } else {
-            self.run_method_default_prologue(method_def, owner_sym, cc, &deferred_defaults)
+            self.run_method_where_prologue(
+                (method_def, owner_sym, cc),
+                &deferred_defaults,
+                &where_values,
+            )
         } {
             Ok(()) => self.run_compiled_method_body(
                 cc,

@@ -432,7 +432,11 @@ impl Interpreter {
         arg: Value,
     ) -> Value {
         match bind {
-            Some(MethodContainerBind::RelayHeld(slot)) => self.locals[slot as usize].clone(),
+            // The container the variable is bound to now: a later `:=` of it
+            // is no business of the parameter.
+            Some(MethodContainerBind::RelayHeld(slot)) => {
+                Self::bound_container(self.locals[slot as usize].clone())
+            }
             Some(MethodContainerBind::RelayCaptured) => {
                 let sources = self.dispatch.pending_call_arg_sources_handle();
                 let source = sources
@@ -447,7 +451,7 @@ impl Interpreter {
                     .and_then(Symbol::lookup)
                     .and_then(|sym| self.env().get_sym(sym).cloned())
                     .filter(|cell| cell.is_container_ref())
-                    .unwrap_or(arg)
+                    .map_or(arg, Self::bound_container)
             }
             Some(MethodContainerBind::Promote(slot)) => {
                 let sources = self.dispatch.pending_call_arg_sources_handle();
@@ -592,6 +596,14 @@ pub(crate) fn named_container_arg(
 // Cost: O(1).
 fn method_container_value_bind(arg: &Value) -> Option<MethodContainerBind> {
     match arg.view() {
+        // A read-only parameter of the caller (`method m($v) { $o.n(:x($v)) }`)
+        // arrives as a cell that says so itself, and a store through the
+        // callee's parameter or `*%h` element asks the cell: it binds as it is.
+        ValueView::ContainerRef(cell)
+            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias) =>
+        {
+            Some(MethodContainerBind::Readonly)
+        }
         ValueView::ContainerRef(_) => {
             method_container_cell_ok(arg).then_some(MethodContainerBind::Relay)
         }

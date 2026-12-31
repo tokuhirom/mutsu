@@ -57,10 +57,19 @@ impl Interpreter {
         // site's own code is at hand here, which a sigilless parameter's
         // promotion of a caller variable needs; `compile_and_call_function_def`
         // has none and so declined every such winner (#15786).
-        if !site.arg_kinds.named
-            && let Some(result) =
-                self.try_trivial_proto_winner_light(code, def, name_sym, &args, compiled_fns, site)
-        {
+        let light = if site.arg_kinds.named {
+            let sources = arg_sources.as_deref();
+            self.try_trivial_proto_winner_named_light(
+                code,
+                (def, name_sym),
+                (&args, sources.map(|s| s.as_slice())),
+                compiled_fns,
+                site,
+            )
+        } else {
+            self.try_trivial_proto_winner_light(code, def, name_sym, &args, compiled_fns, site)
+        };
+        if let Some(result) = light {
             return result;
         }
         let fetches_proxy = Self::def_fetches_returned_proxy(def);
@@ -135,6 +144,58 @@ impl Interpreter {
             Some(code),
             site,
         );
+        self.dispatch.pop_samewith_context();
+        if pushed_dispatch {
+            self.dispatch.pop_multi_dispatch();
+        }
+        Some(result.and_then(|value| {
+            loan_env!(
+                self,
+                maybe_fetch_rw_proxy(value, cf.fetches_returned_proxy())
+            )
+        }))
+    }
+
+    /// As [`Self::try_trivial_proto_winner_light`], for a call with a named
+    /// argument: the winner binds through the named light bind, a variable
+    /// given to a `\x` by the cell this site shares first. The type-keyed lane
+    /// (`vm_multi_light_call`) makes the same call without resolving, but only
+    /// for a family whose winner the argument types decide.
+    // Cost: O(a * p), a = arguments, p = the winner's parameters (the bind's
+    // admissions), plus the call.
+    fn try_trivial_proto_winner_named_light(
+        &mut self,
+        code: &CompiledCode,
+        (def, name_sym): (&crate::ast::FunctionDef, Symbol),
+        (args, arg_sources): (&[Value], Option<&[Option<String>]>),
+        compiled_fns: &CompiledFns,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let name = name_sym.as_str();
+        if def.dispatchee().is_some()
+            || def.deprecated_message.is_some()
+            || !Self::def_takes_named_light(def)
+        {
+            return None;
+        }
+        let cf = def.compiled_fn()?.clone();
+        if !self.unit_admits_light_body(&cf)
+            || !self.multi_named_light_bind_admits(&cf, name, args, Some(code))
+            || self.named_light_call_needs_binder(&cf, args, arg_sources, Some(code))
+            || loan_env!(self, routine_is_test_assertion_by_name(name, args))
+            || self.routine_is_wrapped_mut(name)
+        {
+            return None;
+        }
+        let pushed_dispatch = loan_env!(
+            self,
+            push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def), site)
+        );
+        self.dispatch.push_samewith_context(name, None, None);
+        let mut args = args.to_vec();
+        self.bind_named_term_args(&cf, &mut args, None, Some(code));
+        let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
+        let result = self.call_compiled_function_light(&cf, &args, fns, name, name_sym, site);
         self.dispatch.pop_samewith_context();
         if pushed_dispatch {
             self.dispatch.pop_multi_dispatch();

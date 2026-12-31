@@ -238,7 +238,7 @@ impl Interpreter {
     /// program-wide conditions (`lean_store_preamble`). A store into an array
     /// also asks about a user `[ ]` ([`Self::spec_store_elem`]).
     // Cost: O(1).
-    fn spec_element_store_ok(&self) -> bool {
+    pub(super) fn spec_element_store_ok(&self) -> bool {
         !(self.attr_container_may_be_shared() || self.user_subscript_routine_may_answer(false))
     }
 
@@ -462,7 +462,7 @@ fn storable(v: &Value) -> bool {
 
 /// The node of an ordinary untyped Hash.
 // Cost: O(1).
-fn plain_hash_node(v: &Value) -> Option<crate::gc::Gc<crate::value::HashData>> {
+pub(super) fn plain_hash_node(v: &Value) -> Option<crate::gc::Gc<crate::value::HashData>> {
     match v.view() {
         ValueView::Hash(map)
             if !map.composition.is_composed()

@@ -162,7 +162,7 @@ impl Interpreter {
         if dynamic.is_none()
             && let Some(cell) = self.caller_slot_cell(&source, origin.slot)
         {
-            return cell;
+            return Self::bound_container(cell);
         }
         // A caller local the call-frame record names is promoted to a cell in
         // place, and the capture element is that cell: nothing is installed
@@ -386,12 +386,22 @@ impl crate::runtime::dispatch_state::DispatchState {
         } else {
             return;
         };
+        // The call may have put the container of a captured variable into its
+        // argument since (`seat_captured_arguments`).
+        let is_argument = |raw: &Value, arg: &Value| {
+            raw.same_binding(arg)
+                || raw.varref_slot() == Some(u32::MAX)
+                    && raw
+                        .unwrap_varref()
+                        .deref_container()
+                        .same_binding(&arg.unwrap_varref().deref_container())
+        };
         for (i, cell) in cells {
             let Some(j) = i.checked_sub(offset) else {
                 continue;
             };
             if let Some(arg) = frame_args.get_mut(j)
-                && call_args.get(i).is_some_and(|raw| raw.same_binding(arg))
+                && call_args.get(i).is_some_and(|raw| is_argument(raw, arg))
             {
                 *arg = cell;
             }

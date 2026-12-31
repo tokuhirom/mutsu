@@ -461,6 +461,16 @@ impl MultiRemaining {
             .filter(move |(_, c)| Some(c.body_fingerprint()) != skip_fp)
     }
 
+    /// The candidate the call selected, while the chain has not deferred past
+    /// it: the one whose frame is running.
+    // Cost: O(c), c = candidates of the family.
+    pub(crate) fn running_selected(&self) -> Option<&Arc<FunctionDef>> {
+        let selected = self.skip_fp.filter(|_| self.next == 0)?;
+        self.all
+            .iter()
+            .find(|c| c.body_fingerprint() == selected)
+    }
+
     /// Every candidate of the family, those the chain has passed included.
     // Cost: O(1).
     pub(crate) fn family(&self) -> &[Arc<FunctionDef>] {

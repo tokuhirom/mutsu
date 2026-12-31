@@ -189,13 +189,11 @@ impl Interpreter {
                 if u.is_string_pair_value() {
                     has_named_args = true;
                     // A Proxy is FETCHed by the general binder as it lands in
-                    // an attribute (`submethod BUILD(:$!x)`).
+                    // a named parameter.
                     if let ValueView::Pair(key, value) = u.view()
                         && (key.starts_with("__mutsu_")
                             || (crate::vm::vm_call_helpers::bound_proxy(value).is_some()
-                                && method_def.param_defs.iter().any(|pd| {
-                                    pd.named && crate::value::attr_twigil_base(&pd.name).is_some()
-                                })))
+                                && method_def.param_defs.iter().any(|pd| pd.named)))
                     {
                         has_unmodeled_pair_arg = true;
                     }
@@ -297,7 +295,8 @@ impl Interpreter {
             // `Str() $x` given a `Str` binds it as it is
             // (`vm_method_identity_coercion`).
             let coercions_keep_args = self.method_coercions_keep_args(method_def, args);
-            let has_complex_params = method_def.param_defs.iter().any(|pd| {
+            let where_prologue = method_def.where_prologue();
+            let has_complex_params = method_def.param_defs.iter().enumerate().any(|(idx, pd)| {
                 if pd.is_invocant {
                     return false;
                 }
@@ -340,9 +339,12 @@ impl Interpreter {
                     || pd.double_slurpy
                     // A `where` the multi dispatch just ran against these
                     // arguments needs no second run (`skip_constraint_recheck`),
-                    // except one whose match is the `$/` the body sees.
+                    // except one whose match is the `$/` the body sees. An
+                    // only method's runs ahead of the body
+                    // (`MethodDef::where_prologue`).
                     || (pd.where_constraint.is_some()
-                        && !(WHERE_TRUSTED && !pd.where_is_regex_match()))
+                        && !(WHERE_TRUSTED && !pd.where_is_regex_match())
+                        && !where_prologue.contains(&(idx as u32)))
                     // An only method's `method m("a")`: the binder compares.
                     || (pd.literal_value.is_some() && !method_def.is_multi)
                     || pd.sub_signature.is_some()
@@ -419,6 +421,7 @@ impl Interpreter {
                 && !needs_default_eval
                 && !has_arg_mismatch
                 && code_params_get_code(method_def, args)
+                && (WHERE_TRUSTED || self.args_after_a_where_fit(method_def, args))
                 && !crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(method_def, args)
                 && self.method_named_slurpy_args_light(method_def, args)
                 // A `Proxy` without a subclass cell has no attribute store to
@@ -458,8 +461,11 @@ fn code_params_get_code(def: &crate::runtime::MethodDef, args: &[Value]) -> bool
         .iter()
         .filter(|pd| !pd.is_invocant && !pd.named && !pd.is_variadic())
         .all(|pd| match given.next() {
+            // (`&x where ...` too: the fast binder checks no `&` parameter.)
             Some(arg)
-                if FastParamCheck::is_plain_code(pd) || FastParamCheck::is_defaulted_code(pd) =>
+                if FastParamCheck::is_plain_code(pd)
+                    || FastParamCheck::is_defaulted_code(pd)
+                    || (pd.name.starts_with('&') && pd.where_constraint.is_some()) =>
             {
                 arg.is_sub_value()
             }

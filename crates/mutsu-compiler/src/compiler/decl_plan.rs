@@ -50,6 +50,7 @@ impl Compiler {
             .declaring_scopes
             .extend(self.full_scope_chain());
         self.seed_type_body_scopes(&mut chunk_compiler);
+        chunk_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         chunk_compiler
             .class_body_types
             .clone_from(&self.class_body_types);
@@ -275,6 +276,17 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl {
+                name,
+                type_constraint: Some(ty),
+                is_our: false,
+                ..
+            } = stmt
+            {
+                frame.note_predeclared_type(name, ty);
+            }
+        }
         for term in Self::sigilless_predecls(body) {
             frame.note_future_sigilless(&term);
         }
@@ -1011,6 +1023,7 @@ impl Compiler {
         // line has to be tracked here, walking the body in source order.
         let mut decl_line = self.last_source_line;
         let member_around = self.member_stmt_from.take();
+        let body_names = super::body_scans::names_hidden_from_hoisted_methods(body);
         for stmt in flattened {
             if let Stmt::SetLine(line, span) = stmt {
                 decl_line = Some(*line);
@@ -1109,11 +1122,17 @@ impl Compiler {
                 is_rw,
                 is_raw,
                 return_type,
+                nested_capture_names,
                 ..
             } = stmt
             else {
                 continue;
             };
+            self.next_method_block_names = nested_capture_names
+                .iter()
+                .filter(|name| body_names.contains(name.as_str()))
+                .cloned()
+                .collect();
             // A dynamically named method (`method ::('x') { ... }`) is compiled
             // here too: its body must see the routines the `use`s around the
             // class bound (`lexical_import_chain`), which the registration-time
@@ -1512,7 +1531,7 @@ impl Compiler {
         });
         let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
         let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
-            c.compile_role_deferred_body(body, &package_name, &type_params)
+            c.compile_role_deferred_body(body, &package_name, &role, &type_params)
         });
         self.type_body_scope = saved_body_scope;
         for op in &deferred_body_ops {
@@ -1534,6 +1553,19 @@ impl Compiler {
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
         let outer_types = self.outer_types_named(name.as_str(), std::iter::empty(), body);
+        let nested = self.is_routine
+            || self.in_lexical_scope
+            || self.hoist_level() > self.unit_root_scope + 1;
+        // The body of a loop does not give its types back yet, so a role that
+        // hid the outer one would still do so above its declaration on the next
+        // iteration. One with parameters stays a candidate beside the outer
+        // role there, which answers for the arguments it does not take.
+        let hides_outer = *is_lexical
+            && nested
+            && !(self.in_real_loop_body && !type_param_defs.is_empty())
+            && self
+                .lexical_roles_current_scope
+                .insert((*name, pass.hoisted));
         let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
@@ -1555,6 +1587,7 @@ impl Compiler {
         if let Some(plan) = self.code.role_decl_plans.last_mut() {
             plan.method_decls = decls;
             plan.outer_types = outer_types;
+            plan.hides_outer = hides_outer;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;
@@ -1699,6 +1732,7 @@ impl Compiler {
         &self,
         body: &[Stmt],
         package_name: &str,
+        storage_name: &str,
         params: &[String],
     ) -> Vec<crate::opcode::DeferredBodyOp> {
         let mut plain_lexicals = self.package_chunk_lexicals(body);
@@ -1765,8 +1799,11 @@ impl Compiler {
                 } else {
                     PackageChunkLexicals::default()
                 };
+                // A type declared here is registered under the name the role is
+                // stored by, which is not the written one for a `my role`.
+                let package = if is_begin { package_name } else { storage_name };
                 let mut chunk_compiler = self.package_chunk_compiler(
-                    package_name,
+                    package,
                     &std::collections::HashSet::new(),
                     &std::collections::HashMap::new(),
                     &lexicals,

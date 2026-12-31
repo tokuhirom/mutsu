@@ -285,8 +285,6 @@ impl OpCode {
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
             | OpCode::ForReboundSource { .. }
-            | OpCode::WrapScalar
-            | OpCode::WrapTypedContainer { .. }
             | OpCode::NotThreaded
             | OpCode::BoolCoerce
             | OpCode::WrapVarRef { .. }
@@ -299,7 +297,6 @@ impl OpCode {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
             | OpCode::BindsWithoutScalar(..)
-            | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext

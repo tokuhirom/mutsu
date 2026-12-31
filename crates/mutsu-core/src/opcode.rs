@@ -2509,20 +2509,6 @@ pub enum OpCode {
         tag_idx: u32,
         slot: Option<u32>,
     },
-    /// Wrap the top-of-stack value in a Scalar container.
-    /// Used for `my $ = expr` (anonymous scalar) in argument position,
-    /// so the anonymous container is preserved in immutable List contexts.
-    WrapScalar,
-    /// Wrap the top-of-stack value in a typed `ContainerRef` cell and register
-    /// its `of`-type constraint (the u32 is the constant-pool index of the type
-    /// name). Emitted for a typed anonymous scalar `my T $` used as a value, so
-    /// the constraint travels with the value (e.g. into a `Pair` value) and
-    /// `.value = ...` can raise X::TypeCheck::Assignment.
-    WrapTypedContainer {
-        type_idx: u32,
-        /// The variable whose `is default` the container takes.
-        default_of: Option<u32>,
-    },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
     ///
@@ -2634,13 +2620,6 @@ pub enum OpCode {
     /// takes the elements of it. Operand: the constant-pool index of the name.
     // Cost: O(1) once memoized for the current registry generation.
     BindsWithoutScalar(u32),
-    /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
-    /// replaces the assigned value below it with the attribute's cell when `w`
-    /// is a generated `is rw` accessor. The method is not called again, so the
-    /// value stays for a method the class wrote. Operand: the constant-pool
-    /// index of the accessor's name.
-    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
-    AssignedAccessorContainer(u32),
     /// Follows the plain [`Self::GetLocal`] read of a `$!attr`/`$.attr`
     /// positional call argument, honoring a pending [`Self::MarkRwArgRefContext`]
     /// / [`Self::MarkRwArgRefContextCallee`] the same way [`Self::AttrContainerRef`]
@@ -4757,7 +4736,8 @@ pub enum OpCode {
     /// `local_map` knows which one a read names; a run-time by-name probe
     /// always found the first, so the inner read saw the OUTER binding. The
     /// slot is read first; when it is still `Nil` the read resolves exactly
-    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe.
+    /// as `GetCodeVar(name_idx)` does, minus the by-name slot probe
+    /// ([`Self::NO_CODE_SLOT`]: at once).
     GetCodeVarLocal { name_idx: u32, slot: u32 },
 
     // -- Postfix operators --
@@ -4921,6 +4901,9 @@ pub enum OpCode {
         /// Under `use fatal` or in a `try`: a Failure that the operator answers
         /// is thrown before the store.
         fatal: bool,
+        /// The operation on native integers (`unsigned` or not) that computes
+        /// it, as in `NativeIntArithmetic`.
+        native: Option<bool>,
     },
     /// Nested index assignment: `var[outer][inner] = value` (sigil included in name).
     /// `outer_positional` is true if the outer subscript was `[...]` (positional),
@@ -8624,6 +8607,9 @@ pub struct CompiledRoleDeclPlan {
     pub is_rw: bool,
     /// A `my role`: stored under its declaration-site storage name.
     pub is_lexical: bool,
+    /// A `my role` of a block or a routine whose scope declares no other of
+    /// the name before it: it hides a role of the name instead of joining it.
+    pub hides_outer: bool,
     /// The types of enclosing routines and of the unit that the declaration
     /// names, each with its registered name (`Compiler::outer_types_named`).
     /// The routine that runs the declaration may be called from a block with
@@ -10493,8 +10479,8 @@ pub struct CompiledCode {
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
     /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
     /// two native integers, by op index, sorted: one by zero dies at once
-    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
-    /// when an op made a Failure.
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Also the
+    /// `Negate` of one native integer, which stays within 64 bits. Read only when an op made a Failure or a number past 64 bits.
     pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
@@ -12528,15 +12514,17 @@ impl CompiledCode {
     /// attribute, a dynamic or a special variable). See
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
-    /// Whether this chunk builds a closure (a nested sub, pointy block or
-    /// block closure), has a constant naming `name` (bare or as `&name`), or
-    /// reaches a routine or a term by a name (a call, `&g`, a bare word, a
-    /// user operator) that `declared` says its declaring scope binds: any of
-    /// these could be answered by that scope rather than the running frame.
+    /// What this chunk asks of its declaring scope. [`ScopeReach::Scope`]: it
+    /// builds a closure (a nested sub, pointy block or block closure), names
+    /// `name` other than in a call (bare or as `&name`), or reaches a routine
+    /// or a term by a name (a call, `&g`, a bare word, a user operator) that
+    /// `declared` says its declaring scope binds: any of these could be
+    /// answered by that scope rather than the running frame.
+    /// [`ScopeReach::Family`]: it only calls `name`.
     /// A lexical-import site answers from the chain the chunk holds, and the
     /// op it guards is asked about like any other.
     // Cost: O(ops + constants), plus `declared` once per such op.
-    pub fn makes_closure_or_reaches(&self, name: &str, declared: impl Fn(&str) -> bool) -> bool {
+    pub fn scope_reach(&self, name: &str, declared: impl Fn(&str) -> bool) -> ScopeReach {
         // The dispatch keywords work on the running dispatch frame.
         const DISPATCH_KEYWORDS: [&str; 6] = [
             "callsame", "nextsame", "callwith", "nextwith", "samewith", "lastcall",
@@ -12549,14 +12537,22 @@ impl CompiledCode {
             constant(idx)
                 .is_none_or(|s| !DISPATCH_KEYWORDS.contains(&s.as_str()) && declared(s.as_str()))
         };
-        self.ops.iter().any(|op| match op {
+        let mut calls_name = false;
+        let scoped = self.ops.iter().any(|op| match op {
             OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeLambda(..)
             | OpCode::MakeBlockClosure(..) => true,
-            OpCode::CallFunc { name_idx, .. }
-            | OpCode::CallFuncNamed { name_idx, .. }
-            | OpCode::CallOnCodeVar { name_idx, .. }
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                calls_name |= constant(*name_idx).is_some_and(|s| s.as_str() == name);
+                reaches(*name_idx)
+            }
+            OpCode::GetBareWord(name_idx, _) | OpCode::GetBareWordOverScalar(name_idx, _)
+                if constant(*name_idx).is_some_and(|s| s.as_str() == name) =>
+            {
+                true
+            }
+            OpCode::CallOnCodeVar { name_idx, .. }
             | OpCode::GetCodeVar(name_idx)
             | OpCode::GetBareWord(name_idx, _)
             | OpCode::GetBareWordOverScalar(name_idx, _) => reaches(*name_idx),
@@ -12564,10 +12560,21 @@ impl CompiledCode {
                 constant(*name_idx).is_none_or(|op| declared(&format!("infix:<{}>", op.as_str())))
             }
             _ => false,
-        }) || self.constants.iter().any(|c| {
-            matches!(c.view(), ValueView::Str(s)
-                if s.as_str() == name || s.as_str().strip_prefix('&') == Some(name))
-        })
+        });
+        let named = |spelled: &dyn Fn(&str) -> bool| {
+            self.constants
+                .iter()
+                .any(|c| matches!(c.view(), ValueView::Str(s) if spelled(s.as_str())))
+        };
+        if scoped || named(&|s| s.strip_prefix('&') == Some(name)) {
+            ScopeReach::Scope
+        } else if calls_name {
+            ScopeReach::Family
+        } else if named(&|s| s == name) {
+            ScopeReach::Scope
+        } else {
+            ScopeReach::Nothing
+        }
     }
 
     pub fn reads_outer_vars(&self) -> bool {
@@ -14327,9 +14334,16 @@ impl CompiledCode {
                     is_eval = true;
                     true
                 }
+                // `$OUTER::x`, and a routine's `@_` read in a block of it: the
+                // same enclosing scopes, which the closure captures the name
+                // from. One `for @_` inside a `$!lock.protect: { }` of
+                // Concurrent::PriorityQueue latched it (#15786).
+                OpCode::GetOuterVar { .. } => {
+                    is_eval = true;
+                    true
+                }
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
-                | OpCode::GetOuterVar { .. }
                 | OpCode::GetCallerOuterVar { .. }
                 | OpCode::GetPseudoStash(_)
                 | OpCode::GetPseudoStashKeyed(_)
@@ -15120,10 +15134,22 @@ impl CompiledCode {
             | OpCode::CallMethodMut {
                 arg_sources_idx, ..
             }
+            | OpCode::CallMethodDynamic {
+                arg_sources_idx, ..
+            }
+            | OpCode::CallMethodDynamicMut {
+                arg_sources_idx, ..
+            }
             | OpCode::CallOnValue {
                 arg_sources_idx, ..
             }
             | OpCode::CallOnCodeVar {
+                arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCall {
+                arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCallDynamic {
                 arg_sources_idx, ..
             } => *arg_sources_idx,
             _ => None,
@@ -15398,6 +15424,65 @@ impl CompiledCode {
                 self.forced_free_var_writes.push(sym);
             }
         }
+    }
+
+    /// The names of `free` that are keys of an enum this code declares and that
+    /// it, or a closure in it, also reads or writes as a variable: `$cc` beside
+    /// `my enum E <cc>`. The key is the word `cc`, another symbol.
+    // Cost: O(k), k = this code's enum names, when none is in `free`; else O(o),
+    // o = ops of this code and of the closures nested in it.
+    fn variables_beside_enum_keys(
+        &self,
+        free: &rustc_hash::FxHashSet<Symbol>,
+    ) -> rustc_hash::FxHashSet<Symbol> {
+        let mut keys: rustc_hash::FxHashSet<Symbol> = self
+            .my_declared_enum_sym
+            .iter()
+            .filter(|sym| free.contains(sym))
+            .copied()
+            .collect();
+        // The type's own name is bound under the plain name.
+        for stmt in &self.stmt_pool {
+            if let Stmt::EnumDecl { name, .. } = stmt {
+                keys.remove(name);
+            }
+        }
+        let mut found = rustc_hash::FxHashSet::default();
+        let mut pending: Vec<(&CompiledCode, rustc_hash::FxHashSet<Symbol>)> = vec![(self, keys)];
+        while let Some((code, keys)) = pending.pop() {
+            if keys.is_empty() {
+                continue;
+            }
+            let names = code
+                .ops
+                .iter()
+                .filter(|op| {
+                    !matches!(
+                        op,
+                        OpCode::GetBareWord(..) | OpCode::GetBareWordOverScalar(..)
+                    )
+                })
+                .filter_map(Self::op_name_const_idx);
+            for idx in names {
+                if let Some(ValueView::Str(name)) =
+                    code.constants.get(idx as usize).map(Value::view)
+                {
+                    let sym = Symbol::intern(&name);
+                    if keys.contains(&sym) {
+                        found.insert(sym);
+                    }
+                }
+            }
+            for nested in &code.closure_compiled_codes {
+                let seen = keys
+                    .iter()
+                    .filter(|sym| nested.free_var_syms.contains(sym))
+                    .copied()
+                    .collect();
+                pending.push((nested, seen));
+            }
+        }
+        found
     }
 
     pub fn compute_free_vars(&mut self) {
@@ -16318,7 +16403,8 @@ impl CompiledCode {
         // closure-exit writeback filters would push the block-private binding
         // back onto a same-named caller lexical. See `my_declared_enum_sym`.
         if !self.my_declared_enum_sym.is_empty() {
-            free.retain(|sym| !self.my_declared_enum_sym.contains(sym));
+            let variables = self.variables_beside_enum_keys(&free);
+            free.retain(|sym| !self.my_declared_enum_sym.contains(sym) || variables.contains(sym));
         }
         // A plain-scalar for-loop parameter (`for @a -> $i {...}`) is this
         // code's OWN binding, never something to capture from an enclosing
@@ -16348,7 +16434,7 @@ impl CompiledCode {
         if !self.container_ref_capture_syms.is_empty() {
             if !self.my_declared_enum_sym.is_empty() {
                 self.container_ref_capture_syms
-                    .retain(|sym| !self.my_declared_enum_sym.contains(sym));
+                    .retain(|sym| !self.my_declared_enum_sym.contains(sym) || free.contains(sym));
             }
             if !self.for_loop_param_syms.is_empty() {
                 self.container_ref_capture_syms
@@ -18466,6 +18552,7 @@ impl CompiledCode {
             export_tags: export_tags.clone(),
             is_rw: *is_rw,
             is_lexical: *is_lexical,
+            hides_outer: false,
             language_version: language_version.clone(),
             declarator: marks.declarator.clone(),
             source_compound_name: marks.source_compound_name.clone(),
@@ -18816,6 +18903,9 @@ pub struct IndexArgRefMark {
 }
 
 impl OpCode {
+    /// The `slot` of a [`Self::GetCodeVarLocal`] whose name has a slot in the
+    /// frame, but none in scope.
+    pub const NO_CODE_SLOT: u32 = u32::MAX;
     /// What a regex literal holds of the scopes around it, and a substitution
     /// for its pattern: (name, slot or marker) pairs. Empty for other ops.
     // Cost: O(1).
@@ -18870,6 +18960,12 @@ pub enum RwArgCallee {
     /// `<invocant>."$name"(...)` / `<invocant>.$code(...)` — the stack value is
     /// the method's name or the code itself, and the invocant lies below it.
     DynamicMethod,
+    /// `<list>».NAME(...)` — each element decides which method it calls, so
+    /// the answer is that of every method of the name.
+    HyperMethod { name_idx: u32 },
+    /// `<list>»."$name"(...)` / `<list>».&code(...)` — as
+    /// [`Self::DynamicMethod`], for the elements of the list.
+    HyperDynamicMethod,
 }
 
 /// [`RwArgCalleeMark::positional`] for an argument after a `|slip`: its
@@ -19008,14 +19104,26 @@ impl NamedCallPlan {
     }
 }
 
+/// What the body of a `multi` candidate asks of the scope that declares it
+/// ([`CompiledCode::scope_reach`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeReach {
+    /// Nothing: the running frame, the unit and the package answer it all.
+    Nothing,
+    /// Its own family, by a call of its name.
+    Family,
+    /// Something only the declaring scope can answer.
+    Scope,
+}
+
 /// One parameter's bind entry in a [`NamedCallPlan`].
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
-    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]): it takes the
-    /// positional arguments the parameters before it left.
+    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]) or `**@r`
+    /// ([`FastParamCheck::is_plain_lol_slurpy`]): it takes the positional arguments the parameters before it left.
     ArraySlurpy {
         /// The parameter's locals slot, when it has one.
         slot: Option<usize>,
@@ -19572,6 +19680,18 @@ impl FastParamCheck {
         }
     }
 
+    /// Whether `pd` is a `**@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_lol_slurpy(pd: &ParamDef) -> bool {
+        pd.double_slurpy && !pd.onearg && {
+            let mut bare = pd.clone();
+            bare.double_slurpy = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
+        }
+    }
+
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
     /// `\x` / `:$x`, but not a block's or the invocant that a method literal
@@ -20001,9 +20121,9 @@ pub struct CompiledFunction {
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
-    /// Memoized [`CompiledCode::makes_closure_or_reaches`] of [`Self::code`]
+    /// Memoized [`CompiledCode::scope_reach`] of [`Self::code`]
     /// for this routine's own name and declaring scope.
-    pub names_self_or_closes_cache: std::sync::OnceLock<bool>,
+    pub names_self_or_closes_cache: std::sync::OnceLock<ScopeReach>,
 }
 
 impl CompiledFunction {
@@ -20184,7 +20304,9 @@ impl CompiledFunction {
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
         let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
-        let array_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '@');
+        let array_slurpy = |pd: &ParamDef| {
+            FastParamCheck::is_plain_slurpy(pd, '@') || FastParamCheck::is_plain_lol_slurpy(pd)
+        };
         if !self
             .param_defs
             .iter()
@@ -20223,7 +20345,7 @@ impl CompiledFunction {
             }
             if !pd.named {
                 positional_count += 1;
-                let slot = slot_of(&pd.name);
+                let slot = slot_of(&pd.storage_name());
                 params.push(LightParamBind::Positional(PositionalParamBind {
                     slot,
                     needs_env: needs_env_of(slot),

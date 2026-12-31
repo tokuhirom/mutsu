@@ -75,28 +75,27 @@ impl Interpreter {
                 .infix_associativity(&infix_name)
                 .unwrap_or_else(|| "left".to_string());
             if assoc == "chain" && call_args.len() > 2 {
-                let mut all_true = true;
+                // The value of the chain is that of the last pair it asked.
+                let mut answer = Value::NIL;
                 for pair in call_args.windows(2) {
                     let left = pair[0].clone();
                     let right = pair[1].clone();
-                    let pair_result =
-                        if let Some(v) = self.try_user_infix(&infix_name, &left, &right)? {
-                            v
-                        } else {
-                            self.call_infix_fallback(
-                                lookup_name,
-                                Some(&infix_name),
-                                vec![left, right],
-                                code,
-                                compiled_fns,
-                            )?
-                        };
-                    if !pair_result.truthy() {
-                        all_true = false;
+                    answer = if let Some(v) = self.try_user_infix(&infix_name, &left, &right)? {
+                        v
+                    } else {
+                        self.call_infix_fallback(
+                            lookup_name,
+                            Some(&infix_name),
+                            vec![left, right],
+                            code,
+                            compiled_fns,
+                        )?
+                    };
+                    if !answer.truthy() {
                         break;
                     }
                 }
-                Value::truth(all_true)
+                answer
             } else if call_args.len() == 2 {
                 let right_val = right_vals.first().cloned().unwrap_or(Value::NIL);
                 let (left_plain, right_plain) = (

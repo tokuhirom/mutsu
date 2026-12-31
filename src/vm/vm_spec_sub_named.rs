@@ -238,6 +238,9 @@ impl Interpreter {
         name: Symbol,
         fns: &CompiledFns,
     ) -> Option<Arc<CompiledFunction>> {
+        // The body's arguments are plain values: a `\x` that binds the caller's
+        // `$` variable could not tell that it was given one.
+        let takes_values = |cf: &CompiledFunction| !cf.has_raw_positional_param;
         let key = (name, self.current_package_sym());
         let (cached, fingerprint) = self
             .caches
@@ -248,7 +251,7 @@ impl Interpreter {
         if let Some(cf) = cached.and_then(|cached| fns.get(&cached))
             && Some(cf.fingerprint) == fingerprint
         {
-            return Some(Arc::clone(cf));
+            return takes_values(cf).then(|| Arc::clone(cf));
         }
         if self.name_caches_skipped(name) || self.has_multi_candidates_cached_sym(name) {
             return None;
@@ -264,6 +267,7 @@ impl Interpreter {
             super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
         )
         .then(|| Arc::clone(&entry.cf))
+        .filter(|cf| takes_values(cf))
     }
 
     /// `CallSub` of a call with named arguments, or of a `multi`: the call at
@@ -347,7 +351,7 @@ impl Interpreter {
             (cf.named_call_plan
                 .as_deref()
                 .is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
-                && self.named_light_admits(&cf, stack.top(n)?, spec))
+                && self.named_light_admits(&cf, stack.top(n)?, spec, None))
             .then_some((cf, spec))
         });
         if only.is_none() && !(reaches && self.has_multi_candidates_cached_sym(name)) {

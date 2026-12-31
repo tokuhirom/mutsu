@@ -708,8 +708,17 @@ impl Compiler {
                 .symbolic_container_source(iterable)
                 .or_else(|| self.assigned_element_source(iterable))
         {
-            // `for $::($n) { $_ = 5 }`: the variable the name spells.
-            self.compile_choice_operand(&source, true);
+            match &source {
+                // `for ($o.a = 4, 5) { $_++ }`: an `@` attribute has no Scalar,
+                // so the loop takes its elements.
+                Expr::Var(name) if crate::ast::call_result::is_call_result_name(name) => {
+                    self.compile_expr(&source);
+                    self.emit_wrap_var_ref(name);
+                    self.code.emit(OpCode::ForElementSource(None));
+                }
+                // `for $::($n) { $_ = 5 }`: the variable the name spells.
+                _ => self.compile_choice_operand(&source, true),
+            }
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
@@ -1074,7 +1083,7 @@ impl Compiler {
         // multi candidate inside the body. Keep this temporary compiler-side
         // entry scoped to the loop body so an untyped shadow cannot inherit the
         // enclosing parameter's native shape.
-        let loop_param_types: Vec<(String, Option<String>)> = if let Some(def) = param_def
+        let mut loop_param_types: Vec<(String, Option<String>)> = if let Some(def) = param_def
             .as_ref()
             .filter(|def| def.type_constraint.is_some())
         {
@@ -1100,6 +1109,13 @@ impl Compiler {
                 })
                 .collect()
         };
+        for name in param.iter().chain(params) {
+            if !loop_param_types.iter().any(|(typed, _)| typed == name)
+                && let Some(outer) = self.local_types.remove(name)
+            {
+                loop_param_types.push((name.clone(), Some(outer)));
+            }
+        }
         // A single scalar for-loop param is this compiled code's OWN
         // declaration, not something it could ever need to capture from an
         // enclosing scope -- record it so `compute_free_vars` (opcode.rs)

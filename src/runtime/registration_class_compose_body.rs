@@ -9,7 +9,7 @@ use super::registration_class::{
 };
 use super::registration_class_compose::{RoleCompositionCx, RoleCompositionOutcome};
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
-use super::registration_role_arguments::RoleArguments;
+use super::registration_role_arguments::{RoleArguments, role_arguments};
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -271,7 +271,48 @@ impl Interpreter {
             .insert(new_name.clone(), Value::package(Symbol::intern(&new_name)));
         // Prime the MRO for the new name.
         self.types.class_mro(&new_name);
+        self.renew_sibling_compositions(&base, new_owner);
         Some(new_name)
+    }
+
+    /// Let the classes a composition just renamed (`renamed`, old and new
+    /// names) that inherit from each other name their parents anew: `R::D` is a
+    /// `R::C` no longer, `R::D[Int]` is a `R::C[Int]`.
+    // Cost: O(c * p * c + c * m), c = renamed classes, p = parents of one, m =
+    // recomputing an MRO.
+    fn repoint_renamed_parents(&mut self, renamed: &[(String, String)]) {
+        if renamed.len() < 2 {
+            return;
+        }
+        let mut registry = self.types.registry_mut();
+        for (_, name) in renamed {
+            let Some(def) = registry.classes.get(name) else {
+                continue;
+            };
+            let parents: Vec<String> = def
+                .parents
+                .iter()
+                .map(|parent| match renamed.iter().find(|(old, _)| old == parent) {
+                    Some((_, new)) => new.clone(),
+                    None => parent.clone(),
+                })
+                .collect();
+            if parents != def.parents
+                && let Some(def) = registry.classes.get_mut(name)
+            {
+                def.parents = parents;
+            }
+        }
+        // A class further down inherits from the parent's parent as well.
+        for (_, name) in renamed {
+            if let Some(def) = registry.classes.get_mut(name) {
+                def.mro = [].into();
+            }
+        }
+        drop(registry);
+        for (_, name) in renamed {
+            self.types.class_mro(name);
+        }
     }
 
     /// Execute deferred body statements from parameterized roles
@@ -694,7 +735,13 @@ impl Interpreter {
         // `R::G::A[Int]` when nested in `my package G`). Snapshot the
         // registry so the freshly-declared nested class(es) can be
         // renamed to their per-composition parameterized names below.
-        let class_suffix: Option<String> = if role_arg_values.is_empty() {
+        // A role with value parameters alone keeps one class for all of them, as
+        // Rakudo does.
+        let class_suffix: Option<String> = if role_arg_values.is_empty()
+            || !role_param_values
+                .keys()
+                .any(|name| type_capture_names.contains(name))
+        {
             None
         } else {
             Some(format!(
@@ -953,6 +1000,13 @@ impl Interpreter {
             self.lexicals
                 .nested_capture_owners
                 .push(Symbol::intern(base_role_name));
+            // The methods of a class the body declares read the role's
+            // parameters. Rakudo has one such class for every composition; it
+            // closes over the last one (#25839).
+            let outer_role_arguments = (is_type_decl && !role_param_values.is_empty()).then(|| {
+                let own = role_arguments(role_param_values.iter());
+                self.lexicals.role_body_arguments.replace(own)
+            });
             // The composition turns what escapes the role body into
             // X::Role::Instantiation: no `CATCH` outside runs for the raw
             // exception at its throw site (ADR-19969).
@@ -964,6 +1018,9 @@ impl Interpreter {
                 }
             });
             self.lexicals.nested_capture_owners.pop();
+            if let Some(outer) = outer_role_arguments {
+                self.lexicals.role_body_arguments = outer;
+            }
             if is_type_decl
                 || is_regex_decl
                 || is_proto_token_decl
@@ -1131,6 +1188,7 @@ impl Interpreter {
                         .collect()
                 }
             };
+            let mut renamed: Vec<(String, String)> = Vec::new();
             for old_name in new_classes {
                 if let Some(new_name) =
                     self.rename_generic_composed_class(&old_name, base_role_name, suffix)
@@ -1154,9 +1212,11 @@ impl Interpreter {
                     }
                     cx.out
                         .class_role_param_bindings
-                        .insert(old_name, Value::package(Symbol::intern(&new_name)));
+                        .insert(old_name.clone(), Value::package(Symbol::intern(&new_name)));
+                    renamed.push((old_name, new_name));
                 }
             }
+            self.repoint_renamed_parents(&renamed);
         }
         // Remove type capture markers; the captures themselves are put back
         // with the value parameters below.

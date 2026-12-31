@@ -1345,7 +1345,7 @@ impl Interpreter {
     ///
     /// A `$`-sigiled or bare target keeps the value untouched.
     fn coerce_alias_target_shape(&mut self, target: &str, val: &Value) -> Value {
-        crate::runtime::utils::shape_value_for_sigiled_target(target, val)
+        crate::runtime::utils::shape_value_written_back(target, val)
     }
 
     /// `slot` is `name`'s compile-time local slot when the caller has one. It

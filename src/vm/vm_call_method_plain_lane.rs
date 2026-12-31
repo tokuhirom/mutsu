@@ -174,8 +174,9 @@ impl Interpreter {
         target_name: &str,
         target: Value,
         method_sym: crate::symbol::Symbol,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<(), RuntimeError> {
+        self.seat_special_arguments(method_sym, &mut args);
         self.dispatch.method_dispatch_pure = false;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
         self.caches.plain_method_lane_active = true;

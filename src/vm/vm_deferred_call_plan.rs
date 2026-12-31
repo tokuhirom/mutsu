@@ -88,7 +88,9 @@ impl Interpreter {
                 plan
             }
         };
-        let Some(plan) = plan else {
+        // A guarded plan skips the `where` clauses its guard answered for the
+        // arguments it was decided on: these have to answer alike.
+        let Some(plan) = plan.and_then(|plan| Self::pick_method_call_plan(&plan, &args)) else {
             return Err(args);
         };
         let mut args = args;

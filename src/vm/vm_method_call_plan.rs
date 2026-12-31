@@ -453,6 +453,20 @@ impl Interpreter {
                     ),
                     _ => true,
                 });
+        // An only method's `where` clauses are asked per call: as the plan's
+        // guard, or else by the fast binder (`MethodDef::where_prologue`).
+        if !def.is_multi
+            && def
+                .param_defs
+                .iter()
+                .any(|pd| pd.where_constraint.is_some())
+        {
+            match crate::runtime::where_plan_cache::only_method_where_guard(def, args) {
+                Some(Some(guard)) => where_guard = Some(guard),
+                Some(None) => return None,
+                None => {}
+            }
+        }
         // `.new` on an object of a built-in class constructs from its type
         // object (`new_on_builtin_instance_target`).
         let builtin_new = method_sym == crate::sym!("new")
@@ -684,7 +698,8 @@ impl Interpreter {
             arg_sources_unread: (lean || lean_but_slurpy || lean_but_defaults)
                 && !def.has_container_params()
                 && !named_slurpy
-                && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
+                && super::vm_method_lean_frame::lean_reads_no_arg_sources(def)
+                && !self.deferral_takes_containers(receiver, method_sym),
             kernel,
             kernel_body,
             slot_body,

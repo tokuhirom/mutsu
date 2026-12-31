@@ -757,7 +757,8 @@ impl Interpreter {
                 build_items(self, vec![value], nil_value)?
             }
             ValueView::ValuePair(key, _)
-                if Self::key_runs_str(key) && self.is_str_keyed_hash_var(decl, name) =>
+                if (Self::key_runs_str(key) || key.awaits_reading())
+                    && self.is_str_keyed_hash_var(decl, name) =>
             {
                 build_items(self, vec![value], nil_value)?
             }
@@ -1116,24 +1117,28 @@ impl Interpreter {
     /// least `needed` of them when there are as many. Each is read here, before
     /// the first store, because an item of `val` can be the container of an
     /// element the slice writes (`$o.m<a b> = $o.m<b>, $o.m<a>`).
-    // Cost: O(n), n = values, as `assignment_rhs_values_bounded`.
+    // Cost: O(n), n = values, as `assignment_rhs_values_bounded`, plus the FETCH
+    // of each `Proxy`.
     pub(crate) fn slice_source_values(
         &mut self,
         val: &Value,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
         let values = self.assignment_rhs_values_bounded(val, needed)?;
-        Ok(values
+        values
             .into_iter()
             .map(|value| {
                 let value = value.into_deref();
                 // An element that does not exist yet: what it reads as.
-                match value.view() {
-                    ValueView::HashEntryRef { .. } => value.hash_entry_read(),
-                    _ => value,
+                if value.is_hash_entry_ref_value() {
+                    return Ok(value.hash_entry_read());
                 }
+                if value.is_proxy_value() {
+                    return Ok(self.auto_fetch_proxy(&value)?.into_deref());
+                }
+                Ok(value)
             })
-            .collect())
+            .collect()
     }
 
     /// [`Self::assignment_rhs_values`], but a live/unreified lazy RHS (an

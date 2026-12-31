@@ -191,6 +191,28 @@ pub(crate) fn may_read_parameter(
         .any(|sym| sym.with_str(|free| free == name || free == bare))
 }
 
+/// Whether `chunk`, the `where` clause of `pd`, may read `pd` by its name, so
+/// that a binder asking the clause before it binds has to show the value under
+/// that name. A parameter that is more than a plain variable (`$*x`, `$!x`, a
+/// destructured one) counts as read, and so does any for a clause with a body
+/// of its own, whose free variables do not say everything it names.
+// Cost: O(f), f = free variables of the chunk.
+pub fn where_may_read_param(
+    chunk: &crate::opcode::CompiledDeclExpr,
+    pd: &crate::ast::ParamDef,
+) -> bool {
+    let plain = pd
+        .name
+        .trim_start_matches(['$', '@', '%'])
+        .starts_with(|c: char| c.is_alphabetic() || c == '_');
+    !plain
+        || pd.sub_signature.is_some()
+        || pd.outer_sub_signature.is_some()
+        || chunk.code.needs_reflective_capture
+        || !chunk.code.stmt_pool.is_empty()
+        || may_read_parameter(&chunk.code, pd)
+}
+
 /// The bytecode for a parameter's signature-time expressions, compiled once in
 /// the declaring scope by `Compiler::attach_param_chunks` (ADR-0133).
 ///
@@ -213,6 +235,12 @@ pub struct ParamChunks {
     /// integer literal (`where * < 100`), that comparison: the binder answers
     /// it without running `where_chunk` (`crate::predicate_shape`).
     pub where_int_compare: Option<crate::predicate_shape::TopicIntCompare>,
+    /// The placeholders of a `where { $^n > 0 }` block, without their sigils:
+    /// all stand for the value under test.
+    pub where_placeholders: Vec<String>,
+    /// Whether `where_chunk` may read the parameter by its name
+    /// ([`where_may_read_param`]).
+    pub where_may_read_param: bool,
     /// A default expression that is not an immutable scalar literal.
     pub default_chunk: Option<crate::opcode::CompiledDeclExpr>,
     /// How `default_chunk` may run.

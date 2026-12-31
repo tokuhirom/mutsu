@@ -21,9 +21,11 @@ impl Interpreter {
     /// How `pd`, a `\x` or a `$x is raw`, binds `arg`, or `None` when the
     /// general binder has to do it.
     ///
-    /// A `$` parameter given an `@`/`%` variable is the aggregate itself and
-    /// read-only; one given the topic's plain value keeps the general binder,
-    /// which aliases the topic by name.
+    /// A parameter given an `@`/`%` variable is the aggregate itself: no
+    /// Scalar to alias, so an element store, a `push` and an assignment to a
+    /// `\x` (`SigillessAggregateStore`) all write into the one node both
+    /// names hold. A `$` parameter given the topic's plain value keeps the
+    /// general binder, which aliases the topic by name.
     // Cost: as `light_sigilless_bind`.
     pub(super) fn light_container_bind(
         &self,
@@ -36,15 +38,27 @@ impl Interpreter {
         if self.is_native_variable_arg(arg) {
             return Some(LightSigillessBind::NativeValue);
         }
-        if pd.sigilless {
-            return self.light_sigilless_bind(arg, caller_code, callee);
+        if pd.sigilless && Self::is_aggregate_name_of_a_value(arg) {
+            return Some(LightSigillessBind::NativeValue);
         }
         if let Some((name, value, index)) = arg.as_varref()
             && index.is_none()
             && name.as_str().starts_with(['@', '%'])
         {
-            return (!value.is_container_ref() && Self::is_sigilless_assignable_aggregate(value))
-                .then_some(LightSigillessBind::Readonly);
+            let in_cell = value.is_container_ref();
+            return if pd.sigilless {
+                super::vm_call_light_sigilless::is_untyped_aggregate(value)
+            } else {
+                !in_cell && Self::is_sigilless_assignable_aggregate(value)
+            }
+            .then_some(if in_cell {
+                LightSigillessBind::NativeValue
+            } else {
+                LightSigillessBind::Readonly
+            });
+        }
+        if pd.sigilless {
+            return self.light_sigilless_bind(arg, caller_code, callee);
         }
         let bind = self.light_sigilless_bind(arg, caller_code, callee)?;
         match bind {

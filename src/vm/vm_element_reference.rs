@@ -153,6 +153,16 @@ impl Interpreter {
         if !stores && !names_one {
             return None;
         }
+        // `$p.AT-POS(0)` of a `Proxy` asks what that holds.
+        let fetched = if target.with_deref(Value::is_proxy_value) {
+            match self.auto_fetch_proxy(&target.deref_container()) {
+                Ok(held) => Some(held),
+                Err(err) => return Some(Err(err)),
+            }
+        } else {
+            None
+        };
+        let target = fetched.as_ref().unwrap_or(target);
         let mut holder = target.deref_container().descalarize().clone();
         let holds_elements = match holder.view() {
             // `ASSIGN-POS` of a shaped or a native array answers the value.
@@ -321,6 +331,7 @@ impl Interpreter {
         cells: crate::opcode::HeldCells,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::HeldCells;
+        self.fetch_proxied_aggregate(0)?;
         let held = self.stack.pop().unwrap_or(Value::NIL);
         if matches!(cells, HeldCells::ListedSeq | HeldCells::ListedList) {
             let read = self.builtin_array_cells(held, cells == HeldCells::ListedList)?;

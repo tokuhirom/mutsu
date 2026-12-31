@@ -194,14 +194,17 @@ impl Interpreter {
         {
             // Named parameters with fast types and constant defaults bind
             // through the named light bind, as an `only` sub's do.
-            let named_light = Self::multi_named_light_bind_admits(cf, name, &args);
+            let named_light = self.multi_named_light_bind_admits(cf, name, &args, Some(code));
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make
             // with it (#22600).
-            if !Self::def_binds_without_arg_sources(&hit.def)
-                || !(named_light || (owned.is_some() && !call_has_named))
-            {
+            // (Which of the two needs argument sources differs: see
+            // `def_takes_named_light`.)
+            let named_light = named_light && Self::def_takes_named_light(&hit.def);
+            let by_definition =
+                owned.is_some() && !call_has_named && Self::def_binds_without_arg_sources(&hit.def);
+            if !named_light && !by_definition {
                 return Ok(false);
             }
             self.stack.truncate(start);
@@ -218,6 +221,8 @@ impl Interpreter {
                     )
                 );
                 self.dispatch.push_samewith_context(name, None, None);
+                let mut args = args;
+                self.bind_named_term_args(cf, &mut args, None, Some(code));
                 let result = self.call_compiled_function_light(
                     cf,
                     &args,
@@ -360,16 +365,24 @@ impl Interpreter {
     /// Whether the named light bind takes this call of a multi winner.
     /// Without the arg-source table, an `@`/`%` passed by name could be one
     /// that must share its container, so such a call stays general.
+    /// `caller_code` is as for `named_light_call_needs_binder`.
     // Cost: O(a + p), a = arguments, p = parameters (the shape is memoized).
     pub(super) fn multi_named_light_bind_admits(
+        &self,
         cf: &CompiledFunction,
         name: &str,
         args: &[Value],
+        caller_code: Option<&CompiledCode>,
     ) -> bool {
         super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && !Self::passes_unshared_container_by_name(args)
             && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
-            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(cf, args, None)
+            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf,
+                args,
+                None,
+                |pd, arg| self.named_term_arg_admitted(cf, pd, arg, caller_code),
+            )
     }
 
     /// Run `cf`, the winner of a captured family with a named parameter,
@@ -391,8 +404,8 @@ impl Interpreter {
                 || super::vm_call_helpers::bound_proxy(a).is_some()
         });
         if general
-            || !Self::params_bind_without_arg_sources(param_defs)
-            || !Self::multi_named_light_bind_admits(cf, name.0, args)
+            || !Self::params_take_named_light(param_defs)
+            || !self.multi_named_light_bind_admits(cf, name.0, args, None)
         {
             return None;
         }
@@ -414,6 +427,24 @@ impl Interpreter {
         param_defs
             .iter()
             .all(|pd| !pd.sigilless && !pd.traits.iter().any(|t| t == "raw" || t == "rw"))
+    }
+
+    /// Whether the named light bind may run `def` without the call site's
+    /// argument sources: no `is raw`/`is rw` parameter. A `\x` is no obstacle
+    /// here, unlike for the general binder: that bind takes one only when the
+    /// argument itself shows that no variable stands behind it
+    /// ([`super::vm_call_light_sigilless::light_term_value_arg`]).
+    // Cost: O(p), p = parameters.
+    pub(super) fn def_takes_named_light(def: &crate::ast::FunctionDef) -> bool {
+        Self::params_take_named_light(&def.param_defs)
+    }
+
+    /// [`Self::def_takes_named_light`] of a signature.
+    // Cost: O(p), p = parameters.
+    fn params_take_named_light(param_defs: &[crate::ast::ParamDef]) -> bool {
+        param_defs
+            .iter()
+            .all(|pd| !pd.traits.iter().any(|t| t == "raw" || t == "rw"))
     }
 
     /// Whether a cached winner's `{*}` proto still stands for this call: it is

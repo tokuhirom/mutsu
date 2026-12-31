@@ -293,14 +293,17 @@ impl Compiler {
         Some(self.late_hoists.swap_remove(at))
     }
 
-    /// Note the elements `$c.v = 3` of a list literal that a later element
+    /// Note the elements `f($c) = 3` of a list literal that a later element
     /// writes. The list holds the container of any other element.
     // Cost: O(e) without such an assignment, else O(e * n), e = elements,
     // n = size of the list.
     pub(super) fn hoist_assigned_elements(&mut self, elems: &[Expr]) -> bool {
         let mut noted = false;
         for (i, elem) in elems.iter().enumerate() {
-            if matches!(elem.peel_parens(), Expr::LvalueCall { .. }) {
+            // The list holds the container that `$c.v = 3` stored into.
+            if matches!(elem.peel_parens(), Expr::LvalueCall { .. })
+                && !Self::assigns_through_accessor(elem)
+            {
                 let later: Vec<&Expr> = elems[i + 1..].iter().collect();
                 noted |= !later.is_empty() && self.hoist_late_operand(elem, &later);
             }

@@ -52,8 +52,7 @@ impl Interpreter {
         // A not-yet-run `.map`/`.grep` Seq reads as its empty seed until it is
         // pulled (ADR-0058); `.raku` reifies it, so the message does too. A
         // callback that dies leaves the seed, which is still a valid repr.
-        let _ = self.reify_map_grep_seq(val);
-        let _ = self.reify_gather_seq(val);
+        self.reify_dropping_errors(val);
         if let ValueView::LazyList(ll) = val.view()
             && Self::lazy_seq_raku_applies(&ll)
             && let Ok(text) = self.lazy_seq_raku(&ll)
@@ -246,7 +245,8 @@ impl Interpreter {
         } else {
             self.type_check_got_repr(value)
         };
-        let mut explain = format!("expected {expected} but got {got_type}");
+        let shown = crate::value::user_facing_type_name(expected);
+        let mut explain = format!("expected {shown} but got {got_type}");
         if !repr.is_empty() {
             explain.push(' ');
             explain.push_str(&repr);

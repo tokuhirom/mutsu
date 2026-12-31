@@ -1586,6 +1586,10 @@ impl Interpreter {
         {
             return false;
         }
+        // Nor is the variable of a block in a class body.
+        if self.running_code_means_block_variable(name_sym) {
+            return false;
+        }
         if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
             && !self.running_code_means_enclosing_my(name_sym)
@@ -2313,10 +2317,18 @@ impl Interpreter {
         // cell's contents. Also skipped for a `fresh_binding`: an
         // expression-position `my` declaration is a new variable, not a write
         // to whatever cell an outer scope happens to have registered under
-        // this bare name (see `set_env_with_main_alias_fresh_binding`).
+        // this bare name (see `set_env_with_main_alias_fresh_binding`). A
+        // routine's own variable has its cell in the routine's frame, if it
+        // has one: a cell below the frame is a caller's or the file's variable
+        // of the name (#25896).
         if !fresh_binding
             && !matches!(value.view(), ValueView::ContainerRef(_))
-            && let Some(cell_val) = self.env().get_for(name, name_sym).cloned()
+            && let Some(cell_val) = if routine_own {
+                self.env().get_sym_in_frame(sym)
+            } else {
+                self.env().get_for(name, name_sym)
+            }
+            .cloned()
             && let ValueView::ContainerRef(arc) = cell_val.view()
         {
             crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
@@ -2696,7 +2708,14 @@ impl Interpreter {
             let publish = code.needs_env_sync.get(i).copied().unwrap_or(true);
             let saved_suppress = self.threads.suppress_shared_publish;
             self.threads.suppress_shared_publish = saved_suppress || !publish;
-            self.set_env_with_main_alias(name, self.locals[i].clone());
+            // A variable of the routine's own is not the file's of that name
+            // (see `sync_env_from_locals`): a `start` in `sub r(@n)` stored
+            // the argument into the file's `@n` (#25896).
+            if code.declares_slot(i) {
+                self.set_env_routine_own(name, self.locals[i].clone());
+            } else {
+                self.set_env_with_main_alias(name, self.locals[i].clone());
+            }
             self.threads.suppress_shared_publish = saved_suppress;
         }
     }

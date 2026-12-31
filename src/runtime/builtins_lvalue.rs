@@ -164,12 +164,7 @@ impl Interpreter {
             // `proxy_fetch` hands it over: `nqp::decont($proxy)` inside it is
             // the Proxy object, not another FETCH (AttrX::Mooish's
             // `AttrProxy`).
-            let invocant = match current.clone().into_proxy_parts() {
-                Some((fetcher, storer, subclass, _)) => {
-                    Value::proxy_parts(fetcher, storer, subclass, true)
-                }
-                None => current.clone(),
-            };
+            let invocant = current.proxy_object();
             let saved_env = self.env.clone();
             let result = self.vm_call_on_value(fetcher.clone(), vec![invocant], None);
             self.env = saved_env;
@@ -531,6 +526,18 @@ impl Interpreter {
     /// with a dangling key, as `%h = 1` does (`%h{} = 1`, #22971).
     // Cost: O(n), n = elements stored.
     pub(crate) fn store_into_aggregate_lvalue(
+        &mut self,
+        result: &Value,
+        value: Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let stored = self.refill_aggregate(result, value)?;
+        if stored.is_some() {
+            self.note_assigned_container(result);
+        }
+        Ok(stored)
+    }
+
+    fn refill_aggregate(
         &mut self,
         result: &Value,
         value: Value,

@@ -36,9 +36,6 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
-        if self.compile_accessor_assign_container(arg) {
-            return;
-        }
         let source = self
             .symbolic_container_source(arg)
             .or_else(|| self.assigned_element_source(arg))
@@ -738,19 +735,9 @@ impl Compiler {
         }
     }
 
-    /// Compile the value of the call argument `arg`; a declaration written as
-    /// the argument itself is noted in [`Compiler::anon_scalar_arg`].
+    /// Compile the value of the call argument `arg`.
     // Cost: O(n), n = nodes of `arg`.
     pub(super) fn compile_arg_expr(&mut self, arg: &Expr) {
-        let is_item = std::mem::take(&mut self.anon_scalar_arg_is_item);
-        let declared = match arg {
-            Expr::DoStmt(stmt) if !is_item => match stmt.as_ref() {
-                Stmt::VarDecl { expr, .. } => std::ptr::from_ref(expr) as usize,
-                _ => 0,
-            },
-            _ => 0,
-        };
-        let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
         self.note_slip_argument(arg);
         // `f(do { $x })`: the callee gets the container the last statement
         // answers, as from a routine that returns one.
@@ -760,7 +747,6 @@ impl Compiler {
             self.compile_expr(arg);
             self.keep_passed_slice(arg);
         }
-        self.anon_scalar_arg = outer;
     }
 
     /// Check if an expression produces an array value that needs decontainerization
@@ -856,6 +842,11 @@ impl Compiler {
     // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
+        let arg = if self.bind_target_direct {
+            arg
+        } else {
+            Self::peel_variable_parens(arg)
+        };
         if let Some(source) = self.symbolic_container_source(arg) {
             self.compile_call_arg_with_escape(&source, escaping);
             return;
@@ -994,9 +985,6 @@ impl Compiler {
         // does not inherit the suppression.
         let suppress_multidim_bind_ref = self.suppress_multidim_bind_ref_arg;
         self.suppress_multidim_bind_ref_arg = false;
-        if is_bind_target && self.compile_bind_to_anon_scalar(arg) {
-            return;
-        }
         if is_bind_target
             && self.compile_bind_through_ternary(arg, escaping, suppress_multidim_bind_ref)
         {
@@ -1120,6 +1108,14 @@ impl Compiler {
             // under its bare spelling would let `WrapVarRef` swap in whatever
             // a package store holds under that name -- a class body's nested
             // type `Q::Atom` in place of its `my constant Atom` (#11385).
+            // Except a term of the code around an `EVAL`, found by its key.
+            Expr::BareWord(name)
+                if is_call_arg
+                    && !self.bareword_denotes_variable(name)
+                    && self.reads_eval_callers_term(name) =>
+            {
+                Some(crate::term_names::term_key(name))
+            }
             Expr::BareWord(name) if !self.bareword_denotes_variable(name) => None,
             _ => self.lvalue_root_key(
                 arg,
@@ -1446,6 +1442,7 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        let arg = Self::peel_variable_parens(arg);
         if let Some(first) = self.begin_late_hoist(arg) {
             self.compile_named_callee_arg(callee, positional, &first, escaping);
             return;
@@ -1592,6 +1589,8 @@ impl Compiler {
             crate::opcode::RwArgCallee::Code
                 | crate::opcode::RwArgCallee::Method { .. }
                 | crate::opcode::RwArgCallee::DynamicMethod
+                | crate::opcode::RwArgCallee::HyperMethod { .. }
+                | crate::opcode::RwArgCallee::HyperDynamicMethod
         );
         if placeholder {
             self.code.emit(OpCode::LoadNil);

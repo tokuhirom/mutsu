@@ -6,6 +6,9 @@
 //! run a user method. The parse therefore notes the object it met
 //! ([`noted_object`]); [`Interpreter::with_object_texts`] asks the noted
 //! objects for their text and runs the parse again, which then finds it.
+//!
+//! A `.map` or another source that nothing has read yet is noted in the same
+//! way: its elements are read, and the parse then finds them in it (#25842).
 
 use super::super::*;
 use std::cell::{Cell, RefCell};
@@ -29,7 +32,7 @@ thread_local! {
 }
 
 /// `value`, or the text of the object it is. An object whose text is not
-/// known yet is noted and stays itself.
+/// known yet is noted and stays itself, and so is a list with unread elements.
 // Cost: O(1) for no object, else O(t), t = the texts known; a junction asks
 // for each of its values.
 pub(super) fn noted_object(value: Value, asserted: bool) -> Value {
@@ -52,7 +55,7 @@ pub(super) fn noted_object(value: Value, asserted: bool) -> Value {
         }
         _ => value.plain_instance_class().is_some(),
     };
-    if !is_object {
+    if !is_object && !value.awaits_reading() {
         return value;
     }
     let known = TEXTS.with(|texts| {
@@ -80,6 +83,7 @@ pub(super) fn noted_object(value: Value, asserted: bool) -> Value {
 fn same_object(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.identity() == b.identity(),
         _ => a == b,
     }
 }
@@ -122,6 +126,15 @@ impl Interpreter {
     // Cost: two method probes, and the user's method.
     fn object_text(&mut self, noted: &Noted) -> Option<Value> {
         let object = &noted.object;
+        if object.awaits_reading() {
+            return match self.reify_nested_map_grep_for_read_element(object) {
+                Ok(()) => Some(object.clone()),
+                Err(e) => {
+                    self.park_regex_code_error(e);
+                    None
+                }
+            };
+        }
         let own = match object.view() {
             ValueView::Mixin(..) => true,
             _ => object.plain_instance_class().is_some_and(|class| {

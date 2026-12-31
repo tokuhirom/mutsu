@@ -725,6 +725,44 @@ impl InstanceAttrs {
         }
     }
 
+    /// What the declaration behind `slot` of the layout `layout_id` lets a
+    /// store skip; `None` when this object has another layout.
+    // Cost: O(1).
+    pub fn slot_store_kind(&self, layout_id: u32, slot: usize) -> Option<super::AttrStoreKind> {
+        self.as_map()
+            .layout()
+            .filter(|l| l.id() == layout_id)
+            .map(|l| l.store_kind(slot))
+    }
+
+    /// `$!x := ...`: `slot` of the layout `layout_id` holds the container
+    /// `cell` from now on, and `marker` says whether the attribute is bound to
+    /// a value (`by_value`) and so has no container. Answers the storage key
+    /// and what the slot held, for the caller to drop outside the lock; `None`
+    /// with nothing written when this object has another layout.
+    // Cost: O(1) expected.
+    pub fn bind_slot(
+        &self,
+        layout_id: u32,
+        slot: usize,
+        cell: Value,
+        marker: Symbol,
+        by_value: bool,
+    ) -> Option<(Symbol, Value)> {
+        let mut guard = write_attrs(self.cell());
+        let key = guard
+            .layout()
+            .filter(|l| l.id() == layout_id)
+            .map(|l| l.key_at(slot))?;
+        let replaced = std::mem::replace(guard.slot_mut(slot)?, cell);
+        if by_value {
+            guard.insert(marker, Value::TRUE);
+        } else if guard.has_undeclared() {
+            guard.remove(marker);
+        }
+        Some((key, replaced))
+    }
+
     /// [`Self::store_slot_through`] for the `$!x = <inert scalar>` lane: the
     /// store happens only when the layout's declaration of the slot settles
     /// every check the general store would run ([`super::AttrStoreKind`]) and

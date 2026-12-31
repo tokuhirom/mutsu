@@ -326,6 +326,7 @@ impl Interpreter {
             self.env_mut().remove("_");
         }
 
+        self.reify_for_pure_text(&result)?;
         Ok(result.to_string_value())
     }
 

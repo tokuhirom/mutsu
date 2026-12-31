@@ -1001,12 +1001,7 @@ impl Compiler {
                         if is_root_list && Self::is_nqp_loop_call(elem) {
                             c.with_stmt_root(|c| c.compile_expr(elem));
                         } else {
-                            // `for $x, my $ { ... }`: the item is the
-                            // anonymous variable, as a named one is.
-                            c.anon_scalar_as_cell = !c.suppress_list_var_alias
-                                && Self::is_untyped_anon_scalar_decl(elem);
                             c.compile_expr(elem);
-                            c.anon_scalar_as_cell = false;
                         }
                         c.scalar_bind_autovivify = saved_autoviv;
                         c.bind_terminal = saved_terminal;
@@ -1131,6 +1126,8 @@ impl Compiler {
             Expr::CaptureLiteral(items, _) => {
                 self.with_escape(true, |c| {
                     for item in items {
+                        // `\(($a))` captures what `\($a)` does.
+                        let item = Self::peel_variable_parens(Self::peel_assign_parens(item));
                         // A named scalar-var element (`\(:$a)` -> `a => $a`)
                         // captures the variable's container too, so `$c<a>` aliases
                         // `$a`. Compile key + value, tag the value with WrapVarRef,
@@ -1264,6 +1261,11 @@ impl Compiler {
                 if self.in_when_block && *name == crate::sym!("succeed") =>
             {
                 self.compile_expr(&Self::succeed_of_when_block(args.clone()));
+            }
+            Expr::Call { name, args, .. }
+                if let Some(infix) = self.native_infix_call(*name, args) =>
+            {
+                self.compile_expr(&infix);
             }
             // `list($a, $b)` is the List `($a, $b)`.
             Expr::Call { name, .. }
@@ -2369,6 +2371,12 @@ impl Compiler {
                     self.compile_expr(&own);
                     return;
                 }
+                if let Some(core) = crate::symbol::Symbol::lookup(name)
+                    .and_then(|name| self.core_routine_hidden_elsewhere(name))
+                {
+                    self.compile_expr(&core);
+                    return;
+                }
                 if let Some(member) =
                     self.class_body_symbol(name, super::class_body_types::Written::Code)
                 {
@@ -2381,8 +2389,15 @@ impl Compiler {
                 // A `&name` local in scope here is read through ITS slot: the
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
-                match self.local_map.get(format!("&{name}").as_str()) {
-                    Some(&slot) if !self.import_hides_amp(name) => {
+                let slot = self.local_map.get(format!("&{name}").as_str()).copied();
+                // `local_map` keeps the slots of blocks that are over. An
+                // operator has candidates beside the slot, so the one of a
+                // `my &infix:<+>` that is out of scope is not read (#25883).
+                let is_over = slot.is_some()
+                    && name.contains("fix:<")
+                    && self.amp_binding_state(name) == AmpBinding::None;
+                match slot {
+                    Some(slot) if !is_over && !self.import_hides_amp(name) => {
                         self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot });
                     }
                     // A bare `&` of the mainline, which has no implicit
@@ -2402,7 +2417,14 @@ impl Compiler {
                         } else {
                             self.register_late_import_fallback(Symbol::intern(name));
                         }
-                        self.code.emit(OpCode::GetCodeVar(name_idx));
+                        self.code.emit(if is_over {
+                            OpCode::GetCodeVarLocal {
+                                name_idx,
+                                slot: OpCode::NO_CODE_SLOT,
+                            }
+                        } else {
+                            OpCode::GetCodeVar(name_idx)
+                        });
                     }
                 }
             }

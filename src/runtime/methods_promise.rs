@@ -258,6 +258,11 @@ impl Interpreter {
                 Value::str_from("Died")
             }
         });
+        if !kept {
+            // The cause is rendered without the interpreter; one that cannot
+            // be read breaks the promise all the same.
+            self.reify_promise_reason(&value);
+        }
         match self.resolve_promise_dispatching(shared, kept, value, None)? {
             Ok(()) => Ok(Value::NIL),
             Err(status) => Err(crate::runtime::promise_errors::promise_resolved_error(shared, &status)),

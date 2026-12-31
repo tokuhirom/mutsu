@@ -85,15 +85,12 @@ impl Compiler {
         }
     }
 
-    /// A declaration whose method calls go through the variable it declares.
-    /// An anonymous scalar (`(my $ = 5).VAR`, `(my Int $ = 5).VAR`) is not
-    /// one: its value is already the container on the stack, and its
-    /// synthesized name holds only the bare value (#18349).
+    /// A declaration: a method call on it goes through the variable it
+    /// declares.
     pub(super) fn is_dostmt_vardecl(expr: &Expr) -> bool {
         matches!(expr, Expr::DoStmt(s) if matches!(
             crate::ast::decl_compound_assign::declared(s).unwrap_or(s),
-            Stmt::VarDecl { anonymous, name, .. }
-                if !*anonymous || name.starts_with(['@', '%', '&'])))
+            Stmt::VarDecl { .. }))
     }
 
     /// The scalar an assignment expression `($x = EXPR)` / `($ = EXPR)`
@@ -639,7 +636,7 @@ impl Compiler {
     }
 
     /// Whether a statement list declares a lexical type (`my class`,
-    /// `my role`, `my grammar`, `my enum`) at its top level: a body compiled as its own
+    /// `my role`, `my grammar`, `my enum`, `my subset`) at its top level: a body compiled as its own
     /// chunk must then run inside a block scope, whose exit takes the type's
     /// name out of scope again (#18178).
     // Cost: O(n), n = top-level statements.
@@ -654,6 +651,8 @@ impl Compiler {
                     is_lexical: true,
                     ..
                 } | Stmt::EnumDecl { is_my: true, .. }
+                    | Stmt::SubsetDecl { is_my: true, .. }
+                    | Stmt::Package { is_my: true, .. }
             )
         })
     }
@@ -767,7 +766,7 @@ impl Compiler {
         self.note_predeclared_vars(stmts);
         self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
-        self.hoist_protos(stmts);
+        self.hoist_protos(stmts, lexical_hoist);
         if self.unit_subs_prehoisted && !lexical_hoist {
             return;
         }

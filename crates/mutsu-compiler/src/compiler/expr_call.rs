@@ -142,6 +142,7 @@ impl Compiler {
     /// raw: `$v`, `my $v = 3`, `$v = 3`, or a sigilless name.
     // Cost: O(g + t), g = grouping parens, t = custom traits of a declaration.
     pub(super) fn raw_arg_container_name(&self, arg: &Expr) -> Option<String> {
+        let arg = arg.peel_parens();
         match arg {
             Expr::Var(name) => (!name.contains("::")).then(|| name.clone()),
             _ => self
@@ -178,8 +179,6 @@ impl Compiler {
         match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
-                anonymous,
-                is_state,
                 is_our: false,
                 is_dynamic: false,
                 constant: None,
@@ -188,8 +187,6 @@ impl Compiler {
                 custom_traits,
                 ..
             } if custom_traits.is_empty()
-                // `state $` has a slot; `my $` is wrapped where it is declared.
-                && (!anonymous || *is_state)
                 // A native (`my int $x`) has no Scalar to hold.
                 && type_constraint
                     .as_deref()
@@ -918,6 +915,14 @@ impl Compiler {
             {
                 *static_arg_types = facts;
             }
+            return;
+        }
+        if !name.with_str(|name| {
+            own_list_routines::has_compiled_form(name)
+                || own_list_routines::is_method_on_container(name, args)
+        }) && let Some(core) = self.core_routine_hidden_elsewhere(*name)
+        {
+            self.compile_expr_call_on(&core, args);
             return;
         }
         // `f(...) = v` where `f` is a `my &f` binding. The parser lowers the

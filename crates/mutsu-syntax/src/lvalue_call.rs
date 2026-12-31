@@ -193,6 +193,28 @@ pub fn index_assign_method(
     call(form, args)
 }
 
+/// The position of the flag by which an [`ASSIGN_METHOD`] call answers the
+/// container it stored into, not the value.
+pub const ANSWERS_CONTAINER_ARG_INDEX: usize = 7;
+
+/// The [`ASSIGN_METHOD`] call `assign`, answering the container it stored into,
+/// or `Nil` when it knows of none. Any other expression comes back unchanged.
+// Cost: O(1) (`assign` is moved).
+pub fn answering_container(mut assign: Expr) -> Expr {
+    if let Expr::LvalueCall {
+        form: LvalueCallForm::AssignMethod,
+        args,
+    } = &mut assign
+    {
+        args.resize(
+            ANSWERS_CONTAINER_ARG_INDEX,
+            Expr::Literal(crate::ast::Literal::NIL),
+        );
+        args.push(Expr::Literal(crate::ast::Literal::TRUE));
+    }
+    assign
+}
+
 /// The arguments of an [`ASSIGN_METHOD`] call, named (ADR-17198 step 2b).
 #[derive(Clone, Copy, Debug)]
 pub struct AssignMethodArgs<'a> {

@@ -75,8 +75,7 @@ impl Interpreter {
         attr_sym: Symbol,
     ) -> Option<String> {
         let self_val = self.get_env_self()?;
-        let class = self.attr_declaring_class(self.attr_declaring_start(&self_val)?, attr_name);
-        self.attr_type_constraint_of_class(class, attr_name, attr_sym)
+        self.self_attr_type_constraint_of(&self_val, attr_name, attr_sym)
     }
 
     /// [`Self::self_attr_type_constraint_sym`] for a caller that already holds
@@ -89,7 +88,26 @@ impl Interpreter {
         attr_sym: Symbol,
     ) -> Option<String> {
         let class = self.attr_declaring_class(self.attr_declaring_start(self_val)?, attr_name);
-        self.attr_type_constraint_of_class(class, attr_name, attr_sym)
+        let declared = self.attr_type_constraint_of_class(class, attr_name, attr_sym)?;
+        Some(match instance_class_of(self_val) {
+            Some(_) => declared,
+            None => self.role_argument_type(declared),
+        })
+    }
+
+    /// The declared type of a mixed-in role's attribute with the role's type
+    /// parameter (`has T $!w` of `role R[::T]`) read as the argument the
+    /// running method has for it.
+    // Cost: O(1) hashed probes, O(|declared|) for the text.
+    fn role_argument_type(&self, declared: String) -> String {
+        let base = crate::type_smiley::strip_type_smiley(&declared);
+        let argument = Symbol::lookup(base).and_then(|sym| self.env().get_sym(sym));
+        match argument.map(Value::view) {
+            Some(ValueView::Package(name)) if name.as_str() != base => {
+                format!("{name}{}", &declared[base.len()..])
+            }
+            _ => declared,
+        }
     }
 
     /// Where the lookup of an attribute declaration of `self_val` starts: its
