@@ -7,17 +7,21 @@
 
 use super::{Value, ValueView};
 
+/// The methods without arguments, besides the coercions, that an `Int` answers
+/// with itself.
+const INTEGERS_SELF: [&str; 6] = ["floor", "ceiling", "truncate", "round", "narrow", "conj"];
+
 /// Whether `.<method>()` on `value` returns `value` itself in rakudo.
 // Cost: O(1).
 pub fn is_identity_coercion(value: &Value, method: &str) -> bool {
     match value.view() {
-        ValueView::Bool(_) => method == "Bool",
+        ValueView::Bool(_) => method == "Bool" || INTEGERS_SELF.contains(&method),
         ValueView::Int(_) | ValueView::BigInt(_) => {
-            matches!(method, "Int" | "Numeric" | "Real")
+            matches!(method, "Int" | "Numeric" | "Real") || INTEGERS_SELF.contains(&method)
         }
-        ValueView::Num(_) => matches!(method, "Num" | "Numeric" | "Real"),
+        ValueView::Num(_) => matches!(method, "Num" | "Numeric" | "Real" | "conj"),
         ValueView::Rat(..) | ValueView::BigRat(..) => {
-            matches!(method, "Rat" | "Numeric" | "Real")
+            matches!(method, "Rat" | "Numeric" | "Real" | "conj")
         }
         ValueView::Complex(..) => matches!(method, "Complex" | "Numeric"),
         ValueView::Str(_) => method == "Str",
@@ -54,4 +58,14 @@ pub fn keeps_mixin_through(inner: &Value, mixins: &super::MixinOverrides, method
     is_but
         && super::types::allomorph_type_name(inner, mixins).is_none()
         && is_identity_coercion(inner, method)
+}
+
+/// Whether `.<method>()` on the `Rat` `inner` makes its answer with
+/// `self.new`, so that the answer is of the type of the mixed value too
+/// (`(2.5 but R).succ` is a `Rat+{R}`).
+// Cost: O(k), k = mixin keys scanned for the role marker.
+pub fn makes_mixin_like(inner: &Value, mixins: &super::MixinOverrides, method: &str) -> bool {
+    matches!(method, "abs" | "succ" | "pred" | "norm" | "narrow")
+        && matches!(inner.view(), ValueView::Rat(..) | ValueView::BigRat(..))
+        && keeps_mixin_through(inner, mixins, "Rat")
 }

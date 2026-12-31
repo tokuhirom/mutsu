@@ -2672,8 +2672,9 @@ pub enum OpCode {
     /// itemization ONLY — no readonly/decont/bind side effects.
     MarkParamRawBindContext,
     /// Signal that the next SetLocal is a `:=` rebind (not a VarDecl).
-    /// Triggers cleanup of old bind pairs and reverse aliases.
-    MarkRebindContext,
+    /// Triggers cleanup of old bind pairs and reverse aliases. `topic`: it is
+    /// `$_` that is bound again, so the block has a topic of its own.
+    MarkRebindContext { topic: bool },
     /// Emitted immediately before a `CallMethod`/`CallMethodMut` whose result is
     /// wanted as a *container* rather than a value copy (a `:=` bind RHS like
     /// `my $ref := $obj.attr`, or the inner call of a `.VAR` chain like
@@ -6078,8 +6079,14 @@ pub enum OpCode {
     PushScalarBesideType(u32),
     /// After that declaration: put the entry back, which the type's short name
     /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
-    /// declaration that leaves a value (`enum`).
-    PopScalarBesideType { name_idx: u32, under_value: bool },
+    /// declaration that leaves a value (`enum`). `outer`: the scalar is of an
+    /// enclosing scope, so the exit of this one does not take back what was
+    /// stored into it.
+    PopScalarBesideType {
+        name_idx: u32,
+        under_value: bool,
+        outer: bool,
+    },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///

@@ -124,7 +124,7 @@ impl Interpreter {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkParamRawBindContext
             | OpCode::MarkReadonlyRwTail
-            | OpCode::MarkRebindContext
+            | OpCode::MarkRebindContext { .. }
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::MarkScalarBindContext

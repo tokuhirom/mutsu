@@ -713,12 +713,12 @@ impl ParamDef {
         }
         // An untyped `$` parameter `is copy` gets a fresh container whose `of`
         // is `Any`, a parameter's implicit type: `$p = Mu` dies and
-        // `$p.VAR.of` is `Any`, as on rakudo (#19046).
+        // `$p.VAR.of` is `Any`, as on rakudo (#19046). A block's is `Mu`.
         if self.type_constraint.is_none()
             && !self.name.starts_with(['@', '%', '&'])
             && self.traits.iter().any(|t| t == "copy")
         {
-            return Some("Any");
+            return Some(if self.block_param { "Mu" } else { "Any" });
         }
         self.type_constraint.as_deref()
     }

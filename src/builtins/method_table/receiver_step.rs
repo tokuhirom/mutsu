@@ -925,6 +925,15 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if crate::value::mixin_identity::keeps_mixin_through(inner, mixins, method) {
         return Some(MixinStep::Answer(Ok(target.clone())));
     }
+    if crate::value::mixin_identity::makes_mixin_like(inner, mixins, method)
+        && let Some(Ok(number)) = native_method_0arg(inner, method_sym)
+        && matches!(number.view(), ValueView::Rat(..) | ValueView::BigRat(..))
+    {
+        return Some(MixinStep::Answer(Ok(Value::mixin_with_state(
+            number,
+            mixins.as_ref().clone(),
+        ))));
+    }
     // `.flat` runs on the whole mixin: `flat_val` flattens through a container
     // inner while preserving a non-container inner's composition.
     if method == "flat" {

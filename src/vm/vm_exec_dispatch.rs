@@ -1302,6 +1302,16 @@ impl Interpreter {
                     Some((source_name, inner, _)) => (inner.clone(), Some(source_name.resolve())),
                     None => (raw_val, None),
                 };
+                // `$_ := v` of a value: a List, a Range or a Seq is put in a
+                // cell below, which does not say that it is no container.
+                let topic_value_kind = (is_rebind && name == "_")
+                    .then(|| {
+                        crate::vm::vm_value_binding::value_declaration_readonly_kind(
+                            &raw_val,
+                            bind_source.as_deref(),
+                        )
+                    })
+                    .flatten();
                 // ADR-0040's store boundary, Proxy half, as `SetLocal` applies it:
                 // `=` reads its RHS in value context, so a `Proxy` assigned into
                 // a variable is FETCHed before the typed-scalar check and the
@@ -2096,9 +2106,13 @@ impl Interpreter {
                         &resolved_source,
                         bind_source_slot,
                     );
-                    self.env_mut()
-                        .insert_sym_noting(alias_key, Value::str(resolved_source.clone()));
-                    self.lexicals.mark_sigilless_alias_seen();
+                    // The topic of a `given` ends with its block, and a record by
+                    // name would outlive it.
+                    if name != "_" || self.topic_state.given_topic_depth == 0 {
+                        self.env_mut()
+                            .insert_sym_noting(alias_key, Value::str(resolved_source.clone()));
+                        self.lexicals.mark_sigilless_alias_seen();
+                    }
                     // Propagate readonly status from the source variable.
                     // Binding to a readonly parameter should make the target
                     // readonly as well (persisted in env for cross-scope survival).
@@ -2367,7 +2381,12 @@ impl Interpreter {
                         // class stack to avoid clobbering unrelated package vars.
                         self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
-                            self.lexicals.unmark_readonly_sym(name_sym);
+                            match topic_value_kind {
+                                Some(kind) => self.lexicals.mark_readonly_sym_with(name_sym, kind),
+                                None => {
+                                    self.lexicals.unmark_readonly_sym(name_sym);
+                                }
+                            }
                             self.show_rebound_topic_in_slot(code, &container);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
@@ -3094,14 +3113,17 @@ impl Interpreter {
                     if is_rebind && self.topic_state.given_topic_depth > 0 {
                         // `$_ := value` replaces this topic's binding; later
                         // writes must not reach its former given/with source.
-                        if val.is_container_ref() {
+                        let kind = topic_value_kind
+                            .or_else(|| self.bind_source_kind(bind_source.as_deref(), &val));
+                        if let Some(kind) = kind {
+                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                        } else if val.is_container_ref() {
                             self.lexicals.unmark_readonly_sym(name_sym);
                         } else {
-                            let kind = bind_source
-                                .as_deref()
-                                .and_then(|source| self.source_readonly_kind(source))
-                                .unwrap_or(crate::ast::ReadonlyKind::Immutable);
-                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                            self.lexicals.mark_readonly_sym_with(
+                                name_sym,
+                                crate::ast::ReadonlyKind::Immutable,
+                            );
                         }
                         self.show_rebound_topic_in_slot(code, &val);
                         self.topic_state.given_topic_rebound = true;
@@ -3932,7 +3954,7 @@ impl Interpreter {
                                 | OpCode::MarkVarDeclContext
                                 | OpCode::MarkScalarBindContext
                                 | OpCode::MarkParamRawBindContext
-                                | OpCode::MarkRebindContext
+                                | OpCode::MarkRebindContext { .. }
                                 // The target of a method assignment.
                                 | OpCode::ReplaceBelow(_)
                         )
@@ -4009,7 +4031,7 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::MarkRebindContext => {
+            OpCode::MarkRebindContext { .. } => {
                 self.rebind_context().set(true);
                 *ip += 1;
             }
@@ -8766,13 +8788,18 @@ impl Interpreter {
             OpCode::PopScalarBesideType {
                 name_idx,
                 under_value,
+                outer,
             } => {
                 let value = under_value.then(|| self.stack.pop()).flatten();
                 let entry = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack.extend(value);
                 // No entry: the scalar was never written by name.
                 if !entry.is_nil() {
-                    self.env_mut().insert_sym(code.const_sym(*name_idx), entry);
+                    let name = code.const_sym(*name_idx);
+                    if *outer && let Some(set) = self.lexicals.block_declared_vars.last_mut() {
+                        set.remove(&name);
+                    }
+                    self.env_mut().insert_sym(name, entry);
                 }
                 *ip += 1;
             }

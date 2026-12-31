@@ -109,7 +109,7 @@ impl super::Compiler {
         }
         let [
             OpCode::MarkScalarBindContext,
-            OpCode::MarkRebindContext,
+            OpCode::MarkRebindContext { .. },
             read,
             OpCode::ContainerizePair,
             OpCode::WrapVarRef { name_idx, slot, .. },
@@ -223,7 +223,7 @@ impl super::Compiler {
         let (head, tail) = self.code.ops[n - len..].split_at(3);
         let [
             OpCode::MarkScalarBindContext,
-            OpCode::MarkRebindContext,
+            OpCode::MarkRebindContext { .. },
             OpCode::GetLocal(source),
         ] = head
         else {
@@ -326,7 +326,10 @@ impl super::Compiler {
             && matches!(prev, OpCode::LoadConst(_) | OpCode::GetLocal(_))
             && matches!(
                 &self.code.ops[n - 5..n - 3],
-                [OpCode::MarkScalarBindContext, OpCode::MarkRebindContext]
+                [
+                    OpCode::MarkScalarBindContext,
+                    OpCode::MarkRebindContext { .. }
+                ]
             );
         self.code.ops[n - 2] = OpCode::BindLocalValue {
             target: target_slot,

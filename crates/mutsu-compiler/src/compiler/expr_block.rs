@@ -1787,9 +1787,14 @@ impl Compiler {
             // `(while COND -> $x { ... })`: the lowering declares the parameter
             // around the loop. A written list has a `SetLine` in between.
             Stmt::Block(inner)
-                if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
+                if let [
+                    decls @ ..,
+                    run @ (Stmt::While { .. } | Stmt::Loop { repeat: true, .. }),
+                ] = inner.as_slice()
+                    && !decls.is_empty()
+                    && decls.iter().all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
             {
-                self.compile_do_pointy_while_expr(&inner[0], &inner[1]);
+                self.compile_do_pointy_while_expr(decls, run);
             }
             Stmt::Block(inner) => {
                 // Not a `let`/`temp` save frame, measured against Rakudo. The
@@ -1920,12 +1925,21 @@ impl Compiler {
                 // `(my $x = $_ for LIST)`: the declaration is the enclosing
                 // scope's, the value is the loop's
                 // (`ast::modifier_decl_hoist::around_loop`).
-                if let [
-                    declaration @ Stmt::VarDecl { .. },
-                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
-                ] = inner.as_slice()
+                // So with what the condition of a loop declares
+                // (`ast::loop_cond_decl`).
+                if let [declarations @ .., run] = inner.as_slice()
+                    && !declarations.is_empty()
+                    && declarations
+                        .iter()
+                        .all(|decl| matches!(decl, Stmt::VarDecl { .. }))
+                    && (matches!(
+                        run,
+                        Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }
+                    ) || matches!(stmt, Stmt::LoopCondDeclGroup(_)))
                 {
-                    self.compile_stmt(declaration);
+                    for declaration in declarations {
+                        self.compile_stmt(declaration);
+                    }
                     self.compile_expr_do_stmt(run);
                     return;
                 }

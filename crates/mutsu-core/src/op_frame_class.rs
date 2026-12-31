@@ -303,7 +303,7 @@ impl OpCode {
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext
             | OpCode::MarkParamRawBindContext
-            | OpCode::MarkRebindContext
+            | OpCode::MarkRebindContext { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkValuesReadContext
             | OpCode::ConsumeReifiedSeq
