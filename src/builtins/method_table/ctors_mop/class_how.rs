@@ -455,6 +455,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "Metamodel::ClassHOW",
+        "has_attribute",
+        2,
+        false,
+        |interp, _target, args, _named| interp.mop_has_attribute(&args[0], &args[1]).map(Ok)
+    ),
+    row!(
+        "Metamodel::ClassHOW",
         "parents",
         1,
         true,

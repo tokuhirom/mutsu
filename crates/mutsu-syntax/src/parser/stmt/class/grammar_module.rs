@@ -430,7 +430,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
             true
         }
     });
-    super::super::simple::register_user_type(&name);
+    super::super::simple::register_unparametric_type(&name);
     // `grammar G { ... }.parse($s)` is one expression; see `reject_trailing_postfix`.
     super::reject_trailing_postfix(rest)?;
     // See `class_decl`: a lexical type records its export tags on the node instead
@@ -497,7 +497,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
     // The body can name it too.
     if !is_anon {
-        super::super::simple::register_user_type(&name);
+        super::super::simple::register_unparametric_type(&name);
     }
     let block_start = rest;
     let (rest, mut body) = {

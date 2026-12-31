@@ -992,7 +992,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // A type can refer to itself from its own methods. Register its name before
     // parsing the body so `when Name { ... }` is recognized as a type matcher
     // instead of a bareword call that gobbles the block.
-    super::super::simple::register_user_type(&name);
+    super::super::simple::register_unparametric_type(&name);
     super::super::simple::note_type_traits(&custom_traits, parents.iter());
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(
