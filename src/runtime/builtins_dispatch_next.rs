@@ -1733,7 +1733,9 @@ impl Interpreter {
                 if !rw_params.is_empty() && !is_override {
                     rw_sources = vec![None; call_args.len()];
                     for (pos, first_param) in &rw_params {
-                        if *pos >= call_args.len() {
+                        // An argument that is the caller's container needs no
+                        // name to write back to.
+                        if call_args.get(*pos).is_none_or(Value::is_container_ref) {
                             continue;
                         }
                         if let Some(cur) = self.first_candidate_rw_value(first_param) {

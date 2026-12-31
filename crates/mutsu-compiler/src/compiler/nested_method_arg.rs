@@ -128,21 +128,39 @@ impl Compiler {
         below: u32,
         arg: &Expr,
     ) {
+        self.compile_late_method_arg(RwArgCallee::DynamicMethod, positional, below, arg);
+    }
+
+    /// Compile the arguments of a hyper method call, whose `callee` the
+    /// elements decide.
+    // Cost: O(n), n = nodes of `args`.
+    pub(super) fn compile_hyper_method_args(&mut self, callee: &RwArgCallee, args: &[Expr]) {
+        let positional = Self::arg_positional_indices(args);
+        for (i, arg) in args.iter().enumerate() {
+            self.compile_late_method_arg(callee.clone(), positional[i], i as u32, arg);
+            self.mark_slip_arg(arg, i, |_| callee.clone());
+        }
+    }
+
+    /// Compile one argument of a call whose `callee` only the run knows.
+    // Cost: O(n), n = nodes of `arg`.
+    fn compile_late_method_arg(
+        &mut self,
+        callee: RwArgCallee,
+        positional: Option<u32>,
+        below: u32,
+        arg: &Expr,
+    ) {
         let element = Self::peel_assign_parens(arg);
         let asked = Self::asked_positional(positional, arg);
         if let Some(positional) = asked
             && Self::is_nested_element(element)
             && !is_plain_path(element)
         {
-            self.compile_nested_arg_of(RwArgCallee::DynamicMethod, positional, below, element);
+            self.compile_nested_arg_of(callee, positional, below, element);
             return;
         }
         self.compile_method_arg(arg);
-        self.mark_arg_index_as_container_candidate_callee(
-            RwArgCallee::DynamicMethod,
-            asked,
-            below,
-            arg,
-        );
+        self.mark_arg_index_as_container_candidate_callee(callee, asked, below, arg);
     }
 }

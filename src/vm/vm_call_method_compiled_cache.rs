@@ -146,7 +146,7 @@ impl Interpreter {
         self.caches.classhow_can_cache.clear();
         self.caches.fallback_sites.clear();
         self.caches.type_answers.clear();
-        self.caches.deferral_build_context_free.clear();
+        self.caches.deferral_site_needs.clear();
         self.caches.deferral_chains.clear();
         self.caches.metamodel_how_class.clear();
         self.caches.nominal_param_defs.clear();
