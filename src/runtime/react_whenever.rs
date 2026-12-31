@@ -145,6 +145,35 @@ pub(crate) enum SupplyDrivePolicy {
     },
 }
 
+impl SupplyDrivePolicy {
+    /// The supply block behind the awaited promise is done: keep the promise,
+    /// unless it is resolved, with the last value the block emitted, and end
+    /// the block's own supplier. Nothing for a `react`.
+    // Cost: O(1), plus what waits for the promise.
+    pub(crate) fn keep_awaited(&self) {
+        let SupplyDrivePolicy::Promise {
+            promise,
+            last_value,
+            emitter_supplier_id,
+            ..
+        } = self
+        else {
+            return;
+        };
+        // A failure broke it, which `supplier_done` below must not undo.
+        if promise.is_resolved() {
+            return;
+        }
+        let emitted =
+            emitter_supplier_id.and_then(crate::runtime::native_methods::supplier_last_emitted);
+        let result = emitted.unwrap_or_else(|| last_value.clone());
+        promise.keep(result, String::new(), String::new());
+        if let Some(sid) = *emitter_supplier_id {
+            crate::runtime::native_methods::supplier_done(sid);
+        }
+    }
+}
+
 impl Interpreter {
     /// If a streaming consumer is registered for `supplier_id`, deliver `value`
     /// to it synchronously and return `Some(result)`; otherwise return `None`
