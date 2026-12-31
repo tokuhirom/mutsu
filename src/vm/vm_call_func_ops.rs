@@ -2253,6 +2253,7 @@ impl Interpreter {
             written_call: true,
         };
         let (mut args, mut arg_sources) = (args, arg_sources);
+        self.tag_captured_arguments_of_family(code, &target, &mut args, arg_sources.as_deref());
         self.pass_containers_to_method_value(code, &target, &mut args, &mut arg_sources);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         if !natives.is_empty() {
@@ -2307,6 +2308,7 @@ impl Interpreter {
             if self.family_dispatcher_is_current(code, name_idx, index))
             || (!is_import && self.lexsub_binding_is_the_named_routine(code, name_idx, &binding))
         {
+            self.tag_captured_stack_arguments(code, arity as usize, arg_sources_idx);
             let static_arg_types = call
                 .static_arg_types
                 .with_bare_args(self.dispatch.call_site_bare_args);
@@ -2544,6 +2546,12 @@ impl Interpreter {
             } else {
                 false
             };
+            self.tag_captured_arguments_of_family(
+                code,
+                &target,
+                &mut args,
+                arg_sources.as_deref().map(|sources| sources.as_slice()),
+            );
             self.pass_containers_to_method_object(code, &target, &mut args, &mut arg_sources);
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: call.bare_args,

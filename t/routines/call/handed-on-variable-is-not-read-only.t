@@ -4,7 +4,7 @@ use Test;
 # must not take the read-only mark of a calling routine's parameter of the same
 # name for the variable's own (#25885).
 
-plan 41;
+plan 45;
 
 sub f(\h) { h = 5 }
 sub w($h is rw) { $h = 5 }
@@ -137,4 +137,16 @@ sub r($n, &c) { c(); $n }
     sub rk($k, &c) { c(); $k }
     is rk("x", { p($k) }), "x", 'a variable bound to an element';
     is @a[0], 5, '... whose element is written';
+}
+
+# `&f(...)` of a routine that a block declares.
+{
+    sub single(\h) { h = 5 }
+    multi family(Int \h) { h = 6 }
+    multi family(Str \h) { h = 7 }
+    my $n = 1;
+    is r("x", { &single($n) }), "x", 'the code variable of a sub of the block';
+    is $n, 5, '... writes the variable';
+    is r("x", { &family($n) }), "x", 'the code variable of a multi of the block';
+    is $n, 6, '... writes the variable';
 }
