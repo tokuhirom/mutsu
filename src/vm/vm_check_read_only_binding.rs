@@ -24,6 +24,13 @@ impl Interpreter {
         if !code.local_slots_of(sym).is_empty() {
             return None;
         }
+        // The constant of the package body the code is written in, where the
+        // env can show a variable of the name around the call.
+        if let Some(record) = self.package_scope_lexical_in(code, name)
+            && let Some(decision @ FreeVarBinding::Readonly(..)) = binding_chain_decision(record)
+        {
+            return Some(decision);
+        }
         self.free_var_nonlocal_decision(name, sym)
     }
 

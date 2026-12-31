@@ -3802,7 +3802,7 @@ impl Interpreter {
                 upvalue,
             } => {
                 if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
-                    && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
+                    && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot, *upvalue)
                 {
                     *ip += 1;
                     return Ok(());
@@ -3898,14 +3898,19 @@ impl Interpreter {
                 // `my $q := do { $x }`, `($x if 1).push(3)` in a closure: the
                 // name may find no variable, or another one.
                 if *slot == u32::MAX
-                    && *upvalue != u32::MAX
                     && matches!(code.ops.get(next), Some(OpCode::CaptureVarCell))
-                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
-                    && !cell.is_readonly_cell()
+                    && let Some(cell) = self.hidden_store_cell(code, *name_idx).or_else(|| {
+                        (*upvalue != u32::MAX)
+                            .then(|| self.hidden_bind_source(code, *name_idx, *upvalue))
+                            .flatten()
+                    })
                     && !cell.with_deref(Value::is_proxy_value)
                 {
-                    self.stack.pop();
-                    self.stack.push(cell);
+                    // A constant has no container: the value stays.
+                    if !cell.is_readonly_cell() {
+                        self.stack.pop();
+                        self.stack.push(cell);
+                    }
                     *ip += 1;
                     return Ok(());
                 }

@@ -188,6 +188,8 @@ impl Interpreter {
             // that module's `%useragents`). Recording those as statics is harmless;
             // *unbinding* them is not, and it broke the exported `get-ua` that
             // reads `%useragents`.
+            let marks = self.lexicals.readonly_vars.borrow().clone();
+            let read_only = |bare: &str| marks.get(&crate::symbol::Symbol::intern(bare)).copied();
             let static_names = self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(name.to_string()).or_default();
                 let mut static_names = Vec::with_capacity(body_lexicals.len());
@@ -196,7 +198,7 @@ impl Interpreter {
                         static_names.push(bare.clone());
                     }
                     let v = if declared_statics.contains(bare.as_str()) {
-                        share_body_static_scalar(&bare, v)
+                        share_body_static_scalar(&bare, v, read_only(&bare))
                     } else {
                         v
                     };
@@ -520,6 +522,8 @@ pub(crate) fn binds_own_type(qualified: &str, value: &Value) -> bool {
 
 /// The value a class or role body's static `bare` is stored under in
 /// `package_lexicals`: a scalar is boxed in a `ContainerRef` cell (#12825).
+/// With `read_only`, the name's mark in the body (a constant's), the cell
+/// refuses a store as the mark did.
 ///
 /// `package_lexicals` is one of the program tables `spawn_clone` copies,
 /// so a plain value there is per-thread: a method run on a worker incremented
@@ -528,7 +532,11 @@ pub(crate) fn binds_own_type(qualified: &str, value: &Value) -> bool {
 /// by-name write-back (`writeback_package_scope_var`) and every read already
 /// go through a cell entry. `@`/`%`/`&` statics are their own containers.
 // Cost: O(1), one cell allocation for an unboxed scalar.
-pub(crate) fn share_body_static_scalar(bare: &str, value: Value) -> Value {
+pub(crate) fn share_body_static_scalar(
+    bare: &str,
+    value: Value,
+    read_only: Option<crate::ast::ReadonlyKind>,
+) -> Value {
     // A sigilless `my \x` / `my constant X` (stored under its term key) is a
     // binding, not a container.
     if bare.starts_with(['@', '%', '&'])
@@ -538,7 +546,11 @@ pub(crate) fn share_body_static_scalar(bare: &str, value: Value) -> Value {
     {
         return value;
     }
-    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(value)))
+    let cell = match read_only {
+        Some(kind) => crate::value::ContainerCell::new_readonly_binding(value, kind),
+        None => crate::value::ContainerCell::new(value),
+    };
+    Value::container_ref(crate::gc::Gc::new(cell))
 }
 
 /// Give each sigilless term among a body's `lexicals` that is bound to one of
@@ -569,7 +581,7 @@ pub(crate) fn share_aliased_term_cells(
         let Some(source) = source.filter(|&source| source != term) else {
             continue;
         };
-        let shared = share_body_static_scalar(&lexicals[source].0, lexicals[source].1.clone());
+        let shared = share_body_static_scalar(&lexicals[source].0, lexicals[source].1.clone(), None);
         if shared.is_container_ref() {
             lexicals[source].1 = shared.clone();
             lexicals[term].1 = shared;

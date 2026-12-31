@@ -77,8 +77,13 @@ impl Interpreter {
         // The lazy-tailed Arrays a `Z` reads through their views (#20152).
         let mut tailed: Vec<Value> = Vec::new();
         let (left, right) = if matches!(meta, MetaKind::Zip | MetaKind::Cross) {
-            let left = crate::value::container_read::read_operand(left);
-            let right = crate::value::container_read::read_operand(right);
+            // The rows of a plain `Z` or `X` hold the elements' containers.
+            let read = match op.as_str() {
+                "" | "," => crate::value::container_read::read_sharing_operand,
+                _ => crate::value::container_read::read_operand,
+            };
+            let left = read(left);
+            let right = read(right);
             // An `Array` with a lazy tail is zipped/crossed by its elements:
             // its lazy view, not its reified prefix alone (ADR-19760, #20142).
             let mut view_of = |operand: Value| match Self::lazy_array_view(&operand) {

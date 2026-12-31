@@ -319,6 +319,14 @@ impl Interpreter {
             }
             ValueView::ContainerRef(cell) => {
                 let inner = cell.load();
+                // What a `$` variable holds is an item, and a typed hash
+                // shows it.
+                let inner = match value.container_ref_is_itemized() && is_typed_aggregate(&inner) {
+                    true if matches!(inner.view(), ValueView::Hash(_)) => {
+                        inner.with_hash_itemized(true)
+                    }
+                    _ => inner,
+                };
                 self.expand_raku_leaves(&inner, active, depth + 1)?
             }
             ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {

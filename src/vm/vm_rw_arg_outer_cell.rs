@@ -119,6 +119,28 @@ impl Interpreter {
                 .is_some_and(|source| matches!(source.view(), ValueView::Str(_)))
     }
 
+    /// The container of the module's or package's own scalar `name_idx`, which
+    /// a routine hands out as its value, when the name shows another variable:
+    /// `module M { my $z = 4; our sub f is rw { $z } }; my $z = 9; M::f() = 5`.
+    // Cost: as `outer_store_lexical_cell`, plus one env probe.
+    pub(super) fn hidden_store_cell(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
+        let named_here = self
+            .env()
+            .get_sym(sym)
+            .is_none_or(|named| Self::bound_container(named.clone()).same_binding(&cell));
+        (!named_here).then_some(cell)
+    }
+
     /// The container of the captured scalar `name_idx`, the source of a `:=`,
     /// when the name finds another variable: a `:=` looks its source up by
     /// name, and the caller can have a variable of that name

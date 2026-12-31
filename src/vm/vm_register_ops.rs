@@ -1967,7 +1967,18 @@ impl Interpreter {
                 // captured cell, then own local slot, then the enclosing env.
                 // Whether `resolved` is this frame's own slot of `sym`.
                 let mut from_own_slot = false;
-                let resolved = if let Some(val) = inherited_cell {
+                // The variable of the package body that the creating routine is
+                // declared in, as the routine itself reads it: the env may show
+                // the caller's of the name.
+                let package_body = || {
+                    code.local_slots_of(*sym)
+                        .is_empty()
+                        .then(|| self.package_body_routine_read(code, sym.as_str()))
+                        .flatten()
+                };
+                let resolved = if let Some(val) = package_body() {
+                    val
+                } else if let Some(val) = inherited_cell {
                     val.clone()
                 } else if let Some(slot) = self.resolve_capture_slot(
                     code,

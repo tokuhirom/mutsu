@@ -733,6 +733,24 @@ impl Interpreter {
         table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
     }
 
+    /// Whether the record of `name` in the body of `package` is that of its
+    /// `our` constant: a constant is recorded as the body's `my` are.
+    // Cost: O(|package| + |name|), two table probes.
+    fn records_package_constant(&self, package: Symbol, name: &str) -> bool {
+        let table = self.lexicals.package_lexicals.read();
+        let recorded = table
+            .get(package.as_str())
+            .and_then(|names| names.get(name))
+            .filter(|held| {
+                matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
+            });
+        recorded.is_some_and(|held| {
+            let key = crate::qualified::qualified(package, Symbol::intern(name));
+            self.get_our_var(key.as_str())
+                .is_some_and(|ours| ours.deref_container().same_binding(&held.deref_container()))
+        })
+    }
+
     /// The package and the store key [`Self::package_scope_lexical`] looks
     /// `name` up under, or `None` when no package-block lexical can be meant.
     // Cost: O(|name|) for the memoized qualified-name split; O(1) otherwise.
@@ -760,7 +778,8 @@ impl Interpreter {
         // nearer than the body's `my` (#23622).
         if self.running_code().is_some_and(|code| {
             !code.our_over_my.is_empty() && code.our_over_my.contains(&Symbol::intern(name))
-        }) {
+        }) && !self.records_package_constant(cur_sym, name)
+        {
             return None;
         }
         // A closure's authoritative capture -- a `my` its creating routine
@@ -771,6 +790,13 @@ impl Interpreter {
         // its env holds their captured values.
         if !self.frame_authoritative.is_empty()
             && self.frame_authoritative.contains(&Symbol::intern(name))
+        {
+            return None;
+        }
+        // Nor does the body's constant answer for a `my` declared nearer.
+        if self.running_code().is_some_and(|code| {
+            !code.my_over_our.is_empty() && code.my_over_our.contains(&Symbol::intern(name))
+        }) && self.records_package_constant(cur_sym, name)
         {
             return None;
         }
@@ -2508,6 +2534,24 @@ impl Interpreter {
         fully
     }
 
+    /// Whether local `i`, called `name`, holds `Nil` because its declaration has
+    /// not run, or is over: the env has nothing of the name, or an array or a
+    /// hash, which a `BEGIN` may have filled already.
+    // Cost: O(1).
+    fn slot_is_undeclared(&self, i: usize, name: &str) -> bool {
+        self.locals[i].is_nil() && (name.starts_with(['@', '%']) || !self.env().contains_key(name))
+    }
+
+    /// Whether local `i`, called `name`, is the unit-level slot of a `BEGIN`'s
+    /// value that the prologue stored by name only: the local still has what
+    /// the declaration gave it, and the env has the value.
+    // Cost: O(1); O(|name|) for such a slot.
+    fn begin_value_slot_is_behind(&self, i: usize, name: &str) -> bool {
+        crate::anon_names::is_begin_value_slot(name)
+            && (self.locals[i].is_nil() || self.locals[i].is_package_value())
+            && self.env().contains_key(name)
+    }
+
     /// Unlike the two mirrors below, this one DOES keep publishing to the
     /// cross-thread store. It runs at frame teardown (`run_inner`), where the
     /// frame's own bindings — parameters included — are exactly what a worker
@@ -2524,6 +2568,9 @@ impl Interpreter {
             // sibling's. The per-write mirror (`flush_local_to_env`) keeps env
             // tracking the live slot instead. All-false with the gate off.
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            if self.begin_value_slot_is_behind(i, name) {
                 continue;
             }
             // The slot is a nested block's own variable. The enclosing one of
@@ -2544,7 +2591,7 @@ impl Interpreter {
             // `$plugin` got Nil instead of `M`'s `our` value). Updating an
             // EXISTING entry with Nil stays allowed — only key creation is
             // suppressed.
-            if self.locals[i].is_nil() && !self.env().contains_key(name) {
+            if self.slot_is_undeclared(i, name) {
                 continue;
             }
             // While threads exist, an immutable scalar the slot still holds
@@ -2604,7 +2651,10 @@ impl Interpreter {
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            if self.locals[i].is_nil() && !self.env().contains_key(name) {
+            if self.begin_value_slot_is_behind(i, name) {
+                continue;
+            }
+            if self.slot_is_undeclared(i, name) {
                 continue;
             }
             if !self.lexicals.dynamic_local_slot_is_live(code, i, name) {

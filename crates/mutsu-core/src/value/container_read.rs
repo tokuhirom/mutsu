@@ -39,6 +39,8 @@ pub fn is_container_mutator(method: &str) -> bool {
             | "pop"
             | "shift"
             | "splice"
+            // Of an `IterationBuffer`.
+            | "clear"
             | "STORE"
             | "ASSIGN-POS"
             | "ASSIGN-KEY"
@@ -113,6 +115,7 @@ pub fn reads_live_receiver(method: &str) -> bool {
                 | "eager"
                 | "VAR"
                 | "Hash"
+                | "hash"
                 | "Map"
                 // Read no element at all: a copy would be pure cost.
                 | "WHAT"
@@ -156,7 +159,10 @@ pub fn reads_live_receiver(method: &str) -> bool {
 ///
 /// `.flat`, `.skip` and `.iterator` hand out the elements' own containers in
 /// the same way (`$_ = 1 for @a.flat`), read under the stripe; their forms that
-/// walk the whole Array at once copy it first ([`read_operand`]).
+/// walk the whole Array at once copy it first ([`read_operand`]). So do
+/// `.deepmap`, `.duckmap` and `.nodemap`, which read as `.map` does, `.reduce`
+/// and `.produce`, whose reducer may write to the elements, and `.lazy`, which reads an element
+/// when it is asked for.
 ///
 /// `.hyper`/`.race` on any Array are exempt too: the sequence keeps the Array
 /// for the callbacks of its stages, which write into it. They copy the
@@ -168,14 +174,30 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
     }
     if matches!(
         method,
-        "map" | "grep" | "first" | "flat" | "skip" | "iterator"
+        "map"
+            | "grep"
+            | "first"
+            | "flat"
+            | "skip"
+            | "iterator"
+            | "deepmap"
+            | "duckmap"
+            | "nodemap"
+            | "flatmap"
+            | "reduce"
+            | "produce"
+            | "lazy"
     ) && matches!(container.view(), ValueView::Array(..))
-        && !crate::value::shaped_array::is_shaped_array(container)
     {
-        return None;
+        return if crate::value::shaped_array::is_shaped_array(container) {
+            sharing_snapshot(container)
+        } else {
+            None
+        };
     }
-    // The `List` of an `IterationBuffer` is a view of the buffer's storage.
-    if method == "List" && container.is_iteration_buffer_view() {
+    // The `List` of an `IterationBuffer` is a view of the buffer's storage, and
+    // so is what its `Slip` and `Seq` read.
+    if matches!(method, "List" | "Slip" | "Seq") && container.is_iteration_buffer_view() {
         return None;
     }
     if matches!(method, "hyper" | "race") && matches!(container.view(), ValueView::Array(..)) {
@@ -187,7 +209,21 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
         return super::container_tree::rendered_copy(container, false)
             .or_else(|| shared_snapshot(container));
     }
+    // The Pairs that a Hash is made of hold its elements' containers, whichever
+    // method hands them out, and so do the answers of these on an Array.
+    if matches!(container.view(), ValueView::Hash(_))
+        || matches!(method, "minpairs" | "maxpairs" | "Capture")
+    {
+        return sharing_snapshot(container);
+    }
     shared_snapshot(container)
+}
+
+/// A [`shared_snapshot`] whose elements are the containers of the elements of
+/// `container`: a write to one is seen in both.
+// Cost: O(n), n = elements, with a cell for each the first time.
+fn sharing_snapshot(container: &Value) -> Option<Value> {
+    shared_snapshot_after(container, || container.promote_elements())
 }
 
 /// A shallow copy of a shared `Hash`/`Array`, taken while holding the stripe,
@@ -290,6 +326,18 @@ pub fn read_operand(operand: Value) -> Value {
         };
     }
     shared_snapshot(&operand).unwrap_or(operand)
+}
+
+/// [`read_operand`] for an op that hands out the elements' containers (the rows
+/// of `Z` and `X`). An Array with elements still to come is read where it is,
+/// which reifies it.
+// Cost: as `read_operand`, with a cell for each element the first time.
+pub fn read_sharing_operand(operand: Value) -> Value {
+    let lazy = || matches!(operand.view(), ValueView::Array(items, _) if items.lazy_tail.is_some());
+    if !multi_mutator_threads_live() || lazy() {
+        return operand;
+    }
+    sharing_snapshot(&operand).unwrap_or_else(|| read_operand(operand))
 }
 
 /// [`read_operand`] of both sides of a comparison. One container on both sides

@@ -93,13 +93,15 @@ impl Interpreter {
         marks.insert(bare.clone());
     }
 });
+        let marks = self.lexicals.readonly_vars.borrow().clone();
+        let read_only = |bare: &str| marks.get(&crate::symbol::Symbol::intern(bare)).copied();
         self.lexicals.package_lexicals_write(|table| {
             let store = table.entry(owner.to_string()).or_default();
             for (bare, v) in new_lexicals {
                 let v = if bound.contains(&bare) {
                     v
                 } else {
-                    super::registration_class_body_exit::share_body_static_scalar(&bare, v)
+                    super::registration_class_body_exit::share_body_static_scalar(&bare, v, read_only(&bare))
                 };
                 store.insert(bare, v);
             }
@@ -568,6 +570,7 @@ impl Interpreter {
             }
         }
         let saved_types = self.save_role_type_bindings(base_role_name, &role.deferred_body);
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         let result = match trait_err {
             Some(err) => Err(err),
             None => self.run_composed_role_deferred_body_inner(
@@ -578,6 +581,7 @@ impl Interpreter {
                 role_arg_values,
             ),
         };
+        drop(readonly_scope);
         self.restore_role_type_bindings(saved_types);
         for k in &borrowed {
             self.env.remove_sym(*k);

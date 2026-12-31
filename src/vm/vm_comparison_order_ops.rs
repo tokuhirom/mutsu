@@ -59,13 +59,15 @@ impl Interpreter {
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
-        let left = left.into_deref().into_descalarized();
-        let right = right.into_deref().into_descalarized();
+        let mut left = left.into_deref().into_descalarized();
+        let mut right = right.into_deref().into_descalarized();
         // Their strings read every element, which another thread may be
         // restructuring.
-        let copied =
-            |side: Value| crate::value::container_tree::rendered_copy(&side, false).unwrap_or(side);
-        let (left, right) = (copied(left), copied(right));
+        for side in [&mut left, &mut right] {
+            if let Some(copy) = crate::value::container_tree::rendered_copy(side, false) {
+                *side = copy;
+            }
+        }
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator

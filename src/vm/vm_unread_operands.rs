@@ -100,7 +100,11 @@ impl Interpreter {
                 columns.push(PullOperand::Source(pipe));
                 continue;
             }
-            let operand = crate::value::container_read::read_operand(operand.clone());
+            let operand = if cells {
+                crate::value::container_read::read_sharing_operand(operand.clone())
+            } else {
+                crate::value::container_read::read_operand(operand.clone())
+            };
             let operand = Self::lazy_array_view(&operand).unwrap_or(operand);
             let operand = self.iterated_operand(operand, true, false)?;
             self.reify_map_grep_seq(&operand)?;
