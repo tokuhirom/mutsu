@@ -278,12 +278,8 @@ impl Interpreter {
         code: &CompiledCode,
         name: crate::symbol::Symbol,
     ) -> Option<Value> {
-        if code.body_block_free.is_empty() || !code.body_block_free.contains(&name) {
-            return None;
-        }
-        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
+        self.body_block_binding(code, name)
             .filter(|cell| cell.is_container_ref())
-            .cloned()
     }
 
     /// The value of such a variable that is held without a container: nothing
@@ -294,11 +290,32 @@ impl Interpreter {
         code: &CompiledCode,
         name: crate::symbol::Symbol,
     ) -> Option<Value> {
+        self.body_block_binding(code, name)
+            .filter(|held| !held.is_container_ref())
+    }
+
+    /// What such a variable is bound to in the running call. A routine value
+    /// that a loop made keeps the variable of its own turn: what the call was
+    /// entered with comes before the alias of the last declaration that ran.
+    // Cost: O(f), f = the code's `body_block_free` (usually 0), plus O(v),
+    // v = the cells selected at call entry, plus the env and alias probes.
+    fn body_block_binding(
+        &self,
+        code: &CompiledCode,
+        name: crate::symbol::Symbol,
+    ) -> Option<Value> {
         if code.body_block_free.is_empty() || !code.body_block_free.contains(&name) {
             return None;
         }
-        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
-            .filter(|held| !held.is_container_ref())
+        if self
+            .env()
+            .frame_capture_holds_name(name.as_str(), Some(name))
+            && let Some(held) = self.env().get_sym(name)
+        {
+            return Some(held.clone());
+        }
+        self.lexsub_call_cell(name)
+            .or_else(|| self.lexsub_alias_slot_sym(name.as_str(), Some(name)))
             .cloned()
     }
 

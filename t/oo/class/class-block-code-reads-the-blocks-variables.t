@@ -3,7 +3,7 @@ use Test;
 # The code in a loop or a branch of a class body reads the variables of that
 # block, not the ones of the name that the class declares.
 
-plan 27;
+plan 31;
 
 class AFor { our $z = 4; for 1..2 { my $z = 14; our sub f { { $z }() } }; our sub g { $z } }
 is AFor::f(), 14, 'a closure of an our sub in a for, over a package variable';
@@ -73,3 +73,21 @@ is ABeside.f, 4, 'a method beside a block that declares the variable';
 
 class AOwn { our $z = 4; if 1 { my $z = 14; method f { my $z = 24; { $z }() } } }
 is AOwn.f, 24, 'a variable of the method itself is nearer';
+
+# Each sub that a loop makes keeps the variable of its own turn.
+{
+    my $loop = 'our @subs; for 1..3 -> $turn { our sub each { $turn }; @subs.push: &each }';
+    is-deeply EVAL("package EvalPackage \{ $loop }; \@EvalPackage::subs».()"), [1, 2, 3],
+        'a loop in a package of an EVAL';
+    is-deeply EVAL("class EvalClass \{ $loop }; \@EvalClass::subs».()"), [1, 2, 3],
+        'a loop in a class of an EVAL';
+    is-deeply EVAL("class EvalOwn \{ my \$turn = 9; $loop; our sub own \{ \$turn } }; (\@EvalOwn::subs».(), EvalOwn::own())"),
+        ([1, 2, 3], 9), 'beside a variable of the class';
+}
+class LoopClass {
+    my $turn = 9;
+    our @subs;
+    for 1..3 -> $turn { our sub each { $turn }; @subs.push: &each }
+    our sub own { $turn }
+}
+is-deeply (@LoopClass::subs».(), LoopClass::own()), ([1, 2, 3], 9), 'a loop in a class of the file';
