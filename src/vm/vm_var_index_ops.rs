@@ -899,6 +899,18 @@ impl Interpreter {
                     return self.exec_index_autovivify_op(is_positional);
                 }
             }
+            // An item of a List that is no container does not become one because
+            // a further subscript follows: `k => $l[1][0]` names the item.
+            ValueView::Array(ref items, kind)
+                if kind.is_immutable_list()
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index)
+                        .and_then(|idx| items.get(idx))
+                        .is_some_and(is_bare_item) =>
+            {
+                let item = crate::vm::vm_var_multidim_helpers::index_to_usize(&index)
+                    .and_then(|idx| items.get(idx).cloned());
+                self.stack.push(item.unwrap_or(Value::NIL));
+            }
             // An intermediate step PAST THE END of a mutable array is the
             // array twin of a missing hash key: hand back the deferred token
             // (`array_slot_ref`'s terminal arm), which the next step extends,
@@ -5034,4 +5046,14 @@ fn starts_below_zero(index: &Value) -> bool {
         ValueView::Range(from, to) | ValueView::RangeExcl(from, to) => from < 0 && from <= to,
         _ => false,
     }
+}
+
+/// Whether `item`, stored in a List, is a value with no elements of its own
+/// and no container around it.
+// Cost: O(1).
+fn is_bare_item(item: &Value) -> bool {
+    !item.is_container_ref()
+        && !item.is_proxy_value()
+        && item.is_one_element_under_positional_subscript()
+        && crate::runtime::types::value_is_defined(item)
 }
