@@ -302,6 +302,28 @@ impl Interpreter {
             .cloned()
     }
 
+    /// The container of the package variable (`our $z`) that the running sub
+    /// means by `name`, for a closure it makes: one of the sub's own package,
+    /// or of a package around it.
+    // Cost: O(1) in a program without such a variable; else as
+    // `our_package_scalar_cell`.
+    pub(super) fn our_scalar_of_routine(
+        &self,
+        code: &CompiledCode,
+        name: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if self.lexicals.our_scalar_cell_names.is_empty()
+            || !code.is_routine
+            || code.is_routine_scoped_free(name)
+            || code.my_over_our.contains(&name)
+            || self.topic_state.name_bound_by_loop_param(name.as_str())
+        {
+            return None;
+        }
+        let (_, cell) = self.our_package_scalar_cell(name.as_str())?;
+        Some(Value::container_ref(cell))
+    }
+
     /// The running frame's env binding of the plain scalar `name` when the
     /// by-name chain provably answers from the env: no store the chain asks
     /// ahead of the env knows the name. Those stores are the compunit's

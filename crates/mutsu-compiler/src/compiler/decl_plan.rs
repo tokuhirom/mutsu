@@ -218,7 +218,7 @@ impl Compiler {
         chunk_compiler.body_statement_unit = true;
         chunk_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_my_over_our(&mut chunk_compiler);
-        self.hand_homes_to_type_body(&mut chunk_compiler, package, &package_body_lexicals.own);
+        self.hand_homes_to_type_body(&mut chunk_compiler, package, package_body_lexicals);
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
@@ -1621,11 +1621,12 @@ impl Compiler {
                 .cloned(),
         );
         let mut ours = self.enclosing_package_ours.clone();
-        ours.extend(body_our_names);
+        ours.extend(body_our_names.iter().cloned());
         let sigilless = Self::sigilless_predecls(body);
         PackageChunkLexicals {
             names: body_lexicals,
             own,
+            own_ours: body_our_names,
             ours,
             terms: self
                 .package_body_terms
@@ -1958,6 +1959,8 @@ pub(super) struct PackageChunkLexicals {
     pub(super) names: std::collections::HashSet<String>,
     /// Those of `names` that the body itself declares.
     pub(super) own: std::collections::HashSet<String>,
+    /// Those of `ours` that the body itself declares.
+    pub(super) own_ours: std::collections::HashSet<String>,
     pub(super) ours: std::collections::HashSet<String>,
     /// The body's own sigilless variables (`my \v`). Its `our` constants need no
     /// entry: the package store holds them under a term key (`P::\x`), beside

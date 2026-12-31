@@ -9,6 +9,7 @@
 //! variable's package in `CompiledCode::package_homes` (#25789).
 
 use super::Compiler;
+use super::decl_plan::PackageChunkLexicals;
 use super::lex_scope::ScopeFrame;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
@@ -115,18 +116,36 @@ impl Compiler {
     }
 
     /// Hand `chunk`, the compiler of a part of the class or role body of
-    /// `package`, whose own variables are `own`, those of the bodies around it.
+    /// `package`, whose own variables `body` lists, those of the bodies around
+    /// it.
     // Cost: O(d), d as in `enter_package_homes`.
     pub(super) fn hand_homes_to_type_body(
         &self,
         chunk: &mut Compiler,
         package: &str,
-        own: &HashSet<String>,
+        body: &PackageChunkLexicals,
     ) {
-        chunk.package_own_lexicals = Rc::new(own.clone());
+        chunk.package_own_lexicals = Rc::new(body.own.clone());
         if package != self.current_package {
-            chunk.package_homes = self.homes_with_own_package();
+            chunk.package_homes = self.homes_around_type_body(body);
         }
+    }
+
+    /// `package_homes` for the statements of a class or role body written
+    /// here, whose own names `body` lists: they are nearer than any variable
+    /// of a body around it.
+    // Cost: O(d + b), d as in `enter_package_homes`, b = names of the body.
+    pub(super) fn homes_around_type_body(&self, body: &PackageChunkLexicals) -> PackageHomes {
+        let homes = self.homes_with_own_package()?;
+        let mut own = body.own.iter().chain(&body.own_ours);
+        if own.all(|name| !homes.contains_key(name)) {
+            return Some(homes);
+        }
+        let mut left = Rc::unwrap_or_clone(homes);
+        for name in body.own.iter().chain(&body.own_ours) {
+            left.remove(name);
+        }
+        (!left.is_empty()).then(|| Rc::new(left))
     }
 
     /// Hand a nested body's compiler the variables of enclosing package bodies

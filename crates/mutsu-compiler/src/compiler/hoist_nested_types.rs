@@ -70,8 +70,10 @@ impl NestedTypeDecls {
         self.packages.push(name.to_string());
         let known = self.homes.len();
         let depth = self.packages.len() as u32;
-        self.homes
-            .extend(body_variables(stmt).map(|own| (own.to_string(), depth)));
+        self.homes.extend(
+            body_variables(stmt)
+                .map(|(own, ours)| (own.to_string(), if ours { NOT_STORED } else { depth })),
+        );
         let saved = std::mem::replace(&mut self.in_code, false);
         walk_stmt(self, stmt);
         self.in_code = saved;
@@ -105,16 +107,19 @@ impl NestedTypeDecls {
     }
 
     /// Record `stmt`, which is `decl` or the routines taken from it.
-    // Cost: O(p + h * b + n), p = `packages`, h = `homes`, b = the statements
-    // of `decl`'s body, n = size of `stmt`.
+    // Cost: O(p + h * b + n), p = `packages`, h = `homes`, b = `h` + the
+    // statements of `decl`'s body, n = size of `stmt`.
     fn record(&mut self, stmt: &Stmt, decl: &Stmt) {
-        let homes = self
-            .homes
-            .iter()
-            .filter(|(name, _)| !self.nearer.contains(name))
-            .filter(|(name, _)| !body_variables(decl).any(|own| own == name))
-            .cloned()
-            .collect();
+        let mut homes: Vec<(String, u32)> = Vec::new();
+        for (name, depth) in self.homes.iter().rev() {
+            if !self.nearer.contains(name)
+                && !homes.iter().any(|(nearest, _)| nearest == name)
+                && !body_variables(decl).any(|(own, _)| own == name)
+            {
+                homes.push((name.clone(), *depth));
+            }
+        }
+        homes.retain(|(_, depth)| *depth != NOT_STORED);
         self.found.push(NestedTypeShell {
             packages: self.packages.clone(),
             homes,
@@ -262,10 +267,14 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
     }
 }
 
-/// The `my` variables that the body of the package or type `decl` declares at
-/// its own level.
+/// The depth, in `NestedTypeDecls::homes`, of an `our` variable: it hides a
+/// `my` further out, and is in no package's store of `my` variables.
+const NOT_STORED: u32 = 0;
+
+/// The variables that the body of the package or type `decl` declares at its
+/// own level, each with whether it is an `our` or a constant.
 // Cost: O(s), s = statements of the body.
-fn body_variables(decl: &Stmt) -> impl Iterator<Item = &str> {
+fn body_variables(decl: &Stmt) -> impl Iterator<Item = (&str, bool)> {
     let body = match decl {
         Stmt::ClassDecl { body, .. } | Stmt::RoleDecl { body, .. } | Stmt::Package { body, .. } => {
             &body[..]
@@ -275,9 +284,10 @@ fn body_variables(decl: &Stmt) -> impl Iterator<Item = &str> {
     crate::ast::scope_members(body).filter_map(|stmt| match stmt {
         Stmt::VarDecl {
             name,
-            is_our: false,
+            is_our,
+            constant,
             ..
-        } => Some(name.as_str()),
+        } => Some((name.as_str(), *is_our || constant.is_some())),
         _ => None,
     })
 }

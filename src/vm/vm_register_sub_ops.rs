@@ -673,8 +673,12 @@ impl Interpreter {
             });
             // An `our sub` in a block of a package body: the prepass has
             // registered it, from a body that does not know the block either,
-            // and a copy of that definition may outlive this registration.
-            if *scope == crate::ast::SubScope::Our {
+            // and a copy of that definition may outlive this registration. (Of
+            // an `EVAL`ed package, each activation of the block has its own
+            // code object, which reads its variables by name.)
+            if *scope == crate::ast::SubScope::Our
+                && self.module.eval_package_capture_key.is_none()
+            {
                 settle_bodies(self);
             }
             let outcome = if let Some(multi_keys) = reused_twin {
