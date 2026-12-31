@@ -127,9 +127,9 @@ impl ReverseLevel {
         self == Self::Structural
     }
 
-    /// Whether a reversed operator of this level groups to the right: `**` is
-    /// right-associative, so `R**` groups to the left, and a chaining operator
-    /// stays one under `R`.
+    /// Whether an operator of this level under an odd number of `R` groups to
+    /// the right: `**` is right-associative, so `R**` groups to the left, and a
+    /// chaining operator stays one under `R`.
     // Cost: O(1).
     fn reversed_groups_right(self) -> bool {
         !matches!(self, Self::Power | Self::Chaining)
@@ -156,10 +156,24 @@ impl Reversed {
         }
     }
 
-    /// Whether the operator that is applied is a reversed one.
-    // Cost: O(1).
-    fn is_reversed(&self) -> bool {
-        self.hyper.is_none() || self.op.starts_with('R') || self.op.starts_with("!R")
+    /// The operator under the metaoperators, and whether they reverse it: two
+    /// `R` leave the operator as it is.
+    // Cost: O(k), k = length of the operator, plus the probes of its name.
+    fn base(&self) -> (&str, bool) {
+        let mut op = self.op.as_str();
+        let mut turned = self.meta.contains('R');
+        // A declared operator may have an `R` at the front of its name.
+        while !is_user_defined_infix(op) && crate::op_prec::builtin("infix", op).is_none() {
+            if let Some(under) = op.strip_prefix('R') {
+                turned = !turned;
+                op = under;
+            } else if let Some(under) = op.strip_prefix('!') {
+                op = under;
+            } else {
+                break;
+            }
+        }
+        (op, turned)
     }
 }
 
@@ -340,19 +354,29 @@ pub fn reversed_infix<'a>(
     };
     crate::parser::expr::precedence::refuse_missing_level(&op.op, &r[op.len..])?;
     let list = is_list_associative(&op.op);
-    // `R` turns the side a declared `is assoc<right>` groups to; `non` stays.
-    let declared = op
-        .is_reversed()
-        .then(|| crate::parser::stmt::simple::lookup_user_infix_assoc(&op.op))
-        .flatten();
-    if declared.as_deref() == Some("non")
+    // `R` turns the side a declared `is assoc<right>` groups to; `non` and
+    // `chain` stay.
+    let (base, turned) = op.base();
+    let declared = crate::parser::stmt::simple::lookup_user_infix_assoc(base);
+    if let Some(assoc @ ("non" | "list")) = declared.as_deref()
         && built_here
         && let Some(before) = applied_operator(left)
         && ReverseLevel::of(&before) == Some(level)
     {
-        return Err(non_associative_pair_error(&before, &op.spelling()));
+        let next = op.spelling();
+        if assoc == "non" {
+            return Err(non_associative_pair_error(&before, &next));
+        }
+        // Only a chain of one operator is a list, and one of hypers is none.
+        if before != next {
+            return Err(non_list_associative_error(&before, &next));
+        }
     }
-    let declared_right = declared.as_deref() == Some("right");
+    let groups_right = match declared.as_deref() {
+        Some("right") => !turned,
+        Some("chain" | "list") => false,
+        _ => turned && level.reversed_groups_right(),
+    };
     if list {
         reject_mixed_list_ops(left, built_here, &op.spelling())?;
     }
@@ -373,12 +397,7 @@ pub fn reversed_infix<'a>(
     let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
     *left = if level == ReverseLevel::Power {
         power_chain(op, written, right)
-    } else if built_here
-        && !list
-        && op.is_reversed()
-        && !declared_right
-        && level.reversed_groups_right()
-    {
+    } else if built_here && !list && groups_right {
         reversed(op, shifted.shift(written), right)
     } else {
         reversed(op, written, right)
@@ -414,7 +433,10 @@ pub fn reversed_between<'a>(
         let kind = ReverseLevel::Between(level);
         let taken = match reversed_infix(next, left, built_here, &mut shifted, kind, operand)? {
             Some(after) => Some(after),
-            None => try_custom_infix_word(next, left, level - 1, level, operand)?,
+            None => match declared_after(next, left, built_here, &mut shifted, kind, operand)? {
+                Some(after) => Some(after),
+                None => try_custom_infix_word(next, left, level - 1, level, operand)?,
+            },
         };
         let Some(after) = taken else { break };
         built_here = true;
@@ -555,7 +577,7 @@ pub fn reject_list_op_after_reversed(
 /// groups to the right as `**` does.
 // Cost: O(k), k = `R**` operators in `right`.
 fn power_chain(op: Reversed, left: Expr, right: Expr) -> Expr {
-    if !op.is_reversed() {
+    if !op.base().1 {
         return reversed(op, left, right);
     }
     let mut spine = Vec::new();

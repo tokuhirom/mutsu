@@ -3,7 +3,7 @@ use Test;
 # The `R` and the hyper form of an operator declared `is tighter` or `is looser`
 # keep its level (#25830). What rakudo 2026.11 answers.
 
-plan 28;
+plan 43;
 
 {
     sub infix:<op>($a, $b) is tighter(&infix:<+>) { $a * 10 + $b }
@@ -73,4 +73,35 @@ plan 28;
 {
     sub infix:<op>($a, $b) is looser(&infix:<**>) { $a ~ $b }
     is 2 * 2 Rop 3 ** 2, 184, 'looser than ** and tighter than *';
+}
+{
+    # `R` turns the side of `is assoc<right>`; the plain form keeps it.
+    sub infix:<op>($a, $b) is looser(&infix:<*>) is assoc<right> { "($a $b)" }
+    is (1 Rop 3 op 4), '((3 4) 1)', 'a right-associative operator after its R form';
+    is (1 op 2 Rop 3), '(3 (1 2))', '... before it';
+    is (1 Rop 2 Rop 3), '(3 (2 1))', '... twice under R';
+    is (1 op 2 op 3), '(1 (2 3))', '... without R';
+    is (1 RRop 2 RRop 3), '(1 (2 3))', '... under two R';
+    is (1 »op« 2 »op« 3), '(1 (2 3))', '... under a hyper';
+}
+{
+    sub infix:<op>(*@a) is tighter(&infix:<+>) is assoc<chain> { "(@a[])" }
+    is (1 Rop 2 Rop 3), '(3 (2 1))', 'an operator that is assoc<chain>, twice under R';
+    is (1 op 2 Rop 3), '(3 (1 2))', '... after its plain form';
+}
+{
+    sub infix:<mul>($a, $b) is looser(&infix:<||>) is assoc<left> { "($a $b)" }
+    is (1 mul 2 RRmul 3 - 4), '((1 2) -1)', 'two R leave the side of an operator';
+    is (1 mul 2 Rmul 3), '(1 (3 2))', '... one R turns it';
+}
+{
+    is 10 - 2 RR- 3, 5, 'two R over a built-in operator';
+    is 10 RR- 2 RR- 3, 5, '... twice';
+    is 2 RR** 3 RR** 2, 512, '... over **';
+}
+{
+    use MONKEY-SEE-NO-EVAL;
+    sub infix:<op>(*@a) is tighter(&infix:<+>) is assoc<list> { "(@a[])" }
+    is (1 op 2 op 3), '(1 2 3)', 'an operator that is assoc<list>';
+    nok (try EVAL '1 op 2 Rop 3'), '... does not mix with its R form';
 }
