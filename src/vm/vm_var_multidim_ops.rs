@@ -71,7 +71,7 @@ impl Interpreter {
         if below.is_empty() {
             return Ok(());
         }
-        let picked = target.with_deref(|level| level.as_list_items().map(|items| pick(&items)));
+        let picked = target.with_deref(|level| level.as_list_items().map(pick));
         // One element of a level is read no further than itself: a gather
         // there may be endless.
         let needed = below[0]
