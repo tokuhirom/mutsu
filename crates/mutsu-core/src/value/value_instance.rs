@@ -728,8 +728,8 @@ impl InstanceAttrs {
     /// [`Self::store_slot_through`] for the `$!x = <inert scalar>` lane: the
     /// store happens only when the layout's declaration of the slot settles
     /// every check the general store would run ([`super::AttrStoreKind`]) and
-    /// the slot holds no container to write through. Anything else hands
-    /// `value` back untouched for the general path. A typed declaration is
+    /// the slot holds a plain scalar or a container that takes `value` as it
+    /// is ([`super::attr_cell_store`]). Anything else hands `value` back untouched for the general path. A typed declaration is
     /// honoured only when `allow_typed` (no user `subset` can have redirected
     /// the constraint's name).
     // Cost: O(1).
@@ -752,8 +752,8 @@ impl InstanceAttrs {
             return Err(value);
         }
         match guard.slot_mut(slot) {
-            Some(held) if held.is_plain_scalar_store_slot() => {
-                *held = value;
+            Some(held) if super::attr_cell_store::takes(held, &value, allow_typed) => {
+                super::attr_cell_store::put(held, value);
                 Ok(key)
             }
             _ => Err(value),
@@ -787,7 +787,7 @@ impl InstanceAttrs {
                 || (!kind.is_typed() || allow_typed) && kind.accepts(value))
                 && guard
                     .slot_mut(*slot)
-                    .is_some_and(|held| held.is_plain_scalar_store_slot())
+                    .is_some_and(|held| super::attr_cell_store::takes(held, value, allow_typed))
         });
         if !ok {
             return Err(items);
@@ -796,7 +796,7 @@ impl InstanceAttrs {
         for (slot, value) in items {
             keys.push(layout.key_at(slot));
             if let Some(held) = guard.slot_mut(slot) {
-                *held = value;
+                super::attr_cell_store::put(held, value);
             }
         }
         Ok(keys)

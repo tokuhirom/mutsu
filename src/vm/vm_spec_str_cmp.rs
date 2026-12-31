@@ -1,5 +1,5 @@
 //! String comparisons in a compiled body: the six operators on two plain
-//! `Str`s, and their fused forms, whose operands are read in place.
+//! `Str`s or numbers, and their fused forms, whose operands are read in place.
 //!
 //! `$c eq 'a'` and `$a lt $b` compile to one body op each
 //! (`StrEqLocalConst`, `StrCmpLocals`). `SOp::StrCmpRead` keeps them one op:
@@ -74,16 +74,25 @@ pub(super) fn str_cmp_op(
     }
 }
 
-/// `a cmp b` on two plain `Str`s; `None` for any other operand (a number
-/// stringifies, an undefined value warns).
-// Cost: O(p), p = common prefix; O(1) for `eq`/`ne` when the lengths differ.
+/// `a cmp b` on two plain `Str`s, `Int`s or `Num`s; `None` for any other
+/// operand (an object's own `Str`, an undefined value that warns).
+// Cost: O(p), p = common prefix; O(1) for `eq`/`ne` when the lengths differ;
+// for a number, plus its digits.
 pub(super) fn str_cmp(cmp: StrCmp, a: &Value, b: &Value) -> Option<bool> {
-    let (a, b) = (a.as_str()?, b.as_str()?);
-    Some(match cmp {
+    let holds = |a: &str, b: &str| match cmp {
         StrCmp::Eq => crate::builtins::str_prim::str_eq(a, b),
         StrCmp::Ne => !crate::builtins::str_prim::str_eq(a, b),
         _ => cmp.holds(crate::builtins::str_prim::str_order(a, b)),
-    })
+    };
+    if let (Some(a), Some(b)) = (a.as_str(), b.as_str()) {
+        return Some(holds(a, b));
+    }
+    if let (Some(a), Some(b), StrCmp::Eq | StrCmp::Ne) = (a.as_int(), b.as_int(), cmp) {
+        return Some((a == b) == (cmp == StrCmp::Eq));
+    }
+    let plain =
+        |v: &Value| v.is_str_value() || matches!(v.view(), ValueView::Int(_) | ValueView::Num(_));
+    (plain(a) && plain(b)).then(|| holds(&a.str_context_cow(), &b.str_context_cow()))
 }
 
 /// `StrCmpRead`: the comparison on its operands where they lie.
