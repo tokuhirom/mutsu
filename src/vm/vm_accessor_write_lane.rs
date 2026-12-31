@@ -143,11 +143,19 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
     ) -> Option<Result<(), RuntimeError>> {
-        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD || arity != 5 {
+        // The longer form asks for the container the value goes into.
+        const ANSWERING: u32 = crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX as u32 + 1;
+        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
+            || !matches!(arity, 5 | ANSWERING)
+        {
             return None;
         }
-        let base = self.stack.len().checked_sub(5)?;
+        let base = self.stack.len().checked_sub(arity as usize)?;
         let args = &self.stack[base..];
+        // Its hints (`AssignMethodHints`) are the builtin's.
+        if args.iter().skip(5).take(2).any(|hint| !hint.is_nil()) {
+            return None;
+        }
         // The invocant arrives as the variable's VarRef (`WrapVarRef`).
         let target = match args[0].as_varref() {
             Some((_, inner, _)) => inner.clone(),
@@ -195,6 +203,9 @@ impl Interpreter {
         };
         let target_var = args[4].clone();
         if !plain_store_value(&value) {
+            if arity != 5 {
+                return None;
+            }
             if !super::vm_array_attr_clear_lane::is_empty_list_value(&value) {
                 return None;
             }
@@ -254,7 +265,14 @@ impl Interpreter {
         }
         super::vm_stats::record_dispatch_entry_outcome("accessor-store", "lane");
         self.stack.truncate(base);
-        self.stack.push(stored);
+        let answer = match in_cell {
+            _ if arity == 5 => stored,
+            Some(cell) => Value::container_ref(cell),
+            None => self
+                .plain_accessor_container(&target, method)
+                .unwrap_or(Value::NIL),
+        };
+        self.stack.push(answer);
         Some(Ok(()))
     }
 
@@ -271,7 +289,8 @@ impl Interpreter {
                 !var.is_empty()
                     && (var == "self"
                         || (var.starts_with("__")
-                            && !var.starts_with(crate::lvalue_call::ELEMENT_TARGET_TEMP))
+                            && !var.starts_with(crate::lvalue_call::ELEMENT_TARGET_TEMP)
+                            && !crate::ast::call_result::is_call_result_name(var))
                         || self.lexicals.readonly_kind(var)
                             == Some(crate::ast::ReadonlyKind::ImmutableDeep)
                         || self.attribute_variable_bound(method))
