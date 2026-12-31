@@ -658,8 +658,14 @@ impl Interpreter {
 
     /// Record that the parameter `storage_sym` stands for the caller's
     /// aggregate variable `source` ([`typed_term_source`]).
-    // Cost: O(1) env writes.
+    // Cost: O(1) env writes, plus O(h) reads, h = alias hops from `source`.
     pub(super) fn alias_light_term(&mut self, storage_sym: Symbol, source: Symbol) {
+        // `my @a := @b`: the container is `@b`'s.
+        let source = if self.lexicals.sigilless_alias_seen {
+            Symbol::intern(&self.resolve_sigilless_alias_source_name(source.as_str()))
+        } else {
+            source
+        };
         self.mark_light_sigilless_param(storage_sym, true);
         self.lexicals.sigilless_alias_seen = true;
         let key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(storage_sym);
