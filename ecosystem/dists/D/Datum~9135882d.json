@@ -14,11 +14,11 @@
       "cmp": "no_baseline",
       "path": "t/01-config-planner.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t01-2-1798644806' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/datum-t01-2-1798678189' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.52,
+        "secs": 1.35,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -28,11 +28,11 @@
       "cmp": "no_baseline",
       "path": "t/02-run-command.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t02-2-1798644812/proj/scripts' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t02-2-1798678194/proj/scripts' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.61,
+        "secs": 2.23,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -42,11 +42,11 @@
       "cmp": "no_baseline",
       "path": "t/03-rakubench-adapter.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t03-2-1798644819/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t03-2-1798678201/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.54,
+        "secs": 2.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -56,11 +56,11 @@
       "cmp": "no_baseline",
       "path": "t/04-report-contract.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t04-2-1798644826/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t04-2-1798678207/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.1,
+        "secs": 1.86,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -74,7 +74,7 @@
         "nok": 8,
         "ok": 145,
         "plan": 153,
-        "secs": 3.7,
+        "secs": 3.24,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -84,11 +84,11 @@
       "cmp": "no_baseline",
       "path": "t/06-tool-adapters.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t06-2-1798644845/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t06-2-1798678224/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.12,
+        "secs": 2.97,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -98,11 +98,11 @@
       "cmp": "no_baseline",
       "path": "t/07-env-lifecycle.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t07-2-1798644854/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t07-2-1798678233/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.13,
+        "secs": 2.91,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -112,7 +112,119 @@
       "cmp": "no_baseline",
       "path": "t/08-v03-features.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t08-2-1798644863/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t08-2-1798678241/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-precache-manifest.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t09-2-1798678247/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.24,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/10-precache-decision.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t10-2-1798678254/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 74,
+        "plan": null,
+        "secs": 2.55,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/11-precache-insights.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t11-2-1798678262/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 8,
+        "plan": null,
+        "secs": 2.3,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/12-precache-profiles.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t12-2-1798678268/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.86,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/13-rakuish-backend-pool.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t13-2-1798678273/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.74,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/14-startup-matrix.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t14-2-1798678279/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.14,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/15-backend-pool-scale.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t15-2-1798678286/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.96,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/16-install-warmup.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/datum-t16-2-1798678292/cold' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -124,125 +236,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/09-precache-manifest.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t09-2-1798644869/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.31,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/10-precache-decision.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t10-2-1798644877/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 74,
-        "plan": null,
-        "secs": 2.81,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/11-precache-insights.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t11-2-1798644885/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 8,
-        "plan": null,
-        "secs": 2.39,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/12-precache-profiles.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t12-2-1798644891/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.0,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/13-rakuish-backend-pool.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t13-2-1798644897/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.81,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/14-startup-matrix.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t14-2-1798644904/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.58,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/15-backend-pool-scale.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t15-2-1798644910/proj' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.28,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/16-install-warmup.t",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t16-2-1798644917/cold' with mode '0o777': Failed to mkdir: no such file or directory",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
       "path": "t/17-ci-boundary.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t17-2-1798644923/runs' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t17-2-1798678298/runs' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.59,
+        "secs": 1.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -252,7 +252,7 @@
       "cmp": "no_baseline",
       "path": "t/18-v1-acceptance.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t18-2-1798644928' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/datum-t18-2-1798678303' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -266,11 +266,11 @@
       "cmp": "no_baseline",
       "path": "t/19-report-html.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t19-2-1798644934/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t19-2-1798678309/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.93,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -280,11 +280,11 @@
       "cmp": "no_baseline",
       "path": "t/20-schema-validation.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t20-2-1798644939' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/datum-t20-2-1798678314' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.45,
+        "secs": 1.71,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -294,11 +294,11 @@
       "cmp": "no_baseline",
       "path": "t/21-trend.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t21-2-1798644944/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t21-2-1798678319/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.35,
+        "secs": 1.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -308,11 +308,11 @@
       "cmp": "no_baseline",
       "path": "t/22-parallel-jobs.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t22-2-1798644951/proj' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t22-2-1798678325/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.01,
+        "secs": 1.94,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -322,11 +322,11 @@
       "cmp": "no_baseline",
       "path": "t/23-session-kind.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/datum-t23-2-1798644957/runs' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/datum-t23-2-1798678331/runs' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.25,
+        "secs": 2.11,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -366,10 +366,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "10c8a3d6",
+    "mutsu_commit": "0f03f0d5",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

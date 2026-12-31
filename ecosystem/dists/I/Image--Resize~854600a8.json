@@ -15,11 +15,11 @@
       "cmp": "no_baseline",
       "path": "t/01-resize.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<4432430221112>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<2879799609104>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 6,
-        "secs": 1.93,
+        "secs": 2.16,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -29,11 +29,11 @@
       "cmp": "no_baseline",
       "path": "t/02-more.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<5046561708200>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<5318186473640>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 0.98,
+        "secs": 1.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -43,11 +43,11 @@
       "cmp": "no_baseline",
       "path": "t/03-convert.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<4739704600512>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<2718421071808>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.97,
+        "secs": 1.24,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -57,11 +57,11 @@
       "cmp": "no_baseline",
       "path": "t/04-scale.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<3561012770672>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<3225479722864>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 1.1,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -73,10 +73,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "10c8a3d6",
+    "mutsu_commit": "0f03f0d5",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
