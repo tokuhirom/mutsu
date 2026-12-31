@@ -266,7 +266,14 @@ impl Value {
         match self.view() {
             ValueView::Array(node, kind) if kind.is_real_array() => {
                 let structure = ContainerStructGuard::acquire_for(None, self);
-                if node.native_storage_node().is_some() {
+                // A native element has no container: what is bound to it names
+                // the position, whose value an assignment replaces.
+                if node.native_storage_node().is_some()
+                    || node
+                        .value_type
+                        .as_deref()
+                        .is_some_and(crate::native_types::is_native_array_element_type)
+                {
                     return;
                 }
                 let old: Vec<(usize, Value)> = node

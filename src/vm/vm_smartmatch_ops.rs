@@ -308,6 +308,9 @@ impl Interpreter {
         } else {
             right
         };
+        // Its elements are searched and compared below; other threads may
+        // restructure it (ADR-0068).
+        let right = crate::value::container_read::read_operand(right);
         // `IO::Path.ACCEPTS` stringifies its candidate. An unhandled Failure
         // must throw at that read boundary, rather than being compared as the
         // printable string "Failure()". Other smartmatches may inspect a

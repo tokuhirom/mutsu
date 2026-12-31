@@ -231,6 +231,12 @@ impl Interpreter {
         // statement-form `SetLocal` reads it: the coercions below read stored
         // elements only, so `(@a = gather { take 1 })` stored nothing (#21365).
         let raw_val = self.reify_seq_for_aggregate_assign(name, raw_val)?;
+        // Other threads may restructure the source (ADR-0068).
+        let raw_val = if name.starts_with('@') {
+            crate::value::container_read::assigned_list(raw_val)
+        } else {
+            raw_val
+        };
         let mut val = if name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);
             self.coerce_hash_var_value(decl, name, raw_val, None)?

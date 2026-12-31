@@ -169,35 +169,50 @@ pub const GIST_ELEM_CAP: usize = 100;
 // Cost: O(k), k = the rendered head (at most GIST_ELEM_CAP + 1 elements per
 // list level, walked once for the cycle probe).
 pub fn gist_head(v: &Value) -> Value {
-    const KEEP: usize = GIST_ELEM_CAP + 1;
     // The length test and the copy of the head read one node that another
     // thread may be shrinking in place (`shift`, `splice`): hold its stripe
     // across both, or the slice start can pass the new end (ADR-0068, #13632).
     let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, v);
     match v.view() {
-        ValueView::Array(data, kind)
-            if data.len() > KEEP && !kind.is_shaped() && !kind.is_lazy() && !contains_cycle(v) =>
-        {
-            let mut head = crate::value::ArrayData::new(data.as_slice()[..KEEP].to_vec());
-            head.value_type = data.value_type.clone();
-            head.key_type = data.key_type.clone();
-            head.declared_type = data.declared_type.clone();
-            head.default = data.default.clone();
-            head.initialized = data
-                .initialized
-                .as_ref()
-                .map(|set| (0..KEEP).filter(|i| set.contains(i)).collect());
-            head.descriptor_name = data.descriptor_name.clone();
-            head.nqp_elem = data.nqp_elem;
-            Value::array_with_kind(crate::gc::Gc::new(head), kind)
+        ValueView::Array(data, _) if data.len() > GIST_KEEP && !contains_cycle(v) => {
+            array_head(v).unwrap_or_else(|| v.clone())
         }
         ValueView::Seq(items)
-            if items.len() > KEEP && !items.is_lazy() && !items.has_element_containers() =>
+            if items.len() > GIST_KEEP && !items.is_lazy() && !items.has_element_containers() =>
         {
-            Value::seq(items[..KEEP].to_vec())
+            Value::seq(items[..GIST_KEEP].to_vec())
         }
         _ => v.clone(),
     }
+}
+
+/// What [`gist_head`] keeps of a long list: the rendered elements, and one
+/// more for the trailing ` ...`.
+const GIST_KEEP: usize = GIST_ELEM_CAP + 1;
+
+/// The part of the Array or List `v` that its gist renders, with its container
+/// metadata; `None` when that is all of it. The caller holds the stripe of a
+/// node another thread can reach.
+// Cost: O(k), k = the rendered head (at most GIST_ELEM_CAP + 1 elements).
+pub(super) fn array_head(v: &Value) -> Option<Value> {
+    let ValueView::Array(data, kind) = v.view() else {
+        return None;
+    };
+    if data.len() <= GIST_KEEP || kind.is_shaped() || kind.is_lazy() {
+        return None;
+    }
+    let mut head = crate::value::ArrayData::new(data.as_slice()[..GIST_KEEP].to_vec());
+    head.value_type = data.value_type.clone();
+    head.key_type = data.key_type.clone();
+    head.declared_type = data.declared_type.clone();
+    head.default = data.default.clone();
+    head.initialized = data
+        .initialized
+        .as_ref()
+        .map(|set| (0..GIST_KEEP).filter(|i| set.contains(i)).collect());
+    head.descriptor_name = data.descriptor_name.clone();
+    head.nqp_elem = data.nqp_elem;
+    Some(Value::array_with_kind(crate::gc::Gc::new(head), kind))
 }
 
 thread_local! {
