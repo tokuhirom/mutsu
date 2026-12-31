@@ -46,6 +46,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 
@@ -56,6 +57,8 @@ EXIT_LOST = 70
 EXIT_RUNNING = 75
 
 DEFAULT_WAIT_MAX = 540
+# How long a new job waits for the lock of one that has already ended.
+LOCK_RELEASE_WAIT_S = 10
 GATE_STAGES = ("branch", "checks", "lint", "test", "ast-eval", "roast")
 AST_EVAL_LIST = "ci/rakuast-ast-eval-passing.txt"
 STAGE_COMMANDS = {
@@ -284,6 +287,12 @@ def start_job(root: str, name: str, spec: dict) -> str:
     """Create the job directory and hand it to a detached supervisor, which
     inherits the per-name lock and holds it for the job's whole life."""
     fd = acquire_lock(root, name)
+    # A supervisor writes `exit` first and lets go of the lock when its process
+    # is gone, so a job that has just ended can still hold it for a moment.
+    deadline = time.monotonic() + LOCK_RELEASE_WAIT_S
+    while fd is None and running_job_named(root, name) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+        fd = acquire_lock(root, name)
     if fd is None:
         other = running_job_named(root, name)
         raise SystemExit(f"dev: a '{name}' job is already running"
@@ -1003,6 +1012,13 @@ def self_test(root: str) -> int:
         after = start_job(tmp, "slow", {"kind": "command", "argv": ["true"], "tree": t1})
         check("lock: released when the job ends",
               cmd_wait(tmp, argparse.Namespace(id=after, max=30)) == EXIT_PASSED)
+
+        # The lock of an ended job goes a moment after its `exit` appears.
+        held = acquire_lock(tmp, "held")
+        threading.Timer(0.3, os.close, (held,)).start()
+        late = start_job(tmp, "held", {"kind": "command", "argv": ["true"], "tree": t1})
+        check("lock: a job waits for one that has just ended to let go",
+              cmd_wait(tmp, argparse.Namespace(id=late, max=30)) == EXIT_PASSED)
 
         # A job whose supervisor died without writing `exit` is lost.
         lost = new_job_id("lost")

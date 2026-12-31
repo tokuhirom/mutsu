@@ -119,9 +119,24 @@ impl Interpreter {
         emitter_supplier_id: u64,
     ) -> Result<(), RuntimeError> {
         self.close_supply_child_taps(emitter_supplier_id)?;
+        // A `done` in a phaser ends the block, as one in its body does, and only
+        // the first one has a block to end.
+        let mut done_handler =
+            Some(crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new());
         for cb in super::take_supplier_close_callbacks(emitter_supplier_id) {
-            self.call_sub_value(cb, vec![])?;
+            match self.call_sub_value(cb, vec![]) {
+                Err(err)
+                    if err.is_supply_body_done()
+                        || (err.is_react_done() && err.exception.is_none()) =>
+                {
+                    done_handler = None;
+                }
+                result => {
+                    result?;
+                }
+            }
         }
+        drop(done_handler);
         Ok(())
     }
 

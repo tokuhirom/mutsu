@@ -1018,6 +1018,26 @@ impl InstanceAttrs {
         (current, swapped)
     }
 
+    /// Replaces the machine integer that the first of `keys` the instance has
+    /// holds by what `f` makes of it, under a single write lock, and answers
+    /// what was there and what `f` gave. `f` may answer `None` to leave it.
+    /// `None`, with nothing changed, when it holds anything else.
+    // Cost: O(1), one lock.
+    pub fn update_int(
+        &self,
+        keys: [Symbol; 2],
+        f: impl FnOnce(i64) -> Option<i64>,
+    ) -> Option<(i64, Option<i64>)> {
+        let mut guard = write_attrs(self.cell());
+        let key = keys.into_iter().find(|key| guard.contains_key(*key))?;
+        let held = guard.get(key)?.as_int()?;
+        let next = f(held);
+        if let Some(next) = next {
+            guard.insert(key, Value::int(next));
+        }
+        Some((held, next))
+    }
+
     /// Phase 3 cell-CAS: atomically read-modify-write one attribute under a
     /// single write lock (atomic add / increment / decrement). Returns
     /// `(old, new)`; an error from `f` leaves the attribute unchanged.
