@@ -1809,8 +1809,7 @@ pub(super) fn var_declaration(
     let (sigil, desigil) = split_sigil(name);
     // Provenance is carried by the declaration, never inferred from its name.
     // A `my` anonymous scalar keeps the default scope, which Rakudo omits.
-    let is_anonymous = ((sigil == "$" && anonymous && (scope == Some("state") || scope.is_none()))
-        || (anonymous && matches!(sigil, "@" | "%"))
+    let is_anonymous = ((anonymous && (sigil != "$" || matches!(scope, None | Some("state"))))
         || matches!(desigil, "__ANON_ARRAY__" | "__ANON_HASH__"))
         && twigil.is_none()
         && will_build.is_none();
