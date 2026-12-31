@@ -220,8 +220,7 @@ impl Compiler {
                 // Operands were collected right-to-left, reverse to emit
                 // left-to-right
                 let mut left_operand = Some(current);
-                let mut native_chain =
-                    NativeChain::new(current, &|leaf| self.native_variable_signedness(leaf));
+                let mut native_chain = NativeChain::new(current, &|leaf| self.native_leaf(leaf));
                 for operand in operands.into_iter().rev() {
                     self.compile_operand(operand, value_only);
                     // Only the first operator of the chain has a variable on
@@ -231,8 +230,7 @@ impl Compiler {
                     }
                     // The lexical-import marker (if any) comes first: the names
                     // are keyed by the index of the op itself.
-                    let step = native_chain
-                        .push(op, operand, &|leaf| self.native_variable_signedness(leaf));
+                    let step = native_chain.push(op, operand, &|leaf| self.native_leaf(leaf));
                     if let Some(step) = step
                         && let Some(op) = Self::chained_native_op(&opcode, step.unsigned)
                     {
@@ -1109,7 +1107,7 @@ impl Compiler {
     pub(super) fn native_int_operand_signedness(&self, expr: &Expr) -> Option<bool> {
         match self.native_operand(expr)? {
             NativeOperand::Variable { signed } => Some(signed),
-            NativeOperand::Loose => None,
+            NativeOperand::Loose | NativeOperand::Element { .. } => None,
             _ => Some(true),
         }
     }
@@ -1119,7 +1117,57 @@ impl Compiler {
     /// declared width is applied on storage.
     // Cost: O(n), n = operators of the expression.
     fn native_operand(&self, expr: &Expr) -> Option<NativeOperand> {
-        NativeOperand::of(expr, &|leaf| self.native_variable_signedness(leaf))
+        NativeOperand::of(expr, &|leaf| self.native_leaf(leaf))
+    }
+
+    /// What an operand of a native type is that is no operator or constant.
+    // Cost: O(s), s = scopes around this point, or O(n), n = operators of the
+    // argument of an `abs`.
+    fn native_leaf(&self, expr: &Expr) -> Option<NativeOperand> {
+        let element = |type_name: &str| {
+            crate::native_types::is_native_int_type(type_name).then(|| NativeOperand::Element {
+                signed: crate::native_types::is_signed_native(type_name),
+            })
+        };
+        match expr {
+            Expr::Var(_) => self
+                .native_variable_signedness(expr)
+                .map(|signed| NativeOperand::Variable { signed }),
+            Expr::Index { .. } | Expr::MultiDimIndex { .. } => {
+                element(self.native_element_arg_type(expr)?)
+            }
+            Expr::BareWord(name) => element(self.native_term_type(name)?),
+            Expr::Call { name, args, .. } => self
+                .native_abs_call(*name, args)
+                .map(|_| NativeOperand::Element { signed: true }),
+            _ => None,
+        }
+    }
+
+    /// `abs($i)` of a signed native integer, which has a candidate of its own:
+    /// the machine operation.
+    // Cost: O(n), n = operators of the argument; O(1) for any other routine.
+    fn native_abs_call(&self, name: Symbol, args: &[Expr]) -> Option<Expr> {
+        let [arg] = args else {
+            return None;
+        };
+        if name != crate::sym!("abs")
+            || matches!(
+                self.native_operand(arg)?,
+                NativeOperand::Variable { signed: false }
+                    | NativeOperand::Element { signed: false }
+                    | NativeOperand::Literal
+                    | NativeOperand::Folded
+            )
+            || self.routine_name_taken(name, "abs")
+        {
+            return None;
+        }
+        Some(Expr::Call {
+            name: crate::sym!("nqp::abs_i"),
+            args: vec![arg.clone()],
+            listop: false,
+        })
     }
 
     /// The signedness of a variable or an attribute of a native integer type.
@@ -1191,7 +1239,7 @@ impl Compiler {
         ) {
             return None;
         }
-        let step = NativeOperand::step(left, right, &|leaf| self.native_variable_signedness(leaf))?;
+        let step = NativeOperand::step(left, right, &|leaf| self.native_leaf(leaf))?;
         // There is no `**` for `uint`: two of them go to the `int` one.
         Some(step.unsigned && !matches!(opcode, OpCode::Pow))
     }
@@ -1200,8 +1248,18 @@ impl Compiler {
     /// (`infix:<+>($i, 1)`) is, where that wraps.
     // Cost: O(n), n = operators of the arguments; O(1) for any other routine.
     pub(super) fn native_infix_call(&self, name: Symbol, args: &[Expr]) -> Option<Expr> {
-        let [left, right] = args else {
-            return None;
+        let (left, right) = match args {
+            [left, right] => (left, right),
+            [arg] if name == crate::sym!("prefix:<->") => {
+                return (self.wraps_when_negated(arg)
+                    && !self.routine_name_taken(name, name.as_str()))
+                .then(|| Expr::Unary {
+                    op: TokenKind::Minus,
+                    expr: Box::new(arg.clone()),
+                    word: false,
+                });
+            }
+            _ => return self.native_abs_call(name, args),
         };
         let op = match name.as_str() {
             "infix:<+>" => TokenKind::Plus,
@@ -1210,7 +1268,7 @@ impl Compiler {
             "infix:<**>" => TokenKind::StarStar,
             _ => return None,
         };
-        NativeOperand::step(left, right, &|leaf| self.native_variable_signedness(leaf))?;
+        NativeOperand::step(left, right, &|leaf| self.native_leaf(leaf))?;
         (!self.routine_name_taken(name, name.as_str())).then(|| Expr::Binary {
             left: Box::new(left.clone()),
             op,
@@ -1219,14 +1277,25 @@ impl Compiler {
         })
     }
 
+    /// Whether `-` before `operand` is the machine operation.
+    // Cost: O(n), n = operators of the expression.
+    fn wraps_when_negated(&self, operand: &Expr) -> bool {
+        matches!(
+            self.native_operand(operand),
+            Some(
+                NativeOperand::Variable { .. }
+                    | NativeOperand::Element { .. }
+                    | NativeOperand::Computed
+                    | NativeOperand::Loose
+            )
+        )
+    }
+
     /// Record that the `-` emitted next negates a native integer
     /// ([`CompiledCode::native_divisions`]). Two of them in a row are `Int`s.
     // Cost: O(n), n = operators of the expression.
     pub(super) fn note_native_negation(&mut self, operand: &Expr) {
-        if matches!(
-            self.native_operand(operand),
-            Some(NativeOperand::Variable { .. } | NativeOperand::Computed | NativeOperand::Loose)
-        ) {
+        if self.wraps_when_negated(operand) {
             self.code.native_divisions.push(self.code.ops.len() as u32);
         }
     }

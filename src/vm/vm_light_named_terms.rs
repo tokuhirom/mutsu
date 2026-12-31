@@ -76,9 +76,40 @@ impl Interpreter {
     ) -> bool {
         is_bound_term_arg(arg)
             || (arg.is_varref()
-                && self
-                    .named_term_variable_bind(cf, pd, arg, caller_code)
-                    .is_some())
+                && (self.relayed_aggregate_term(arg, caller_code).is_some()
+                    || self
+                        .named_term_variable_bind(cf, pd, arg, caller_code)
+                        .is_some()))
+    }
+
+    /// `arg`, a term of the calling frame that stands for an `@`/`%` variable of
+    /// an outer one, as a tag of that variable: the next `\x` stands for it
+    /// too.
+    // Cost: O(1) for another argument; else O(h), h = alias hops.
+    fn relayed_aggregate_term(
+        &self,
+        arg: &Value,
+        caller_code: Option<&CompiledCode>,
+    ) -> Option<Value> {
+        caller_code?;
+        if !self.lexicals.sigilless_alias_seen {
+            return None;
+        }
+        let (name, value, None) = arg.as_varref()? else {
+            return None;
+        };
+        if name
+            .as_str()
+            .starts_with(['@', '%', '&', '$', '!', '.', '*', '?', '^', ':'])
+        {
+            return None;
+        }
+        let root = Symbol::intern(&self.resolve_sigilless_alias_source_name(name.as_str()));
+        if !root.as_str().starts_with(['@', '%']) {
+            return None;
+        }
+        let relayed = Value::varref(root, value.clone(), None);
+        is_bound_term_arg(&relayed).then_some(relayed)
     }
 
     /// Replace each variable among `args` that a `\x` of `cf` takes by what
@@ -111,13 +142,21 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
     ) {
         let mut bound = Vec::new();
+        let mut relayed = Vec::new();
         for (pos, pd) in term_args(cf, args, spec) {
-            if args[pos].is_varref()
-                && !is_bound_term_arg(&args[pos])
-                && let Some(bind) = self.named_term_variable_bind(cf, pd, &args[pos], caller_code)
+            if !args[pos].is_varref() || is_bound_term_arg(&args[pos]) {
+                continue;
+            }
+            if let Some(tag) = self.relayed_aggregate_term(&args[pos], caller_code) {
+                relayed.push((pos, tag));
+            } else if let Some(bind) =
+                self.named_term_variable_bind(cf, pd, &args[pos], caller_code)
             {
                 bound.push((pos, bind));
             }
+        }
+        for (pos, tag) in relayed {
+            args[pos] = tag;
         }
         for (pos, bind) in bound {
             let arg = std::mem::replace(&mut args[pos], Value::NIL);

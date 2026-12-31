@@ -396,7 +396,7 @@ impl Interpreter {
     /// for anything else.
     // Cost: O(1).
     #[inline]
-    fn take_raw_list_element(&mut self) -> bool {
+    fn take_raw_list_element(&mut self, may_be_proxy: bool) -> bool {
         let [.., target, index] = self.stack.as_slice() else {
             return false;
         };
@@ -412,6 +412,9 @@ impl Interpreter {
         let Some(elem) = items.get(i).cloned() else {
             return false;
         };
+        if !may_be_proxy && elem.is_proxy_value() {
+            return false;
+        }
         let below = self.stack.len() - 2;
         self.stack.truncate(below);
         self.stack.push(elem);
@@ -438,7 +441,7 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
-        if terminal && is_positional && raw_list_elem && self.take_raw_list_element() {
+        if terminal && is_positional && self.take_raw_list_element(raw_list_elem) {
             return Ok(());
         }
         if terminal
@@ -828,9 +831,10 @@ impl Interpreter {
             }
             ValueView::Array(ref items, kind)
                 if terminal
-                    && raw_list_elem
                     && kind.is_immutable_list()
-                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_some() =>
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_some_and(
+                        |idx| raw_list_elem || !items.get(idx).is_some_and(Value::is_proxy_value),
+                    ) =>
             {
                 let idx = crate::vm::vm_var_multidim_helpers::index_to_usize(&index).unwrap();
                 self.stack
@@ -844,8 +848,7 @@ impl Interpreter {
                     } else {
                         self.stack.push(Value::NIL);
                     }
-                } else if raw_list_elem
-                    && let ValueView::Array(items, kind) = resolved.view()
+                } else if let ValueView::Array(items, kind) = resolved.view()
                     && kind.is_immutable_list()
                     && let Some(indices) = self.bind_slice_positions(&index, &resolved)
                 {
