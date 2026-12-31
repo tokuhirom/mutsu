@@ -7,7 +7,8 @@ impl Interpreter {
     /// Preserve caller routine parsing without exposing a loaded module's
     /// private short names as declarations in a later EVAL.
     // Cost: O(F * d + E), F = registered routines, d = caller package depth,
-    // E = environment entries.
+    // E = environment entries; plus O(N) lookups of the N names in a set of
+    // the visible enum keys, if there are any.
     pub(crate) fn collect_eval_user_sub_names(&self) -> Vec<String> {
         let package = self.current_package_sym();
         let method_package = self.types.method_class_stack_top_sym();
@@ -40,6 +41,11 @@ impl Interpreter {
             {
                 names.push(bare.to_string());
             }
+        }
+        // A word is read as an enum key before a sub of its name.
+        let keys = self.visible_enum_keys();
+        if !keys.is_empty() {
+            names.retain(|name| !keys.contains(name));
         }
         names
     }

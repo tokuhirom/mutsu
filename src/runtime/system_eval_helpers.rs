@@ -213,8 +213,6 @@ impl Interpreter {
                 .filter(|stored| self.constant_marker_visible(stored))
                 .filter_map(term_name),
         );
-        // An enum key is read before a sub of its name.
-        names.extend(self.visible_enum_keys());
         // `my \term:<•> = ...`: the parser takes the symbol for a term only when
         // it knows the declaration, unlike the bareword `my \x` names (#23068).
         // A `my \pi` is one of the latter that it would read as the number.

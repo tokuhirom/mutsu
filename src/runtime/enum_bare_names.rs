@@ -406,9 +406,9 @@ impl Interpreter {
 
     /// The enum keys that the running scope binds in its env.
     // Cost: O(1) when no enum was declared, else O(E), E = visible env entries.
-    pub(crate) fn visible_enum_keys(&self) -> Vec<String> {
+    pub(crate) fn visible_enum_keys(&self) -> std::collections::HashSet<String> {
         if !enum_bare_keys_in_use() {
-            return Vec::new();
+            return Default::default();
         }
         self.env
             .visible_user_keys_where(is_enum_bare_key)

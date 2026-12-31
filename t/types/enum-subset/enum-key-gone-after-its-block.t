@@ -61,7 +61,7 @@ is outer-key(), 5, 'the key of an enclosing enum of the routine is back';
 
 my @closures;
 for ^2 { my enum H (yy => 42); @closures.push({ yy.Int }) }
-is @closures.map(*.()).join(' '), '42 42', 'a closure of the loop keeps the key';
+is @closures.map({ $_() }).join(' '), '42 42', 'a closure of the loop keeps the key';
 
 my $yy = 3;
 sub scalar { for ^2 { my enum H (yy => 42); $yy++ }; $yy }
