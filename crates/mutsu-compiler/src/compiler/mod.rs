@@ -2365,6 +2365,14 @@ pub struct Compiler {
     /// reaches the name's slot (a body `my`, an inline loop or block
     /// parameter, see `alloc_local`) removes the name.
     readonly_scalar_params: std::collections::HashSet<String>,
+    /// The `is copy` and `is rw` `$` parameters of the routine being compiled
+    /// that nothing rebinds: they are in a container for the whole body, so a
+    /// closure that captures one may write it whoever calls the closure
+    /// ([`Self::record_writable_free_scalars`]). A later binding of the name
+    /// removes it, as for [`Self::readonly_scalar_params`].
+    writable_scalar_params: std::collections::HashSet<String>,
+    /// The enclosing routines' [`Self::writable_scalar_params`].
+    enclosing_writable_scalar_params: std::collections::HashSet<String>,
     /// The slot of the slot-closed `given`/`with` topic `$_` now maps to, when
     /// that topic is read-only (ADR-19613): a bare `$_` argument is then passed
     /// as a value, as a readonly parameter is, so an `is rw` parameter refuses
@@ -3161,6 +3169,8 @@ impl Compiler {
             enclosing_nominal_scalar_params: std::collections::HashMap::new(),
             enclosing_rebindable_types: std::collections::HashMap::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
+            writable_scalar_params: std::collections::HashSet::new(),
+            enclosing_writable_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
             bare_for_topic: None,
@@ -3574,6 +3584,7 @@ impl Compiler {
         // so a call argument `$name` is no longer known to be the readonly
         // parameter (#13782).
         self.readonly_scalar_params.remove(name);
+        self.writable_scalar_params.remove(name);
         self.note_lexical_infix(name);
         if let Some(&slot) = self.local_map.get(name) {
             return slot;
@@ -4513,6 +4524,16 @@ impl Compiler {
                 .iter()
                 .chain(
                     self.enclosing_readonly_scalar_params
+                        .iter()
+                        .filter(|n| !self.local_map.contains_key(n.as_str())),
+                )
+                .cloned(),
+        );
+        sub.enclosing_writable_scalar_params.extend(
+            self.writable_scalar_params
+                .iter()
+                .chain(
+                    self.enclosing_writable_scalar_params
                         .iter()
                         .filter(|n| !self.local_map.contains_key(n.as_str())),
                 )
@@ -7377,6 +7398,7 @@ impl Compiler {
                 && !pd.name.starts_with(['@', '%', '&'])
                 && pd.traits.iter().any(|t| t == "raw");
             self.note_nominal_scalar_param(pd);
+            self.note_writable_scalar_param(pd);
             if !pd.name.is_empty()
                 && (raw_scalar
                     || crate::param_bind_shape::scalar_param_bind(pd)
