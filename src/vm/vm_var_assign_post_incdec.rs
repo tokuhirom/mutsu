@@ -71,6 +71,23 @@ impl Interpreter {
         Ok(self.stack.pop().unwrap())
     }
 
+    /// [`Self::apply_compound_base_op`]; in a fatal scope a Failure that the
+    /// operator answers is thrown, so that the variable keeps its value.
+    // Cost: O(1) plus the operator.
+    fn compound_result(
+        &mut self,
+        (op, fatal): (crate::opcode::CompoundBaseOp, bool),
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        let result = self.apply_compound_base_op(op, left, right)?;
+        if fatal && let Some(mut err) = self.failure_to_runtime_error(&result, true) {
+            self.attach_backtrace_to_error(&mut err);
+            return Err(err);
+        }
+        Ok(result)
+    }
+
     /// Whether `$cell ~= rhs` may append to the cell's string in place: both
     /// sides plain `Str`, no user `infix:<~>` / `infix:<~=>` candidate that
     /// would have to see the operands, and no cell constraint a `Str` result
@@ -106,7 +123,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
-        op: crate::opcode::CompoundBaseOp,
+        (op, fatal): (crate::opcode::CompoundBaseOp, bool),
         identity: Option<crate::token_kind::MetaAssignIdentity>,
     ) -> Result<(), RuntimeError> {
         let rhs = self.stack.pop().unwrap();
@@ -154,7 +171,7 @@ impl Interpreter {
             // A cell around the token of a missing element (`for %h<b>`).
             if held.is_hash_entry_ref_value() {
                 let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
-                let new_val = self.apply_compound_base_op(op, old, rhs)?;
+                let new_val = self.compound_result((op, fatal), old, rhs)?;
                 let new_val = self.write_missing_element(&held, new_val)?;
                 self.stack.push(new_val);
                 return Ok(());
@@ -199,7 +216,7 @@ impl Interpreter {
             let mut attempt = 0;
             let new_val = loop {
                 let old = seed_meta_assign_identity(current.clone(), identity)?;
-                let new_val = self.apply_compound_base_op(op, old, rhs.clone())?;
+                let new_val = self.compound_result((op, fatal), old, rhs.clone())?;
                 // The compound result is still a write through the declared
                 // variable's cell.  User infix dispatch can take this fused path
                 // instead of the ordinary typed assignment path, so enforce the
@@ -226,7 +243,7 @@ impl Interpreter {
             && let Some(terminal) = self.entry_terminal(&raw_val)?
         {
             let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
-            let new_val = self.apply_compound_base_op(op, old, rhs)?;
+            let new_val = self.compound_result((op, fatal), old, rhs)?;
             if !self.materialize_entry_in_captured_cell(
                 name,
                 name_sym,
@@ -248,7 +265,14 @@ impl Interpreter {
         // Plain env scalar: compute old OP rhs, store via the shared `++` tail so
         // METHOD captured-outer propagation is identical to `++` by construction.
         let raw_val = seed_meta_assign_identity(raw_val, identity)?;
-        let new_val = self.apply_compound_base_op(op, raw_val, rhs)?;
+        let mut new_val = self.compound_result((op, fatal), raw_val, rhs)?;
+        // `$v ~= "1"` of a `my Int() $v` stores a number.
+        if let Some(constraint) = loan_env!(self, var_type_constraint_for(name, Some(name_sym)))
+            && constraint.ends_with(')')
+            && self.declared_type_accepts(&constraint, &new_val)?
+        {
+            new_val = self.coerced_item(&constraint, new_val)?;
+        }
         // `AtomicCompoundVar` is only emitted for a NON-local target (the compiler
         // skips it when `local_map` has the name), so there is no baked slot here.
         let stored =
