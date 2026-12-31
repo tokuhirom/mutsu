@@ -233,6 +233,17 @@ fn elems_weight(v: &Value) -> Option<usize> {
     }
 }
 
+/// A set, a bag or a mix as a weight is its total.
+// Cost: O(e), e = its elements; O(1) for any other value.
+fn quanthash_weight(v: &Value) -> Option<Value> {
+    match v.view() {
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            crate::builtins::method_table::collections::quanthash::total(v, &[])?.ok()
+        }
+        _ => None,
+    }
+}
+
 /// The refusal of a Pair as a weight: it has no `method` (`Int`, `Real`).
 // Cost: O(c), c = candidates the message lists.
 fn pair_as_weight(method: &str) -> RuntimeError {
@@ -278,6 +289,7 @@ pub(crate) fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
         ValueView::Str(s) => pair_weight(&str_weight(&s)?),
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Int")),
         _ if let Some(elems) = elems_weight(v) => Ok(BigInt::from(elems)),
+        _ if let Some(total) = quanthash_weight(v) => pair_weight(&total),
         _ => Ok(BigInt::from(i64::from(v.truthy()))),
     }
 }
@@ -539,6 +551,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
         }
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(pair_as_weight("Real")),
         _ if let Some(elems) = elems_weight(v) => Ok(elems as f64),
+        _ if let Some(total) = quanthash_weight(v) => Ok(total.to_f64()),
         _ => {
             if v.truthy() {
                 Ok(1.0)
@@ -567,7 +580,9 @@ pub(crate) fn mix_pair_weight_value(v: &Value) -> Result<Value, RuntimeError> {
         ValueView::Bool(b) => Ok(Value::int(i64::from(b))),
         ValueView::Str(s) => str_weight(&s),
         _ if let Some(elems) = elems_weight(v) => Ok(Value::int(elems as i64)),
-        _ => Ok(Value::num(f)),
+        _ if let Some(total) = quanthash_weight(v) => Ok(total),
+        ValueView::Complex(..) => Ok(Value::num(f)),
+        _ => Ok(Value::int(i64::from(v.truthy()))),
     }
 }
 

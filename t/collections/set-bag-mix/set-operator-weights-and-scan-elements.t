@@ -2,7 +2,7 @@ use Test;
 
 # #25753: differences found by chaining list, string and hash operations.
 
-plan 34;
+plan 44;
 
 # A slice up to `*-1` of a Seq counts its elements.
 is-deeply "abc".comb[0..^*-1].List, <a b>, 'a WhateverCode range on a Seq';
@@ -69,3 +69,16 @@ is-deeply infix:<(-)>({ a => 5 }, <c>, bag(<x>)), bag(<a>), '(-) of three does n
 is-deeply infix:<(-)>({ a => 'b' }, <c>, mix(<x>)), (a => 1, c => -1, x => -1).Mix, '... nor refuse a text in it';
 is-deeply infix:<(|)>({ a => 'b' }, <c>, bag(<x>)), bag(<a c x>), 'so does (|)';
 dies-ok { infix:<(+)>({ a => 'b' }, <c>, bag(<x>)) }, '(+) weighs it';
+is-deeply infix:<(|)>(<c>, bag(<a b b>), { a => 2 }), (a => 2, b => 2, c => 1).Bag, '(|) weighs a hash behind a Bag';
+is-deeply infix:<(|)>(<c>, { a => 2 }, bag(<a b b>)), (a => 1, b => 2, c => 1).Bag, '... and not before it';
+is-deeply infix:<(^)>(bag(<a a a b>), { a => 2 }, bag(<c>)), (a => 2, b => 1, c => 1).Bag, '(^) never does';
+
+# What is taken from a Mix is a Set.
+is-deeply mix(<a b b>) (-) { a => 'x' }, (b => 2).Mix, 'a Mix without the keys of a hash';
+is-deeply mix(<a b b>) (-) (a => 3, 'b'), (b => 1).Mix, 'a Mix without the items of a list';
+is-deeply { a => 5 } (-) mix(<a b b>), (a => 4, b => -2).Mix, 'a hash without a Mix is weighed';
+
+is ([[2, 3], 1] (|) <a>).keys.map(*.raku).sort.join(' '), '"a" $[2, 3] 1', 'a Set keeps the $ of an element';
+is-deeply { a => bag(<x x>) } (+) mix(<a b b>), (a => 3, b => 2).Mix, 'a Bag weighs its total';
+is-deeply (a => (x => 1.5).Mix).Mix, (a => 1.5).Mix, '... and a Mix';
+is-deeply ([\x] [1..3, 4..6])[1], '1 2 3' x 3, 'a Range of an array as a count';

@@ -221,6 +221,11 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
         let b = coerce_to_set(&r, &mut originals);
         return Ok(Value::set_typed(combine_sets(op, a, b), originals));
     }
+    // What is taken from a Mix is a Set, whatever weighs its pairs.
+    let r = match op == SetOp::Diff && set_level(&l) == SetLevel::Mix {
+        true => read_as_set(&r),
+        false => r,
+    };
     let level = op
         .operand_level(&l)
         .max(op.operand_level(&r))
@@ -251,27 +256,43 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
     Ok(shape_result(op, left, &l, mutable, result))
 }
 
+/// `operand`, read as a Set where it is a list or a hash, beside a Bag or a Mix.
+// Cost: O(1) for a QuantHash, else O(e), e = elements of the operand.
+fn read_as_set(operand: &Value) -> Value {
+    if set_level(operand) != SetLevel::Set || matches!(operand.view(), ValueView::Set(..)) {
+        return operand.clone();
+    }
+    let mut originals = ValueMap::default();
+    let elements = coerce_to_set(operand, &mut originals);
+    // The elements go on into a Bag or a Mix, which holds them without a `$`.
+    for elem in originals.values_mut() {
+        *elem = elem.clone().deitemize_element();
+    }
+    Value::set_typed(elements, originals)
+}
+
 /// The operands of a chain as Rakudo reads them: a list or a hash is a Set
 /// before a Bag or a Mix beside it raises the level, so what its pairs hold
 /// only selects them. `infix:<(-)>(%(a => 5), <c>, bag(<x>))` is `Bag(a)`.
-/// `(+)`, `(.)` and the binary forms weigh the pairs.
-// Cost: O(n), n = elements of all operands.
-fn read_as_sets_first(op: SetOp, operands: &[Value]) -> Vec<Value> {
-    let weighs = matches!(op, SetOp::Addition | SetOp::Multiply);
-    if weighs || operands.len() < 3 {
-        return operands.to_vec();
-    }
-    let read = |operand: &Value| {
-        if set_level(operand) != SetLevel::Set
-            || matches!(operand.view(), ValueView::Set(..))
-        {
-            return operand.clone();
-        }
-        let mut originals = ValueMap::default();
-        let elements = coerce_to_set(operand, &mut originals);
-        Value::set_typed(elements, originals)
+/// `(|)` and `(&)` go from left to right and weigh the pairs behind the first
+/// Bag or Mix. `(+)`, `(.)` and the binary forms weigh all of them.
+// Cost: O(k), k = operands, plus O(n) for the n elements of those read so.
+fn read_as_sets_first(op: SetOp, operands: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    let first_weighed = operands.iter().position(|v| set_level(v) != SetLevel::Set);
+    let as_sets = match (op, first_weighed) {
+        (SetOp::Addition | SetOp::Multiply, _) | (_, None) => 0,
+        _ if operands.len() < 3 => 0,
+        (SetOp::Union | SetOp::Intersect, Some(first)) => first,
+        (SetOp::Diff | SetOp::SymDiff, Some(_)) => operands.len(),
     };
-    operands.iter().map(read).collect()
+    if as_sets == 0 {
+        return operands.into();
+    }
+    let read = |(at, operand): (usize, &Value)| match at < as_sets {
+        true => read_as_set(operand),
+        false => operand.clone(),
+    };
+    operands.iter().enumerate().map(read).collect()
 }
 
 /// A set operator over three or more operands, in every form: one call, not a

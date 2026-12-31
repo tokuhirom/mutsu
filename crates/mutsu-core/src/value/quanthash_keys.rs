@@ -75,9 +75,15 @@ pub fn extend_quanthash_originals(dst: &mut ValueMap, src: &Option<ValueMap>) {
 /// Insert one element into a Set store (key + original in one step).
 pub fn quanthash_insert_set(elems: &mut HashSet<String>, originals: &mut ValueMap, item: &Value) {
     let (key, elem) = quanthash_elem_entry(item);
-    // A Set keeps the container: `[[2, 3],].Set.keys` is `($[2, 3],)`.
-    if !matches!(elem.view(), ValueView::Str(_)) && !originals.contains_key(&key) {
-        originals.insert(key.clone(), elem);
-    }
+    record_set_original(originals, &key, &elem);
     elems.insert(key);
+}
+
+/// [`record_quanthash_original`] for an element of a Set, which keeps the
+/// container of an array's element: `[[2, 3],].Set.keys` is `($[2, 3],)`.
+// Cost: O(|key|).
+pub fn record_set_original(originals: &mut ValueMap, key: &str, elem: &Value) {
+    if !matches!(elem.view(), ValueView::Str(_)) && !originals.contains_key(key) {
+        originals.insert(key.to_string(), elem.clone());
+    }
 }
