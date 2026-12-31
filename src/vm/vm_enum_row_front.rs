@@ -31,6 +31,11 @@ impl Interpreter {
         let Some(receiver) = self.stack.last() else {
             return false;
         };
+        // The tag decides before `view()`, which builds the whole attribute
+        // map of a lazy `Match` (#25777).
+        if !receiver.is_enum_value() {
+            return false;
+        }
         let ValueView::Enum {
             enum_type,
             key,
@@ -101,5 +106,29 @@ impl Interpreter {
                 });
         self.caches.enum_rows_own.1.insert(enum_type, own);
         own
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::opcode::CompiledCode;
+    use crate::value::regex_caps::{CapNode, MatchTarget};
+
+    /// The front sees the receiver of every method call, so asking whether it
+    /// is an enum member must not build a lazy `Match` (#25777).
+    #[test]
+    fn a_lazy_match_is_declined_unbuilt() {
+        let cap = CapNode {
+            from: 0,
+            to: 2,
+            ..Default::default()
+        };
+        let receiver = Value::lazy_match(std::sync::Arc::new(cap), MatchTarget::new("ab"));
+        assert!(receiver.is_unbuilt_match_value());
+        let mut interp = Interpreter::new();
+        interp.stack.push(receiver);
+        assert!(!interp.try_enum_row_front(&CompiledCode::default(), 0));
+        assert!(interp.stack[0].is_unbuilt_match_value());
     }
 }
