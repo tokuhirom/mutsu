@@ -3,7 +3,7 @@
 
 use crate::ast::closure_literals::{creates_closure, needs_one_block};
 use crate::ast::parse_failure::ParseFailure;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, ParamDef, PhaserKind, Stmt};
 use crate::symbol::Symbol;
 
 use super::pointy_bind::{
@@ -98,7 +98,12 @@ fn pointy_clause(
     }) {
         let tmp = while_arg();
         let block = LoopBlock::new(keeps_block);
-        let body = block.loop_body(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
+        let value = vec![Expr::Var(tmp.clone())];
+        let body = if has_loop_phaser(&body) && defs.iter().all(is_named_plainly) {
+            bind_by_block(defs, body, value)
+        } else {
+            block.loop_body(defs.clone(), body, value)
+        };
         let mut param = super::lower::positional_param(&tmp);
         // Bound, not assigned: a List a slurpy collects is not itemized.
         if is_until || !matches!(defs.as_slice(), [def] if takes_item(def)) {
@@ -117,11 +122,12 @@ fn pointy_clause(
         body.splice(0..0, call_pointy(vec![check], Vec::new(), vec![value]));
     }
     // A closure in the body keeps the parameter of its own iteration, so the
-    // body declares it. Without one the loop assigns a single variable.
+    // body declares it. So does one with a `LAST`, which reads what the last
+    // pass had. Without either the loop assigns a single variable.
     if let Some(def) = param.as_ref().filter(|def| {
         !def.sigilless
             && (is_plain_scalar_param(def) || is_plain_copy(def))
-            && creates_closure(&body)
+            && (creates_closure(&body) || has_phaser(&body, PhaserKind::Last))
     }) {
         let tmp = while_arg();
         body.insert(0, pointy_param_bind_decl(def, &Expr::Var(tmp.clone())));
@@ -235,8 +241,80 @@ pub(super) fn repeat_call(
         return (None, block.loop_body(defs, body, Vec::new()), Some(block));
     }
     let tmp = while_arg();
-    let body = block.loop_body(defs, body, vec![Expr::Var(tmp.clone())]);
+    let value = vec![Expr::Var(tmp.clone())];
+    let body = if has_loop_phaser(&body) && defs.iter().all(is_named_plainly) {
+        bind_by_block(&defs, body, value)
+    } else {
+        block.loop_body(defs, body, value)
+    };
     (Some(tmp), body, Some(block))
+}
+
+/// Whether `def` is one variable: it has a name and takes nothing apart.
+// Cost: O(1).
+fn is_named_plainly(def: &ParamDef) -> bool {
+    !def.name.is_empty()
+        && !def.name.starts_with("__")
+        && def.sub_signature.is_none()
+        && !is_topic_param(def)
+        && !super::for_capture::is_capture(def)
+}
+
+/// `body` behind declarations of its parameters `defs`, for a loop that has
+/// to hold the body itself, as it runs the phasers in it. A block with the
+/// signature binds `args` and answers its parameters in a capture, which
+/// keeps their containers.
+// Cost: O(p + n), p = parameters, n = statements (moved).
+fn bind_by_block(defs: &[ParamDef], body: Vec<Stmt>, args: Vec<Expr>) -> Vec<Stmt> {
+    let bound = format!("mutsu-loop-params-{}", next_call_arg());
+    let own = |def: &ParamDef| match (def.sigilless, def.name.as_bytes().first()) {
+        (true, _) => Expr::BareWord(def.name.clone()),
+        (_, Some(b'@')) => Expr::ArrayVar(def.name[1..].to_string()),
+        (_, Some(b'%')) => Expr::HashVar(def.name[1..].to_string()),
+        (_, Some(b'&')) => Expr::CodeVar(def.name[1..].to_string()),
+        _ => Expr::Var(def.name.clone()),
+    };
+    let capture = Expr::CaptureLiteral(defs.iter().map(own).collect(), false);
+    let mut stmts = call_pointy(defs.to_vec(), vec![Stmt::Expr(capture)], args);
+    if let Some(Stmt::Expr(call)) = stmts.pop() {
+        stmts.push(bound_variable(&bound, call, false));
+    }
+    for (at, def) in defs.iter().enumerate() {
+        let one = Expr::Index {
+            target: Box::new(Expr::Var(bound.clone())),
+            index: Box::new(Expr::Literal(crate::ast::Literal::int(at as i64))),
+            is_positional: true,
+            spelling: Default::default(),
+        };
+        stmts.push(bound_variable(&def.name, one, def.sigilless));
+    }
+    stmts.extend(body);
+    stmts
+}
+
+/// `my NAME := expr`, or `my \NAME := expr` for a `sigilless` one.
+// Cost: O(|name|).
+fn bound_variable(name: &str, expr: Expr, sigilless: bool) -> Stmt {
+    let mut decl = loop_variable(name.to_string(), false);
+    if let Stmt::VarDecl {
+        marks,
+        expr: source,
+        has_initializer,
+        bind,
+        ..
+    } = &mut decl
+    {
+        *marks = Default::default();
+        marks.sigilless_decl = sigilless;
+        if sigilless {
+            marks.term = crate::ast::var_marks::TermMark::Bound;
+        }
+        *source = expr;
+        *has_initializer = true;
+        *bind = (!sigilless && crate::ast::bind_decl::is_scalar_bind_name(name))
+            .then_some(crate::ast::bind_decl::BindKind::Scalar);
+    }
+    crate::ast::bind_decl::expand(decl)
 }
 
 /// Whether `def` collects the value it is passed, which only the signature
@@ -332,16 +410,16 @@ fn checks_its_value(def: &ParamDef) -> bool {
 /// the loop holds itself, not of a block it calls.
 // Cost: O(n), n = statements of the body.
 fn has_loop_phaser(body: &[Stmt]) -> bool {
-    use crate::ast::PhaserKind;
-    body.iter().any(|stmt| {
-        matches!(
-            stmt,
-            Stmt::Phaser {
-                kind: PhaserKind::First | PhaserKind::Next | PhaserKind::Last,
-                ..
-            }
-        )
-    })
+    [PhaserKind::First, PhaserKind::Next, PhaserKind::Last]
+        .into_iter()
+        .any(|kind| has_phaser(body, kind))
+}
+
+/// Whether a statement of `body` is a phaser of the given kind.
+// Cost: O(n), n = statements of the body.
+fn has_phaser(body: &[Stmt], wanted: PhaserKind) -> bool {
+    body.iter()
+        .any(|stmt| matches!(stmt, Stmt::Phaser { kind, .. } if *kind == wanted))
 }
 
 /// Whether `def` is a `$name is copy` with nothing else to its signature.

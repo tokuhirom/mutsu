@@ -245,6 +245,7 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
         return Err(invalid_param_smiley_error(smiley));
     }
     annotation = move_smiley_after_parametrization(annotation);
+    annotation = super::super::sub_param::drop_empty_type_arguments(annotation);
     // A coercion type's empty source is `Any`: `--> Str()` is `Str(Any)`, which is the
     // name `.returns` reports.
     annotation = crate::type_smiley::name_empty_coercions(annotation);
