@@ -29,11 +29,9 @@ pub fn unwrap_grouped_lvalue(target: Expr) -> Expr {
 // ast-walkers: allow -- a lowering: builds the assignment to a target
 pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
     let target = match temporized_lvalue(unwrap_grouped_lvalue(target)) {
-        Ok((save, lvalue)) => {
-            return Expr::desugar_block(vec![
-                save,
-                Stmt::Expr(assign_to_target_expr(lvalue, value)),
-            ]);
+        Ok((mut body, lvalue)) => {
+            body.push(Stmt::Expr(assign_to_target_expr(lvalue, value)));
+            return Expr::desugar_block(body);
         }
         Err(target) => target,
     };
@@ -283,23 +281,111 @@ fn declared_list(stmt: &Stmt) -> Option<Expr> {
 
 /// The save and the lvalue of a parenthesized `temp`/`let` with nothing
 /// assigned (`(temp $x)`, `(temp @a)`, `(let %h<k>)`), which answers the
-/// container it saved: the statement to run first, and the variable or
+/// container it saved: the statements to run first, and the variable or
 /// element an assignment to it then writes, as the statement form
 /// `temp $x += 2` lowers. A binding (`(my $c := @b)`, `($c := @b)`) answers the
 /// container it bound in the same way, and a declared list (`(my ($a, $b))`)
 /// its variables. Any other target comes back unchanged.
-// Cost: O(1).
-pub fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
+// Cost: O(n), n = nodes of the lvalue.
+pub fn temporized_lvalue(target: Expr) -> Result<(Vec<Stmt>, Expr), Expr> {
     if let Some(variable) = bound_variable(&target) {
-        return Ok((Stmt::Expr(target), variable));
+        return Ok((vec![Stmt::Expr(target)], variable));
     }
-    let Expr::DoStmt(stmt) = target else {
+    let Expr::DoStmt(mut stmt) = target else {
         return Err(target);
     };
+    if temporized_lvalue_of(&stmt).is_none() {
+        return Err(Expr::DoStmt(stmt));
+    }
+    let mut body = hold_saved_parts(&mut stmt);
     match temporized_lvalue_of(&stmt) {
-        Some(lvalue) => Ok((*stmt, lvalue)),
+        Some(lvalue) => {
+            body.push(*stmt);
+            Ok((body, lvalue))
+        }
         None => Err(Expr::DoStmt(stmt)),
     }
+}
+
+/// Bind to temporaries what the bare `temp`/`let` statement `save` would
+/// compute again in the assignment that follows it: the subscripts of
+/// `(temp @a[$i++]) = 7`, the invocant of `(temp f().x)++`. Answers the
+/// declarations to run first, none when nothing in it runs code.
+// Cost: O(n), n = nodes of the lvalue.
+pub fn hold_saved_parts(save: &mut Stmt) -> Vec<Stmt> {
+    use crate::ast::temporize::{Assigned, Target};
+    match save {
+        Stmt::Ast(node) => match node.as_mut() {
+            crate::ast::parsed::ParsedStmt::Temporize(t) if matches!(t.assigned, Assigned::No) => {
+                match &mut t.target {
+                    Target::Element(element) => hold_subscripts(element),
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        },
+        Stmt::Let {
+            index: Some(index),
+            value: None,
+            nested_lvalue: false,
+            ..
+        } => hold_subscript(index).into_iter().collect(),
+        Stmt::Let {
+            value: Some(element),
+            nested_lvalue: true,
+            ..
+        } => hold_subscripts(element),
+        Stmt::TempMethodAssign {
+            value: None,
+            invocant_expr: Some(invocant),
+            ..
+        } if !matches!(invocant.peel_parens(), Expr::BareWord(_))
+            && !super::compound::subscript_runs_no_code(invocant) =>
+        {
+            let call = std::mem::replace(&mut **invocant, Expr::Whatever);
+            let (declaration, held) = crate::ast::call_result::bind_call_result(call);
+            **invocant = held;
+            vec![declaration]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// [`hold_saved_parts`] for the subscripts of one element, from left to right,
+/// and for the call whose answer they are written on.
+// Cost: O(n), n = nodes of `element`.
+fn hold_subscripts(element: &mut Expr) -> Vec<Stmt> {
+    let Expr::Index { target, index, .. } = element else {
+        return Vec::new();
+    };
+    let mut held = super::compound::hoist_inner_subscripts(target, index);
+    held.extend(hold_subscript(index));
+    let mut root = &mut **target;
+    while let Expr::Index { target, .. } | Expr::Grouped(target) = root {
+        root = target;
+    }
+    if crate::ast::call_result::is_container_call(root) {
+        let call = std::mem::replace(root, Expr::Whatever);
+        let (declaration, answer) = crate::ast::call_result::bind_call_result(call);
+        *root = answer;
+        held.insert(0, declaration);
+    }
+    held
+}
+
+/// The declaration of a temporary for a subscript that runs code, which
+/// `index` then names. A list stays as written: in a scalar it would be one
+/// subscript, not a slice.
+// Cost: O(n), n = nodes of `index`.
+fn hold_subscript(index: &mut Expr) -> Option<Stmt> {
+    if matches!(index.peel_parens(), Expr::ArrayLiteral(_))
+        || super::compound::subscript_runs_no_code(index)
+    {
+        return None;
+    }
+    let name = super::compound::subscript_temp_name();
+    let subscript = std::mem::replace(index, Expr::Var(name.clone()));
+    Some(super::compound::subscript_declaration(name, subscript))
 }
 
 /// The variable of a binding expression, `$c := @b`.
@@ -411,6 +497,7 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
             quoted: false,
             sugar: false,
         }),
-        _ => None,
+        // `(temp f().x) += 3`: the container bound to a temporary.
+        _ => crate::ast::temporize::bound_operand(stmt),
     }
 }

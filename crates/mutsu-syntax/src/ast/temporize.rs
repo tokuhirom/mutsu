@@ -206,6 +206,19 @@ pub fn binds_operand(body: &[Stmt]) -> bool {
     )
 }
 
+/// The variable that `(temp f().x)` with nothing assigned, lowered by
+/// [`expand`], binds the container to and saves.
+// Cost: O(1).
+pub fn bound_operand(save: &Stmt) -> Option<Expr> {
+    let Stmt::SyntheticBlock(body) = save else {
+        return None;
+    };
+    match body.as_slice() {
+        [_, Stmt::Let { name, .. }] if binds_operand(body) => Some(variable_expr(name)),
+        _ => None,
+    }
+}
+
 // Cost: as `expand_operand`.
 fn bind_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Result<Stmt, Expr> {
     let is_variable = matches!(operand, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_));
@@ -350,10 +363,65 @@ fn single_level(element: &Expr) -> bool {
     )
 }
 
+/// `temp @a[$i++] += 7` as `(temp @a[$i++]) += 7`, whose lowering computes the
+/// subscript once. `None` when nothing in the lvalue runs code, or for another
+/// assignment.
+// Cost: O(n), n = size of the lvalue and the assignment.
+fn step_of_held_parts(t: &Temporized) -> Option<Stmt> {
+    use super::parsed::{CompoundAssign, CompoundMeta, ParsedExpr};
+    let Assigned::Compound(assignment) = &t.assigned else {
+        return None;
+    };
+    let mut save = match &t.target {
+        // `temp f().x += 5`: the call runs once.
+        Target::Operand(operand) if !super::call_result::is_container_call(operand) => return None,
+        Target::Element(_) | Target::Operand(_) => expand(Temporized {
+            assigned: Assigned::No,
+            ..t.clone()
+        })?,
+        Target::Method(save) => save.as_ref().clone(),
+        _ => return None,
+    };
+    let target = Expr::DoStmt(Box::new(save.clone()));
+    if bound_operand(&save).is_none()
+        && crate::rakuast::assign_target::hold_saved_parts(&mut save).is_empty()
+    {
+        return None;
+    }
+    let step = match assignment {
+        Expr::Ast(node) => match node.as_ref() {
+            ParsedExpr::CompoundAssign(step) if step.meta != CompoundMeta::Reverse => {
+                CompoundAssign {
+                    target,
+                    ..step.clone()
+                }
+            }
+            _ => return None,
+        },
+        Expr::CompoundAssign { op, rhs, .. } => CompoundAssign {
+            target,
+            op: op.strip_suffix('=').unwrap_or(op).to_string(),
+            meta: if op == crate::parser::DOTTY_ASSIGN_OP {
+                CompoundMeta::Dotty
+            } else {
+                CompoundMeta::Plain
+            },
+            source: rhs.as_ref().clone(),
+        },
+        _ => return None,
+    };
+    crate::rakuast::compound::lower::lower_compound_expression(step)
+        .ok()
+        .map(Stmt::Expr)
+}
+
 /// The statement the compiler runs for a `temp` / `let`: the one lowering of
 /// `ParsedStmt::Temporize`. `None` when the lvalue names no variable.
 // Cost: O(n), n = size of the lvalue and the assigned expression.
 pub fn expand(t: Temporized) -> Option<Stmt> {
+    if let Some(step) = step_of_held_parts(&t) {
+        return Some(step);
+    }
     let Temporized {
         is_temp,
         target,

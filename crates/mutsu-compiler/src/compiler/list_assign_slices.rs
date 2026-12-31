@@ -322,14 +322,21 @@ pub(super) fn split_saves(targets: &[Expr]) -> Option<(Vec<Stmt>, Vec<Expr>)> {
     let mut saves = Vec::new();
     let targets = targets
         .iter()
-        .map(|target| match saved_target(target) {
-            Some(saved) => {
-                if let Expr::DoStmt(stmt) = target.peel_parens() {
-                    saves.push(stmt.as_ref().clone());
-                }
-                saved
+        .map(|target| {
+            let Some(saved) = saved_target(target) else {
+                return target.clone();
+            };
+            let Expr::DoStmt(stmt) = target.peel_parens() else {
+                return saved;
+            };
+            let mut stmt = stmt.clone();
+            saves.extend(crate::rakuast::assign_target::hold_saved_parts(&mut stmt));
+            let target = Expr::DoStmt(stmt);
+            let saved = saved_target(&target).unwrap_or(saved);
+            if let Expr::DoStmt(stmt) = target {
+                saves.push(*stmt);
             }
-            None => target.clone(),
+            saved
         })
         .collect();
     (!saves.is_empty()).then_some((saves, targets))
