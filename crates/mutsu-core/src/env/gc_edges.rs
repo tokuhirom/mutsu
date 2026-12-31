@@ -38,7 +38,7 @@ impl Env {
     pub fn gc_drop_owned_values(&mut self) {
         if self.gc_overlay_uniquely_owned() {
             for v in self.overlay_values_mut() {
-                *v = Value::Nil;
+                *v = Value::NIL;
             }
         }
         if self
