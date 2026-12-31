@@ -1217,7 +1217,7 @@ impl Interpreter {
                 "let"
             }));
         }
-        let old = old.deref_container();
+        let old = self.auto_fetch_proxy(&old.deref_container())?;
         // The accessor of an `@`/`%` attribute answers the container that the
         // assignment fills.
         let old = match self.aggregate_attr_sigil(&target, &method) {

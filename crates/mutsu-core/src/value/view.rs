@@ -935,6 +935,35 @@ impl Value {
             }
         )
     }
+    /// This `Proxy` as the object it is ([`Self::is_proxy_object`]); any other
+    /// value unchanged.
+    // Cost: O(1).
+    pub fn proxy_object(&self) -> Self {
+        match self.clone().into_proxy_parts() {
+            Some((fetcher, storer, subclass, _)) => {
+                Value::proxy_parts(fetcher, storer, subclass, true)
+            }
+            None => self.clone(),
+        }
+    }
+
+    /// Whether this is a `Proxy` taken as the object it is: what `.VAR` answers,
+    /// and what FETCH and STORE get as their invocant. A parameter binds it
+    /// without a FETCH.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_proxy_object(&self) -> bool {
+        matches!(
+            self.view(),
+            ValueView::Proxy {
+                decontainerized: true,
+                ..
+            } | ValueView::Proxy {
+                var_object: true,
+                ..
+            }
+        )
+    }
 
     /// Whether this is a string-keyed `Pair` (`ValueView::Pair`). A pure tag
     /// probe (see [`Self::is_junction_value`]) — dispatch-path named-argument
