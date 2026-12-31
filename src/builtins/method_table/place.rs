@@ -190,11 +190,27 @@ impl<'a> ReceiverPlace<'a> {
     // Cost: O(1) for the env entry, O(l) to find the local slot by name, l =
     // local slots of the chunk.
     pub(crate) fn install_source_cell(&self, interp: &mut Interpreter, name: &str, cell: Value) {
+        let code = match self {
+            ReceiverPlace::Var {
+                code: Some(code), ..
+            } => Some(*code),
+            _ => None,
+        };
+        // The name leads to a variable that this one hides: only the slot is
+        // this variable's (#25828).
+        let own = code
+            .filter(|code| code.local_slots_named(name).len() > 1)
+            .and_then(|code| interp.slot_showing(code, name, &cell));
+        let elsewhere = interp.env().get(name).is_some_and(Value::is_container_ref);
+        if let Some(slot) = own {
+            interp.locals[slot] = cell.clone();
+            if !elsewhere {
+                interp.set_env_with_main_alias(name, cell);
+            }
+            return;
+        }
         interp.set_env_with_main_alias(name, cell.clone());
-        if let ReceiverPlace::Var {
-            code: Some(code), ..
-        } = self
-        {
+        if let Some(code) = code {
             interp.update_local_if_exists(code, name, &cell);
         }
     }

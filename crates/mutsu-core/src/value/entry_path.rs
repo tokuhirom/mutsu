@@ -385,6 +385,30 @@ impl EntryTerminal {
         }
     }
 
+    /// Whether `held`, what this slot holds, stands for this very slot, itself
+    /// or through other missing elements (`@a[0] := @a[1]; @a[1] := @a[0]`).
+    // Cost: O(n * k), n = elements on the way (at most `STEPS`), k = their paths.
+    pub fn is_led_back_by(&self, held: &Value) -> bool {
+        const STEPS: usize = 64;
+        let mut held = held.clone();
+        for _ in 0..STEPS {
+            if !held.names_missing_element() {
+                return false;
+            }
+            let Some(next) = held.deref_clone().hash_entry_locate() else {
+                return false;
+            };
+            if next.same_slot(self) {
+                return true;
+            }
+            match next.peek() {
+                Some(value) => held = value,
+                None => return false,
+            }
+        }
+        false
+    }
+
     /// What a read of this slot yields while the deferred bind is still
     /// UNCONNECTED — nothing was ever written through the bound variable.
     ///

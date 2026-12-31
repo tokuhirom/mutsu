@@ -163,6 +163,13 @@ fn bind_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) ->
         return Some(Err(refusal));
     }
     let all = indices(args, named);
-    crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Bind, &all)
+    let bound =
+        crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Bind, &all);
+    if let Some(Ok(value)) = &bound
+        && let Err(error) = i.settle_self_bound_element(value)
+    {
+        return Some(Err(error));
+    }
+    bound
 }
 handler!(delete_pos, ArrayPosMethod::Delete);
