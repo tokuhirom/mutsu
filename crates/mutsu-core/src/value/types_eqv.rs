@@ -300,13 +300,14 @@ impl Value {
             }
             // Slips: recursively use eqv for elements
             (ValueView::Slip(a), ValueView::Slip(b)) => {
-                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
+                eqv_lists((a.storage_addr(), b.storage_addr()), &a, &b, seen)
             }
             // Seqs: recursively use eqv for elements
             (ValueView::Seq(a), ValueView::Seq(b))
             | (ValueView::HyperSeq(a), ValueView::HyperSeq(b))
             | (ValueView::RaceSeq(a), ValueView::RaceSeq(b)) => {
-                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
+                let nodes = (Arc::as_ptr(&a) as usize, Arc::as_ptr(&b) as usize);
+                eqv_lists(nodes, &a, &b, seen)
             }
             // RakuAST nodes are model objects: eqv compares their complete
             // immutable tree, not their Arc identity. This lets two
@@ -941,4 +942,21 @@ fn range_parts(range: &Value) -> Option<(Value, Value, (bool, bool))> {
         }
         _ => None,
     }
+}
+
+/// Whether the elements of two Slips or Seqs, whose nodes are `nodes`, are
+/// `eqv`. A pair met again inside itself is the one being compared. It is
+/// forgotten at the end: a Seq run for the comparison is gone then, and
+/// another one can take its address.
+// Cost: O(n), n = the elements below them.
+fn eqv_lists(nodes: (usize, usize), a: &[Value], b: &[Value], seen: &mut EqvCtx<'_>) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    if !seen.containers.insert(nodes) {
+        return true;
+    }
+    let same = a.iter().zip(b).all(|(x, y)| x.eqv_inner(y, seen));
+    seen.containers.remove(&nodes);
+    same
 }
