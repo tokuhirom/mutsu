@@ -320,7 +320,7 @@ impl Interpreter {
         }
         // A binding that already lives in a shared cell reads through it — see
         // `atomic_cell_update`.
-        if let Some(cell) = self.atomic_scalar_cell(name, slot) {
+        if let Some(cell) = self.atomic_value_cell(name, slot) {
             let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             return Ok(guard.clone());
         }
@@ -351,7 +351,7 @@ impl Interpreter {
         // Store through the cell, never over it: `env` holds the `ContainerRef`
         // itself, so writing the plain value under `name` would replace the
         // binding's container and disconnect every other alias.
-        if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
+        if let Some(cell) = self.atomic_value_cell(&name, slot) {
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             *guard = value.clone();
             return Ok(value);
@@ -405,7 +405,7 @@ impl Interpreter {
             self.env.insert(name, next.clone());
             return Ok(next);
         }
-        if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
+        if let Some(cell) = self.atomic_value_cell(&name, slot) {
             if cell.load().is_proxy_value() {
                 return Err(super::builtins_atomic_cas::proxy_load_refusal());
             }
@@ -458,7 +458,7 @@ impl Interpreter {
             self.env.insert(name, next);
             return Ok(old);
         }
-        if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
+        if let Some(cell) = self.atomic_value_cell(&name, slot) {
             let (old, _) = atomic_cell_update(&cell, |cur| {
                 atomic_sum(cur, delta.clone())
             })?;
@@ -514,7 +514,7 @@ impl Interpreter {
             self.env.insert(name, next.clone());
             return if return_old { Ok(current) } else { Ok(next) };
         }
-        if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
+        if let Some(cell) = self.atomic_value_cell(&name, slot) {
             let (current, next) = atomic_cell_update(&cell, |cur| {
                 atomic_sum(cur, Value::int(delta))
             })?;
@@ -637,19 +637,27 @@ pub(super) fn atomic_sum(current: Value, delta: Value) -> Result<Value, RuntimeE
     }
 }
 
-/// Whether a variable that holds `latest_seen` still holds `expected_seen`, as
-/// a `cas` asks: the same object, or an equal value of the same kind.
+/// Whether a container that holds `held` still holds what the caller of a `cas`
+/// saw there: the same object, or an equal value. Either may come wrapped in a
+/// container of its own (a variable bound to an element, a value taken from
+/// another variable); the values decide.
 // Cost: O(1), plus the comparison of two strings or big numbers.
-pub(crate) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {
-    match (expected_seen.view(), latest_seen.view()) {
+pub(crate) fn cas_retry_matches(held: &Value, seen: &Value) -> bool {
+    if held.nanbox_bits() == seen.nanbox_bits() {
+        return true;
+    }
+    let (held, seen) = (held.descalarize(), seen.descalarize());
+    match (held.view(), seen.view()) {
         (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
         (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
-        // `5e0 == 5`, but the one is not the other.
-        _ if expected_seen.as_int().is_some() != latest_seen.as_int().is_some() => false,
-        _ => expected_seen == latest_seen,
+        // `5e0 == 5`, but a variable that holds the one does not hold the
+        // other. The reverse matches: a native variable takes what was seen as
+        // its integer, and nothing here tells whether the container is native.
+        _ if seen.as_int().is_some() && held.as_int().is_none() => false,
+        _ => held == seen,
     }
 }
 
