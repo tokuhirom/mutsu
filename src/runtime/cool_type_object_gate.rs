@@ -182,6 +182,13 @@ fn reads_mixed_in_text(inner: &Value, method: &str, args: &[Value]) -> bool {
         )
 }
 
+/// Whether `method` is an `.indent` that adds spaces.
+// Cost: O(1).
+fn indents_text(method: &str, args: &[Value]) -> bool {
+    method == "indent"
+        && matches!(args, [steps] if matches!(steps.view(), ValueView::Int(n) if n > 0))
+}
+
 /// Whether `method` is a `.fmt` that writes a text (`.fmt`, `.fmt("%-5s")`),
 /// which is the object's `Str` and not its number.
 // Cost: O(f), f = length of the format.
@@ -261,6 +268,13 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if let ValueView::Mixin(inner, mixins) = target.view() {
+            // `Int but 'in'` is a type object still.
+            if inner.is_package_value() {
+                if self.types.mixin_role_has_method(target, method) {
+                    return None;
+                }
+                return self.cool_type_object_string_method(inner, method, args);
+            }
             if mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER)
                 // An allomorph (`<3> but 'al'`) is a string of its own.
                 && let Some(text) = crate::value::types::allomorph_text(mixins)
@@ -321,6 +335,11 @@ impl Interpreter {
             return None;
         }
         if inner.is_str_value() {
+            // `Str.indent` adds in front of the lines of `self.Str`, and takes
+            // away from its own.
+            if indents_text(method, args) {
+                return Some(self.call_method_with_values(text, method, args.to_vec()));
+            }
             return (STRINGS_OWN_TEXT_METHODS.contains(&method)
                 && !(method == "fmt" && args.is_empty()))
             .then(|| self.call_method_with_values(inner.clone(), method, args.to_vec()));
@@ -341,7 +360,8 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !reads_mixed_in_text(inner, method, args)
+        if !(reads_mixed_in_text(inner, method, args)
+            || inner.is_str_value() && indents_text(method, args))
             // The composition's own method of that name runs instead.
             || self.types.mixin_role_has_method(target, method)
             || !self.types.mixin_role_has_method(target, "Str")

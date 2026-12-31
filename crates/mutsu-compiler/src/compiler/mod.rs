@@ -5319,10 +5319,16 @@ impl Compiler {
         self.detached_from_scopes
             || self.body_statement_unit
             || self.enclosing_local_names.contains(name)
-            || self
-                .outside_eval_names
-                .binary_search_by(|outside| outside.as_str().cmp(name))
-                .is_ok()
+            || self.outside_eval_scope_declares(name)
+    }
+
+    /// Whether a scope around the `EVAL` of this unit declares the variable
+    /// `name`.
+    // Cost: O(log n), n = the names around it.
+    fn outside_eval_scope_declares(&self, name: &str) -> bool {
+        self.outside_eval_names
+            .binary_search_by(|outside| outside.as_str().cmp(name))
+            .is_ok()
     }
 
     /// `names`, sorted, are the variables of the scopes around the `EVAL` of

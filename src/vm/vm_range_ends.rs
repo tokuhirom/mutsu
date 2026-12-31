@@ -263,12 +263,15 @@ impl Interpreter {
     }
 }
 
-/// `value` out of its containers.
+/// `value` out of its containers; a string without the roles mixed into it.
 // Cost: O(1).
 fn bare_end(value: Value) -> Value {
     match value.view() {
         ValueView::Scalar(inner) => bare_end(inner.clone()),
         ValueView::ContainerRef(_) => bare_end(value.deref_container()),
+        ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Str(_)) => {
+            inner.as_ref().clone()
+        }
         _ => value,
     }
 }
