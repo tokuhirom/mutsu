@@ -1512,7 +1512,7 @@ impl Compiler {
         });
         let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
         let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
-            c.compile_role_deferred_body(body, &package_name, &type_params)
+            c.compile_role_deferred_body(body, &package_name, &role, &type_params)
         });
         self.type_body_scope = saved_body_scope;
         for op in &deferred_body_ops {
@@ -1707,6 +1707,7 @@ impl Compiler {
         &self,
         body: &[Stmt],
         package_name: &str,
+        storage_name: &str,
         params: &[String],
     ) -> Vec<crate::opcode::DeferredBodyOp> {
         let mut plain_lexicals = self.package_chunk_lexicals(body);
@@ -1773,8 +1774,11 @@ impl Compiler {
                 } else {
                     PackageChunkLexicals::default()
                 };
+                // A type declared here is registered under the name the role is
+                // stored by, which is not the written one for a `my role`.
+                let package = if is_begin { package_name } else { storage_name };
                 let mut chunk_compiler = self.package_chunk_compiler(
-                    package_name,
+                    package,
                     &std::collections::HashSet::new(),
                     &std::collections::HashMap::new(),
                     &lexicals,

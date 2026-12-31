@@ -572,6 +572,23 @@ pub fn reject_list_op_after_reversed(
     Ok(())
 }
 
+/// Whether the infix at `r` is one declared at the level of `**` under an even
+/// number of `R` or a hyper. Unlike `**` it groups to the left, unless it is
+/// `is assoc<right>`, so its right operand has no operator of the level in it.
+// Cost: O(k), k = length of the operator, plus the probes of its name.
+pub fn is_left_power_infix(r: &str) -> bool {
+    if !crate::parser::expr::any_user_infix() {
+        return false;
+    }
+    let Some((ReverseLevel::Power, op)) = leveled_op_at(r) else {
+        return false;
+    };
+    let (base, turned) = op.base();
+    !turned
+        && is_user_defined_infix(base)
+        && crate::parser::stmt::simple::lookup_user_infix_assoc(base).as_deref() != Some("right")
+}
+
 /// `left R** right`, grouped to the left: the operand of `**` is read with the
 /// powers after it, so the `R**` chain `right` leads with takes `left` as its
 /// first operand (`2 R** 3 R** 2` is `(2 R** 3) R** 2`). `**` under a hyper

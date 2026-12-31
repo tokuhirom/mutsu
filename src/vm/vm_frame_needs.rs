@@ -225,7 +225,10 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
                 ))
             || planned_default)
         && pd.code_signature.is_none()
-        && !pd.sigilless
+        // A positional `\x` binds a value or the caller's `@`/`%` itself,
+        // answered per call (`named_light_aggregate_args_admitted`).
+        && (!pd.sigilless
+            || (i < 64 && crate::vm::vm_call_light_sigilless::light_sigilless_param_ok(pd)))
         && !pd.is_invocant
         // A `::T` capture has to be BOUND, which only the general
         // binder does. It used to be excluded by the
