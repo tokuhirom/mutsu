@@ -301,11 +301,6 @@ impl Interpreter {
         let ev = self.eval_param_where_in_candidate_package(pd, package);
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { .. } => self.where_truthy(ev),
-            Expr::MethodCall { target, .. }
-                if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-            {
-                self.where_truthy(ev)
-            }
             _ => self.where_smartmatch(inv, ev),
         };
         if let Some(mark) = scope {
@@ -1112,12 +1107,6 @@ impl Interpreter {
                             }
                             r
                         }
-                        Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-                        {
-                            let ev =
-                                self.eval_param_where_in_candidate_package(pd, candidate_package);
-                            self.where_truthy(ev)
-                        }
                         _ => {
                             let ev =
                                 self.eval_param_where_in_candidate_package(pd, candidate_package);
@@ -1466,12 +1455,6 @@ impl Interpreter {
                                 self.eval_param_where_in_candidate_package(pd, candidate_package);
                             self.where_truthy(ev)
                         }
-                        Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-                        {
-                            let ev =
-                                self.eval_param_where_in_candidate_package(pd, candidate_package);
-                            self.where_truthy(ev)
-                        }
                         _ => {
                             let ev =
                                 self.eval_param_where_in_candidate_package(pd, candidate_package);
@@ -1564,11 +1547,6 @@ impl Interpreter {
                 }
                 let ok = match where_expr.as_ref() {
                     Expr::AnonSub { .. } => {
-                        let ev = self.eval_param_where_in_candidate_package(pd, candidate_package);
-                        self.where_truthy(ev)
-                    }
-                    Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-                    {
                         let ev = self.eval_param_where_in_candidate_package(pd, candidate_package);
                         self.where_truthy(ev)
                     }
