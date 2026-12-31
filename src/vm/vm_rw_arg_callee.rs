@@ -153,6 +153,19 @@ impl Interpreter {
                 };
                 self.code_value_takes_container_at(&callee, positional)
             }
+            RwArgCallee::HyperMethod { name_idx } => {
+                self.method_name_takes_containers(code.const_sym(*name_idx))
+            }
+            RwArgCallee::HyperDynamicMethod => {
+                let Some(method) = self.rw_arg_callee_stack_value(stack_offset) else {
+                    return false;
+                };
+                let method = method.into_deref();
+                if let ValueView::Str(name) = method.view() {
+                    return self.method_name_takes_containers(Symbol::intern(&name));
+                }
+                self.code_value_takes_container_at(&method, method_code_positional(positional))
+            }
             RwArgCallee::DynamicMethod => {
                 let Some(method) = self.rw_arg_callee_stack_value(stack_offset) else {
                     return false;
@@ -167,13 +180,7 @@ impl Interpreter {
                         .rw_arg_callee_stack_value(stack_offset + 1)
                         .is_some_and(|on| self.method_binds_container_at(&on, name, positional));
                 }
-                // The invocant is argument 0 of the code.
-                let code_positional = if index >= crate::opcode::RWARG_NAMED as usize {
-                    positional
-                } else {
-                    positional + 1
-                };
-                self.code_value_takes_container_at(&method, code_positional)
+                self.code_value_takes_container_at(&method, method_code_positional(positional))
             }
             RwArgCallee::CodeVar {
                 name_idx,
@@ -347,6 +354,8 @@ impl Interpreter {
             // a named routine (a bare block has no name to call it by).
             crate::opcode::RwArgCallee::Method { .. }
             | crate::opcode::RwArgCallee::DynamicMethod
+            | crate::opcode::RwArgCallee::HyperMethod { .. }
+            | crate::opcode::RwArgCallee::HyperDynamicMethod
             | crate::opcode::RwArgCallee::Named { .. } => None,
         };
         callee.is_some_and(|c| code_value_binds_topic_raw(&c))
@@ -720,4 +729,16 @@ fn sub_binds_container_at(data: &crate::value::SubData, positional: usize) -> bo
             .compiled_code
             .as_ref()
             .is_some_and(|cc| cc.uses_capture)
+}
+
+/// The place that argument `positional` of `$o.$code(...)` takes in the
+/// signature of the code, whose argument 0 is the invocant.
+// Cost: O(1).
+fn method_code_positional(positional: usize) -> usize {
+    let index = crate::runtime::rw_arg_container::split_positional(positional).0;
+    if index >= crate::opcode::RWARG_NAMED as usize {
+        positional
+    } else {
+        positional + 1
+    }
 }
