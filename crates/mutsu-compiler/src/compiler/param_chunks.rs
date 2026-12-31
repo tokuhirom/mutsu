@@ -148,7 +148,7 @@ impl Compiler {
         let Some(registered) = self.written_type_word(name) else {
             return false;
         };
-        let name_idx = self.code.add_written_type_word(name, &registered);
+        let name_idx = self.add_written_word(name, &registered);
         // The env may bind the name, or its term key, to what the type is
         // nearer than. A hoisted declaration is compiled before the type
         // beside it is noted to hide a constant.
@@ -945,7 +945,8 @@ impl Compiler {
 }
 
 /// Record in `frame` each type a bare word of `code`, or of a closure in it,
-/// names, each package its qualified names start with, and in `over_terms` those spelled like a variable or a constant
+/// names, each package its qualified names start with, the keys it reads ahead of
+/// their enum, and in `over_terms` those spelled like a variable or a constant
 /// around it. A key of an enum that a closure declares means that enum in the
 /// closure only: `inside` are the closures around `code`, itself included.
 // Cost: O(w * d + o), w = such words, d = declarations of the closures around
@@ -970,6 +971,11 @@ fn note_written_types(
             let (registered, _) = crate::value::missing_param::strip_type_smiley(registered);
             frame.record_type(word, registered.to_string());
         }
+    }
+    for key in &code.keys_read_ahead {
+        // Which enum has the key further out does not matter.
+        frame.note_enum_key(key.as_str(), key.as_str().to_string());
+        frame.reach_enum_key(key.as_str());
     }
     if !code.written_type_words.is_empty() {
         for op in &code.ops {

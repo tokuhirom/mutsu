@@ -76,7 +76,13 @@ impl Interpreter {
             }
         }
         self.refuse_untranslatable(&target)?;
-        let text = self.subst_subject(&target)?;
+        // `.trans` is a method of `Str`, on its own characters: a string mixed
+        // into the topic is not read, unlike in `s///`.
+        let held = target.deref_container();
+        let text = match held.view() {
+            ValueView::Mixin(inner, _) if inner.is_str_value() => inner.to_string_value(),
+            _ => self.subst_subject(&target)?,
+        };
 
         // `tr/a..c/xy/` is `.trans("a..c" => "xy")` with the same adverbs.
         let mut args = vec![Value::value_pair(

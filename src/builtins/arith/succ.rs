@@ -109,7 +109,7 @@ pub(crate) fn value_succ(v: &Value) -> Option<Value> {
         {
             super::arith_add(v.clone(), Value::int(1)).ok()?
         }
-        ValueView::Mixin(inner, _) => return value_succ(inner),
+        ValueView::Mixin(inner, mixins) => return mixin_step(inner, mixins, value_succ),
         // An item (`5.item`) steps from what it holds.
         ValueView::Scalar(inner) => return value_succ(inner),
         _ => return None,
@@ -139,10 +139,32 @@ pub(crate) fn value_pred(v: &Value) -> Option<Value> {
             Some(prev) => Value::str(prev),
             None => decrement_failure(),
         },
-        ValueView::Mixin(inner, _) => return value_pred(inner),
+        ValueView::Mixin(inner, mixins) => return mixin_step(inner, mixins, value_pred),
         // An item (`5.item`) steps from what it holds.
         ValueView::Scalar(inner) => return value_pred(inner),
         _ => return None,
+    })
+}
+
+/// The successor or predecessor (`step`) of `inner` with `mixins`. A `Rat`,
+/// `FatRat` or `Str` keeps the roles mixed into it, as those build the answer
+/// from the invocant's type; any other value, and an allomorph, gives a plain
+/// one.
+// Cost: that of `step`, plus O(m) for a kept mixin, m = its entries.
+fn mixin_step(
+    inner: &Value,
+    mixins: &crate::value::MixinOverrides,
+    step: fn(&Value) -> Option<Value>,
+) -> Option<Value> {
+    let stepped = step(inner)?;
+    let keeps = matches!(
+        stepped.view(),
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) | ValueView::Str(_)
+    ) && crate::value::types::allomorph_type_name(inner, mixins).is_none();
+    Some(if keeps {
+        Value::mixin_with_state(stepped, mixins.clone())
+    } else {
+        stepped
     })
 }
 

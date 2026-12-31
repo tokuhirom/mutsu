@@ -624,7 +624,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_written_type_word(name, &registered);
+                        let name_idx = self.add_written_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -792,7 +792,7 @@ impl Compiler {
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = match self.written_type_word(name) {
-                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        Some(registered) => self.add_written_word(name, &registered),
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);

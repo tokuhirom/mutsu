@@ -9272,6 +9272,10 @@ pub struct CompiledCode {
     /// `my package P`, `P` for a plain one. The scope that calls the code may
     /// declare another `P` (#24689).
     pub written_packages: Vec<(Symbol, Symbol)>,
+    /// The enum keys this chunk reads before the enum that declares them,
+    /// where a scope further out has a key of the name as well. A compile of
+    /// the code away from that scope must be told of it.
+    pub keys_read_ahead: Vec<Symbol>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11647,6 +11651,7 @@ impl CompiledCode {
             return_written_type: None,
             written_type_words: Vec::new(),
             written_packages: Vec::new(),
+            keys_read_ahead: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
