@@ -370,6 +370,7 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        self.fetch_proxied_aggregate(1)?;
         self.seq_subscript_on_top()?;
         if !mark.is_positional {
             self.aggregate_key_on_top();
