@@ -270,7 +270,8 @@ impl Interpreter {
                 let var = var.as_str();
                 !var.is_empty()
                     && (var == "self"
-                        || var.starts_with("__")
+                        || (var.starts_with("__")
+                            && !var.starts_with(crate::lvalue_call::ELEMENT_TARGET_TEMP))
                         || self.lexicals.readonly_kind(var)
                             == Some(crate::ast::ReadonlyKind::ImmutableDeep)
                         || self.attribute_variable_bound(method))

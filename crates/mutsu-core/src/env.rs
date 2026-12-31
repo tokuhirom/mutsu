@@ -27,6 +27,7 @@ mod activation_capture;
 mod capture_shape;
 mod eval_unit_capture;
 mod frame_scope;
+mod gc_edges;
 mod outer_scope;
 mod rebind;
 mod record_lookup;
@@ -2353,7 +2354,23 @@ impl Env {
                 }
                 continue;
             }
-            let memo = tier.capture_sys();
+            // A frame's tier shares only what the cycle collector does not
+            // trace; the cells of the activation are the closure's own.
+            let of_frame = env.frame_root || !std::ptr::eq(*env, nodes[nodes.len() - 1]);
+            let memo = if of_frame {
+                tier.frame_capture_sys()
+            } else {
+                tier.capture_sys()
+            };
+            for &k in memo.copied.iter() {
+                if let Some(v) = tier.get(&k)
+                    && !own.contains_key(&k)
+                    && !layers.iter().any(|layer| layer.tier.contains_key(&k))
+                    && keep(k, v)
+                {
+                    own.insert(k, v.clone());
+                }
+            }
             for &k in memo.volatile.iter() {
                 if let Some(v) = tier.get(&k)
                     && !own.contains_key(&k)
