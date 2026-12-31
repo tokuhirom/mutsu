@@ -95,7 +95,7 @@ impl Interpreter {
         // A renderer reads through the Proxies its receiver holds, which the
         // frame's call resolves first.
         if Self::renders_receiver_elements(method.as_str())
-            && Self::holds_nested_proxy(stack.peek(n)?)
+            && Self::renders_through_full_call(stack.peek(n)?)
         {
             return None;
         }

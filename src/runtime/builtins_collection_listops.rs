@@ -197,6 +197,9 @@ impl Interpreter {
         }
         let mut rendered = Vec::with_capacity(rest.len());
         for v in &rest {
+            // Other threads may restructure the lists (ADR-0068).
+            let copy = crate::value::container_tree::rendered_copy(v, false);
+            let v = copy.as_ref().unwrap_or(v);
             let v = if Self::holds_nested_proxy(v) {
                 self.resolve_proxies_in_value(v)?
             } else {

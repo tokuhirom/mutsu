@@ -123,6 +123,14 @@ impl Interpreter {
         if var_name.is_some_and(|name| name.starts_with('%')) {
             return Ok(());
         }
+        // `my int @c = @a`: the check and the store read one copy of a list that
+        // other threads may restructure (ADR-0068).
+        if !bind_mode && !parameter_mode && var_name.is_some_and(|name| name.starts_with('@')) {
+            value = crate::value::container_read::assigned_list(value);
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
+            }
+        }
         // `my T $x = <Proxy>`: `=` reads its RHS in value context, so the
         // declaration checks (and stores) the FETCHed value, not the Proxy
         // container (ADR-0040's store boundary, `fetch_proxy_for_store`).
