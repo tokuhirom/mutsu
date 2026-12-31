@@ -1300,6 +1300,7 @@ mod term_constants;
 mod trir_call;
 mod trir_forward;
 mod whenever_scope;
+mod where_constraint_subset;
 
 /// What a bare `name(...)` call reaches among the `&name` bindings in scope
 /// (`Compiler::amp_binding_state`).

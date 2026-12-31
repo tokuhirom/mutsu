@@ -58,6 +58,9 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
     ) -> std::sync::Arc<[String]> {
         let owner_class = owner_sym.as_str();
+        if !self.types.is_role_method(method_def, owner_class) {
+            return Vec::new().into();
+        }
         if matches!(method_name, "BUILD" | "TWEAK") {
             let mut installed = Vec::new();
             // Construction-phase role methods are run with the consuming class
@@ -104,6 +107,9 @@ impl Interpreter {
         method_def: &crate::runtime::MethodDef,
         cc: &CompiledCode,
     ) -> Option<std::sync::Arc<[String]>> {
+        if !self.types.is_role_method(method_def, owner_sym.as_str()) {
+            return None;
+        }
         if !matches!(method_name, "BUILD" | "TWEAK") {
             let memo = self.method_role_bindings(owner_sym, receiver_class_name);
             let own = method_def.role_binding_syms();
@@ -174,6 +180,9 @@ impl Interpreter {
         let own = def.role_binding_syms();
         if own.is_none() && def.role_param_bindings.is_some() {
             return None;
+        }
+        if !self.types.is_role_method(def, owner) {
+            return Some(Vec::new());
         }
         let mut names: Vec<Symbol> = self
             .types
@@ -247,7 +256,7 @@ pub(crate) struct MethodRoleBindingsMemo {
 impl crate::runtime::type_state::TypeState {
     /// Whether a call of `method_def` (declared by `owner_class`, dispatched on
     /// `receiver_class_name`) has role composition bindings to install.
-    // Cost: O(1) expected: two hash probes.
+    // Cost: O(1) expected: three hash probes.
     pub(super) fn method_has_role_bindings(
         &self,
         method_def: &crate::runtime::MethodDef,
@@ -257,10 +266,24 @@ impl crate::runtime::type_state::TypeState {
         if method_def.role_param_bindings.is_some() {
             return true;
         }
-        let registry = self.registry();
-        registry.class_role_param_bindings.contains_key(owner_class)
-            || registry
-                .class_role_param_bindings
-                .contains_key(receiver_class_name)
+        let bound = {
+            let registry = self.registry();
+            registry.class_role_param_bindings.contains_key(owner_class)
+                || registry
+                    .class_role_param_bindings
+                    .contains_key(receiver_class_name)
+        };
+        bound && self.is_role_method(method_def, owner_class)
+    }
+
+    /// Whether `method_def`, declared by `owner`, is written in a role's body.
+    /// Only such a method sees the parameters of the roles its class composes:
+    /// a method of the class itself, or of a parent, is outside their scope.
+    // Cost: O(1) expected: one hash probe for a method that comes from no role.
+    fn is_role_method(&self, method_def: &crate::runtime::MethodDef, owner: &str) -> bool {
+        method_def.role_param_bindings.is_some()
+            || method_def.role_origin.is_some()
+            || method_def.original_role.is_some()
+            || self.is_role(owner)
     }
 }

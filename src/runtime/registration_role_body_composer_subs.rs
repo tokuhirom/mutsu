@@ -413,6 +413,30 @@ impl Interpreter {
         )
     }
 
+    /// Give `role`'s body a composition scope of its own in `class` when the
+    /// class's body declares a variable of the name of one of the role's
+    /// parameters `params`: the role's methods run in that scope, and read
+    /// their parameter instead of the class's variable.
+    // Cost: O(p * b), p = `params`, b = the variables of `class_body`.
+    pub(super) fn scope_role_parameters_beside<'a>(
+        &mut self,
+        class: &str,
+        role: &str,
+        class_body: &crate::opcode::ClassBodyNames,
+        mut params: impl Iterator<Item = &'a String>,
+    ) {
+        if class_body.vars.is_empty()
+            || !params.any(|name| class_body.vars.iter().any(|var| var.as_str() == name))
+        {
+            return;
+        }
+        let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
+            Symbol::intern(class),
+            Symbol::intern(role),
+        );
+        self.types.registry_mut().role_composition_scopes.insert(scope);
+    }
+
     /// The package that holds the lexicals `role`'s body leaves in `class`:
     /// the class's, whose code reads its statics there, or the composition
     /// scope when the class's body or another role's declares one of the names
