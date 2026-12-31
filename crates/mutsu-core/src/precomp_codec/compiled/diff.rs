@@ -200,6 +200,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         writable_free_scalars,
         my_over_our,
         our_over_my,
+        package_homes,
         shadowed_body_lexicals,
         self_capture_decl_locals,
         captures_own_declaration,

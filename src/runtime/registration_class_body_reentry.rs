@@ -11,6 +11,23 @@
 use super::*;
 
 impl crate::runtime::lexical_state::LexicalState {
+    /// The body of `package` that stands at `site` starts to run. When it is
+    /// the one that ran last, a routine or a loop runs it again: its variables
+    /// are new ones, so what the previous run left is dropped. The body of
+    /// another declaration of the package leaves its own.
+    // Cost: O(1), plus the package's entries when they are dropped.
+    pub(crate) fn forget_previous_package_run(&mut self, package: Symbol, site: (usize, usize)) {
+        if self.package_body_ran_at.insert(package, site) != Some(site) {
+            return;
+        }
+        let holds = package.with_str(|name| self.package_lexicals.read().contains_key(name));
+        if holds {
+            self.package_lexicals_write(|table| {
+                package.with_str(|name| table.remove(name));
+            });
+        }
+    }
+
     /// Drop the statics a previous run of the class body `name` persisted for
     /// the names this body declares, so the running body reads its own
     /// declarations. A body that never ran before has nothing to drop, and

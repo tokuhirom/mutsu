@@ -100,6 +100,7 @@ impl Compiler {
             let enclosing = self.enclosing_term_constants.take(name);
             hidden_constants.push((slot, constant, enclosing));
         }
+        let around_homes = self.enter_package_homes();
         let saved_package = std::mem::replace(&mut self.current_package, qualified_name);
         let saved_in_unit = std::mem::replace(&mut self.in_unit_package, false);
         let saved_package_kind = self.current_package_kind.take();
@@ -192,6 +193,7 @@ impl Compiler {
         self.package_body_lexicals = saved_lexicals;
         self.enclosing_package_ours = saved_ours;
         self.package_runtime_our_names = saved_our_names;
+        self.leave_package_homes(around_homes);
         self.current_package = saved_package;
         self.enclosing_package = saved_enclosing;
         self.in_unit_package = saved_in_unit;

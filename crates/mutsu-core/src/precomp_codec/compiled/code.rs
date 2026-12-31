@@ -174,6 +174,7 @@ impl Encode for CompiledCode {
             writable_free_scalars,
             my_over_our,
             our_over_my,
+            package_homes,
             shadowed_body_lexicals,
             self_capture_decl_locals,
             captures_own_declaration,
@@ -238,6 +239,7 @@ impl Encode for CompiledCode {
             upvalue_only_closure_memo: _,
             shared_inline_plans: _,
             shape_inline_plans: _,
+            named_edits: _,
             light_closure_shape: _,
             topic_param_code: _,
             topic_element_code: _,
@@ -422,6 +424,7 @@ impl Encode for CompiledCode {
         writable_free_scalars.encode(encoder)?;
         my_over_our.encode(encoder)?;
         our_over_my.encode(encoder)?;
+        package_homes.encode(encoder)?;
         shadowed_body_lexicals.encode(encoder)?;
         self_capture_decl_locals.encode(encoder)?;
         captures_own_declaration.encode(encoder)?;
@@ -632,6 +635,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             writable_free_scalars: Decode::decode(decoder)?,
             my_over_our: Decode::decode(decoder)?,
             our_over_my: Decode::decode(decoder)?,
+            package_homes: Decode::decode(decoder)?,
             shadowed_body_lexicals: Decode::decode(decoder)?,
             self_capture_decl_locals: Decode::decode(decoder)?,
             captures_own_declaration: Decode::decode(decoder)?,
@@ -700,6 +704,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             upvalue_only_closure_memo: Default::default(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
+            named_edits: Default::default(),
             light_closure_shape: Default::default(),
             topic_param_code: Default::default(),
             topic_element_code: Default::default(),

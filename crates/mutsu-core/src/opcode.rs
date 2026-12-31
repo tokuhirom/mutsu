@@ -10,6 +10,7 @@ pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod frame_needs;
 pub mod inline_param_admission;
+mod named_edits;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
@@ -10131,6 +10132,10 @@ pub struct CompiledCode {
     /// The reverse: the names that mean the package variable in this code
     /// although a `my` further out has the name too (#23622).
     pub our_over_my: Vec<Symbol>,
+    /// The names that mean, in this code, a `my` variable of the body of a
+    /// package around the code's own one, with that package. Such a variable
+    /// is kept under its own package's name (#25789).
+    pub package_homes: Vec<(Symbol, Symbol)>,
     /// For the chunk of one class- or role-body statement: the body's own
     /// variables a nested scope of the statement declares again. The routines
     /// of the body, called from that scope, mean the body's (#23622).
@@ -10522,6 +10527,8 @@ pub struct CompiledCode {
     /// The inline map/grep plans of a capturing closure of this body, keyed
     /// on its capture's shape (ADR-22833 Amendment 1, A1).
     pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
+    /// The free variables edited in place by name (`opcode/named_edits.rs`).
+    pub named_edits: std::sync::OnceLock<Box<[Symbol]>>,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -11782,6 +11789,7 @@ impl CompiledCode {
             writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),
+            package_homes: Vec::new(),
             shadowed_body_lexicals: Vec::new(),
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
@@ -11828,6 +11836,7 @@ impl CompiledCode {
             upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
+            named_edits: std::sync::OnceLock::new(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
@@ -12999,6 +13008,25 @@ impl CompiledCode {
     #[inline]
     pub fn declares_slot(&self, idx: usize) -> bool {
         self.binding_descs.get(idx).is_some_and(|d| d.declared_here)
+    }
+
+    /// Whether `sym` names several variables of this chunk, one of them a
+    /// `constant $x`: the package holds the value of the last one that ran.
+    /// Constants of blocks beside each other share a slot.
+    // Cost: O(l), l = the chunk's locals, plus O(n), n = its ops.
+    fn is_one_constant_of_several(&self, sym: Symbol) -> bool {
+        use crate::ast::ReadonlyKind::{Immutable, ImmutableValue};
+        let named = |local: &String| sym.with_str(|name| local == name);
+        let constants = self
+            .ops
+            .iter()
+            .filter(|op| {
+                matches!(op, OpCode::MarkVarReadonly(_, Immutable | ImmutableValue, Some(slot))
+                    if self.locals.get(*slot as usize).is_some_and(named))
+            })
+            .count();
+        constants > 1
+            || constants == 1 && self.locals.iter().filter(|local| named(local)).count() > 1
     }
 
     /// Whether slot `idx` is a variable that this routine (or a chunk written
@@ -16385,7 +16413,7 @@ impl CompiledCode {
                         .position(|l| l == s)
                         .is_some_and(|slot| our_slots.contains(&slot))
                 });
-                if is_our_local {
+                if is_our_local && !self.is_one_constant_of_several(*sym) {
                     continue;
                 }
                 if sym.with_str(|s| own.contains(s)) {
@@ -20987,6 +21015,18 @@ impl CompiledCode {
     #[inline]
     pub fn is_routine_scoped_free(&self, sym: Symbol) -> bool {
         !self.routine_scoped_free.is_empty() && self.routine_scoped_free.contains(&sym)
+    }
+
+    /// The package whose body declares the free variable `name` when that is
+    /// not the code's own one.
+    // Cost: O(1) for code in no nested package; else O(h), h = the names of
+    // `package_homes`.
+    #[inline]
+    pub fn package_home(&self, name: Symbol) -> Option<Symbol> {
+        self.package_homes
+            .iter()
+            .find(|(own, _)| *own == name)
+            .map(|(_, package)| *package)
     }
 
     /// Whether this code, or a closure nested in it, can write a lexical of
