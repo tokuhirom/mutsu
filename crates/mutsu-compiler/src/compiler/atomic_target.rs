@@ -121,6 +121,71 @@ impl Compiler {
             .map(|(_, helper, has_operand, negate)| (*helper, *has_operand, *negate))
     }
 
+    /// The atomic operation `name(args)` on the topic or on a sigilless
+    /// variable, as one on a temporary bound to the target's container: the
+    /// topic of a loop and the variable a term stands for have no name the
+    /// operation could look up. A target in parentheses is the bare one, which
+    /// needs no temporary.
+    // Cost: O(l + n), l = length of the name, n = size of `args` (cloned).
+    pub(super) fn atomic_on_held_target(
+        &self,
+        name: Symbol,
+        args: &[Expr],
+    ) -> Option<(Option<Stmt>, Expr)> {
+        // `$_ ⚛= v`, `⚛$_` and `t ⚛= v` name their target as text.
+        let routine = if name == crate::sym!("__mutsu_atomic_store_var") {
+            Some(crate::sym!("atomic-assign"))
+        } else if name == crate::sym!("__mutsu_atomic_fetch_var") {
+            Some(crate::sym!("atomic-fetch"))
+        } else {
+            None
+        };
+        let named = match (routine, args.first()) {
+            (Some(_), Some(Expr::Literal(lit))) => match lit.as_str()? {
+                "_" => Some(Expr::Var("_".to_string())),
+                term if self.sigilless_locals.contains(term) => {
+                    Some(Expr::BareWord(term.to_string()))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let atomic = named.is_some()
+            || name == crate::sym!("cas") && matches!(args.len(), 2 | 3)
+            || name == crate::sym!("atomic-assign") && args.len() == 2
+            || name == crate::sym!("atomic-fetch") && args.len() == 1
+            || name.with_str(|n| {
+                Self::int_atomic_routine(n)
+                    .is_some_and(|(_, operand, _)| args.len() == 1 + usize::from(operand))
+            });
+        if !atomic {
+            return None;
+        }
+        let written = args.first()?;
+        let target = named.as_ref().unwrap_or_else(|| written.peel_parens());
+        let held = match target {
+            Expr::Var(var) => var == "_",
+            Expr::BareWord(term) => self.sigilless_locals.contains(term.as_str()),
+            _ => false,
+        };
+        let (decl, target) = if held {
+            let (decl, held) = crate::ast::call_result::bind_variable(target.clone());
+            (Some(decl), held)
+        } else if matches!((written, target), (Expr::Grouped(_), Expr::Var(_))) {
+            (None, target.clone())
+        } else {
+            return None;
+        };
+        let mut args = args.to_vec();
+        args[0] = target;
+        let call = Expr::Call {
+            name: routine.unwrap_or(name),
+            args,
+            listop: false,
+        };
+        Some((decl, call))
+    }
+
     /// Record that the current scope declares the plain scalar `name` with the
     /// declared type `ty`. A name with a twigil, a sigil other than `$`, or a
     /// package qualifier is not a plain scalar and is left unrecorded.
