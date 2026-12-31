@@ -64,8 +64,8 @@ impl Compiler {
     // Cost: O(c), c = size of the body's chunks and its routines' chunks.
     pub(super) fn resolve_closures_naming_inner_routines(&mut self) {
         // A subset the body declares outlives the call as a type. Its `where`
-        // is one of the body's closures, so what it names is seen below; it is
-        // not compiled to read the routines through their bindings.
+        // is one of the body's closures and is not compiled to read the
+        // routines through their bindings, so it must name none of them.
         let declares_subset = self
             .code
             .ops
@@ -83,7 +83,9 @@ impl Compiler {
             self.code.inner_routine_escape = InnerRoutineEscape::Returned;
             return;
         }
-        if !declares_subset && self.inner_routines_are_bound(&names) {
+        if self.inner_routines_are_bound(&names)
+            && !(declares_subset && closures_mention(&self.code, &names))
+        {
             self.code.inner_routine_escape = InnerRoutineEscape::Bound;
             return;
         }

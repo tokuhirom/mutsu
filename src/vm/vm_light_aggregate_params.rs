@@ -443,7 +443,7 @@ pub(super) fn light_named_aggregates_admitted(cf: &CompiledFunction, args: &[Val
             .rev()
             .find_map(|arg| match arg.unwrap_varref().view() {
                 ValueView::Pair(k, v) if k.as_str() == key => Some(match sigil {
-                    '&' => v.is_sub_value(),
+                    '&' => v.is_sub_value() || matches!(v.view(), ValueView::Routine { .. }),
                     _ => aggregate_arg_admitted_for(pd, v),
                 }),
                 _ => None,
