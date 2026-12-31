@@ -8,6 +8,14 @@ mod helpers;
 
 impl Interpreter {
     pub(super) fn eval_eval_string(&mut self, code: &str) -> Result<Value, RuntimeError> {
+        self.eval_source_unit(code, false)
+    }
+
+    /// Run `code` as an `EVAL` unit. `plain`: it is called with the source
+    /// alone, so a unit that only reads may skip what the full path prepares
+    /// for the others (`eval_reads_lane`).
+    // Cost: the parse and run of `code`.
+    pub(super) fn eval_source_unit(&mut self, code: &str, plain: bool) -> Result<Value, RuntimeError> {
         // An EVAL is a compunit of its own: a top-level `use` in it attaches
         // its LEAVE phasers to the EVAL, not to the enclosing program
         // (`runtime::attach_target`).
@@ -16,11 +24,11 @@ impl Interpreter {
         // `runtime::eval_import_scope`). The scope is opened outside the
         // compunit, so a top-level `use` still sees no enclosing 'block'.
         self.with_eval_import_scope(|interp| {
-            interp.run_compunit(|interp| interp.eval_eval_string_unit(code))
+            interp.run_compunit(|interp| interp.eval_eval_string_unit(code, plain))
         })
     }
 
-    fn eval_eval_string_unit(&mut self, code: &str) -> Result<Value, RuntimeError> {
+    fn eval_eval_string_unit(&mut self, code: &str, plain: bool) -> Result<Value, RuntimeError> {
         let trimmed = code.trim();
         if trimmed == "<>" || trimmed == "<STDIN>" {
             return Err(RuntimeError::obsolete(
@@ -40,7 +48,12 @@ impl Interpreter {
             code.trim_end()
         };
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
-        self.isolated_eval_unit(|interp| interp.eval_eval_source(source))
+        let parsed = match plain.then(|| self.eval_reads_lane(source)) {
+            Some(super::eval_reads_lane::LaneAnswer::Ran(ran)) => return ran,
+            Some(super::eval_reads_lane::LaneAnswer::Declined(parsed)) => parsed,
+            None => None,
+        };
+        self.isolated_eval_unit(|interp| interp.eval_eval_source(source, parsed))
     }
 
     /// Record the classes a dying declaration added, if an `EVAL` unit is
@@ -63,31 +76,21 @@ impl Interpreter {
         self.module.eval_failed_classes.extend(added);
     }
 
-    /// Parse and run the source of a string `EVAL`.
+    /// Parse (unless `parsed` holds the parse already) and run the source of a
+    /// string `EVAL`. The packages its parse composes (ADR-19959) are its own:
+    /// an `EVAL` its parse runs (a `BEGIN EVAL`) keeps its own apart.
     // Cost: the parse and run of `trimmed`.
-    fn eval_eval_source(&mut self, trimmed: &str) -> Result<Value, RuntimeError> {
-        self.collect_pod_blocks(trimmed);
-        // Collect operator sub names so the parser recognizes them in EVAL context
-        let op_names = self.collect_operator_sub_names();
-        let caller_operators = self.caller_operators();
-        let result = self.parse_and_eval_with_operators(trimmed, &op_names, &caller_operators);
-        self.emit_parse_warnings(crate::parser::take_parse_warnings());
-        result
-    }
-
-    /// Parse and run `src`, an `EVAL`'s code. The packages its parse composes
-    /// (ADR-19959) are its own: an `EVAL` its parse runs (a `BEGIN EVAL`)
-    /// keeps its own apart.
-    // Cost: the parse and run of `src`.
-    pub(super) fn parse_and_eval_with_operators(
+    fn eval_eval_source(
         &mut self,
-        src: &str,
-        op_names: &[String],
-        caller_operators: &crate::parser::CallerOperators,
+        trimmed: &str,
+        parsed: Option<super::eval_unit_parse::EvalParse>,
     ) -> Result<Value, RuntimeError> {
+        self.collect_pod_blocks(trimmed);
         let outer = std::mem::take(&mut self.dispatch.eval_unit_composed);
-        let result = self.parse_and_eval_unit(src, op_names, caller_operators);
+        let parsed = parsed.unwrap_or_else(|| self.parse_eval_unit(trimmed));
+        let result = self.run_parsed_eval_unit(trimmed, parsed);
         self.dispatch.eval_unit_composed = outer;
+        self.emit_parse_warnings(crate::parser::take_parse_warnings());
         result
     }
 }
