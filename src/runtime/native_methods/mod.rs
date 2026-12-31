@@ -109,6 +109,7 @@ pub(in crate::runtime) use state_scheduled_pump::register_scheduled_pump;
 pub(in crate::runtime) use state_scheduler::{fake_scheduler_init, next_fake_scheduler_id};
 pub(in crate::runtime) use state_shared_supply::shared_supply_claim_start;
 pub(in crate::runtime) use state_supply_child_taps::register_supply_child_tap;
+pub(crate) use state_supplier::supplier_forget;
 pub(in crate::runtime) use state_supplier::{
     SupplierEmitAction, TransformMode, ZipAction, acquire_supply_serialize,
     bump_supplier_done_count, close_all_supplier_taps, close_supplier_channel_taps,
@@ -118,7 +119,7 @@ pub(in crate::runtime) use state_supplier::{
     get_supplier_zip_latest_state_ids, get_supplier_zip_state_ids,
     get_transform_output_supplier_ids, last_supplier_tap_id,
     register_supplier_batch_tap, register_supplier_channel_tap, register_supplier_classify_tap,
-    register_supplier_close_callback, register_supplier_done_callback,
+    register_supplier_close_callback, register_supplier_close_phaser, register_supplier_done_callback,
     register_supplier_elems_transform_tap, register_supplier_flat_tap,
     register_supplier_forward_tap, register_supplier_head_tap, register_supplier_tail_tap,
     register_supplier_lines_transform_tap,

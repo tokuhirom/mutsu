@@ -3,7 +3,7 @@ use Test;
 # `done` in a routine that a `whenever` of a tapped supply block calls ends
 # the block, whatever the source of that `whenever` is.
 
-plan 4;
+plan 5;
 
 sub finish { done }
 
@@ -43,4 +43,16 @@ is seen(supply { whenever Supply.interval(0.01) { emit $_; finish if $_ == 1 } }
         whenever Supply.interval(60) { }
     };
     is seen($supply), [1, 'done'], 'a LAST phaser';
+}
+
+# The body reads its own variable after a `whenever` captured it.
+{
+    my $supply = supply {
+        my $channel = Channel.new;
+        whenever $channel { emit $_ }
+        $channel.send(1);
+        $channel.close;
+        for $channel.list { }
+    };
+    is seen($supply).tail, 'done', 'a variable of the block is the same in and after a whenever';
 }

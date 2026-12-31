@@ -30,6 +30,31 @@ role GLOBAL::Awaitable::Handle {
     }
     method subscribe-awaiter(&subscriber) {...}
 }
+# What `react` hands to `$*AWAITER` (src/core.d/await.rakumod): the block runs
+# when the awaiter awaits the awaitable or subscribes to its handle, and not
+# before.
+class GLOBAL::Rakudo::Internals::ReactAwaitHandle does Awaitable::Handle {
+    has &!react-block;
+    method not-ready(::?CLASS:U: &react-block) {
+        self.new(:!already)!set-block(&react-block)
+    }
+    method !set-block(&react-block) { &!react-block = &react-block; self }
+    method subscribe-awaiter(&subscriber) {
+        Supply.on-demand(&!react-block).tap(
+            { warn "Useless use of emit in react" },
+            done => { subscriber(True, Nil) },
+            quit => -> $cause { subscriber(False, $cause) },
+        );
+        Nil
+    }
+}
+class GLOBAL::Rakudo::Internals::ReactAwaitable does Awaitable {
+    has &!react-block;
+    method set-block(&react-block) { &!react-block = &react-block; self }
+    method get-await-handle() {
+        Rakudo::Internals::ReactAwaitHandle.not-ready(&!react-block)
+    }
+}
 # `await` turns a handle into a Promise and waits on that, so a settled
 # handle, a pending one and a failed one all go through the one Promise
 # settlement and `X::Await::Died` path.
@@ -108,6 +133,9 @@ module MUTSU_AWAIT {
     our sub supply-handle(Mu \supply) {
         SupplyHandle.new(:!already).set-supply(supply)
     }
+    our sub react-awaitable(&react-block) {
+        Rakudo::Internals::ReactAwaitable.new.set-block(&react-block)
+    }
 }
 "#;
 
@@ -118,7 +146,9 @@ module MUTSU_AWAIT {
 /// only loads.
 // Cost: O(n), n = source bytes (one substring search when absent).
 pub(super) fn inject_awaitable_handle_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-    if !(source.contains("Awaitable::Handle") || source.contains("get-await-handle"))
+    // A unit that names `$*AWAITER` may bind an awaiter, which `react` then
+    // hands an `Awaitable` of this prelude.
+    if !(source.contains("Awaitable::Handle") || source.contains("get-await-handle") || source.contains("AWAITER"))
         || source.contains("role Awaitable::Handle") {
         return;
     }

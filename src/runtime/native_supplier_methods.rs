@@ -67,7 +67,7 @@ impl Interpreter {
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes)
                     && let Some(cb) = args.into_iter().next()
                 {
-                    register_supplier_close_callback(supplier_id, cb);
+                    register_supplier_close_phaser(supplier_id, cb);
                 }
                 Ok(Value::NIL)
             }

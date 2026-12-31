@@ -8991,14 +8991,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(L) env/locals reconcile, L = frame locals, plus the react body and its event loop.
-            OpCode::ReactScope { body_end } => {
+            // Cost: O(1) plus the react block and its event loop, or the awaiter's method.
+            OpCode::ReactScope => {
                 self.sync_source_line(code, *ip);
+                let block = self.stack.pop().unwrap_or(Value::NIL);
                 // A method of the core runs the body and its `whenever` blocks.
                 let hidden = self.dispatch.enter_method_call();
-                let ran = self.exec_react_scope_op(code, *body_end, ip, compiled_fns);
+                let ran = self.exec_react_op(block, compiled_fns);
                 self.dispatch.leave_method_call(hidden);
                 ran?;
+                *ip += 1;
             }
             // Cost: O(p * f), p = 1 + the body's LAST/QUIT phasers, f = captured free vars (each closure's capture), plus the subscription.
             OpCode::WheneverScope {

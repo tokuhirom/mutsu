@@ -562,7 +562,7 @@ impl OpCode {
             | OpCode::RegisterEnumShell { .. }
             | OpCode::AugmentClass { .. }
             | OpCode::RegisterSubset { .. }
-            | OpCode::ReactScope { .. }
+            | OpCode::ReactScope
             | OpCode::WheneverScope { .. }
             | OpCode::TypeCheck(..)
             | OpCode::TypeCheckBind(..)

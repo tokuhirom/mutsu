@@ -4347,29 +4347,11 @@ impl Compiler {
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
-            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
-                self.compile_stmt(&crate::ast::react_close::expand(body));
-            }
-            // --- React: event loop scope ---
+            // --- React: a block handed to whoever waits for it ---
             Stmt::React { body, .. } => {
-                let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
-                // The block's own phasers and handlers run when its body ends,
-                // before the first event (#23463).
-                if Self::has_phasers(body) || Self::has_catch_or_control(body) {
-                    self.compile_stmt(&Stmt::Block(body.clone()));
-                // Its declarations end with the block (#23440).
-                } else if self.branch_takes_names_back(body)
-                    || super::body_scans::declares_dynamic_local(body)
-                {
-                    self.with_succeed_barrier(body, false, |c| c.compile_block_local_branch(body));
-                } else {
-                    let saved_scope = self.push_dynamic_scope_lexical();
-                    self.with_succeed_barrier(body, false, |c| {
-                        body.iter().for_each(|s| c.compile_stmt_of_sunk_block(s));
-                    });
-                    self.pop_dynamic_scope_lexical(saved_scope);
-                }
-                self.code.patch_body_end(idx);
+                let body = super::sunk_tail::sunk_body(body).unwrap_or_else(|| body.clone());
+                self.compile_expr(&crate::rakuast::react_block(body));
+                self.code.emit(OpCode::ReactScope);
             }
 
             // ADR-0048 Phase 2: `module`/`package`/`grammar` bodies do not
