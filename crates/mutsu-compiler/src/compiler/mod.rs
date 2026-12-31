@@ -1190,6 +1190,7 @@ mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
 mod my_over_our;
+mod package_homes;
 mod pending_dynamics;
 mod phaser_state;
 pub mod readonly_return_params;
@@ -1288,6 +1289,7 @@ mod regex_qq_thunks;
 mod repeated_constants;
 mod retry_scan;
 mod role_value_params;
+pub mod signature_code;
 mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;
@@ -1804,6 +1806,8 @@ pub struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
+    /// Those of `package_body_lexicals` that the body itself declares.
+    package_own_lexicals: std::rc::Rc<HashSet<String>>,
     /// The constants and sigilless variables of those bodies that are lexicals,
     /// under the names they are stored by.
     package_body_terms: HashSet<String>,
@@ -1992,7 +1996,7 @@ pub struct Compiler {
     /// the class body (`body_block_names_here`).
     pub body_statement_is_block: bool,
     /// See `body_block_names_here`, for the code around this one.
-    body_block_names: std::collections::HashSet<String>,
+    pub(super) body_block_names: std::collections::HashSet<String>,
     /// While the run-time half of a split package body compiles: how many
     /// scopes are open directly in it. Those opened further in are its blocks.
     split_body_scopes: Option<usize>,
@@ -2017,10 +2021,29 @@ pub struct Compiler {
     /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
     /// `None` until the unit's statements were scanned.
     unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+    /// The variables that this unit declares as constants alone.
+    unit_constants: std::sync::Arc<std::collections::HashSet<String>>,
     /// Those of `unit_our_names` that mean an enclosing `my` in this body.
     my_over_our: std::collections::HashSet<String>,
     /// Those that mean the `our` while a `my` further out has the name too.
     our_over_my: std::collections::HashSet<String>,
+    /// The number of scopes open around the type shell compiled now, and the
+    /// package variables its code means ([`NestedTypeShell::ours`]): the shell
+    /// does not have their declarations.
+    ///
+    /// [`NestedTypeShell::ours`]: crate::ast::NestedTypeShell::ours
+    shell_ours: (usize, Vec<String>),
+    /// Whether this is an `EVAL` unit that means variables as the code of its
+    /// call does ([`Compiler::seed_eval_our_beside_my`]).
+    eval_our_beside_my: bool,
+    /// The variables of the package bodies around the current package's
+    /// (`package_homes.rs`).
+    package_homes: package_homes::PackageHomes,
+    /// The current package's body, where this code is a routine or a closure
+    /// in it with a compiler of its own.
+    around_body: Option<std::rc::Rc<package_homes::AroundBody>>,
+    /// The index in `local_scopes` of the current package's body.
+    package_body_frame: Option<usize>,
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
@@ -2631,6 +2654,9 @@ pub struct Compiler {
     /// (`package P { for @a <-> $v { $v = 9 } }` wrote `$P::v`, losing the rw
     /// write-back).
     for_param_names: Vec<String>,
+    /// Of each open `for` loop: how many scopes were open around it, and where
+    /// its names start in `for_param_names`.
+    for_param_scopes: Vec<(usize, usize)>,
     /// `&name` parameters (`&middleware`) a re-compile of a block body found
     /// already bound in env, with no slot in the fresh compiler
     /// (`seed_prebound_amp_params`).
@@ -3039,6 +3065,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
+            package_own_lexicals: Default::default(),
             package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
@@ -3095,8 +3122,14 @@ impl Compiler {
             package_body_split: false,
             declared_slots: HashSet::new(),
             unit_our_names: None,
+            unit_constants: Default::default(),
             my_over_our: Default::default(),
             our_over_my: Default::default(),
+            shell_ours: Default::default(),
+            eval_our_beside_my: false,
+            package_homes: None,
+            around_body: None,
+            package_body_frame: None,
             class_body_names: None,
             types_beside_scalars: Default::default(),
             class_body_types: Default::default(),
@@ -3217,6 +3250,7 @@ impl Compiler {
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
+            for_param_scopes: Vec::new(),
             prebound_amp_params: Vec::new(),
             lexical_infix_ops: Vec::new(),
             by_name_for_params: Vec::new(),
@@ -4411,6 +4445,7 @@ impl Compiler {
         sub.enclosing_scopes = self.full_scope_chain();
         sub.declaring_scopes = self.declaring_scopes.clone();
         self.inherit_my_over_our(sub);
+        self.add_homes_declared_below(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
@@ -4477,8 +4512,7 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
-        sub.body_block_names
-            .extend(self.body_block_names_here().cloned());
+        self.inherit_body_block_names(sub);
         // What the statement of a package body sees around it, a closure in
         // the statement sees too.
         sub.package_body_lexicals
@@ -4561,7 +4595,9 @@ impl Compiler {
     /// The names the routines around code nested here declare: what the
     /// routines further out declare, and, when this code is itself a routine
     /// (or inside one), its own locals and the scopes open around the site.
-    // Cost: O(n), n = the names returned.
+    /// Those that a package body open here declares nearer are left out.
+    // Cost: O(n), n = the names returned; in a package body one look-up in its
+    // variables for each.
     pub fn routine_scoped_names_here(&self) -> impl Iterator<Item = &String> {
         let own = (self.is_routine || self.lexically_in_routine) && !self.is_mainline;
         let own_scopes = own.then(|| {
@@ -4574,6 +4610,7 @@ impl Compiler {
         self.routine_scoped_names
             .iter()
             .chain(own_scopes.into_iter().flatten())
+            .filter(|name| !self.package_body_has(name))
     }
 
     /// The names that a block standing in a class body, also one of a loop or a
@@ -4582,7 +4619,7 @@ impl Compiler {
     /// (`CompiledCode::body_block_free`).
     // Cost: O(n * s), n = the names declared around the site, s = open scopes;
     // O(1) outside such a block.
-    fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
+    pub(super) fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
         let blocks = if self.body_statement_is_block {
             Some(0)
         } else if self.body_statement_unit {
@@ -5888,11 +5925,11 @@ impl Compiler {
                 };
                 // A sigilless alias value (`:p(alias)`) is stored under its
                 // term key, as a positional one is (#16230).
-                let val_name = match right.as_ref() {
+                let val_name = match Self::ungrouped_variable(right) {
                     Expr::BareWord(n) if self.names_sigilless_binding(n) => {
                         Some(crate::term_names::term_key(n))
                     }
-                    _ => Self::extract_inner_varname(right),
+                    right => Self::extract_inner_varname(right),
                 };
                 if let (Some(k), Some(v)) = (key, val_name) {
                     Some(format!("{}={}", k, v))
@@ -7926,6 +7963,9 @@ impl Compiler {
         self.code.written_packages = self.written_packages(&self.code);
         // The statement after this one is another chunk: it reads the body's
         // variable from the env.
+        if self.eval_our_beside_my {
+            self.record_my_over_our();
+        }
         if self.body_statement_unit {
             self.record_my_over_our();
             for (slot, name) in self.code.locals.iter().enumerate() {

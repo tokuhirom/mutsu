@@ -127,13 +127,11 @@ pub(crate) struct StreamConsumer {
 /// - `React` runs every subscription to completion via `run_react_consumer`
 ///   (which maps `done`/`next`/`last`), then fires the CLOSE phasers.
 /// - `Promise` drives the subscriptions only until the awaited promise resolves
-///   — the supply body's inner `done` keeps it through the supplier registry —
-///   or the deadline elapses, keeping it with the last emitted value.
+///   — the supply body's inner `done` keeps it through the supplier registry.
 pub(crate) enum SupplyDrivePolicy {
     React,
     Promise {
         promise: crate::value::SharedPromise,
-        deadline: crate::thread_compat::Instant,
         last_value: Value,
         /// The supplier the `supply { ... }` body's `emit` writes to. A supply
         /// is done once all of its `whenever`s have completed, and Raku keeps

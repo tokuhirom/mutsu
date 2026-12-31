@@ -643,7 +643,7 @@ impl Interpreter {
                 pd.filter(|pd| crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd))
             {
                 own_constraint_binds.push(param_values.len());
-                let value = self.method_named_slurpy_value(method_def, pd, &args);
+                let value = Self::method_named_slurpy_value(method_def, pd, &args);
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], value));
                 continue;
             }

@@ -213,11 +213,13 @@ impl Interpreter {
         // #10372); this call's env entry is only a copy. Bind the name to the
         // cell for the rest of the call, so the save below snapshots the
         // variable's value and the restore writes it back through the cell
-        // (#20696).
+        // (#20696). So does the variable of a block that an `our sub` of the
+        // block outlives.
         if slot.is_none()
             && !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
-            && let Some(cell) =
+            && let Some(cell) = self.escaping_our_write_cell(code, &name).or_else(|| {
                 self.outer_store_lexical_cell(code, crate::symbol::Symbol::intern(&name))
+            })
         {
             self.env_mut().insert(name.clone(), cell);
         }
