@@ -39,13 +39,13 @@ is msg({ my Int @z = 1, 2; my @b := @z; my $r := @b[0]; $r = "s" }),
   'Type check failed for an element of @z; expected Int but got Str ("s")',
   '... including through a plain `:=` of the whole array';
 
-# --- an anonymous container keeps the bare sigil ----------------------------
-is msg({ my $x = (my Int @ = 1, 2); my $r := $x[0]; $r = "s" }),
-  'Type check failed for an element of @; expected Int but got Str ("s")',
-  'an anonymous array reports the bare sigil, as raku does';
+# --- an anonymous container has a name of its own ---------------------------
+like msg({ my $x = (my Int @ = 1, 2); my $r := $x[0]; $r = "s" }),
+  /^ 'Type check failed for an element of @ANON_VAR_' \d+ '; expected Int but got Str ("s")' $/,
+  'an anonymous array reports the name the compiler gave it';
 
-is msg({ my $x = (my Int % = a => 1); my $r := $x<a>; $r = "s" }),
-  'Type check failed for an element of %; expected Int but got Str ("s")',
+like msg({ my $x = (my Int % = a => 1); my $r := $x<a>; $r = "s" }),
+  /^ 'Type check failed for an element of %ANON_VAR_' \d+ '; expected Int but got Str ("s")' $/,
   'and so does an anonymous hash';
 
 # --- the check itself is unchanged ------------------------------------------

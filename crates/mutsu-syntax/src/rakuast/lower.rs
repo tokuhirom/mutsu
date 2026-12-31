@@ -3700,11 +3700,9 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.
         match sigil.as_str() {
-            "@" => "__ANON_ARRAY__",
-            "%" => "__ANON_HASH__",
-            _ => "__ANON_STATE#",
+            "&" => "__ANON_CODE__".to_string(),
+            _ => crate::ast::anon_state::fresh_declared_name(),
         }
-        .to_string()
     } else {
         let desigil_node = named_child(node, "desigilname")?;
         if let Some(name) = super::name_colonpairs::lower(names, desigil_node) {
