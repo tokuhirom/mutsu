@@ -275,6 +275,46 @@ impl Interpreter {
         Some(new_name)
     }
 
+    /// Let the classes a composition just renamed (`renamed`, old and new
+    /// names) that inherit from each other name their parents anew: `R::D` is a
+    /// `R::C` no longer, `R::D[Int]` is a `R::C[Int]`.
+    // Cost: O(c * p * c + c * m), c = renamed classes, p = parents of one, m =
+    // recomputing an MRO.
+    fn repoint_renamed_parents(&mut self, renamed: &[(String, String)]) {
+        if renamed.len() < 2 {
+            return;
+        }
+        let mut registry = self.types.registry_mut();
+        for (_, name) in renamed {
+            let Some(def) = registry.classes.get(name) else {
+                continue;
+            };
+            let parents: Vec<String> = def
+                .parents
+                .iter()
+                .map(|parent| match renamed.iter().find(|(old, _)| old == parent) {
+                    Some((_, new)) => new.clone(),
+                    None => parent.clone(),
+                })
+                .collect();
+            if parents != def.parents
+                && let Some(def) = registry.classes.get_mut(name)
+            {
+                def.parents = parents;
+            }
+        }
+        // A class further down inherits from the parent's parent as well.
+        for (_, name) in renamed {
+            if let Some(def) = registry.classes.get_mut(name) {
+                def.mro = [].into();
+            }
+        }
+        drop(registry);
+        for (_, name) in renamed {
+            self.types.class_mro(name);
+        }
+    }
+
     /// Execute deferred body statements from parameterized roles
     /// with concrete type parameter bindings. These statements
     /// (e.g., `my T $v .= new;`) may create closure variables that
@@ -1148,6 +1188,7 @@ impl Interpreter {
                         .collect()
                 }
             };
+            let mut renamed: Vec<(String, String)> = Vec::new();
             for old_name in new_classes {
                 if let Some(new_name) =
                     self.rename_generic_composed_class(&old_name, base_role_name, suffix)
@@ -1171,9 +1212,11 @@ impl Interpreter {
                     }
                     cx.out
                         .class_role_param_bindings
-                        .insert(old_name, Value::package(Symbol::intern(&new_name)));
+                        .insert(old_name.clone(), Value::package(Symbol::intern(&new_name)));
+                    renamed.push((old_name, new_name));
                 }
             }
+            self.repoint_renamed_parents(&renamed);
         }
         // Remove type capture markers; the captures themselves are put back
         // with the value parameters below.
