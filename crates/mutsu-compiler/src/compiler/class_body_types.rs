@@ -456,30 +456,17 @@ impl Compiler {
     }
 
     /// The full name (`E::a`, or `E\0<id>::a` for a `my enum`) of the enum key
-    /// of a scope around this frame that the bare word `name` names here;
-    /// `None` for any other word, and where the enum's registered name is not known.
+    /// that the bare word `name` names here: one of the scopes of this frame,
+    /// or of a scope around it. `None` for any other word, and where the enum's
+    /// registered name is not known.
+    ///
+    /// The frame's own scopes count because the body of a loop, an `if` or a
+    /// `when` leaves its key bound in the env past its end (#25742). A key that
+    /// such a scope declares further on is the word's only where the scopes
+    /// around it have a key or a constant of the name, as in Rakudo: a routine
+    /// or a type of the name is what the word means.
     // Cost: O(s), s = scope frames.
     pub(super) fn written_enum_key(&self, name: &str) -> Option<String> {
-        // A key this frame declares is bound in it when the word is read.
-        self.enum_key_around(name, &[])
-    }
-
-    /// [`Self::written_enum_key`] for the signature of a routine that this
-    /// frame declares: a key of the frame is around it, too.
-    // Cost: O(s), s = scope frames.
-    pub(super) fn param_enum_key(&self, name: &str) -> Option<String> {
-        self.enum_key_around(name, &self.local_scopes)
-    }
-
-    /// The full name of the enum key `name` of the scopes `own` of this frame,
-    /// or of the scopes around it. A scope of the frame that is not among
-    /// `own` and declares `name` answers `None`.
-    // Cost: O(s), s = scope frames.
-    fn enum_key_around(
-        &self,
-        name: &str,
-        own: &[std::rc::Rc<super::lex_scope::ScopeFrame>],
-    ) -> Option<String> {
         if self.in_role_body || crate::qualified::is_qualified_str(name) {
             return None;
         }
@@ -487,6 +474,14 @@ impl Compiler {
         let hides = |frame: &super::lex_scope::ScopeFrame| {
             frame.names_type(name) || frame.contains_key(&term) || frame.contains_key(&routine)
         };
+        // The key that the innermost scope declaring one declares further on.
+        let ahead = self
+            .local_scopes
+            .iter()
+            .rev()
+            .find(|frame| frame.enum_key(name).is_some() || hides(frame))
+            .filter(|frame| frame.enum_key_ahead(name))
+            .and_then(|frame| registered_enum_key(frame, name));
         if let Some(declared) = self.class_body_types.get(&enum_key_entry(name)) {
             // The chunk of an attribute's or a parameter's default has the
             // scopes around it apart.
@@ -506,40 +501,47 @@ impl Compiler {
             let nearer = around
                 .iter()
                 .chain(self.enclosing_scopes.iter())
-                .chain(self.local_scopes.iter())
+                .map(|frame| (frame, false))
+                .chain(self.local_scopes.iter().map(|frame| (frame, true)))
                 .skip(outer)
-                .any(|frame| frame.enum_key(name).is_some() || hides(frame));
+                .any(|(frame, own)| {
+                    let key = frame.enum_key(name).is_some();
+                    (key && !(own && frame.enum_key_ahead(name))) || hides(frame)
+                });
             if !nearer {
-                return declared
-                    .registered
-                    .clone()
-                    .filter(|full| crate::qualified::is_qualified_str(full));
+                return ahead.or_else(|| {
+                    let registered = declared.registered.clone();
+                    registered.filter(|full| crate::qualified::is_qualified_str(full))
+                });
             }
         }
-        if own.is_empty()
-            && self
-                .local_scopes
-                .iter()
-                .any(|frame| frame.enum_key(name).is_some() || hides(frame))
-        {
-            return None;
-        }
-        for frame in own
+        for frame in self
+            .local_scopes
             .iter()
             .rev()
+            .filter(|frame| !frame.enum_key_ahead(name))
             .chain(self.enclosing_scopes.iter().rev())
             .chain(self.declaring_scopes.iter().rev())
         {
-            if let Some(full) = frame.enum_key(name) {
-                // No enum's for a key that two enums of the scope share.
-                let (ty, key) = full.rsplit_once("::")?;
-                let registered = frame.type_in_scope(ty).flatten()?;
-                return Some(format!("{registered}::{key}"));
+            if frame.enum_key(name).is_some() {
+                return ahead.or_else(|| registered_enum_key(frame, name));
             }
             if hides(frame) {
-                return None;
+                // A routine or a type is what the word means already; a
+                // constant is looked up by name, as a key is.
+                return ahead.filter(|_| frame.contains_key(&term));
             }
         }
         None
     }
+}
+
+/// The full name of the key `name` that an enum of the scope `frame` declares.
+/// `None` for a key that two enums of the scope share, and where the enum's
+/// registered name is not known.
+// Cost: O(|name|).
+fn registered_enum_key(frame: &super::lex_scope::ScopeFrame, name: &str) -> Option<String> {
+    let (ty, key) = frame.enum_key(name)?.rsplit_once("::")?;
+    let registered = frame.type_in_scope(ty).flatten()?;
+    Some(format!("{registered}::{key}"))
 }
