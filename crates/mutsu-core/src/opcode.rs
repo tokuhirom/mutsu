@@ -7,6 +7,8 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 mod container_use;
 pub mod default_prologue_scan;
+#[cfg(feature = "jit")]
+pub mod driver_states;
 pub mod fast_param_check;
 pub mod frame_needs;
 pub mod inline_param_admission;
@@ -10949,6 +10951,8 @@ pub struct JitCodeState {
     /// `vm_jit::try_enter_range` on each `run_range` call once the JIT is on.
     /// A linear-scan Vec: chunks hold only a handful of distinct hot ranges.
     pub ranges: std::sync::Mutex<JitRangeTable>,
+    /// The states of the native loop drivers.
+    pub drivers: driver_states::DriverStates,
     /// Lock-free read cache over `ranges` for *settled* sub-ranges (ADR-0004
     /// J4d): once a range's entry word is final (a compiled function pointer
     /// or `JIT_ENTRY_BAILOUT`), it is published here as a write-once

@@ -138,16 +138,16 @@ pub(super) enum WhileRun {
 }
 
 /// The native driver body of one condition loop.
-pub(super) struct WhileDriver {
+pub(super) struct WhileDriver<'c> {
     /// `None` once this loop never uses a driver body (it failed to compile,
     /// or the JIT is off).
-    state: Option<std::sync::Arc<crate::opcode::JitRangeState>>,
+    state: Option<&'c crate::opcode::JitRangeState>,
     live: bool,
     /// Where a C-style loop's step starts; the body runs up to it.
     step_start: Option<usize>,
 }
 
-impl WhileDriver {
+impl<'c> WhileDriver<'c> {
     // Cost: O(1).
     pub(super) fn new(eligible: bool) -> Self {
         WhileDriver {
@@ -174,14 +174,14 @@ impl WhileDriver {
     pub(super) fn entry(
         &mut self,
         interp: &Interpreter,
-        code: &CompiledCode,
+        code: &'c CompiledCode,
         (cond_start, cond_end, end): (usize, usize, usize),
     ) -> Option<(JitWhileFn, Option<u32>)> {
         if !self.live {
             return None;
         }
         // Keyed apart from a plain body and an int-range driver body that
-        // start at the same op (`driver_state` sets bit 31; this sets 30).
+        // start at the same op (this sets bit 30).
         let st = self.state.get_or_insert_with(|| {
             super::vm_jit_loop_driver::driver_state(code, cond_start | (1 << 30), end)
         });
@@ -313,10 +313,10 @@ impl Interpreter {
     /// the run stops at iteration `kernel_at`, where the loop kernel is tried
     /// next.
     // Cost: O(1) plus the iterations run.
-    pub(super) fn drive_while(
+    pub(super) fn drive_while<'c>(
         &mut self,
-        driver: &mut WhileDriver,
-        code: &CompiledCode,
+        driver: &mut WhileDriver<'c>,
+        code: &'c CompiledCode,
         (cond_start, body_start, loop_end): (usize, usize, usize),
         (stack_base, body_defer): (usize, bool),
         (iterations, kernel_at): (&mut u32, Option<u32>),
@@ -339,7 +339,7 @@ impl Interpreter {
             compiled_fns,
         );
         if left.is_some()
-            && let Some(counts) = &driver.state
+            && let Some(counts) = driver.state
         {
             // The first of them was counted when the driver was entered.
             super::vm_jit_range_tier::note_iterations(counts, u64::from(done.saturating_sub(1)));

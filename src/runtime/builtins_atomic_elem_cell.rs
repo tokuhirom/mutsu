@@ -100,6 +100,38 @@ impl Interpreter {
 
 }
 
+/// The cell of element `idx` of the array `container`, when it has one already
+/// and the array takes machine integers as they are (`None` for `untyped`
+/// asks the variable's own type too).
+// Cost: O(1), one container lock.
+pub(crate) fn int_elem_cell(
+    container: &Value,
+    idx: usize,
+    untyped: impl FnOnce() -> bool,
+) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    let target = container.deref_container();
+    let cell_addr = match container.view() {
+        ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+        _ => None,
+    };
+    let _structure =
+        crate::value::container_lock::ContainerStructGuard::acquire_for(cell_addr, &target);
+    let ValueView::Array(items, _) = target.view() else {
+        return None;
+    };
+    let takes = match items.value_type.as_deref() {
+        Some(ty) => matches!(ty, "atomicint" | "int" | "Int"),
+        None => untyped(),
+    };
+    if !takes {
+        return None;
+    }
+    match items.get(idx)?.view() {
+        ValueView::ContainerRef(cell) => Some(cell.clone()),
+        _ => None,
+    }
+}
+
 /// The element's cell inside `container` itself, promoting the element in
 /// place (and creating it when it is missing: an atomic op needs a cell
 /// before the first write). `None` when `container` is not the array or

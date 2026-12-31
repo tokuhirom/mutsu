@@ -88,25 +88,14 @@ pub(super) unsafe extern "C" fn advance(interp: *mut Interpreter, state: *mut Lo
     })
 }
 
-/// The JIT state of the driver body of `[start, end)`. A driver body shares
-/// the chunk's range table with the plain bodies, under the start index
-/// with its top bit set.
-// Cost: O(r), r = ranges of the chunk with a JIT state.
+/// The JIT state of the driver body of `[start, end)`.
+// Cost: O(l), l = loops of the chunk with a driver state; no lock.
 pub(super) fn driver_state(
     code: &CompiledCode,
     start: usize,
     end: usize,
-) -> std::sync::Arc<crate::opcode::JitRangeState> {
-    let mut ranges = code.jit.ranges.lock().unwrap_or_else(|e| e.into_inner());
-    let key = ((start as u32) | (1 << 31), end as u32);
-    match ranges.iter().find(|(k, _)| *k == key) {
-        Some((_, s)) => s.clone(),
-        None => {
-            let s = std::sync::Arc::new(crate::opcode::JitRangeState::default());
-            ranges.push((key, s.clone()));
-            s
-        }
-    }
+) -> &crate::opcode::JitRangeState {
+    code.jit.drivers.of((start as u32, end as u32))
 }
 
 /// The driver body of `[start, end)` behind `st`, counting this iteration
@@ -246,24 +235,24 @@ pub(crate) fn enter_settled_range(
 }
 
 /// A driver body to run, and how far.
-pub(super) struct DriverBody {
+pub(super) struct DriverBody<'c> {
     f: JitLoopFn,
     /// The loop parameter's slot.
     slot: usize,
     /// While the body may still move up a tier: the iterations it runs before
     /// it is asked again, and the state that counts them.
-    moves_up: Option<(u32, std::sync::Arc<crate::opcode::JitRangeState>)>,
+    moves_up: Option<(u32, &'c crate::opcode::JitRangeState)>,
 }
 
 /// The native driver body of one int-range loop (see `vm_jit_loop_driver`).
-pub(super) struct DriverSlot {
+pub(super) struct DriverSlot<'c> {
     /// The parameter's slot; `None` when this loop never uses a driver body
     /// (not eligible, or it failed to compile).
     slot: Option<usize>,
-    state: Option<std::sync::Arc<crate::opcode::JitRangeState>>,
+    state: Option<&'c crate::opcode::JitRangeState>,
 }
 
-impl DriverSlot {
+impl<'c> DriverSlot<'c> {
     // Cost: O(1).
     pub(super) fn new(eligible: bool, param_local: Option<u32>) -> Self {
         DriverSlot {
@@ -278,16 +267,16 @@ impl DriverSlot {
     pub(super) fn entry(
         &mut self,
         interp: &Interpreter,
-        code: &CompiledCode,
+        code: &'c CompiledCode,
         run_start: usize,
         (body_start, loop_end): (usize, usize),
         ahead: u64,
-    ) -> Option<DriverBody> {
+    ) -> Option<DriverBody<'c>> {
         let slot = self.slot?;
         if run_start != body_start {
             return None;
         }
-        let st = self
+        let st = *self
             .state
             .get_or_insert_with(|| driver_state(code, body_start, loop_end));
         match driver_entry(interp, code, st, (body_start, loop_end), ahead) {
@@ -297,7 +286,7 @@ impl DriverSlot {
                 // (`compile_range_driver`).
                 f: unsafe { std::mem::transmute::<usize, JitLoopFn>(addr as usize) },
                 slot,
-                moves_up: left.map(|n| (n, st.clone())),
+                moves_up: left.map(|n| (n, st)),
             }),
             RangeEntry::Cold => None,
             RangeEntry::Never => {
@@ -318,7 +307,7 @@ impl Interpreter {
     pub(super) fn run_driver_body(
         &mut self,
         code: &CompiledCode,
-        driver: DriverBody,
+        driver: DriverBody<'_>,
         (next, last, kernel_try_at): (&mut i64, i64, Option<i64>),
         stack_base: usize,
         (start, end): (usize, usize),
