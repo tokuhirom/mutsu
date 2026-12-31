@@ -19,10 +19,11 @@ use super::*;
 
 impl Interpreter {
     /// Replace each positional argument at `stack[start..]` that came from a
-    /// caller variable holding a deferred entry token, and binds a
-    /// container-binding parameter of `target`, by that token.
-    // Cost: O(a + p), a = arguments, p = the callee's parameters; O(1) when
-    // no argument source is a local holding a token.
+    /// caller variable holding a deferred entry token, or from a variable
+    /// of a package, and binds a
+    /// container-binding parameter of `target`, by that token or container.
+    // Cost: O(a + p), a = arguments, p = the callee's parameters; plus one
+    // store lookup per free variable when a parameter binds containers.
     pub(super) fn pass_entry_tokens_to_raw_params(
         &mut self,
         code: &CompiledCode,
@@ -33,11 +34,19 @@ impl Interpreter {
         let ValueView::Sub(data) = target.view() else {
             return;
         };
+        let binds_containers = data.param_defs.iter().any(|pd| pd.binds_caller_container());
         let token_args: Vec<(usize, Value)> = sources
             .iter()
             .enumerate()
             .filter_map(|(i, source)| {
-                let slot = self.find_local_slot(code, source.as_deref()?)?;
+                let source = source.as_deref()?;
+                let Some(slot) = self.find_local_slot(code, source) else {
+                    // A package's own variable, which the callee's binder
+                    // would look for by name.
+                    let cell = binds_containers
+                        .then(|| self.store_scalar_cell_of(code, Symbol::intern(source)))??;
+                    return Some((i, cell));
+                };
                 let held = self.locals.get(slot)?;
                 matches!(held.view(), ValueView::HashEntryRef { .. }).then(|| (i, held.clone()))
             })

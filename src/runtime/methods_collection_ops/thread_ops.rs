@@ -206,6 +206,11 @@ impl Interpreter {
                 }
             })
             .ok_or_else(|| RuntimeError::new("Thread has no thread_id"))?;
+        // One made by `Thread.new` holds its code until `.run`; the initial
+        // thread and the workers of a pool have none.
+        if attributes.contains_key("code") && !super::thread_was_started(thread_id) {
+            return Err(RuntimeError::new("Could not join thread: no such process"));
+        }
 
         let handle = THREAD_HANDLES
             .lock()

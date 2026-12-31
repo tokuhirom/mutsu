@@ -69,7 +69,7 @@ impl Interpreter {
     /// thread reads `PROCESS::<$AWAITER>`.
     // Cost: O(1), an env probe and, once the program has written a process
     // dynamic, at most a process-stash probe.
-    pub(in crate::runtime) fn user_awaiter(&mut self) -> Option<Value> {
+    pub(crate) fn user_awaiter(&mut self) -> Option<Value> {
         // (A `my $*AWAITER` whose scope has ended can leave its key behind,
         // holding Nil: that is no binding.)
         let bound = self
@@ -132,11 +132,43 @@ impl Interpreter {
         asked.map_err(|e| self.died_in_awaiter(e))
     }
 
+    /// Hand the `react` block `block` to an awaiter of the program's own, as
+    /// rakudo's `REACT` does: `$*AWAITER.await` of an `Awaitable` that runs
+    /// the block when it is awaited or subscribed to.
+    // Cost: O(1) plus the awaiter's method.
+    pub(crate) fn react_through_awaiter(
+        &mut self,
+        awaiter: Value,
+        block: Value,
+    ) -> Result<(), RuntimeError> {
+        let awaitable = self.call_function("MUTSU_AWAIT::react-awaitable", vec![block])?;
+        self.call_method_with_values(awaiter, "await", vec![awaitable])
+            .map(|_| ())
+    }
+
+    /// The block of the `react` that `args`, the arguments of an `await`,
+    /// ask to wait for, when that is all they ask for.
+    // Cost: O(1).
+    pub(in crate::runtime) fn awaited_react_block(&mut self, args: &[Value]) -> Option<Value> {
+        let [arg] = args else { return None };
+        let awaitable = arg.unwrap_varref().deref_container();
+        match awaitable.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name == crate::sym!("Rakudo::Internals::ReactAwaitable") => {
+                attributes.as_map().get("react-block").cloned()
+            }
+            _ => None,
+        }
+    }
+
     /// The error an awaiter's method ended with, as the `await` reports it:
     /// an exception gains `X::Await::Died` unless it has it; a control
     /// signal passes through.
     // Cost: O(1) plus the role mix-in.
-    fn died_in_awaiter(&mut self, e: RuntimeError) -> RuntimeError {
+    pub(in crate::runtime) fn died_in_awaiter(&mut self, e: RuntimeError) -> RuntimeError {
         if e.control.is_some() || e.is_leave {
             return e;
         }

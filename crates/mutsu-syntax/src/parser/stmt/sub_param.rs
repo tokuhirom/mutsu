@@ -47,6 +47,7 @@ pub(super) use param_inner::reserved_shape;
 pub use param_inner::{param_spans, refuse_non_scalar_rw, reject_shape_in_parens};
 pub(in crate::parser::stmt) use type_arguments::refuse_type;
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
+pub(in crate::parser) use type_constraint::drop_empty_type_arguments;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{
     parse_implicit_invocant_marker, parse_of_type_constraint_chain, parse_type_constraint_expr,

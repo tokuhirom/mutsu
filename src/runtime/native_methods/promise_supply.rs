@@ -15,9 +15,10 @@
 //! ```
 //!
 //! Each tap runs the native producer (`__PromiseSupply`) with its own emitter.
-//! A promise already resolved settles that emitter at once; a planned one
-//! queues a `.then` callback (the same `Promise.then` every other subscriber
-//! uses), which settles it when the promise resolves.
+//! A promise already resolved settles that emitter at once; a planned one, or
+//! one a user scheduler has to be cued for, queues a `.then` callback (the same
+//! `Promise.then` every other subscriber uses), which settles it when the
+//! promise resolves.
 
 use super::native_shim::native_method_shim;
 use crate::runtime::*;
@@ -129,7 +130,7 @@ impl Interpreter {
             // Cost: O(1), plus queueing one `.then` callback.
             "__mutsu_promise_supply_start" => {
                 let emitter = args.into_iter().next().unwrap_or(Value::NIL);
-                if promise.is_resolved() {
+                if promise.is_resolved() && promise.scheduler().is_none() {
                     return self.settle_promise_supply(&promise, emitter);
                 }
                 let mut settle_attrs = HashMap::new();

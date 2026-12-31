@@ -245,7 +245,8 @@ impl Compiler {
         // immutable value is refused naming that value (#18986).
         if modifies && !is_bind && !name.starts_with(['@', '%', '&']) {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
-            self.code.emit(Self::read_only_check_op(name_idx, true));
+            let check = self.read_only_check_op(name_idx, true);
+            self.code.emit(check);
         }
         // An `@` target whose RHS is a `$` scalar variable itemizes, exactly as
         // the statement-position store does: `(@j = $c)` must be one element,

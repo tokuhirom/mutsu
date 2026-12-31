@@ -1279,6 +1279,24 @@ impl SeqBody {
         }
     }
 
+    /// The elements of a `Seq` that has them all, when nothing has read or
+    /// asked anything of it and the caller's `handles` are the only ones: a
+    /// method that consumes it may read them here, since nobody can tell.
+    // Cost: O(1).
+    pub fn unread_ready_items(self: &Arc<Self>, handles: usize) -> Option<&[Value]> {
+        if Arc::strong_count(self) != handles
+            || Arc::strong_count(&self.core) != 1
+            || self.view != SeqView::Seq
+        {
+            return None;
+        }
+        let state = self.lock_state();
+        let ready = matches!(state.source, SeqSource::Reified)
+            && !(state.cache_requested || state.retained || state.single_use_claimed || state.lazy);
+        drop(state);
+        ready.then(|| self.live_generation())
+    }
+
     /// Whether this body's (not-yet-pulled) source is specifically an
     /// `IO::Handle.lines`/`.words` read — narrower than `has_deferred_source`,
     /// for the handful of call sites that historically special-cased only

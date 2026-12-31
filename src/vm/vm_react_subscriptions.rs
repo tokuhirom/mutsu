@@ -570,20 +570,12 @@ impl Interpreter {
             // GC safepoint (§9.2a `react_poll`): one drive-loop poll unit.
             crate::vm::vm_poll::poll(crate::gc::SafepointKind::ReactPoll, 0);
             let mut progressed = false;
-            if let SupplyDrivePolicy::Promise {
-                promise, deadline, ..
-            } = &*policy
+            // The supply body's inner `done` keeps this promise through the
+            // supplier registry; once that happens the await is satisfied.
+            if let SupplyDrivePolicy::Promise { promise, .. } = &*policy
+                && promise.is_resolved()
             {
-                // The supply body's inner `done` keeps this promise through the
-                // supplier registry; once that happens the await is satisfied.
-                if promise.is_resolved() {
-                    return Ok(());
-                }
-                // Bound the wait so a stalled source cannot hang the await.
-                if crate::thread_compat::Instant::now() >= *deadline {
-                    promise.keep(Value::NIL, String::new(), String::new());
-                    return Ok(());
-                }
+                return Ok(());
             }
             // A `done` raised by a whenever body that was fed through a
             // StreamConsumer (an `emit` inside a `supply { }` source re-routed to
@@ -754,22 +746,10 @@ impl Interpreter {
                 }
             }
             // Nothing moved this round: block until a producer wakes us (or
-            // the cap elapses, for the sources that still poll). Bounded by
-            // the Promise-policy deadline so a stalled source cannot oversleep
-            // the await's completion check.
+            // the cap elapses, for the sources that still poll). An
+            // awaited block waits as long as its sources take (#25919).
             if !progressed {
-                let mut cap = REACT_IDLE_WAIT;
-                if let SupplyDrivePolicy::Promise { deadline, .. } = &*policy {
-                    let now = crate::thread_compat::Instant::now();
-                    cap = if *deadline > now {
-                        cap.min(*deadline - now)
-                    } else {
-                        Duration::ZERO
-                    };
-                }
-                if !cap.is_zero() {
-                    waker.wait_activity(cap);
-                }
+                waker.wait_activity(REACT_IDLE_WAIT);
             }
         }
 

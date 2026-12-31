@@ -95,16 +95,33 @@ impl Interpreter {
         }
     }
 
+    /// Whether the running code means the variable `name` of a block that
+    /// stands in the package body (`CompiledCode::means_block_in_package_body`)
+    /// or a package variable, and not the body's `my` of the name.
+    // Cost: O(1) for most code; else O(n), n = such names of the code.
+    fn running_code_means_block_of_body(&self, name: &str) -> bool {
+        self.running_code().is_some_and(|code| {
+            !(code.body_block_free.is_empty() && code.our_over_my.is_empty()) && {
+                let sym = Symbol::intern(name);
+                code.means_block_in_package_body(sym)
+                    || (code.our_over_my.contains(&sym)
+                        && !self.records_constant_of(code, sym, name))
+            }
+        })
+    }
+
     /// The error a plain assignment to the current package's block lexical
     /// `name` raises when its store holds a readonly binding cell; `None`
     /// for a writable one, and for a name the store does not hold.
     // Cost: O(1) (one probe of the package store; none while it is empty).
     pub(super) fn package_scope_lexical_readonly_error(&self, name: &str) -> Option<RuntimeError> {
         let table = self.lexicals.package_lexicals.read();
-        if table.is_empty() {
+        if table.is_empty() || self.running_code_means_block_of_body(name) {
             return None;
         }
-        let bound = table.get(self.current_package_sym().as_str())?.get(name)?;
+        let package = self.package_lexical_home(name);
+        let package = package.unwrap_or_else(|| self.current_package_sym());
+        let bound = table.get(package.as_str())?.get(name)?;
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
         };
@@ -128,11 +145,14 @@ impl Interpreter {
         val: &Value,
         source_kind: Option<crate::ast::ReadonlyKind>,
     ) -> bool {
-        if self.lexicals.package_lexicals.read().is_empty() {
+        if self.lexicals.package_lexicals.read().is_empty()
+            || self.running_code_means_block_of_body(name)
+        {
             return false;
         }
-        let cur_sym = self.current_package_sym();
-        let cur: &str = cur_sym.as_str();
+        let package = self.package_lexical_home(name);
+        let package = package.unwrap_or_else(|| self.current_package_sym());
+        let cur: &str = package.as_str();
         if !self
             .lexicals
             .package_lexicals
@@ -402,6 +422,58 @@ impl Interpreter {
             self.env_mut().insert_sym(sym, previous);
         }
         result
+    }
+
+    /// A call of a routine with the body `code` starts: put the variables of its
+    /// package bodies that it edits by name (`CompiledCode::named_edits`) under
+    /// their names where the env shows another variable, the caller's or the
+    /// main file's: `module M { my $z = [1]; our sub f { $z.push: 2 } }; my $z =
+    /// [9]; M::f`. The displaced bindings go to `saved`, for
+    /// `restore_class_body_statics`. The current package is the routine's.
+    // Cost: O(1) for a body without such an edit or a program without package
+    // variables; else O(e), e = named edits.
+    pub(super) fn show_package_variables(
+        &mut self,
+        code: &CompiledCode,
+        saved: &mut Vec<(Symbol, Option<Value>)>,
+    ) {
+        if self.lexicals.package_lexicals.read().is_empty() {
+            return;
+        }
+        let current = self.current_package_sym();
+        for &name in code.named_edits() {
+            if code.is_routine_scoped_free(name) || code.our_over_my.contains(&name) {
+                continue;
+            }
+            // A block of the body has its own, in the cell the sub took along.
+            if code.means_block_in_package_body(name) {
+                if let Some(own) = self.escaping_our_write_cell(code, name.as_str()) {
+                    saved.push((name, self.env().overlay_get_sym(name).cloned()));
+                    self.env_mut().insert_sym_noting(name, own);
+                }
+                continue;
+            }
+            let Some(shown) = self.env().get_sym(name) else {
+                continue;
+            };
+            let package = code.package_home(name).unwrap_or(current);
+            let table = self.lexicals.package_lexicals.read();
+            let Some(own) = table
+                .get(package.as_str())
+                .and_then(|names| names.get(name.as_str()))
+                // Shown by the calling routine of the package, it is not
+                // where the frame looks past its caller.
+                .filter(|own| {
+                    !own.same_binding(shown) || self.env().overlay_get_sym(name).is_none()
+                })
+                .cloned()
+            else {
+                continue;
+            };
+            drop(table);
+            saved.push((name, self.env().overlay_get_sym(name).cloned()));
+            self.env_mut().insert_sym_noting(name, own);
+        }
     }
 
     /// Make the local `slot` of a routine, which holds the scalar `sym` of the

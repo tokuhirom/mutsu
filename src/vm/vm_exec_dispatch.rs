@@ -2619,14 +2619,17 @@ impl Interpreter {
                     && !is_rebind
                     && !fresh_binding_decl
                     && bind_source.is_none()
-                    && self.our_package_scalar_write(&name, &val)
+                    && (self.our_package_scalar_write(&name, &val)
+                        || self.our_container_write_over_my(code, &name, name_sym, &val))
                 {
                     *ip += 1;
                     return Ok(());
                 }
                 // (A constant that a routine or its pattern code declares is not
                 // the mainline variable of the name, #25706.)
+                // Nor is the variable of a package body.
                 if !constant_decl
+                    && code.package_home(name_sym).is_none()
                     && self.unit_scope_lexical_checked_write(
                         &name,
                         name_sym,
@@ -2670,6 +2673,25 @@ impl Interpreter {
                     if !is_bind_ctx
                         && bind_source.is_none()
                         && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                    {
+                        let val = if converted_to_failure {
+                            val
+                        } else {
+                            self.coerce_container_cell_store(&arc, val)?
+                        };
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
+                    // A block `my` lexical captured by an escaped `our` sub: reads
+                    // resolve through the persisted shared cell (`escaping_our_read`
+                    // short-circuits env), so a plain assignment must reach the SAME
+                    // cell — a by-name env write would land only on this call's env
+                    // copy (or a stale leaked entry) and be dropped on return.
+                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
+                        && let ValueView::ContainerRef(arc) = cell_val.view()
                     {
                         let val = if converted_to_failure {
                             val
@@ -2734,25 +2756,6 @@ impl Interpreter {
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
                         }
-                        *ip += 1;
-                        return Ok(());
-                    }
-                    // A block `my` lexical captured by an escaped `our` sub: reads
-                    // resolve through the persisted shared cell (`escaping_our_read`
-                    // short-circuits env), so a plain assignment must reach the SAME
-                    // cell — a by-name env write would land only on this call's env
-                    // copy (or a stale leaked entry) and be dropped on return.
-                    if let Some(cell_val) = self.escaping_our_write_cell(code, &name)
-                        && let ValueView::ContainerRef(arc) = cell_val.view()
-                    {
-                        let val = if converted_to_failure {
-                            val
-                        } else {
-                            self.coerce_container_cell_store(&arc, val)?
-                        };
-                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                            &name, &arc, &val,
-                        );
                         *ip += 1;
                         return Ok(());
                     }
@@ -8992,14 +8995,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(L) env/locals reconcile, L = frame locals, plus the react body and its event loop.
-            OpCode::ReactScope { body_end } => {
+            // Cost: O(1) plus the react block and its event loop, or the awaiter's method.
+            OpCode::ReactScope => {
                 self.sync_source_line(code, *ip);
+                let block = self.stack.pop().unwrap_or(Value::NIL);
                 // A method of the core runs the body and its `whenever` blocks.
                 let hidden = self.dispatch.enter_method_call();
-                let ran = self.exec_react_scope_op(code, *body_end, ip, compiled_fns);
+                let ran = self.exec_react_op(block, compiled_fns);
                 self.dispatch.leave_method_call(hidden);
                 ran?;
+                *ip += 1;
             }
             // Cost: O(p * f), p = 1 + the body's LAST/QUIT phasers, f = captured free vars (each closure's capture), plus the subscription.
             OpCode::WheneverScope {

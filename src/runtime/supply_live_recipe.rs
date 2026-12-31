@@ -91,7 +91,7 @@ impl Interpreter {
         }
         // Asked before the tap, which takes a socket's channel away.
         let keeps_backlog = for_react
-            && (recipe_reads_channel(recipe)
+            && (recipe_starts_when_tapped(recipe)
                 || live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving")));
         let tap = self.tap_supply_into(recipe, out_sid)?;
         let mut attrs = HashMap::new();
@@ -112,6 +112,17 @@ impl Interpreter {
         }
         attrs.insert("on_close_callbacks".to_string(), Value::array(closers));
         Ok(Value::make_instance(crate::sym!("Supply"), attrs))
+    }
+
+    /// Whether a react drive loop subscribes to `supply` through an instance
+    /// of its own ([`Self::instantiate_live_recipe`]): it is a live per-tap
+    /// recipe, and not stages over an event channel, which the loop runs itself.
+    // Cost: O(d), d = stages in the recipe.
+    pub(crate) fn is_live_recipe_for_react(supply: &Value) -> bool {
+        matches!(supply.view(), ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY)
+                && Self::wrap_proc_derived_stages(&attributes.as_map(), Value::NIL, Vec::new())
+                    .is_none())
     }
 
     /// Tap `supply` with forwarders that emit, finish and quit the supplier
@@ -152,7 +163,19 @@ pub(crate) fn recipe_reads_channel(supply: &Value) -> bool {
         .is_some_and(|root| crate::runtime::Interpreter::reads_event_channel(&root))
 }
 
-/// The attributes of the source a live per-tap recipe ultimately taps.
+/// Whether the live per-tap recipe `supply` ultimately reads a source that is
+/// for this tap alone and may emit on another thread before the tap returns: an
+/// event channel, or an interval a scheduler drives.
+// Cost: O(d), d = stages in the recipe.
+pub(crate) fn recipe_starts_when_tapped(supply: &Value) -> bool {
+    recipe_reads_channel(supply)
+        || live_recipe_root(supply).is_some_and(|root| {
+            root.contains_key(crate::runtime::Interpreter::SCHEDULER_INTERVAL_KEY)
+        })
+}
+
+/// The attributes of the source a live per-tap recipe ultimately taps: the
+/// recipe's own when it taps none, as an interval a scheduler drives.
 // Cost: O(d), d = stages in the recipe.
 fn live_recipe_root(supply: &Value) -> Option<crate::value::AttrMap> {
     let mut cur = supply.clone();
@@ -164,7 +187,9 @@ fn live_recipe_root(supply: &Value) -> Option<crate::value::AttrMap> {
         if !attrs.contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY) {
             return Some((*attrs).clone());
         }
-        let next = attrs.get("derive_source").cloned()?;
+        let Some(next) = attrs.get("derive_source").cloned() else {
+            return Some((*attrs).clone());
+        };
         drop(attrs);
         cur = next;
     }

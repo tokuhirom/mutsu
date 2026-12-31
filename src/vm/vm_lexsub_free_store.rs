@@ -50,6 +50,8 @@ impl Interpreter {
             && !name.starts_with(['@', '%', '&'])
             && code.local_slots_of(sym).is_empty()
             && !code.free_var_rebinds.contains(&sym)
+            // The variable of a package body is in the package's store.
+            && code.package_home(sym).is_none()
             && self.lexsub_free_cache_guards_hold(name)
             && !self.env().frame_capture_holds_name(name, Some(sym)))
         .then_some(cell)

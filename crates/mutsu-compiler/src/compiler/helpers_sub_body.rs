@@ -1477,7 +1477,12 @@ impl Compiler {
     ) {
         let fn_keys_before: std::collections::HashSet<crate::symbol::Symbol> =
             self.compiled_functions.keys().copied().collect();
-        let cf = self.compile_closure_body(params, param_defs, body);
+        // The type body's own compile makes the code of the signatures, in the
+        // scopes they stand in.
+        let own_defs = super::signature_code::params_with_own_signature_code(param_defs);
+        let own_body = super::signature_code::body_with_own_signature_code(body);
+        let body = own_body.as_deref().unwrap_or(body);
+        let cf = self.compile_closure_body(params, &own_defs, body);
         self.compiled_functions
             .retain(|k, _| fn_keys_before.contains(k));
         // The declaring frame boxes the outer scalars this body captures, as it

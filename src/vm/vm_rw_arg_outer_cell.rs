@@ -53,7 +53,13 @@ impl Interpreter {
         // A free variable an enclosing routine declares is that routine's
         // binding, reached through the capture, never an outer store (#17466).
         if code.is_routine_scoped_free(sym) {
-            return None;
+            // Unless the package has a nearer `our` variable of the name.
+            return code
+                .our_over_my
+                .contains(&sym)
+                .then(|| self.our_package_scalar_cell(name))
+                .flatten()
+                .map(|(_, cell)| Value::container_ref(cell));
         }
         if !self.lexicals.escaping_our_lexical_names.is_empty()
             && let Some(cell) = self.escaping_our_write_cell(code, name)
@@ -175,9 +181,10 @@ impl Interpreter {
         self.hidden_store_cell_of(code, code.const_sym(name_idx))
     }
 
-    /// [`Self::hidden_store_cell`] of the variable `sym`.
-    // Cost: as `hidden_store_cell`.
-    pub(super) fn hidden_store_cell_of(
+    /// The container of the package's own scalar `sym`, also when the env shows
+    /// the same one or nothing of the name.
+    // Cost: as `outer_store_lexical_cell`.
+    pub(super) fn store_scalar_cell_of(
         &mut self,
         code: &CompiledCode,
         sym: Symbol,
@@ -186,7 +193,18 @@ impl Interpreter {
         if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
             return None;
         }
-        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
+        self.outer_store_lexical_cell(code, sym)
+            .map(Self::bound_container)
+    }
+
+    /// [`Self::hidden_store_cell`] of the variable `sym`.
+    // Cost: as `hidden_store_cell`.
+    pub(super) fn hidden_store_cell_of(
+        &mut self,
+        code: &CompiledCode,
+        sym: Symbol,
+    ) -> Option<Value> {
+        let cell = self.store_scalar_cell_of(code, sym)?;
         let named_here = self
             .env()
             .get_sym(sym)
@@ -250,7 +268,7 @@ impl Interpreter {
             cell = super::vm_register_ops::readonly_binding_of(cell, kind);
         }
         if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
-            crate::value::name_container_cell(&cell, name);
+            crate::value::name_container_cell(&cell, sym.as_str());
         }
         Some(cell)
     }
@@ -266,13 +284,9 @@ impl Interpreter {
         name_idx: u32,
     ) -> Option<Value> {
         let sym = code.const_sym(name_idx);
-        let name = sym.as_str();
-        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
-            return None;
-        }
-        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
+        let cell = self.store_scalar_cell_of(code, sym)?;
         if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
-            crate::value::name_container_cell(&cell, name);
+            crate::value::name_container_cell(&cell, sym.as_str());
         }
         Some(cell)
     }
@@ -314,6 +328,9 @@ impl Interpreter {
     /// attribute default read (#22449).
     // Cost: O(1) plus one table probe when a role fixture is present.
     fn package_lexical_owner(&self, name: &str) -> String {
+        if let Some(home) = self.package_lexical_home(name) {
+            return home.resolve();
+        }
         let cur = self.current_package();
         if let Some(fixtures) = self.frame_fixtures()
             && fixtures.role.is_some_and(|role| role.as_str() == cur)

@@ -355,6 +355,14 @@ impl Interpreter {
         if let Some(awaiter) = user_awaiter {
             return self.await_through_awaiter(awaiter, args);
         }
+        // A `react` that an awaiter of the program's own passed on: this
+        // thread runs it, as it does without such an awaiter.
+        if let Some(block) = self.awaited_react_block(args) {
+            return self
+                .run_react_block(block, None)
+                .map(|()| Value::NIL)
+                .map_err(|e| self.died_in_awaiter(e));
+        }
         // ADR-0058: `await (^10).map({ start { … } })` hands us a Seq whose
         // callback has not run yet — the Promises only exist once it does.
         self.reify_map_grep_seq_args(args)?;
