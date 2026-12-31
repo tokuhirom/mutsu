@@ -76,6 +76,11 @@ impl Interpreter {
             )
             .map(|order| order as i32);
         }
+        // A string is compared with the text of the other side.
+        if left.is_str_value() != right.is_str_value() {
+            self.reify_for_pure_text(left)?;
+            self.reify_for_pure_text(right)?;
+        }
         Ok(crate::runtime::compare_values(left, right))
     }
 
