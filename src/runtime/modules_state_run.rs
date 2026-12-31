@@ -8,6 +8,7 @@ pub(crate) mod scope_routine_prototype;
 pub(crate) mod io_state;
 pub(crate) mod lexical_state;
 pub(crate) mod lexical_import_hooks;
+pub(crate) mod joined_families;
 pub(crate) mod lexical_imports;
 pub(crate) mod block_operator_sets;
 pub(crate) mod lexical_operator_import_flag;
