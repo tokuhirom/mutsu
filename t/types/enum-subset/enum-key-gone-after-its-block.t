@@ -3,7 +3,7 @@ use Test;
 # The keys of a `my enum` are lexical: what their names meant before the block
 # shows again when the block ends (#25780).
 
-plan 30;
+plan 32;
 
 sub yy { 8 }
 
@@ -97,4 +97,13 @@ is gone(), 'none', 'a key that hid nothing is gone after the loop';
     sub ss { 8 }
     is (1, 2).map({ my &c = { my $q = ss.Int; my enum H (ss => 42); $q ~ ss.Int }; c(1) }).join(','),
         '842,842', 'ahead of the enum a routine around is still called';
+}
+{
+    my class tt { method Int { 7 } }
+    is (1, 2).map({ my &c = sub { my $q = tt.Int; my enum H (tt => 42); $q }; c() }).join(','),
+        '7,7', 'ahead of the enum a class around is still meant';
+    is (1, 2).map({
+        my &c = sub { my $s = tt.Int; my enum H (tt => 42); { $s += tt.Int; my enum I (tt => 43) }; $s };
+        c()
+    }).join(','), '50,50', '... also with a second enum in an inner block';
 }
