@@ -357,9 +357,9 @@ impl Compiler {
     }
 
     /// Hand a nested body's compiler the names that a block standing in a
-    /// package body declares around it, of those the package's body declares
-    /// too: the package store holds the body's variable, which the nested code
-    /// does not mean (`CompiledCode::body_block_free`).
+    /// package body declares around it, of those the package's body or a scope
+    /// around that declares too: the package store holds that variable, which
+    /// the nested code does not mean (`CompiledCode::body_block_free`).
     // Cost: O(d), d = the names declared around the site; O(1) outside a
     // package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
@@ -375,7 +375,9 @@ impl Compiler {
                 names.filter(|name| !frame.declares_our(name))
             });
             for name in blocks.chain(self.loop_params_of_package()) {
-                if self.local_scopes[body.clone()]
+                // A variable of a scope around the body is in the store while
+                // the statement with the block runs (`publish_slots_stmt_shadows`).
+                if self.local_scopes[..body.end]
                     .iter()
                     .any(|frame| frame.declares(name))
                 {

@@ -999,6 +999,22 @@ impl Interpreter {
                     if self.package_declares_later(code, free_var_decl_slots, &name) {
                         continue;
                     }
+                    // The sub means a package variable nearer than any `my`.
+                    if !free_var_decl_slots
+                        .iter()
+                        .any(|(sym, _)| sym.as_str() == name)
+                        && primary_compiled.is_some_and(|compiled| {
+                            let sub = &compiled.get().code;
+                            sub.our_over_my.iter().any(|sym| sym.as_str() == name)
+                        })
+                    {
+                        if let Some(held) =
+                            self.lexicals.escaped_our_lexical_cells.get_mut(&routine)
+                        {
+                            held.remove(&name);
+                        }
+                        continue;
+                    }
                     // The declaring slot, where this code declares the variable:
                     // the env may show the one around it.
                     let declared = free_var_decl_slots
