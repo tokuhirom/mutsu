@@ -819,7 +819,9 @@ impl Interpreter {
         if elements.len() <= 1 {
             return Ok(elements.into_iter().next().unwrap_or(Value::NIL));
         }
-        if elements.len() > 2 && combiner_needs_multi_arg(combiner) {
+        if elements.len() > 2
+            && (combiner_needs_multi_arg(combiner) || self.is_declared_list_infix(combiner))
+        {
             // Pass all elements at once for operators with special
             // multi-arg semantics (e.g. set symmetric difference).
             return self.call_row_combiner(combiner, elements);
