@@ -205,33 +205,14 @@ impl Compiler {
     }
 
     /// Hand the compiler of a routine or closure written here the variables of
-    /// [`Self::declared_below_in_package`] and [`Self::class_body_beside_our`].
-    /// (The body of a class written here can declare one of them itself.)
-    // Cost: that of those two.
+    /// [`Self::declared_below_in_package`]. (The body of a class written here
+    /// can declare one of them itself.)
+    // Cost: as `declared_below_in_package`.
     pub(super) fn add_homes_declared_below(&self, sub: &mut Compiler) {
-        for name in self
-            .declared_below_in_package()
-            .into_iter()
-            .chain(self.class_body_beside_our())
-        {
+        for name in self.declared_below_in_package() {
             let homes = sub.package_homes.get_or_insert_default();
             Rc::make_mut(homes).insert(name.to_string(), Symbol::intern(&self.current_package));
         }
-    }
-
-    /// The variables of the class body around this code that share a name with
-    /// a package variable or a constant of the unit: when a routine of the body
-    /// is registered, the name can show that one.
-    // Cost: O(v), v = the variables of the body; O(1) in a unit without `our`.
-    fn class_body_beside_our(&self) -> impl Iterator<Item = &str> {
-        let ours = self.unit_our_names.as_deref();
-        let ours = ours.filter(|ours| !ours.is_empty() && !self.in_role_body);
-        ours.into_iter().flat_map(|ours| {
-            let own = self.package_own_lexicals.iter();
-            own.filter(|name| ours.contains(*name))
-                .filter(|name| !self.local_scopes.iter().any(|frame| frame.declares(name)))
-                .map(String::as_str)
-        })
     }
 
     /// The variables that the body of the current package declares below this

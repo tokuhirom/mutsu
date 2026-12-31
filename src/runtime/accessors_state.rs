@@ -261,7 +261,10 @@ impl Interpreter {
         }
         let routine = self.running_escaped_our_sub()?;
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
-            Some(cells) => cells.get(name).cloned(),
+            Some(cells) => cells
+                .get(name)
+                .filter(|_| !self.means_own_package_our(name))
+                .cloned(),
             // Not reached yet. A same-named sub of another package, which
             // lost no variable, never will be: it reads its own scope.
             None => self
@@ -274,6 +277,22 @@ impl Interpreter {
                 .any(|(_, owners)| owners.iter().any(|owner| owner.0 == routine.0))
                 .then_some(Value::NIL),
         }
+    }
+
+    /// Whether the running code means by `name` the `our` variable of its own
+    /// package, and not the `my` further out that a registration ahead of the
+    /// package's body found.
+    // Cost: O(m), m = the names `CompiledCode::our_over_my` lists (none for most
+    // units).
+    fn means_own_package_our(&self, name: &str) -> bool {
+        let Some(code) = self.running_code().filter(|code| !code.our_over_my.is_empty()) else {
+            return false;
+        };
+        let sym = Symbol::intern(name);
+        code.our_over_my.contains(&sym)
+            && self.has_our_var(
+                crate::qualified::qualified_var(self.current_package_sym(), sym).as_str(),
+            )
     }
 
     /// The package and name of the innermost NAMED routine frame when it is one
