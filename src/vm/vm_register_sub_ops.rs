@@ -518,14 +518,19 @@ impl Interpreter {
                 // writes nothing at all (ADR-0041 §8).
                 self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
-            let settle_bodies = |interp: &mut Self| {
+            let settle_bodies = |interp: &mut Self, only_apart: bool| {
                 if compiled_routine_keys.len() == 1 + alternate_metadata.len() {
                     let fingerprints = std::iter::once(routine_metadata)
                         .chain(alternate_metadata)
                         .map(|metadata| metadata.body_fingerprint);
                     for (key, fingerprint) in compiled_routine_keys.iter().zip(fingerprints) {
                         if let Some(compiled) = compiled_fns.get_lazy(key) {
-                            interp.settle_package_sub(&resolved_name, fingerprint, compiled);
+                            interp.settle_package_sub(
+                                &resolved_name,
+                                fingerprint,
+                                compiled,
+                                only_apart,
+                            );
                         }
                     }
                 }
@@ -533,7 +538,7 @@ impl Interpreter {
             if preregistered {
                 // The prepass compiled the body apart from the scopes it is
                 // written in (#25416).
-                settle_bodies(self);
+                settle_bodies(self, false);
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).
@@ -673,12 +678,14 @@ impl Interpreter {
             });
             // An `our sub` in a block of a package body: the prepass has
             // registered it, from a body that does not know the block either,
-            // and a copy of that definition may outlive this registration. (Of
+            // and a copy of that definition may outlive this registration. One
+            // that has the unit's code keeps it: calls find that code, and a
+            // class records the variables its subs take along for it. (Of
             // an `EVAL`ed package, each activation of the block has its own
             // code object, which reads its variables by name.)
             if *scope == crate::ast::SubScope::Our && self.module.eval_package_capture_key.is_none()
             {
-                settle_bodies(self);
+                settle_bodies(self, true);
             }
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_declared_callable_id(&self.current_package(), &resolved_name, *pass);

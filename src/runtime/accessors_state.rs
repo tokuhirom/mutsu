@@ -261,10 +261,10 @@ impl Interpreter {
         }
         let routine = self.running_escaped_our_sub()?;
         match self.lexicals.escaped_our_lexical_cells.get(&routine) {
-            Some(cells) => cells
-                .get(name)
-                .filter(|_| !self.means_own_package_our(name))
-                .cloned(),
+            Some(cells) => {
+                let held = cells.get(name)?;
+                Some(self.own_package_our(name).unwrap_or_else(|| held.clone()))
+            }
             // Not reached yet. A same-named sub of another package, which
             // lost no variable, never will be: it reads its own scope.
             None => self
@@ -279,20 +279,23 @@ impl Interpreter {
         }
     }
 
-    /// Whether the running code means by `name` the `our` variable of its own
-    /// package, and not the `my` further out that a registration ahead of the
-    /// package's body found.
+    /// The container of the `our` variable `name` of the running package when the
+    /// running code means that one, and not the `my` further out that a
+    /// registration ahead of the package's body found.
     // Cost: O(m), m = the names `CompiledCode::our_over_my` lists (none for most
     // units).
-    fn means_own_package_our(&self, name: &str) -> bool {
-        let Some(code) = self.running_code().filter(|code| !code.our_over_my.is_empty()) else {
-            return false;
-        };
+    fn own_package_our(&self, name: &str) -> Option<Value> {
+        let code = self
+            .running_code()
+            .filter(|code| !code.our_over_my.is_empty())?;
         let sym = Symbol::intern(name);
-        code.our_over_my.contains(&sym)
-            && self.has_our_var(
-                crate::qualified::qualified_var(self.current_package_sym(), sym).as_str(),
-            )
+        if !code.our_over_my.contains(&sym) {
+            return None;
+        }
+        self.get_our_var_sym(crate::qualified::qualified_var(
+            self.current_package_sym(),
+            sym,
+        ))
     }
 
     /// The package and name of the innermost NAMED routine frame when it is one

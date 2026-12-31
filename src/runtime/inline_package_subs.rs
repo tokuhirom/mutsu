@@ -384,12 +384,14 @@ impl Interpreter {
     /// registered, the one whose body has the fingerprint `body`, the code
     /// `compiled` that the unit has for it. That code knows the scopes the
     /// routine is written in: the types it names are not those of its caller.
+    /// With `only_apart` a routine that has such code already keeps it.
     // Cost: O(k), k = the registered candidates of the name.
     pub(crate) fn settle_package_sub(
         &mut self,
         name: &str,
         body: u64,
         compiled: &Arc<crate::compiled_lazy::LazyFn>,
+        only_apart: bool,
     ) {
         use crate::compiled_lazy::RoutineBodySlot;
         let single = self.current_package_qualified(name).to_string();
@@ -405,7 +407,11 @@ impl Interpreter {
                 && def.body_fingerprint() == body
                 && let Some(installed) = def.routine_body()
             {
-                installed.settle(compiled);
+                if only_apart {
+                    installed.settle_if_apart(compiled);
+                } else {
+                    installed.settle(compiled);
+                }
             }
         }
     }
