@@ -58,6 +58,9 @@ class S {
     method in-string { if $!s ~~ /c/ { "<$/>" } else { 'none' } }
     method pre { if $!s ~~ /b/ { $/.prematch ~ '|' ~ $/.postmatch } else { 'none' } }
     method evals { if $!s ~~ /b/ { EVAL('~$/') } else { 'none' } }
+    method or-value { my $r = $!s ~~ /b/ || 3; ~$r }
+    method or-returned { $!s ~~ /b./ || 3 }
+    method or-truth { if $!s ~~ /b/ || $!s ~~ /x/ { 1 } else { 0 } }
     method both-value { my $r = $!s ~~ /a/ && $!s ~~ /c/; ~$r }
 }
 my $o = S.new;
@@ -81,6 +84,9 @@ check (repeated { $o.capture }), 'b', '$0 read in the branch';
 check (repeated { ~$o.value }), 'b', 'the match as the value';
 check (repeated { $o.zero }), '0', 'a literal spelled like a capture';
 check (repeated { $o.zero-read }), '0b', 'that literal beside the capture';
+check (repeated { $o.or-value }), 'b', 'the true left side of || as a value';
+check (repeated { ~$o.or-returned }), 'bc', 'the true left side of || returned';
+check (repeated { $o.or-truth }), 1, '|| asked for its truth';
 check $o.evals, 'b', 'an EVAL reads $/';
 
 # Another subject after the body has settled.

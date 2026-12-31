@@ -596,6 +596,21 @@ pub(super) enum SOp {
     /// literal, in a routine that never reads its `$/` and asks the result
     /// only for its truth (`vm_spec_match_truth`).
     MatchTruth { at: u16, negate: bool },
+    /// Such a match in a routine that reads the Match, which goes to local
+    /// `k` (`vm_spec_match_truth::match_local`).
+    MatchKeep {
+        at: u16,
+        k: u8,
+        gives: super::vm_spec_match_truth::MatchGives,
+    },
+    /// `$0`, `$1`: positional capture `.1` of the Match in local `.0`.
+    MatchCapture(u8, u16),
+    /// `$<x>`: the capture named by constant `.1` of the Match in local `.0`.
+    MatchNamed(u8, u16),
+    /// `~x`.
+    StrOf,
+    /// `+x`.
+    NumOf,
     /// `when 1` / `when 'a'` of a `given` ladder: whether the topic, `my`
     /// `.0`, matches the literal, constant `.1` (`vm_spec_body_ladder`).
     LitMatch(u8, u16),

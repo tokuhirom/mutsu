@@ -592,6 +592,10 @@ pub(super) fn apply_spec_resume(
             }
             continue;
         }
+        if slot == super::vm_spec_match_truth::MATCH_SLOT {
+            vm.file_kept_match(value);
+            continue;
+        }
         let idx = slot as usize;
         // A `my %h` or `my @x` that a later block reads by name has an env
         // mirror, which its declaration writes (`exec_set_local_decl_hash_fast`).

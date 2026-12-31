@@ -149,6 +149,39 @@ impl CompiledCode {
             && !self.reads_routine_state()
     }
 
+    /// Whether this routine's `$/` is set only by the regex literals it
+    /// matches and read only by its own ops: no block in it touches `$/`, no
+    /// method or function it calls sets or reads its caller's, no local is
+    /// one, and it holds no `EVAL`. As for [`Self::leaves_match_unread`], the
+    /// caller asks the process flags about readers in other frames.
+    // Cost: O(ops + constants + locals + nested blocks).
+    pub fn owns_match_reads(&self) -> bool {
+        let touches = |c: &Value| {
+            matches!(c.view(), ValueView::Str(s)
+                if s.as_str() == "make" || MATCH_SETTING_METHODS.contains(&s.as_str()))
+        };
+        self.is_routine
+            && !self.needs_reflective_capture
+            && !self
+                .locals
+                .iter()
+                .any(|name| names_routine_state(name.as_str()))
+            && !self.constants.iter().any(touches)
+            && !self
+                .closure_compiled_codes
+                .iter()
+                .any(|c| c.uses_routine_state && !c.is_routine)
+            && !self.ops.iter().any(|op| {
+                matches!(
+                    op,
+                    OpCode::Subst { .. }
+                        | OpCode::NonDestructiveSubst { .. }
+                        | OpCode::CallMethodDynamic { .. }
+                        | OpCode::CallMethodDynamicMut { .. }
+                )
+            })
+    }
+
     /// Whether no op of this chunk reads a variable by name: every op is a
     /// constant, slot, operator, jump or method-call op that names nothing
     /// but a method, and no local slot is a routine-owned variable. Then a
