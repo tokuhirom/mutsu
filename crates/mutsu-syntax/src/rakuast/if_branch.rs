@@ -44,6 +44,7 @@ pub(super) fn is_simple_if_binding(param: &ParamDef) -> bool {
         && param.default.is_none()
         && !param.optional_marker
         && param.type_constraint.is_none()
+        && param.where_constraint.is_none()
         && param.sub_signature.is_none()
         && param.outer_sub_signature.is_none()
         && param.code_signature.is_none()
@@ -157,7 +158,7 @@ fn expand_if_pointy(
                 Some(source_binding),
                 vec![Stmt::Given {
                     topic: source_expr,
-                    body: then_branch,
+                    body: super::pointy_bind::given_pointy_body(p.clone(), then_branch, true),
                     is_statement_modifier: false,
                     with_kind: None,
                 }],
@@ -302,9 +303,10 @@ fn bind_else_params(source_binding: &str, else_clause: ElseClause) -> Vec<Stmt> 
         if param_defs[0].name.trim_start_matches('$') == "_" && !param_defs[0].sigilless {
             // `else -> $_ { }` topicalizes through `given` for the same reason
             // as the then-branch form — see `lower_if_clause_binding`.
+            let param = param_defs.swap_remove(0);
             return vec![Stmt::Given {
                 topic: Expr::Itemize(Box::new(binding_var_read(source_binding))),
-                body: else_clause.body,
+                body: super::pointy_bind::given_pointy_body(param, else_clause.body, true),
                 is_statement_modifier: false,
                 with_kind: None,
             }];

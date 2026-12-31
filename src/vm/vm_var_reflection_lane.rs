@@ -47,6 +47,15 @@ impl Interpreter {
         if name.is_empty() || name.starts_with(['@', '%', '&', '\\']) {
             return None;
         }
+        if self.container_test_follows(code, ip)
+            && target_slot.is_some_and(|slot| self.slot_is_a_cell(code, slot, name))
+        {
+            // `nqp::iscont($slot)`: the test asks this object only whether it
+            // is a container, which the variable's own cell answers.
+            let cell = self.locals.get(target_slot? as usize)?.clone();
+            *self.stack.last_mut()? = cell;
+            return Some(Ok(()));
+        }
         let target = self.stack.last()?;
         if !(crate::vm::vm_multidim_level_read::is_core_scalar(target)
             || matches!(target.view(), ValueView::Package(_)))
@@ -74,5 +83,38 @@ impl Interpreter {
             }
             Err(e) => Err(e),
         })
+    }
+
+    /// Whether the `.VAR` at `ip` is the operand of a compiled
+    /// `nqp::iscont($name)` (`compiler/nqp_container_test.rs`).
+    // Cost: O(1).
+    fn container_test_follows(&self, code: &CompiledCode, ip: usize) -> bool {
+        matches!(code.ops.get(ip + 1), Some(OpCode::LoadConst(_)))
+            && matches!(code.ops.get(ip + 2), Some(OpCode::NqpOp { id, arity: 2 })
+                if crate::runtime::nqp_op_ids::nqp_op_name(*id) == "iscont")
+    }
+
+    /// Whether local `slot` is a variable held in a Scalar of its own or bound
+    /// to one: not a term or a topic bound to a value, nor a variable `name`
+    /// whose `:=` to a value made a cell for the binding (`my $x := 5` that is
+    /// bound again later).
+    // Cost: O(n + c), n = name length, c = the bounded binding-cell chain.
+    fn slot_is_a_cell(&self, code: &CompiledCode, slot: u32, name: &str) -> bool {
+        use crate::ast::ReadonlyKind;
+        let Some(held) = self.locals.get(slot as usize) else {
+            return false;
+        };
+        let Some(cell) = held.as_container_ref() else {
+            return false;
+        };
+        let bound_to_value =
+            |kind: Option<ReadonlyKind>| kind.is_some_and(|kind| kind != ReadonlyKind::Alias);
+        !Self::cell_binds_a_non_scalar(&cell)
+            && !bound_to_value(Self::binding_chain_readonly_kind(held).flatten())
+            && !bound_to_value(self.lexicals.readonly_kind(name))
+            && !cell.load().is_proxy_value()
+            && !self.readonly_term_holds_value(code, slot)
+            && !self.given_topic_slot_holds_value(code, slot)
+            && !self.term_slot_has_no_container(code, slot)
     }
 }

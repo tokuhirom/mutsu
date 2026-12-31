@@ -1402,6 +1402,10 @@ impl Interpreter {
         if !is_bind && !is_rebind && !scalar_bind && !param_raw_bind && !sigilless {
             // `my $v = $q.VAR` keeps the Proxy object as a value (#15893).
             raw_popped = self.fetch_proxy_for_scalar_store(raw_popped)?;
+            // Other threads may restructure the source (ADR-0068).
+            if local_name.starts_with('@') && !is_constant {
+                raw_popped = crate::value::container_read::assigned_list(raw_popped);
+            }
         }
         // A `Seq.new($iterator)` stores its iterator deferred (empty backing vec).
         // Assigning it to an `@`/`%` container reifies the Seq (raku list
@@ -4268,7 +4272,9 @@ impl Interpreter {
             let cell =
                 crate::gc::Gc::new(crate::value::ContainerCell::new(self.locals[idx].clone()));
             crate::value::register_container_constraint(&cell, &constraint);
-            self.locals[idx] = Value::container_ref(cell);
+            let cell = Value::container_ref(cell);
+            crate::value::name_container_cell(&cell, name);
+            self.locals[idx] = cell;
         }
         // A `$` variable bound straight to a value has no container, and its
         // readonly kind is a fact about this binding. Seat the value in a

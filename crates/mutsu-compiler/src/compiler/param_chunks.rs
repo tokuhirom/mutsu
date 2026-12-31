@@ -76,7 +76,7 @@ impl Compiler {
         for pd in param_defs {
             if let Some(constraint) = &pd.type_constraint {
                 if pd.is_type_only()
-                    && let Some(key) = self.param_enum_key(constraint)
+                    && let Some(key) = self.written_enum_key(constraint)
                 {
                     pd.code.set_written_type(&key);
                 } else if let Some(registered) = self.written_param_type(constraint) {

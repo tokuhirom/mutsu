@@ -3159,12 +3159,12 @@ impl Interpreter {
         site: EnumSite,
     ) -> Result<Value, RuntimeError> {
         let (is_my, is_shell) = (
-            matches!(site, EnumSite::My(_) | EnumSite::Early(_)),
+            matches!(site, EnumSite::My(..) | EnumSite::Early(_)),
             matches!(site, EnumSite::Shell(_)),
         );
         let my_site = match site {
-            EnumSite::My(id) | EnumSite::Early(id) => Some(id),
-            EnumSite::Package(_) | EnumSite::Shell(_) => None,
+            EnumSite::My(id, _) | EnumSite::Early(id) => Some(id),
+            EnumSite::Package(..) | EnumSite::Shell(_) => None,
         };
         // An earlier same-named `package`/`module` (a sibling block's `my
         // module Foo`) is no longer what the name means: the enum's own
@@ -3175,8 +3175,8 @@ impl Interpreter {
             self.types.registry_mut().package_kinds.remove(name);
         }
         // What the enum's own traits mixed into it stays: they ran once.
-        let (EnumSite::My(id)
-        | EnumSite::Package(id)
+        let (EnumSite::My(id, _)
+        | EnumSite::Package(id, _)
         | EnumSite::Shell(id)
         | EnumSite::Early(id)) = site;
         let traits_ran = {
@@ -3190,7 +3190,7 @@ impl Interpreter {
         let expanded;
         let computed;
         let known = match site {
-            EnumSite::Package(id) | EnumSite::My(id) if id != 0 => {
+            EnumSite::Package(id, _) | EnumSite::My(id, _) if id != 0 => {
                 self.types.enum_shell_values.get(&id)
             }
             _ => None,
@@ -3461,7 +3461,11 @@ impl Interpreter {
             }
             // Track for poisoned alias detection before inserting
             if !is_anonymous {
-                self.register_enum_bare_name(key, enum_type_name);
+                let scope = match site {
+                    EnumSite::My(_, scope) | EnumSite::Package(_, scope) => scope,
+                    EnumSite::Early(_) | EnumSite::Shell(_) => 0,
+                };
+                self.register_enum_bare_name(key, enum_type_name, scope);
                 if enum_variants[..index].iter().any(|(earlier, _)| earlier == key) {
                     crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
                         .insert(key.clone(), name.to_string());
@@ -3538,10 +3542,11 @@ pub(crate) struct EnumShell {
 /// `decl_id` (0 for a declaration nobody wrote).
 #[derive(Clone, Copy)]
 pub(crate) enum EnumSite {
-    /// A `my enum`, where the program declares it.
-    My(u64),
+    /// A `my enum`, where the program declares it, with the number of its
+    /// scope (`OpCode::RegisterEnum`).
+    My(u64, u32),
     /// A package's enum, or a nameless one, where the program declares it.
-    Package(u64),
+    Package(u64, u32),
     /// An enum declared inside code whose values the unit's prologue computes,
     /// ahead of the program. The declaration in place takes them over.
     Early(u64),

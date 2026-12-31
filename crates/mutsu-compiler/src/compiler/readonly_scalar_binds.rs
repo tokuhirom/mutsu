@@ -40,6 +40,32 @@ impl Compiler {
         }
     }
 
+    /// Empty the slots a statement took for scalars of its blocks that a `:=`
+    /// may have bound elsewhere: the ones from `first` on whose name means
+    /// another variable again now. A `state` variable's slot is written back
+    /// when the frame ends, so it stays.
+    // Cost: O(s), s = slots from `first` on.
+    pub(super) fn forget_rebound_slots(&mut self, first: usize) {
+        for slot in first..self.code.locals.len() {
+            let name = &self.code.locals[slot];
+            if Self::is_plain_scalar_name(name)
+                && !self.rebound_scalars.keeps_binding(name)
+                && self
+                    .local_map
+                    .get(name)
+                    .is_none_or(|&at| at as usize != slot)
+                && !self
+                    .code
+                    .state_locals
+                    .iter()
+                    .any(|(state, _)| *state == slot)
+            {
+                self.code
+                    .emit(crate::opcode::OpCode::ForgetSlot(slot as u32));
+            }
+        }
+    }
+
     /// Whether the innermost declaration of the plain scalar `name` that is in
     /// scope here binds it with no container of its own.
     // Cost: O(d), d = the depth of the lexical scope chain.

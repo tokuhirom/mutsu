@@ -374,9 +374,18 @@ impl Interpreter {
     // Cost: O(1) for a settled value, else pulling what is rendered of it.
     fn read_for_output(&mut self, kind: OutputKind, value: &Value) -> Result<Value, RuntimeError> {
         let mut value = value.clone().into_deref();
+        // Other threads may restructure what is rendered (ADR-0068).
+        if let Some(copy) = crate::value::container_tree::rendered_copy(&value, kind.renders_gist())
+        {
+            value = copy;
+        }
         // ADR-0058: rendering reads elements through pure code, so a
         // still-deferred `.map` Seq must run its callback first.
-        self.reify_map_grep_seq_args(std::slice::from_ref(&value))?;
+        // What a Pair holds is read below, as far as its gist shows it.
+        let pair = matches!(value.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+        if !(pair && kind.renders_gist()) {
+            self.reify_map_grep_seq_args(std::slice::from_ref(&value))?;
+        }
         self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if kind.renders_gist()
             && let Some(head) = self.gist_prefix(&value)?
@@ -384,7 +393,7 @@ impl Interpreter {
             value = head;
         }
         self.reify_gather_seq(&value)?;
-        self.reify_nested_for_text(&value)?;
+        self.reify_nested_for_rendering(&value, kind.renders_gist())?;
         // A Seq over a user iterator that reports `is-lazy` renders as
         // `(...)` rather than being pulled forever.
         if kind.renders_gist()

@@ -1321,7 +1321,13 @@ impl Interpreter {
                         .trim_start_matches(['$', '@', '%', '&'])
                         .starts_with("__")
                 {
-                    self.fetch_proxy_for_store(raw_val)?
+                    let raw_val = self.fetch_proxy_for_store(raw_val)?;
+                    if name.starts_with('@') {
+                        // Other threads may restructure the source (ADR-0068).
+                        crate::value::container_read::assigned_list(raw_val)
+                    } else {
+                        raw_val
+                    }
                 } else {
                     raw_val
                 };
@@ -2362,6 +2368,7 @@ impl Interpreter {
                         self.bind_our_var_of_method_class(name_sym, &container);
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
                             self.lexicals.unmark_readonly_sym(name_sym);
+                            self.show_rebound_topic_in_slot(code, &container);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
                             self.topic_state.topic_owner = None;
@@ -3096,6 +3103,7 @@ impl Interpreter {
                                 .unwrap_or(crate::ast::ReadonlyKind::Immutable);
                             self.lexicals.mark_readonly_sym_with(name_sym, kind);
                         }
+                        self.show_rebound_topic_in_slot(code, &val);
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
@@ -6331,6 +6339,13 @@ impl Interpreter {
                 self.clear_element_source();
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::ForgetSlot(slot) => {
+                if let Some(slot) = self.locals.get_mut(*slot as usize) {
+                    *slot = Value::NIL;
+                }
+                *ip += 1;
+            }
 
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
@@ -6384,16 +6399,8 @@ impl Interpreter {
                 }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
-                        ValueView::Array(arc, _) => {
-                            super::vm_for_source_detach::hand_over_before_clear(&arc);
-                            // SAFETY: aliased in-place clear of a shared container;
-                            // see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
-                        }
-                        ValueView::Hash(arc) => {
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).map.clear() };
-                        }
+                        ValueView::Array(arc, _) => crate::vm::vm_helpers::clear_array_node(&arc),
+                        ValueView::Hash(arc) => crate::vm::vm_helpers::clear_hash_node(&arc),
                         // Slice 2a: a `=`-array-shared source (`my $r = @ary`) holds
                         // the aggregate inside a shared `ContainerRef` cell; clear it
                         // through the cell so every alias (`$r`) observes the empty.
@@ -6406,15 +6413,8 @@ impl Interpreter {
                 // Also update locals if present
                 if let Some(slot) = self.find_local_slot(code, name) {
                     match self.locals[slot].view() {
-                        ValueView::Array(arc, _) => {
-                            super::vm_for_source_detach::hand_over_before_clear(&arc);
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
-                        }
-                        ValueView::Hash(arc) => {
-                            // SAFETY: aliased in-place clear; see `gc_contents_mut`.
-                            unsafe { crate::value::gc_contents_mut(&arc).map.clear() };
-                        }
+                        ValueView::Array(arc, _) => crate::vm::vm_helpers::clear_array_node(&arc),
+                        ValueView::Hash(arc) => crate::vm::vm_helpers::clear_hash_node(&arc),
                         ValueView::ContainerRef(cell) => {
                             crate::vm::vm_helpers::clear_aggregate_cell(&cell)
                         }
@@ -8826,9 +8826,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.
-            OpCode::RegisterEnum(idx) => {
+            OpCode::RegisterEnum {
+                idx,
+                scope,
+                package,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_register_enum_op(code, *idx)?;
+                self.exec_register_enum_op(code, *idx, *scope, *package)?;
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.

@@ -305,8 +305,10 @@ impl Interpreter {
             && element_source.is_none()
             && container_binding.as_deref() == Some("_");
         let restore = move |this: &mut Self, write_back: bool| {
-            let write_back =
-                write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            // The value of a parameter is written back, whatever `$_` names now.
+            let write_back = write_back
+                && !detached_pointy_copy
+                && (pointy_param.is_some() || !this.topic_state.given_topic_rebound);
             let keeps_topic =
                 restore_outer_topic || topic_is_outer && !this.topic_state.given_topic_rebound;
             this.topic_state.given_topic_rebound = saved_topic_rebound;
@@ -511,6 +513,16 @@ impl Interpreter {
             }
             self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
             self.topic_state.restore_topic_source(source);
+        }
+    }
+
+    /// `$_ := value` in a `given` body, for the `$_` slot that another block of
+    /// the frame has (`-> $_ is rw`): a store by name looks there first, and
+    /// would find the topic's former container.
+    // Cost: O(1).
+    pub(super) fn show_rebound_topic_in_slot(&mut self, code: &CompiledCode, value: &Value) {
+        if let Some(slot) = self.find_topic_local_slot(code) {
+            self.locals[slot] = value.clone();
         }
     }
 

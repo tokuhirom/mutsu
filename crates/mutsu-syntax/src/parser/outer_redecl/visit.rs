@@ -164,7 +164,10 @@ impl VisitMut for Ctx {
                 // What a `BEGIN` that already ran left in a variable is bound
                 // to it by its replay, a parameter included.
                 let replayed = self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
-                if !replayed {
+                // `given 3 -> $_ { ... }` binds the block's own `$_`.
+                let own_topic = crate::ast::var_marks::is_pointy_topic_value(expr)
+                    || crate::ast::var_marks::is_hidden_topic_parameter(expr);
+                if !replayed && !own_topic {
                     self.check_rebind(&key, *target_is_sigilless);
                 }
                 self.reference_decl_name(&key);

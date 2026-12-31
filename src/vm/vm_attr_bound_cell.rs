@@ -150,6 +150,13 @@ impl Interpreter {
         {
             return None;
         }
+        self.held_attr_container(name)
+    }
+
+    /// The container that the slot of the `$` attribute `name` (`!x` / `.x`)
+    /// of the current `self` holds, bound to it or its own.
+    // Cost: as `with_self_attr`.
+    fn held_attr_container(&self, name: &str) -> Option<Cell> {
         let (bare, is_private) = Self::attr_twigil_base(name)?;
         let self_val = self.get_env_self()?;
         self.with_self_attr(
@@ -159,6 +166,37 @@ impl Interpreter {
             is_private,
             '$',
             |_, map, key| map.get(key.as_str()).and_then(slot_container),
+        )
+        .flatten()
+    }
+
+    /// The container the attribute's slot holds, or the cell of an attribute bound
+    /// to an
+    /// element that does not exist yet (`$!x := %h<new>`), which a store makes.
+    // Cost: as `with_self_attr`; O(1) for a name that is no attribute's.
+    pub(super) fn bound_attr_holder(&self, name: &str) -> Option<Cell> {
+        if !name.starts_with(['!', '.']) {
+            return None;
+        }
+        if let Some(cell) = self.held_attr_container(name) {
+            return Some(cell);
+        }
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let self_val = self.get_env_self()?;
+        self.with_self_attr(
+            &self_val,
+            None,
+            crate::symbol::Symbol::intern(bare),
+            is_private,
+            '$',
+            |_, map, key| match map.get(key.as_str())?.view() {
+                ValueView::ContainerRef(cell)
+                    if cell.lock().is_ok_and(|held| held.is_hash_entry_ref_value()) =>
+                {
+                    Some(cell.clone())
+                }
+                _ => None,
+            },
         )
         .flatten()
     }

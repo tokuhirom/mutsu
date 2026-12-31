@@ -194,7 +194,12 @@ impl Interpreter {
                     buf.len += 1;
                 }
                 KOp::SelfValue => {
-                    stack[sp] = KV::of(receiver)?;
+                    // The object itself, also when a `$` holds it as one item.
+                    stack[sp] = if receiver.instance_is_itemized() {
+                        KV::of(&receiver.clone().with_instance_itemized(false))?
+                    } else {
+                        KV::of(receiver)?
+                    };
                     sp += 1;
                 }
                 KOp::ParamAccessor(i, name, memo) => {

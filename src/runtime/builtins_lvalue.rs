@@ -223,18 +223,37 @@ impl Interpreter {
         )
     }
 
-    /// The receiver a gist renderer (`.gist`, `.say`, `.note`) actually
-    /// reads: a long list cut down to its rendered head (see
+    /// The receiver a renderer actually reads. While other threads run, a
+    /// copy of the containers in it, so that no thread restructures one that
+    /// is being rendered (ADR-0068). For `.gist`, `.say` and `.note` a long list cut down to its rendered head (see
     /// [`crate::runtime::utils::gist_head`]), so the Proxy scan and the render
     /// that follow never walk elements that are not printed. Any other method
     /// gets `target` back unchanged.
-    // Cost: O(1) for a non-gist method; O(k), k = the rendered head, otherwise.
+    // Cost: O(1) for a method that renders nothing; O(k), k = the rendered head,
+    // for a gist; with other threads as `rendered_copy`.
     pub(crate) fn gist_receiver(method: &str, target: Value) -> Value {
-        if matches!(method, "gist" | "say" | "note") {
+        let gist = matches!(method, "gist" | "say" | "note");
+        if Self::renders_receiver_elements(method)
+            && let Some(copy) = crate::value::container_tree::rendered_copy(&target, gist)
+        {
+            return copy;
+        }
+        if gist {
             crate::runtime::utils::gist_head(&target)
         } else {
             target
         }
+    }
+
+    /// Whether rendering `value` takes the steps of a full call: the FETCH of a
+    /// `Proxy` inside it, or, while other threads run, the copy of its
+    /// containers ([`Self::gist_receiver`]).
+    // Cost: O(1) for a container while other threads run; else as
+    // `holds_nested_proxy`.
+    pub(crate) fn renders_through_full_call(value: &Value) -> bool {
+        (crate::value::container_lock::multi_mutator_threads_live()
+            && (value.is_array_view_value() || value.is_pair_or_hash_value()))
+            || Self::holds_nested_proxy(value)
     }
 
     /// Whether `value` is a *container* holding a `Proxy` somewhere inside it,
@@ -526,8 +545,22 @@ impl Interpreter {
                     Some(refilled) => refilled,
                     None => value,
                 };
+                // `$o.m = Nil` stores one element, which resets as any other.
+                let value = match value.is_nil() {
+                    true => Value::real_array(vec![value]),
+                    false => value,
+                };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)
                     .unwrap_or_else(|| crate::runtime::utils::coerce_to_array(value));
+                // A native element has no default to reset to.
+                if let (ValueView::Array(held, _), ValueView::Array(items, _)) =
+                    (result.view(), coerced.view())
+                    && let Some(of) = held.value_type.as_deref()
+                    && let Some(nil) = items.iter().find(|item| item.is_nil())
+                    && let Some(refusal) = self.native_element_refusal(of, nil, None)
+                {
+                    return Err(refusal);
+                }
                 let coerced = self.nil_items_reset_for(result, coerced);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
@@ -537,6 +570,12 @@ impl Interpreter {
                     .then(|| result.clone())
             }
             ValueView::Hash(_) if !result.is_immutable_map() => {
+                if value.is_nil() {
+                    return Err(crate::builtins::map_hash_coerce::odd_number_error(
+                        1,
+                        Some(&value),
+                    ));
+                }
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }

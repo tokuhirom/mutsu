@@ -8,7 +8,7 @@ read its issue and re-measure, and reopen it only when the stated reopen conditi
 
 Every entry was checked against its issue on 2026-12-22 (the review of all 40 open
 low-impact issues). "Matches rakudo" means the issue's own repro prints what rakudo 2026.11
-prints.
+prints. Entries added later name their date in the reason.
 
 | Issue | Kind | Why it is closed | Reopen when |
 | --- | --- | --- | --- |
@@ -26,3 +26,5 @@ prints.
 | [#12529](https://github.com/tokuhirom/mutsu/issues/12529) | carrier | ADR-12529's goals are met: the static-link correctness repro matches rakudo and #12520 (4.9x) closed at 1.85x. Phase 4, the remaining cleanup (~2.5% of Ir across 40 ecosystem files), moved to [#22982](https://github.com/tokuhirom/mutsu/issues/22982), which stays open as low impact. | — (work continues on #22982) |
 | [#9924](https://github.com/tokuhirom/mutsu/issues/9924) | compatibility | Deep recursion raises "Too deep recursion" at a lower depth than rakudo reaches. Measured on 2026-12-22, every common shape reaches tens of thousands of levels (~37,000 for a `multi` up to ~116,000); the depths are recorded in divergence A3 of [rakudo-divergences.md](rakudo-divergences.md), which already documents the raise as intended. The method crash past the limit is a separate bug, #22977. | A common shape stops below ~10,000 levels on a release build. |
 | [#14854](https://github.com/tokuhirom/mutsu/issues/14854) | perf | Not small after all: an enum-constant parameter default is still ~5.5x a literal default per call (25.7k vs 4.7k Ir). Closed as a duplicate of the open [#22802](https://github.com/tokuhirom/mutsu/issues/22802), which has the same cause and now carries the numbers. | — (work continues on #22802) |
+| [#9252](https://github.com/tokuhirom/mutsu/issues/9252) | perf | Copying a Str into an owned hash key, Pair key or argument name was measured at 0.002-0.04% of real workloads; the repro needs keys of about a million characters. An O(1) key would change how hash storage holds its keys, on every hash access. Closed 2026-12-31. | A real workload turns large Str keys into Pairs, named arguments or hash keys in a loop. |
+| [#21832](https://github.com/tokuhirom/mutsu/issues/21832) | perf | Retiring the per-call injection of class-body statics saves ~190 of the ~11,200 instructions of a method call that reads one (~1.7%), and needs every by-name reader of statics moved to the static link (ADR-18393 stages 5-6). Closed 2026-12-31. | A profile shows `inject_class_body_statics*` above a few percent. |
