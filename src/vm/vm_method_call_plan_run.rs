@@ -399,6 +399,7 @@ impl Interpreter {
                 },
                 can_skip_merge: plan.can_skip_merge,
                 installs_role_bindings: plan.installs_role_bindings,
+                runs_wheres: plan.lean_but_defaults,
                 slot_body,
                 slot_overlay: plan.slot_overlay,
                 slot_marks_params: plan.slot_marks_params,

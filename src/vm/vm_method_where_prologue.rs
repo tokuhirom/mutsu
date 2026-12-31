@@ -18,6 +18,29 @@ use super::vm_param_values::ParamValues;
 use super::*;
 use crate::param_code::ParamCode;
 
+/// Whether the lean frame may run the `where` clause of `pd`, parameter `idx`
+/// of `def`: one the fast binder may (`MethodDef::where_prologue`) that uses
+/// no more of the frame than a lean body may.
+// Cost: O(w) after the first call per method, w = the clauses it may run.
+pub(super) fn lean_where_deferred(
+    def: &crate::runtime::MethodDef,
+    idx: usize,
+    pd: &crate::ast::ParamDef,
+) -> bool {
+    pd.where_constraint.is_some()
+        && def.where_prologue().contains(&(idx as u32))
+        && pd
+            .code
+            .chunks()
+            .and_then(|chunks| chunks.where_chunk.as_ref())
+            .is_some_and(|chunk| {
+                !chunk
+                    .code
+                    .frame_needs()
+                    .any_of(super::vm_method_lean_frame::LEAN_CHUNK_REFUSES)
+            })
+}
+
 /// The parameters of `def` whose `where` clause this call has to run, each
 /// with the value it bound.
 // Cost: O(w), w = such clauses; nothing for a method without any.
