@@ -1,6 +1,7 @@
 //! The compiler of a native specialized body (`vm_spec_native`, ADR-22989):
 //! the blocks, the walk over the ops, and which of them it emits.
 
+use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_native::{CTX, ST_EXIT, ST_OFF_END, spec_native_step};
 use super::vm_spec_native_callee::emit_inline_call;
@@ -86,6 +87,13 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
                 .is_some_and(|c| c.as_int().is_some()),
         },
         SOp::LocalMeta(k, _) => usize::from(k) < MAX_SPEC_LOCALS,
+        SOp::LitMatch(k, c) => {
+            usize::from(k) < MAX_SPEC_LOCALS
+                && body
+                    .constants
+                    .get(usize::from(c))
+                    .is_some_and(|c| c.as_int().is_some())
+        }
         SOp::Accessor(name, ..) => accessor_name_ok(name),
         SOp::Jump(_)
         | SOp::SelfValue
@@ -305,6 +313,12 @@ pub(super) fn emit_op(
             let memo = spec.kind_memos.get(usize::from(memo))?;
             let (t, _) = e.type_memo(b, memo, held.pop()?, slow);
             held.push(Word::Bool(b.ins().bxor_imm_u(t, i64::from(negate))));
+        }
+        SOp::LitMatch(k, c) => {
+            let want = body.constants.get(usize::from(c))?.as_int()?;
+            let have = e.local_int(b, k, slow);
+            let want = Word::Int(b.ins().iconst(types::I64, want));
+            held.push(Emit::num_cmp(b, NumCmp::Eq, (Word::Int(have), want), slow));
         }
         SOp::MatchNums { at, negate } => {
             let (_, nums) = spec.match_nums.iter().find(|(a, _)| *a == at)?;

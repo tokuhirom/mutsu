@@ -353,13 +353,9 @@ impl Interpreter {
         policy: &SupplyDrivePolicy,
     ) -> Result<(), RuntimeError> {
         match policy {
-            SupplyDrivePolicy::Promise {
-                promise,
-                last_value,
-                ..
-            } => {
+            SupplyDrivePolicy::Promise { promise, .. } => {
                 if err.is_react_done() || err.is_supply_body_done() {
-                    promise.keep(last_value.clone(), String::new(), String::new());
+                    policy.keep_awaited();
                 } else {
                     let cause = err
                         .exception

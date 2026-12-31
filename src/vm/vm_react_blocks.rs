@@ -346,6 +346,20 @@ impl Interpreter {
         }
     }
 
+    /// Is `err` the `done` that a routine called in a body or phaser of the
+    /// block `own` raised? It ends that block, and nothing around it (#25913).
+    /// With no `own` it is the `done` of the react, or of the awaited block.
+    // Cost: O(1), plus what waits for the end of the block.
+    pub(super) fn ends_block(&self, err: &RuntimeError, own: Option<u64>) -> bool {
+        match own {
+            Some(sid) if err.is_react_done() && err.exception.is_none() => {
+                supplier_done(sid);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// `err` left a body or phaser of a subscription of the block `own`: quit
     /// the block it belongs to, or return it when that is the react.
     // Cost: O(1).
@@ -354,6 +368,9 @@ impl Interpreter {
         mut err: RuntimeError,
         own: Option<u64>,
     ) -> Result<(), RuntimeError> {
+        if self.ends_block(&err, own) {
+            return Ok(());
+        }
         match self.failing_block(&mut err, own) {
             Some(sid) => {
                 supplier_quit(sid, quit_reason_of(&err));
@@ -487,6 +504,9 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         for quit_cb in quit_cbs {
             if let Err(mut err) = self.call_whenever_quit_phaser(quit_cb.clone(), reason.clone()) {
+                if self.ends_block(&err, owner) {
+                    return Ok(false);
+                }
                 if let Some(block) = self.failing_block(&mut err, owner) {
                     supplier_quit(block, quit_reason_of(&err));
                     return Ok(false);
