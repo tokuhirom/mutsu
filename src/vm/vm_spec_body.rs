@@ -222,6 +222,28 @@ impl SpecBody {
             let mut width = 1usize;
             let mut deopt_skip = 0usize;
             let s = match op {
+                _ if let Some(topic) = topics.last().filter(|t| t.leave > i)
+                    && let Some((test, w)) =
+                        clause_test(body, i, *declared.get(usize::from(topic.local))?) =>
+                {
+                    width = w;
+                    match test {
+                        ClauseTest::Literal(c) => {
+                            SOp::LitMatch(topic.local, u16::try_from(c).ok()?)
+                        }
+                        ClauseTest::Type(at_type) => {
+                            ops.push(SOp::LocalGet(topic.local));
+                            src_ip.push(at);
+                            depth += 1;
+                            max_depth = max_depth.max(depth);
+                            SOp::TypeMatch {
+                                at: u16::try_from(at_type).ok()?,
+                                negate: false,
+                                memo: super::vm_spec_body_typed::next_type_memo(&mut memos)?,
+                            }
+                        }
+                    }
+                }
                 _ if let Some(k) = fused => SOp::MatchValue(k),
                 // `do given $x { when T { ... } ... }` (`vm_spec_body_given`).
                 OpCode::TagContainerRef(..) | OpCode::DoGivenExpr { .. }
@@ -1117,28 +1139,6 @@ impl SpecBody {
                 {
                     i += 1;
                     continue;
-                }
-                _ if let Some(topic) = topics.last().filter(|t| t.leave > i)
-                    && let Some((test, w)) =
-                        clause_test(body, i, *declared.get(usize::from(topic.local))?) =>
-                {
-                    width = w;
-                    match test {
-                        ClauseTest::Literal(c) => {
-                            SOp::LitMatch(topic.local, u16::try_from(c).ok()?)
-                        }
-                        ClauseTest::Type(at_type) => {
-                            ops.push(SOp::LocalGet(topic.local));
-                            src_ip.push(at);
-                            depth += 1;
-                            max_depth = max_depth.max(depth);
-                            SOp::TypeMatch {
-                                at: u16::try_from(at_type).ok()?,
-                                negate: false,
-                                memo: super::vm_spec_body_typed::next_type_memo(&mut memos)?,
-                            }
-                        }
-                    }
                 }
                 OpCode::GivenEnter { .. }
                     if let Some((slot, leave, enter)) = ladder_region(body, i).or_else(|| {

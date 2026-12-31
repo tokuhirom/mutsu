@@ -161,7 +161,7 @@ pub(super) fn literal_matches(topic: &Value, literal: &Value) -> Option<bool> {
     let topic = topic.deref_container();
     match (topic.view(), literal.view()) {
         (ValueView::Int(have), ValueView::Int(want)) => Some(have == want),
-        (ValueView::Str(have), ValueView::Str(want)) => Some(have == want),
+        (ValueView::Str(have), ValueView::Str(want)) => Some(have.as_str() == want.as_str()),
         _ => None,
     }
 }
