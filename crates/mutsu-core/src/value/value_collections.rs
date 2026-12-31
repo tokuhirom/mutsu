@@ -151,6 +151,24 @@ impl HashData {
         Value::str(str_key.to_string())
     }
 
+    /// Make an object hash (`my %h{Any}`) a plain one, whose entries lie under
+    /// the text of their keys, as an assignment to a `my %h` leaves them.
+    // Cost: O(1) for a plain hash, O(n) for an object hash, n = entries.
+    pub fn key_by_text(&mut self) {
+        if self.key_type.take().is_none() {
+            return;
+        }
+        let keys = self.original_keys.take().unwrap_or_default();
+        let entries = std::mem::take(&mut self.map);
+        for (which, value) in entries {
+            let text = match keys.get(which.as_str()) {
+                Some(key) => Value::hash_key_encode(key),
+                None => which.to_string(),
+            };
+            self.map.insert(text, value);
+        }
+    }
+
     /// Build a `Pair` for a hash entry `(str_key, value)`, honoring object-hash
     /// typed keys. ADR-0021: hash iteration is a data source, not a call site,
     /// so the result is always the positional flavour (`Value::ValuePair`) —
