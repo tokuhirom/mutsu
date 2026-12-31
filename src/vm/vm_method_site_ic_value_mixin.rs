@@ -66,14 +66,13 @@ pub(crate) struct RoleMethod {
 
 /// Whether `method` is a built-in method of a plain value that only computes
 /// a new value from it. A method that may answer the invocant itself (a
-/// coercion to the type it has, `.item`, `.floor` of an Int) or that reads it as
+/// coercion to the type it has, `.item`, `.floor` of an Int, `.abs`) or that reads it as
 /// a list has to see the value with its role.
 // Cost: O(1).
 fn reads_the_value_alone(method: Symbol) -> bool {
     crate::sym_in!(
         method,
-        "abs"
-            | "sign"
+        "sign"
             | "sqrt"
             | "is-prime"
             | "numerator"
@@ -94,6 +93,18 @@ fn reads_the_value_alone(method: Symbol) -> bool {
             | "elems"
             | "end"
     )
+}
+
+/// Whether a built-in method may ask the value for `name`, so that a role
+/// supplying it changes what the others answer (`5 but role { method Str {..}
+/// }` has the `.uc` of that text).
+// Cost: O(1).
+fn read_by_builtins(name: &str) -> bool {
+    name.starts_with(char::is_uppercase)
+        || matches!(
+            name,
+            "elems" | "end" | "list" | "iterator" | "defined" | "gist" | "chars"
+        )
 }
 
 /// The body features a frame entered without the role's dispatch state does
@@ -391,7 +402,7 @@ impl Interpreter {
 
     /// What a call of `method` answers on `receiver`, whose composition
     /// `mixins` is one plain role.
-    // Cost: O(m + n), m = methods of the name, n = ops of the body, plus the
+    // Cost: O(m + n), m = the role's methods, n = ops of the body, plus the
     // classes the role inherits from.
     fn decide_value_mixin(
         &mut self,
@@ -426,11 +437,14 @@ impl Interpreter {
                 return Some(MixinAnswer::Undecided);
             }
             let Some(overloads) = def.methods.get(name) else {
-                let public = def.attributes.iter().any(|a| a.is_public && a.name == name);
-                return public.then(|| {
+                let mut public = def.attributes.iter().filter(|a| a.is_public);
+                if public.clone().any(|a| a.name == name) {
                     let key = mixins.role_attribute_key(role, name);
-                    MixinAnswer::Attribute(key)
-                });
+                    return Some(MixinAnswer::Attribute(key));
+                }
+                let read_elsewhere = def.methods.keys().any(|name| read_by_builtins(name))
+                    || public.any(|a| read_by_builtins(&a.name));
+                return read_elsewhere.then_some(MixinAnswer::Undecided);
             };
             let [only] = overloads.as_slice() else {
                 return Some(MixinAnswer::Undecided);
