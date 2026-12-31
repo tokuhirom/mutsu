@@ -23,6 +23,19 @@ pub(crate) fn is_unread_index(index: &Value) -> bool {
     }
 }
 
+/// Whether every unread part of the subscript `index` is a lazy list of its
+/// own, and no array that holds one.
+// Cost: as `is_unread_index`.
+fn is_lazy_list_index(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Array(items, _) => {
+            !items.is_lazy() && items.iter().all(|i| !is_unread_index(i) || is_lazy_list_index(i))
+        }
+        ValueView::LazyList(_) => true,
+        _ => false,
+    }
+}
+
 /// Whether the items of `value` never end.
 // Cost: O(p), p = stages of its source.
 fn is_endless(value: &Value) -> bool {
@@ -54,6 +67,9 @@ impl Interpreter {
         if let ValueView::Array(items, _) = index.view()
             && !items.is_lazy()
         {
+            // A bind reads all of a lazy list, but not of one that stands
+            // among other indices: `@a[1, (lazy 3, 4, 5)] := ...`.
+            let whole = whole && !matches!(target.view(), ValueView::Array(..));
             let mut read = Vec::with_capacity(items.len());
             for item in items.to_vec() {
                 read.push(if is_unread_index(&item) {
@@ -129,6 +145,14 @@ impl Interpreter {
             ValueView::Seq(_) | ValueView::Slip(_) => {
                 Ok(target.as_list_items().is_some_and(|items| at < items.len()))
             }
+            _ if target.is_range() => match target.as_list_items() {
+                _ if crate::builtins::is_infinite_range(target) => Ok(true),
+                Some(items) => Ok(at < items.len()),
+                None => Ok(at < crate::runtime::utils::value_to_list(target).len()),
+            },
+            ValueView::LazyList(list) => {
+                Ok(!self.lazy_source_window(&list, at, at + 1)?.is_empty())
+            }
             _ => {
                 let there = self.call_method_with_values(
                     target.clone(),
@@ -157,6 +181,20 @@ impl Interpreter {
         let nothing = names_nothing(&index);
         self.stack.push(index);
         Ok(nothing)
+    }
+
+    /// Whether the store on top of the stack binds elements of the array
+    /// `target` through lazy lists, which its own lane reads: it answers each
+    /// value as it was bound, also for an index that comes twice.
+    // Cost: O(1) for an index that is read; else as `is_unread_index`.
+    pub(crate) fn binds_through_lazy_lists(&self, target: impl FnOnce(&Self) -> Value) -> bool {
+        let [.., value, index] = self.stack.as_slice() else {
+            return false;
+        };
+        is_unread_index(index)
+            && Self::is_bind_index_value(value)
+            && is_lazy_list_index(index)
+            && matches!(target(self).deref_container().view(), ValueView::Array(..))
     }
 
     /// Ends a store whose lazy subscript names nothing: its `operands` on top

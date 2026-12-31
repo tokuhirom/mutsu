@@ -564,7 +564,11 @@ impl Interpreter {
                 target
             };
             let target = if kind == SubscriptKind::Positional && target.is_package_value() {
-                idx = super::vm_slice_index_tree::index_of_undefined(idx);
+                idx = if super::vm_lazy_index_prefix::is_unread_index(&idx) {
+                    self.lazy_index_within(idx, &target, false)?
+                } else {
+                    super::vm_slice_index_tree::index_of_undefined(idx)
+                };
                 // No place of an undefined value holds anything.
                 if matches!(idx.view(), ValueView::Array(..)) {
                     Value::array(Vec::new())

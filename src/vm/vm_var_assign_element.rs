@@ -745,7 +745,12 @@ impl Interpreter {
         let whole = !is_positional
             || self.stack.len() >= 2
                 && Self::is_bind_index_value(&self.stack[self.stack.len() - 2]);
-        if self.lazy_index_on_top(|vm| vm.store_root(code, name_idx, target_slot), whole)? {
+        let own_lane = is_positional
+            && super::vm_value_helpers::const_str(code, name_idx).starts_with('@')
+            && self.binds_through_lazy_lists(|vm| vm.store_root(code, name_idx, target_slot));
+        if !own_lane
+            && self.lazy_index_on_top(|vm| vm.store_root(code, name_idx, target_slot), whole)?
+        {
             self.finish_store_of_nothing(2);
             return Ok(());
         }

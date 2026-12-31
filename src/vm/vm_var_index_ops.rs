@@ -1662,6 +1662,9 @@ impl Interpreter {
             && let ValueView::Package(name) = target.view()
             && !self.has_user_method(name.as_str(), "AT-POS")
         {
+            if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+                index = self.lazy_index_within(index, &target, false)?;
+            }
             let result = self.index_type_object(&target, &index)?;
             self.stack.push(result);
             return Ok(());
@@ -1786,11 +1789,9 @@ impl Interpreter {
         // whose arguments bind as given.
         if is_positional && !matches!(target.view(), ValueView::Package(_)) {
             index = crate::vm::vm_positional_index_key::positional_index_as_int(index);
-            if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
-                index = self.lazy_index_within(index, &target, false)?;
-            }
-        } else if !is_positional && crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
-            index = self.lazy_index_within(index, &target, true)?;
+        }
+        if crate::vm::vm_lazy_index_prefix::is_unread_index(&index) {
+            index = self.lazy_index_within(index, &target, !is_positional)?;
         }
         // A not-yet-read `IO::Handle.lines`/`.words` Seq (ADR-0034's
         // `SeqSource::IoLines`, formerly the separate `LazyIoLines`) must be
