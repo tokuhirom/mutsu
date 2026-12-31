@@ -419,6 +419,10 @@ impl Interpreter {
             }
             ValueView::Pair(_, held) | ValueView::ValuePair(_, held) => {
                 if let ValueView::Pair(_, item) | ValueView::ValuePair(_, item) = result.view() {
+                    // A Pair that met no partner is its own result.
+                    if is_same_cell(held, item) {
+                        return Ok(());
+                    }
                     return self.store_through_targets(held, item, store);
                 }
             }

@@ -12,3 +12,6 @@
   the rows of `Z` and `X`, `minpairs`, Captures, the pairs of a hash assigned to
   an array, `.skip` of a shaped array, and the values set in `BEGIN`. They now
   behave as before the first thread (#25760).
+- An array that holds itself can be the key of a subscript (`%s{@a} = 1`), and
+  `@a.pairs <<+=<< (1,)` leaves the pairs without a partner as they are. Both
+  ran out of stack.
