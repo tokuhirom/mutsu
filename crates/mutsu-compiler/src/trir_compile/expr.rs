@@ -99,7 +99,13 @@ impl TrirCompiler<'_> {
                     return None;
                 }
                 let mut written = None;
-                match self.bareword_term.map(|term| term(name)) {
+                // Which invocant `self` names, and whether there is one, is
+                // known when the routine runs. No other declaration of the
+                // name comes before it.
+                let term = self
+                    .bareword_term
+                    .filter(|_| crate::symbol::Symbol::intern(name) != crate::symbol::wk::self_());
+                match term.map(|term| term(name)) {
                     Some(super::BarewordTerm::Known(v)) => return self.compile_known_term(&v),
                     Some(super::BarewordTerm::Binding) => {
                         let n = name.clone();
