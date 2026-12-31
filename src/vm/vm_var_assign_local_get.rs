@@ -591,6 +591,13 @@ impl Interpreter {
         if self.lexicals.atomic_var_seen()
             && crate::runtime::atomic_names::atomic_name_possible(name)
         {
+            if let Some(held) = code
+                .local_sym(idx)
+                .and_then(|name| self.atomic_slot_int(name, idx))
+            {
+                self.stack.push(held);
+                return Ok(());
+            }
             let atomic_name = name.strip_prefix('$').unwrap_or(name);
             // Only use the scalar atomic fast path for scalar ($) variables.
             // Array (@) variables with `atomicint` constraint are element-wise
