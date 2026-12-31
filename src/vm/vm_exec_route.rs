@@ -286,6 +286,7 @@ impl Interpreter {
             | OpCode::DeleteIndexNamed(..)
             | OpCode::ForBufElements
             | OpCode::ForElementSource(..)
+            | OpCode::ForgetSlot(..)
             | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
@@ -459,7 +460,7 @@ impl Interpreter {
             | OpCode::ProtectRegion { .. }
             | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
-            | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnum { .. }
             | OpCode::RegisterEnumShell { .. }
             | OpCode::ResetStateLocals { .. }
             | OpCode::RoutineScope { .. }

@@ -68,7 +68,9 @@ impl super::Interpreter {
         }
         let mut signal = RuntimeError::succeed_signal();
         signal.control = Some(Control::SucceedCall);
-        signal.return_value = value;
+        // Without a value the block answers rakudo's null, which reads as `Mu`.
+        signal.return_value =
+            Some(value.unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Mu"))));
         signal
     }
     /// What a `proceed` raises: the signal under a `when`/`default` body, the

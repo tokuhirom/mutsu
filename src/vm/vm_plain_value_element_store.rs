@@ -337,11 +337,21 @@ fn single_position(index: &Value) -> Option<i64> {
 /// What `%h{*} = ...` dies with: the keys of a hash have no order to assign
 /// across.
 // Cost: O(1).
-pub(super) fn every_key_store_error() -> RuntimeError {
+pub(crate) fn every_key_store_error() -> RuntimeError {
     RuntimeError::new("Cannot assign to *, as the order of keys is non-deterministic")
 }
 
 impl Interpreter {
+    /// Whether `target` is an object whose class answers its own subscripts.
+    // Cost: O(1) for no object, else one method lookup.
+    pub(super) fn is_subscripted_object(&mut self, target: &Value, positional: bool) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        let at = if positional { "AT-POS" } else { "AT-KEY" };
+        self.has_user_method(class_name.as_str(), at)
+    }
+
     /// Refuse the store `...{*} = v` whose last subscript is `leaf`, with `v`
     /// on top of the stack; `:=` names the key `*`.
     // Cost: O(1).

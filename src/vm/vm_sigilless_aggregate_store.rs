@@ -141,7 +141,11 @@ impl Interpreter {
             self.stack.push(list);
             return Ok(());
         }
-        if self.stack.last().is_some_and(Value::is_nil)
+        let names_aggregate = bound
+            .as_ref()
+            .is_some_and(|held| Self::is_sigilless_assignable_aggregate(&held.deref_container()));
+        if !names_aggregate
+            && self.stack.last().is_some_and(Value::is_nil)
             && let Some(reset) =
                 self.sigilless_nil_reset_value(code.const_sym(name_idx), bound.as_ref())?
         {
@@ -215,14 +219,17 @@ impl Interpreter {
             .is_some_and(|info| {
                 !info.value_type.is_empty() && info.value_type != "Mu" && info.value_type != "Any"
             });
-        if !typed {
+        // The store resets a `Nil`, and checks what it resets to.
+        if !typed || rhs.is_nil() {
             return Ok(());
         }
         let values: Vec<Value> = match aggregate.view() {
             ValueView::Array(..) => {
                 let coerced = crate::runtime::utils::coerce_to_array(rhs.clone());
                 match coerced.view() {
-                    ValueView::Array(items, _) => items.to_vec(),
+                    ValueView::Array(items, _) => {
+                        items.iter().filter(|v| !v.is_nil()).cloned().collect()
+                    }
                     _ => return Ok(()),
                 }
             }

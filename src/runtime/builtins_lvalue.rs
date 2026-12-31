@@ -526,8 +526,22 @@ impl Interpreter {
                     Some(refilled) => refilled,
                     None => value,
                 };
+                // `$o.m = Nil` stores one element, which resets as any other.
+                let value = match value.is_nil() {
+                    true => Value::real_array(vec![value]),
+                    false => value,
+                };
                 let coerced = crate::runtime::utils::stored_lazy_array(&value)
                     .unwrap_or_else(|| crate::runtime::utils::coerce_to_array(value));
+                // A native element has no default to reset to.
+                if let (ValueView::Array(held, _), ValueView::Array(items, _)) =
+                    (result.view(), coerced.view())
+                    && let Some(of) = held.value_type.as_deref()
+                    && let Some(nil) = items.iter().find(|item| item.is_nil())
+                    && let Some(refusal) = self.native_element_refusal(of, nil, None)
+                {
+                    return Err(refusal);
+                }
                 let coerced = self.nil_items_reset_for(result, coerced);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
@@ -537,6 +551,12 @@ impl Interpreter {
                     .then(|| result.clone())
             }
             ValueView::Hash(_) if !result.is_immutable_map() => {
+                if value.is_nil() {
+                    return Err(crate::builtins::map_hash_coerce::odd_number_error(
+                        1,
+                        Some(&value),
+                    ));
+                }
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
