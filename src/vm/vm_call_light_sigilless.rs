@@ -202,6 +202,195 @@ impl Interpreter {
         }
     }
 
+    /// The container of the captured scalar `name`, no local of the running
+    /// frame, whose value `value` an argument carries. `None` when the name
+    /// finds no such container, or one that holds something else (another
+    /// variable of the name), or when the binding refuses assignments.
+    /// [`Self::captured_light_cell`] is the narrower question of a light call,
+    /// which has no use for the containers only the general binder takes.
+    // Cost: O(d) env probe, d = scope depth.
+    pub(crate) fn captured_argument_cell(&self, name: Symbol, value: &Value) -> Option<Value> {
+        if !name.is_plain_user_lexical() || name.as_str().starts_with(['@', '%', '&', '\\']) {
+            return None;
+        }
+        if self.name_is_readonly_binding_for(name.as_str(), Some(name)) {
+            return None;
+        }
+        let bound = if value.is_container_ref() {
+            value
+        } else {
+            self.env().get_sym(name).filter(|v| v.is_container_ref())?
+        };
+        if !light_sigilless_cell_ok(bound) {
+            return None;
+        }
+        let held = bound.deref_container();
+        (value.is_container_ref()
+            || held.same_binding(value)
+            || crate::vm::vm_method_dispatch::cheaply_unchanged(&held, value))
+        .then(|| {
+            let cell = Self::bound_container(bound.clone());
+            name_captured_cell(&cell, name);
+            cell
+        })
+    }
+
+    /// Put the container of each argument that names a captured scalar
+    /// ([`Self::captured_argument_cell`]) into the argument, where a parameter
+    /// of `param_defs` takes containers. The general binder would find the
+    /// variable by name, and write its final value back by name, where a
+    /// routine between the variable and the running closure may have its own
+    /// (#25873). `sources` names the variables of the named arguments. Must run
+    /// while the caller's frame is current.
+    // Cost: O(p * t) for a signature that takes no container, p = parameters,
+    // t = traits of each; else O(p * t + a * p), a = arguments, plus an env
+    // probe for each captured variable among them.
+    pub(super) fn seat_captured_arguments(
+        &self,
+        param_defs: &[crate::ast::ParamDef],
+        args: &mut [Value],
+        sources: Option<&[Option<String>]>,
+    ) {
+        let takes_container =
+            |pd: &crate::ast::ParamDef| pd.binds_caller_container() || pd.collects_containers();
+        if !param_defs.iter().any(takes_container) {
+            return;
+        }
+        let capture = param_defs.iter().any(|pd| pd.is_plain_capture());
+        let captured_source = |at: usize| sources?.get(at)?.as_deref();
+        let mut positional = param_defs
+            .iter()
+            .filter(|pd| !pd.named && !pd.is_invocant)
+            .peekable();
+        for (at, arg) in args.iter_mut().enumerate() {
+            if let Some((key, value)) = arg.as_string_pair() {
+                let named_container = param_defs.iter().any(|pd| {
+                    pd.named && pd.binds_caller_container() && pd.name.as_str() == key.as_str()
+                });
+                if !(capture || named_container) || value.is_container_ref() {
+                    continue;
+                }
+                let source = captured_source(at)
+                    .and_then(|source| Symbol::lookup(source.split_once('=')?.1))
+                    .filter(|sym| self.is_no_local_here(*sym));
+                if let Some(cell) = source.and_then(|sym| self.captured_argument_cell(sym, value)) {
+                    *arg = Value::pair(key.clone(), cell);
+                }
+                continue;
+            }
+            // A slurpy takes this argument and the ones after it.
+            let taker = match positional.peek() {
+                Some(pd) if pd.is_variadic() => Some(*pd),
+                _ => positional.next(),
+            };
+            if taker.is_some_and(takes_container)
+                && let Some(seated) = self.seated_captured_argument(arg, captured_source(at))
+            {
+                *arg = seated;
+            }
+        }
+    }
+
+    /// Whether the running code has no local named `sym`.
+    // Cost: O(1).
+    fn is_no_local_here(&self, sym: Symbol) -> bool {
+        self.running_code()
+            .is_some_and(|code| code.local_slots_of(sym).is_empty())
+    }
+
+    /// `arg` tagged with the container of the captured scalar `source`, as the
+    /// site of a call by name does. The site of a call of a code value leaves
+    /// that to [`Self::seat_captured_arguments`], which a multi does not reach.
+    // Cost: O(1), plus an env probe for a captured variable the site did not tag.
+    fn tagged_captured_argument(
+        &self,
+        code: &CompiledCode,
+        arg: &Value,
+        source: Option<&str>,
+    ) -> Option<Value> {
+        if arg.is_varref() {
+            return None;
+        }
+        let name = Symbol::lookup(source?).filter(|sym| code.local_slots_of(*sym).is_empty())?;
+        let cell = self.captured_argument_cell(name, arg)?;
+        let declared = crate::value::VarRefDeclared::default();
+        Some(Value::varref_resolved(name, cell, Some(u32::MAX), declared))
+    }
+
+    /// [`Self::tagged_captured_argument`] for the arguments on top of the stack.
+    // Cost: O(a), a = arguments, plus an env probe for each captured variable
+    // among them that the site did not tag.
+    pub(super) fn tag_captured_stack_arguments(
+        &mut self,
+        code: &CompiledCode,
+        arity: usize,
+        arg_sources_idx: Option<u32>,
+    ) {
+        let Some(start) = self.stack.len().checked_sub(arity) else {
+            return;
+        };
+        let Some(idx) =
+            arg_sources_idx.filter(|_| !self.stack[start..].iter().all(Value::is_varref))
+        else {
+            return;
+        };
+        let Some(decode) = super::vm_call_helpers::decoded_arg_sources(code, idx) else {
+            return;
+        };
+        for (at, source) in decode.names.iter().enumerate().take(arity) {
+            let arg = &self.stack[start + at];
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                self.stack[start + at] = tagged;
+            }
+        }
+    }
+
+    /// [`Self::tagged_captured_argument`] for the call of the code value
+    /// `callee` that stands for a multi's candidates.
+    // Cost: O(1) for another callee: one env probe; else O(a), a = arguments,
+    // plus an env probe for each captured variable among them.
+    pub(super) fn tag_captured_arguments_of_family(
+        &self,
+        code: &CompiledCode,
+        callee: &Value,
+        args: &mut [Value],
+        sources: Option<&[Option<String>]>,
+    ) {
+        let (Some(sources), ValueView::Sub(data)) = (sources, callee.view()) else {
+            return;
+        };
+        let candidates = crate::symbol::wk::multi_dispatch_candidates();
+        if data.env.get_sym(candidates).is_none() {
+            return;
+        }
+        for (arg, source) in args.iter_mut().zip(sources) {
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                *arg = tagged;
+            }
+        }
+    }
+
+    /// `arg` with the captured scalar's container in place of its value. A
+    /// call that passes the value alone names the variable in `source`.
+    // Cost: as `captured_argument_cell`.
+    fn seated_captured_argument(&self, arg: &Value, source: Option<&str>) -> Option<Value> {
+        let (name, value, declared) = match arg.as_varref() {
+            Some((name, value, None)) if arg.varref_slot() == Some(u32::MAX) => {
+                (name, value, arg.varref_declared().unwrap_or_default())
+            }
+            Some(_) => return None,
+            None => {
+                let name = Symbol::lookup(source?).filter(|sym| self.is_no_local_here(*sym))?;
+                (name, arg, crate::value::VarRefDeclared::default())
+            }
+        };
+        if value.is_container_ref() {
+            return None;
+        }
+        let cell = self.captured_argument_cell(name, value)?;
+        Some(Value::varref_resolved(name, cell, Some(u32::MAX), declared))
+    }
+
     /// Whether `arg` is a `$` variable of a native type.
     // Cost: O(1) for a `VarRef` its site resolved; else the type record's probe.
     pub(super) fn is_native_variable_arg(&self, arg: &Value) -> bool {
@@ -336,6 +525,7 @@ impl Interpreter {
                     debug_assert!(false, "classified as captured without a cell");
                     return crate::runtime::types::unwrap_varref_value(arg);
                 };
+                name_captured_cell(&cell, name);
                 // A variable declared without a type has nothing to register.
                 if self.varref_type_constraint_value(&arg, name).is_some() {
                     self.register_container_cell_constraint_for_name(&cell, name.as_str());
@@ -656,6 +846,15 @@ pub(super) fn light_term_value_arg(arg: &Value) -> bool {
             !(arg.is_container_ref() || arg.is_hash_entry_ref_value())
                 && light_sigilless_plain_bind(arg).is_some()
         }
+    }
+}
+
+/// Give the container of the captured variable `name` its name, which `.VAR.name`
+/// and the error messages of a store read, unless it has one.
+// Cost: O(1).
+fn name_captured_cell(cell: &Value, name: Symbol) {
+    if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+        crate::value::name_container_cell(cell, name.as_str());
     }
 }
 

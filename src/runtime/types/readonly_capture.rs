@@ -116,6 +116,17 @@ fn is_reconcilable(sym: Symbol) -> bool {
         })
 }
 
+/// Whether `code` (or a closure nested in it) writes a free variable, or hands
+/// one on as a container ([`written_free_vars`]).
+// Cost: O(1).
+fn writes_free_vars(code: &CompiledCode) -> bool {
+    !(code.free_var_writes.is_empty()
+        && code.free_var_container_writes.is_empty()
+        && code.nested_sub_written_free.is_empty()
+        && code.container_ref_capture_syms.is_empty()
+        && code.free_var_call_arg_syms.is_empty())
+}
+
 /// The free variables `code` (or a closure nested in it) writes, or hands on as
 /// containers: to a bind, or to a parameter that may write them.
 fn written_free_vars(code: &CompiledCode) -> impl Iterator<Item = Symbol> + '_ {
@@ -124,6 +135,8 @@ fn written_free_vars(code: &CompiledCode) -> impl Iterator<Item = Symbol> + '_ {
         .chain(code.free_var_container_writes.iter())
         .chain(code.nested_sub_written_free.iter())
         .chain(code.container_ref_capture_syms.iter())
+        // `{ f($n) }` with `sub f($p is rw)` (#25885).
+        .chain(code.free_var_call_arg_syms.iter())
         .copied()
         .filter(|sym| is_reconcilable(*sym))
 }
@@ -186,11 +199,7 @@ impl crate::runtime::lexical_state::LexicalState {
             && (code.writes_topic || (code.reads_topic && !code.locals_sym.contains(&topic_sym)));
         let topic = topic_is_outer.then(|| self.readonly_kind_sym(topic_sym));
         let bound_reads = self.containerless_reads(code);
-        if code.free_var_writes.is_empty()
-            && code.free_var_container_writes.is_empty()
-            && code.nested_sub_written_free.is_empty()
-            && code.container_ref_capture_syms.is_empty()
-        {
+        if !writes_free_vars(code) {
             if !bound_reads.is_empty() {
                 return Some(snapshot_with_topic(Vec::new(), false, topic, bound_reads));
             }
@@ -333,12 +342,7 @@ impl crate::runtime::lexical_state::LexicalState {
         }
         // Nothing written (and, without `include_reads`, nothing to read back): the
         // loop below would walk an empty list after building it.
-        if !include_reads
-            && code.free_var_writes.is_empty()
-            && code.free_var_container_writes.is_empty()
-            && code.nested_sub_written_free.is_empty()
-            && code.container_ref_capture_syms.is_empty()
-        {
+        if !include_reads && !writes_free_vars(code) {
             return;
         }
         if record.marks.is_empty() && self.no_readonly_vars() {

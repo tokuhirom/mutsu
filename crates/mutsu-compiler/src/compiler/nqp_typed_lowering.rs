@@ -93,10 +93,35 @@ impl super::Compiler {
     /// D1 for a condition: `cond` rewritten to the Raku comparison, or `None`
     /// to compile it as written. Only the condition's truth may be observed
     /// by the caller.
-    // Cost: O(1).
+    /// The operands of a `&&` / `||` are conditions themselves: their values
+    /// only become the condition's.
+    // Cost: O(n), n = the comparisons joined by `&&` / `||`.
+    // ast-walkers: allow -- a lowering: only the operands of a joined condition are
+    // conditions, any other expression is compiled as written.
     pub(super) fn nqp_typed_condition(&self, cond: &Expr) -> Option<Expr> {
         if !typed_ops_enabled() {
             return None;
+        }
+        if let Expr::Binary {
+            left,
+            op: op @ (TokenKind::AndAnd | TokenKind::OrOr),
+            right,
+            form,
+        } = cond.peel_parens()
+        {
+            let typed = (
+                self.nqp_typed_condition(left),
+                self.nqp_typed_condition(right),
+            );
+            if matches!(typed, (None, None)) {
+                return None;
+            }
+            return Some(Expr::Binary {
+                left: typed.0.map_or_else(|| left.clone(), Box::new),
+                op: op.clone(),
+                right: typed.1.map_or_else(|| right.clone(), Box::new),
+                form: *form,
+            });
         }
         let Expr::Call { name, args, .. } = cond.peel_parens() else {
             return None;

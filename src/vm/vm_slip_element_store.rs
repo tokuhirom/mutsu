@@ -412,7 +412,20 @@ impl Interpreter {
         if held_env.is_some() {
             self.env_mut().insert_sym(name, list.clone());
         }
+        // `my $l := $p` records that `$l` names `$p`. The store must not follow
+        // the record: `$p` still holds the `Proxy`, which it would replace.
+        let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name);
+        let alias = proxy
+            .is_some()
+            .then(|| self.env().get_sym(alias_key).cloned())
+            .flatten();
+        if alias.is_some() {
+            self.env_mut().insert_sym(alias_key, Value::NIL);
+        }
         let result = op(self);
+        if let Some(alias) = alias {
+            self.env_mut().insert_sym(alias_key, alias);
+        }
         if let (Some(slot), Some(held)) = (slot, held_local) {
             self.locals[slot] = held;
         }

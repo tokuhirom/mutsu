@@ -162,6 +162,7 @@ impl Interpreter {
                 } else if writes_free_vars
                     || !cf.code.nested_sub_written_free.is_empty()
                     || !cf.code.container_ref_capture_syms.is_empty()
+                    || !cf.code.free_var_call_arg_syms.is_empty()
                 {
                     declared_readonly
                 } else {

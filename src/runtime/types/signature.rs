@@ -527,11 +527,6 @@ pub(in crate::runtime) fn where_constraint_matches(
             }
             r
         }
-        Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-        {
-            let ev = interpreter.eval_param_where_value(pd, false);
-            interpreter.where_truthy(ev)
-        }
         _ => {
             let ev = interpreter.eval_param_where_value(pd, false);
             interpreter.where_smartmatch(candidate, ev)
@@ -946,6 +941,14 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         } else {
             interpreter.lexicals.mark_readonly(bind_name);
         }
+    };
+    // The leaf holds what a `Proxy` reads, unless it is the container.
+    let fetched;
+    let value = if wrapper_traits.iter().any(|t| t == "rw" || t == "raw") {
+        value
+    } else {
+        fetched = interpreter.fetched_copy(value.clone())?;
+        &fetched
     };
     for sub_pd in sub_params {
         if sub_pd.is_variadic() {

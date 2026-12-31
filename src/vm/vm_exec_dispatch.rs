@@ -3464,6 +3464,7 @@ impl Interpreter {
             }
             // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
             OpCode::ArrayElementCells(depth) => {
+                self.fetch_proxied_aggregate(*depth as usize)?;
                 self.exec_array_element_cells_op(*depth as usize);
                 *ip += 1;
             }
@@ -6115,7 +6116,11 @@ impl Interpreter {
             // Cost: O(1), O(n) for a Buf of n elements.
             OpCode::ForBufElements => {
                 let source = self.stack.pop().unwrap_or(Value::NIL);
-                if let Some(elements) = self.element_reference(&source, &Value::WHATEVER, true) {
+                if source.with_deref(Value::is_proxy_value) {
+                    self.proxied_loop_elements()?;
+                } else if let Some(elements) =
+                    self.element_reference(&source, &Value::WHATEVER, true)
+                {
                     self.stack.pop();
                     self.stack.push(elements);
                 }

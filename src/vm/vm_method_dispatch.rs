@@ -194,6 +194,12 @@ impl Interpreter {
             );
         }
 
+        let mut args = args;
+        self.seat_captured_arguments(
+            &method_def.param_defs,
+            &mut args,
+            self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+        );
         // Only the full binder below reads the attributes as a map (#8880).
         let attributes = attributes.materialize();
         let attributes: &AttrMap = &attributes;
@@ -1743,6 +1749,20 @@ impl Interpreter {
                     && pd.is_some_and(crate::ast::ParamDef::binds_scalar_value)
                 {
                     val = val.into_deref();
+                }
+                // An untyped `$x` is checked and bound by what a `Proxy`
+                // reads; a typed one fetches below.
+                if val.is_proxy_value()
+                    && !val.is_proxy_object()
+                    && pd.is_some_and(|pd| pd.type_constraint.is_none() && pd.binds_scalar_value())
+                {
+                    match self.auto_fetch_proxy(&val) {
+                        Ok(fetched) => val = fetched.into_deref(),
+                        Err(e) => {
+                            unwind_fast_bind!();
+                            return Err(e);
+                        }
+                    }
                 }
                 // A plain `@x`/`%x` binds the caller's container itself
                 // (admitted per call by `method_aggregate_args_light`),

@@ -455,6 +455,12 @@ impl Interpreter {
         {
             return out;
         }
+        let mut args = args;
+        self.seat_captured_arguments(
+            &data.param_defs,
+            &mut args,
+            self.dispatch.pending_call_arg_sources().map(Vec::as_slice),
+        );
         // What the call site knew about the argument (see [`TopicArgSite`]).
         let topic_arg_is_bare = site.bare;
         // A bare block's `$_` is bound to the argument itself, so an argument

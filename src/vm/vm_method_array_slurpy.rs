@@ -218,7 +218,7 @@ impl Interpreter {
         for item in &mut items {
             if item.is_container_ref() || item.is_nil() || item.needs_element_itemization() {
                 let held = std::mem::replace(item, Value::NIL);
-                *item = self.assigned_slurpy_item(held);
+                *item = crate::runtime::types::read_assigned_slurpy_item(held);
             }
         }
         Value::real_array(items)
@@ -268,7 +268,7 @@ impl Interpreter {
         for item in &mut items {
             if item.is_container_ref() || item.is_hash_entry_ref_value() {
                 let held = std::mem::replace(item, Value::NIL);
-                *item = self.slurpy_item(held);
+                *item = crate::runtime::types::read_slurpy_item(held);
             }
         }
         if bare {
