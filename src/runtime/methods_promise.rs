@@ -261,7 +261,7 @@ impl Interpreter {
         if !kept {
             // The cause is rendered without the interpreter; one that cannot
             // be read breaks the promise all the same.
-            let _ = self.reify_for_pure_text(&value);
+            self.reify_dropping_errors(&value);
         }
         match self.resolve_promise_dispatching(shared, kept, value, None)? {
             Ok(()) => Ok(Value::NIL),
