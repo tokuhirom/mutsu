@@ -46,6 +46,12 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("declaration shape {n}"));
             return None;
         }
+        // Any trait declines (`my %h is SetHash` makes no plain Hash).
+        if !custom_traits.is_empty() || !marks.is_plain() {
+            let n = name.clone();
+            self.note_decline(|| format!("a trait or marked declaration of {n}"));
+            return None;
+        }
         // `my %result;` / `my @result;` — a FRESH container per invocation,
         // held in a boxed slot under its sigiled name. Only the empty form:
         // an initializer would be a list/hash construction this does not
@@ -86,10 +92,11 @@ impl TrirCompiler<'_> {
         }
         // `bind` marks `my $x := ...`, which binds rather than
         // assigns — for a fresh `my` in a TRIR frame the two are the same
-        // thing, because nothing else can name the slot. Any trait declines.
-        if !custom_traits.is_empty() || !marks.is_plain() {
+        // thing, because nothing else can name the slot. A call that may
+        // answer the container it was handed is no such value.
+        if bind.is_some() && self.call_may_answer_its_argument(expr) {
             let n = name.clone();
-            self.note_decline(|| format!("a trait or marked declaration of {n}"));
+            self.note_decline(|| format!("a bind of {n} to what may be a variable of the frame"));
             return None;
         }
         let tc = type_constraint.as_deref();

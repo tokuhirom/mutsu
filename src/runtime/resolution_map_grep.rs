@@ -69,9 +69,17 @@ pub(crate) fn block_keeps_outer_topic(data: &SubData) -> bool {
 /// must keep calling the routine of ITS call. The batched inline loops run
 /// every element in one scope, where the name resolves to the last element's
 /// routine, so such a block takes the full per-element call path (#22081).
-// Cost: O(n), n = top-level statements of the body.
+/// So does one that declares an enum, in a nested block too: its keys mean
+/// that enum only after the declaration, on every call.
+// Cost: O(n + d), n = top-level statements of the body, d = declarations in its
+// code.
 pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
     crate::compiler::Compiler::stmts_declare_named_routines(&data.body)
+        || data.compiled_code.as_ref().is_some_and(|code| {
+            code.stmt_pool
+                .iter()
+                .any(|s| matches!(s, crate::ast::Stmt::EnumDecl { .. }))
+        })
 }
 
 /// Whether the block declares what it returns (`-> $x --> Str { ... }`). The
