@@ -298,6 +298,78 @@ impl Interpreter {
             .is_some_and(|code| code.local_slots_of(sym).is_empty())
     }
 
+    /// `arg` tagged with the container of the captured scalar `source`, as the
+    /// site of a call by name does. The site of a call of a code value leaves
+    /// that to [`Self::seat_captured_arguments`], which a multi does not reach.
+    // Cost: O(1), plus an env probe for a captured variable the site did not tag.
+    fn tagged_captured_argument(
+        &self,
+        code: &CompiledCode,
+        arg: &Value,
+        source: Option<&str>,
+    ) -> Option<Value> {
+        if arg.is_varref() {
+            return None;
+        }
+        let name = Symbol::lookup(source?).filter(|sym| code.local_slots_of(*sym).is_empty())?;
+        let cell = self.captured_argument_cell(name, arg)?;
+        let declared = crate::value::VarRefDeclared::default();
+        Some(Value::varref_resolved(name, cell, Some(u32::MAX), declared))
+    }
+
+    /// [`Self::tagged_captured_argument`] for the arguments on top of the stack.
+    // Cost: O(a), a = arguments, plus an env probe for each captured variable
+    // among them that the site did not tag.
+    pub(super) fn tag_captured_stack_arguments(
+        &mut self,
+        code: &CompiledCode,
+        arity: usize,
+        arg_sources_idx: Option<u32>,
+    ) {
+        let Some(start) = self.stack.len().checked_sub(arity) else {
+            return;
+        };
+        let Some(idx) =
+            arg_sources_idx.filter(|_| !self.stack[start..].iter().all(Value::is_varref))
+        else {
+            return;
+        };
+        let Some(decode) = super::vm_call_helpers::decoded_arg_sources(code, idx) else {
+            return;
+        };
+        for (at, source) in decode.names.iter().enumerate().take(arity) {
+            let arg = &self.stack[start + at];
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                self.stack[start + at] = tagged;
+            }
+        }
+    }
+
+    /// [`Self::tagged_captured_argument`] for the call of the code value
+    /// `callee` that stands for a multi's candidates.
+    // Cost: O(1) for another callee: one env probe; else O(a), a = arguments,
+    // plus an env probe for each captured variable among them.
+    pub(super) fn tag_captured_arguments_of_family(
+        &self,
+        code: &CompiledCode,
+        callee: &Value,
+        args: &mut [Value],
+        sources: Option<&[Option<String>]>,
+    ) {
+        let (Some(sources), ValueView::Sub(data)) = (sources, callee.view()) else {
+            return;
+        };
+        let candidates = crate::symbol::wk::multi_dispatch_candidates();
+        if data.env.get_sym(candidates).is_none() {
+            return;
+        }
+        for (arg, source) in args.iter_mut().zip(sources) {
+            if let Some(tagged) = self.tagged_captured_argument(code, arg, source.as_deref()) {
+                *arg = tagged;
+            }
+        }
+    }
+
     /// `arg` with the captured scalar's container in place of its value. A
     /// call that passes the value alone names the variable in `source`.
     // Cost: as `captured_argument_cell`.
@@ -656,6 +728,23 @@ impl Interpreter {
         }
     }
 
+    /// Record that the parameter `storage_sym` stands for the caller's
+    /// aggregate variable `source` ([`typed_term_source`]).
+    // Cost: O(1) env writes, plus O(h) reads, h = alias hops from `source`.
+    pub(super) fn alias_light_term(&mut self, storage_sym: Symbol, source: Symbol) {
+        // `my @a := @b`: the container is `@b`'s.
+        let source = if self.lexicals.sigilless_alias_seen {
+            Symbol::intern(&self.resolve_sigilless_alias_source_name(source.as_str()))
+        } else {
+            source
+        };
+        self.mark_light_sigilless_param(storage_sym, true);
+        self.lexicals.sigilless_alias_seen = true;
+        let key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(storage_sym);
+        self.env_mut()
+            .insert_sym_noting(key, Value::str(source.resolve()));
+    }
+
     /// Record a light-bound sigilless parameter's mutability in the callee
     /// frame's env, as the general binder does: a read-only term gets the
     /// `__mutsu_sigilless_readonly::` mark, a writable one shadows any mark or
@@ -731,6 +820,12 @@ fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
 /// general binder's alias record knows.
 // Cost: O(1).
 pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
+    is_plain_aggregate(value) && !is_typed_aggregate(value)
+}
+
+/// Whether the Array or Hash `value` has a declared element or key type.
+// Cost: O(1).
+pub(super) fn is_typed_aggregate(value: &Value) -> bool {
     let untyped = |value_type: &Option<String>, key_type: &Option<String>| {
         value_type
             .as_deref()
@@ -746,35 +841,64 @@ pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
         value
     };
     match value.view() {
-        // A List of containers binds element-wise, as a slice does.
-        ValueView::Array(items, kind) => {
-            untyped(&items.value_type, &items.key_type)
-                && !kind.is_itemized()
-                && (kind.is_real_array()
-                    || kind.is_shaped()
-                    || !light_sigilless_array_is_slice(value))
-        }
-        ValueView::Hash(map) => {
-            !value.hash_is_itemized() && untyped(&map.value_type, &map.key_type)
-        }
+        ValueView::Array(items, _) => !untyped(&items.value_type, &items.key_type),
+        ValueView::Hash(map) => !untyped(&map.value_type, &map.key_type),
         _ => false,
     }
 }
 
-/// Whether a `\x` of a call with named arguments binds `arg` as a read-only
-/// term: a value with no container behind it, or an `@`/`%` variable's own
-/// aggregate. A `$` variable keeps the general binder, which aliases it.
+/// Whether `value` is an Array, List or Hash a `\x` binds as it is, whatever
+/// its declared types.
+// Cost: O(1).
+fn is_plain_aggregate(value: &Value) -> bool {
+    // The cell of a captured variable holds the aggregate.
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    match value.view() {
+        // A List of containers binds element-wise, as a slice does.
+        ValueView::Array(_, kind) => {
+            !kind.is_itemized()
+                && (kind.is_real_array()
+                    || kind.is_shaped()
+                    || !light_sigilless_array_is_slice(value))
+        }
+        ValueView::Hash(_) => !value.hash_is_itemized(),
+        _ => false,
+    }
+}
+
+/// Whether a `\x` of a call with named arguments binds `arg` as it is: a value
+/// with no container behind it, or an `@`/`%` variable's own aggregate (a typed
+/// one with a record of the variable's name, [`typed_term_source`]). A `$`
+/// variable is no such argument: its cell has to be shared first.
 // Cost: O(1), as `light_sigilless_array_is_slice`.
 pub(super) fn light_term_value_arg(arg: &Value) -> bool {
     match arg.as_varref() {
         Some((name, value, index)) => {
-            index.is_none() && name.as_str().starts_with(['@', '%']) && is_untyped_aggregate(value)
+            index.is_none() && name.as_str().starts_with(['@', '%']) && is_plain_aggregate(value)
         }
         None => {
             !(arg.is_container_ref() || arg.is_hash_entry_ref_value())
                 && light_sigilless_plain_bind(arg).is_some()
         }
     }
+}
+
+/// The `@`/`%` variable whose typed aggregate `arg` carries: what the refusal
+/// of a store through the term names (`expected Int`, "an element of @a"), so
+/// the parameter keeps an alias record of it, as the general binder's does.
+// Cost: O(1).
+pub(super) fn typed_term_source(arg: &Value) -> Option<Symbol> {
+    arg.as_varref()
+        .filter(|(name, value, _)| {
+            name.as_str().starts_with(['@', '%']) && is_typed_aggregate(value)
+        })
+        .map(|(name, ..)| name)
 }
 
 /// Give the container of the captured variable `name` its name, which `.VAR.name`

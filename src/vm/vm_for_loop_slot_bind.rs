@@ -86,11 +86,7 @@ impl Interpreter {
         bind: &SlotOnlyBind<'_>,
         item: Value,
     ) -> Result<Value, RuntimeError> {
-        let item = if matches!(item.view(), ValueView::Proxy { .. }) {
-            self.auto_fetch_proxy(&item)?
-        } else {
-            item
-        };
+        let item = self.fetched_copy(item)?;
         if let Some(source) = bind.container_binding
             && crate::vm::vm_for_loop_body::binding_carries_element_cell(&item)
             && let ValueView::ContainerRef(cell) = item.view()
@@ -267,11 +263,7 @@ impl Interpreter {
         let mirror = crate::opcode::reflective_name_access_possible()
             || crate::opcode::caller_frame_read_possible();
         for (i, elem) in elems.iter().take(count).enumerate() {
-            let value = if matches!(elem.view(), ValueView::Proxy { .. }) {
-                self.auto_fetch_proxy(elem)?
-            } else {
-                elem.clone()
-            };
+            let value = self.fetched_copy(elem.clone())?;
             let slot = base + i;
             let (sym, hidden) = names[i];
             let array = sym.with_str(|name| name.starts_with('@'));
