@@ -476,6 +476,9 @@ impl Interpreter {
             && let ValueView::Slip(items) = target.view()
         {
             Ok(Value::int(items.len() as i64))
+        } else if matches!(method, "Numeric" | "Int" | "Real") && target.is_seq_value() {
+            // A List over a `.map` that is still unread counts what it reads.
+            self.call_method_with_values(target.clone(), "elems", Vec::new())
         } else if matches!(method, "Numeric" | "Int" | "Real")
             && let ValueView::Instance { attributes, .. } = target.view()
             && (InstanceBacking::Array.is_in(&attributes) || InstanceBacking::Hash.is_in(&attributes))

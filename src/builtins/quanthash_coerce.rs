@@ -99,7 +99,8 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
                     add_item(elems, original_keys, inner_item, true);
                 }
             }
-            ValueView::Seq(inner) if flatten => {
+            // An itemized Seq (`($s, 1)`) is one element.
+            ValueView::Seq(inner) if flatten && !item.is_item_seq() => {
                 for inner_item in inner.iter() {
                     add_item(elems, original_keys, inner_item, true);
                 }
@@ -377,7 +378,8 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
                     flatten_into(counts, original_keys, item, true)?;
                 }
             }
-            ValueView::Seq(items) if flatten => {
+            // An itemized Seq (`($s, 1)`) is one element.
+            ValueView::Seq(items) if flatten && !value.is_item_seq() => {
                 for item in items.iter() {
                     flatten_into(counts, original_keys, item, true)?;
                 }
@@ -665,7 +667,8 @@ fn mix_add_item_with_keys(
                 mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
             }
         }
-        ValueView::Seq(items) if flatten => {
+        // An itemized Seq (`($s, 1)`) is one element.
+        ValueView::Seq(items) if flatten && !item.is_item_seq() => {
             for sub_item in items.iter() {
                 mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
             }

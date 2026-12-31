@@ -458,6 +458,9 @@ pub enum SmartMatchLhs {
         name: String,
         slot: Option<u32>,
         implicit_topic: bool,
+        /// The `$_` of an `m/a/` or a bare regex that stands alone: a `.match` of
+        /// it, which searches its text where `$_ ~~ /a/` asks its elements.
+        match_term: bool,
         /// The variable is a plain `my int $x` / `my num $n` / `my str $s`
         /// declaration. RakuAST reads such a variable boxed, so `$x ~~ int`
         /// is `False`; a native parameter, a loop parameter and a
@@ -10108,6 +10111,10 @@ pub struct CompiledCode {
     /// a read must not resolve to the package store (`package_scope_lexical`)
     /// ahead of the enclosing routine's own binding (#15986).
     pub routine_scoped_free: Vec<Symbol>,
+    /// The free variables of this code that a block standing in a class body
+    /// declares while the body has one of the name too: the package store,
+    /// which holds the body's, does not answer for them.
+    pub body_block_free: Vec<Symbol>,
     /// The free variables of this code whose declaration, in a scope around
     /// it, is a `my $x` that nothing rebinds. A read-only mark under such a
     /// name is that of another variable: a parameter of a calling routine
@@ -11767,6 +11774,7 @@ impl CompiledCode {
             needs_cell_regex: Vec::new(),
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
+            body_block_free: Vec::new(),
             writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),

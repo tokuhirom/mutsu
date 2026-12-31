@@ -3,7 +3,7 @@ use Test;
 # What the methods of a value read when a role or a string is mixed into it
 # (#25784). Every expectation is what Rakudo answers.
 
-plan 56;
+plan 64;
 
 role Q { }
 role R { method Str { 'rr' } }
@@ -104,3 +104,14 @@ is ('a' .. ('c' but 'b')).max.substr(0), 'c', '... and .max is the end as writte
 is (('a' but 'z') .. 'd').list.join, 'abcd', 'the beginning is the string itself';
 is ('a' ... ('c' but 'b')).join, 'abc', 'a sequence ends at the string itself';
 is ('a' ..^ ('c' but 'b')).list.join, 'a', 'an excluded end';
+
+# ... only from one character to another
+is ('a' .. ('abc' but '3')).elems, 1, 'a longer end is the string itself';
+is ('a' .. ('abc' but 'z')).elems, 1, '... whatever is mixed in';
+is ('a' .. ('c' but 'abc')).elems, 1, 'a longer string mixed into one character';
+is ('a' .. ('e' but 'c')).list.join, 'abc', 'one character mixed into another';
+is ('1' .. ('5' but '3')).list.join, '123', '... also for digits';
+is ('a' ^.. ('e' but 'c')).list.join, 'bc', '... and with an excluded beginning';
+throws-like { (1 .. ('abc' but '3')).elems }, X::Str::Numeric,
+    'a Range from a number reads the string itself';
+is (1 .. ('5' but '3')).elems, 5, '... as its number';

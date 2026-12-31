@@ -19,7 +19,8 @@ impl Interpreter {
         let ValueView::Seq(body) = raw.view() else {
             return Ok(raw);
         };
-        if !body.needs_touch() {
+        // An itemized Seq is the array's one element, unread.
+        if !body.needs_touch() || name.starts_with('@') && body.view().is_item() {
             return Ok(raw);
         }
         crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);

@@ -324,6 +324,12 @@ impl Compiler {
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );
+        self.body_block_names.extend(
+            origin
+                .body_block_free
+                .iter()
+                .map(|sym| sym.as_str().to_string()),
+        );
         // A word that `origin` reads beside a `$`-variable of its name.
         self.types_beside_scalars
             .extend(origin.ops.iter().filter_map(|op| match op {

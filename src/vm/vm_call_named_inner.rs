@@ -247,11 +247,26 @@ impl Interpreter {
         // so the static is not written over the caller's same-named lexical.
         let mut shadowed_by_statics: Vec<(Symbol, Option<Value>)> = Vec::new();
         if pkg_guard.is_some() && self.lexicals.class_has_package_lexicals(def_package) {
+            let (routine, block) = (&cf.code.routine_scoped_free, &cf.code.body_block_free);
+            // Nor does the class's variable stand for one of a block in its body.
+            let nearer = if block.is_empty() {
+                std::borrow::Cow::Borrowed(routine.as_slice())
+            } else {
+                std::borrow::Cow::Owned([routine.as_slice(), block].concat())
+            };
             self.inject_class_body_statics_saving_except(
                 def_package,
                 &mut shadowed_by_statics,
-                &cf.code.routine_scoped_free,
+                &nearer,
             );
+            // Code that looks names up when it runs (in a regex, an `EVAL`)
+            // finds the block's.
+            for &name in block {
+                if let Some(cell) = self.body_block_cell(&cf.code, name) {
+                    shadowed_by_statics.push((name, self.env().get_sym(name).cloned()));
+                    self.env_mut().insert_sym(name, cell);
+                }
+            }
         }
         // When the function has where constraints and there is a &name Sub in
         // env (which carries closure env), merge the Sub's captured variables

@@ -1303,6 +1303,15 @@ impl Interpreter {
                 .iter()
                 .find(|(role, _)| *role == ancestor)
                 .map(|(_, bound)| bound);
+            self.scope_role_parameters_beside(
+                regex_owner,
+                &ancestor,
+                class_body,
+                bound
+.into_iter()
+.flat_map(|bound| bound.iter())
+.map(|(name, value)| (name, value)),
+            );
             let outer = self.install_attribute_role_arguments(bound);
             let run = self.run_role_body_for_composition(
                 &ancestor,

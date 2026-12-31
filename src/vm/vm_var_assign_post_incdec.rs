@@ -267,7 +267,7 @@ impl Interpreter {
         let raw_val = seed_meta_assign_identity(raw_val, identity)?;
         let mut new_val = self.compound_result((op, fatal), raw_val, rhs)?;
         // `$v ~= "1"` of a `my Int() $v` stores a number.
-        if let Some(constraint) = loan_env!(self, var_type_constraint_for(name, Some(name_sym)))
+        if let (Some(constraint), _) = self.by_name_store_scalar_constraint(name, name_sym, true)
             && constraint.ends_with(')')
             && self.declared_type_accepts(&constraint, &new_val)?
         {

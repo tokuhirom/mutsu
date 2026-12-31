@@ -339,6 +339,7 @@ impl Interpreter {
             if !hoisted
                 && !matches!(constraint.as_ref(), "Any" | "Mu")
                 && let Some(cell) = self.declared_slot_cell(code, *ip, name)
+                && let cell = Self::value_cell_of(&cell)
                 && crate::value::lookup_cell_constraint(&cell).is_none()
                 && !Self::declares_by_binding(code, *ip, name_idx)
             {

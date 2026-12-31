@@ -2,7 +2,7 @@ use Test;
 
 # `$d[$i] := ...` in a loop that runs often enough to be compiled does what the
 # first runs of the loop do.
-plan 27;
+plan 31;
 
 my $n = 3000;
 
@@ -103,3 +103,19 @@ is in-other-kind(), $n + 1, 'a hash is bound by key';
 
 sub answered() { my &f := { 3 }; my $d = []; my $s = 0; for 0..$n { $s += ($d[$_] := &f)() }; $s }
 is answered(), 3 * ($n + 1), 'the answer of a bind is the bound value';
+
+# An index there is no room for is an exception, not the end of the process.
+{
+    my &f = { 1 };
+    for (2**62, 'constant', -> $far { my $d = []; for ^3000 -> $i { $d[$i == 2999 ?? $far !! 0] := &f } }),
+        (2**62, 'element',  -> $far { my $d = []; my $s = [1]; for ^3000 -> $i { $d[$i == 2999 ?? $far !! 0] := $s[0] } })
+        -> ($far, $what, &run) {
+        my $caught = False;
+        { run($far); CATCH { default { $caught = True } } }
+        ok $caught, "a bind far past any array dies ($what)";
+    }
+    my $d = [];
+    for ^3000 -> $i { $d[$i == 2999 ?? 200_000 !! 0] := &f }
+    is $d.elems, 200_001, 'a bind far past the end grows the array';
+    is $d[200_000](), 1, 'and is stored there';
+}

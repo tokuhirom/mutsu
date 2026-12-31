@@ -614,6 +614,13 @@ impl Compiler {
                     self.compile_expr(&Expr::BareWord(full));
                     return;
                 }
+                // The key of an enum that this scope declares further on, past
+                // a constant or a `\x` of a scope around it.
+                if let Some(registered) = self.enum_key_over_term(name) {
+                    let name_idx = self.add_written_word(name, &registered);
+                    self.emit_bare_word_over_scalar(name_idx);
+                    return;
+                }
                 // A lexical type an enclosing block declared, read from a
                 // closure or method body (#17711, #18327): the type-only
                 // binding, read by name so the closure captures the declaring
