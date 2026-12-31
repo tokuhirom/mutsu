@@ -414,7 +414,7 @@ impl Interpreter {
     }
 
     /// Give `role`'s body a composition scope of its own in `class` when the
-    /// class's body declares a variable of the name of one of the role's
+    /// class's body declares a variable or constant of the name of one of the role's
     /// parameters `params`: the role's methods run in that scope, and read
     /// their parameter instead of the class's variable. The scope holds the
     /// parameters as its statics, over the class's, for the code that reads
@@ -428,7 +428,10 @@ impl Interpreter {
         params: impl Iterator<Item = (&'a String, &'a Value)>,
     ) {
         let shadowed: Vec<(String, Value)> = params
-            .filter(|(name, _)| class_body.vars.iter().any(|var| var.as_str() == *name))
+            .filter(|(name, _)| {
+                let mut own = class_body.vars.iter().chain(&class_body.constants);
+                own.any(|var| var.as_str() == *name)
+            })
             .map(|(name, value)| {
                 // A cell of its own: a write by name would go through to the
                 // cell of the class's variable otherwise.

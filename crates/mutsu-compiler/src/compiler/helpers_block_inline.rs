@@ -679,6 +679,7 @@ impl Compiler {
                         constant,
                         bind,
                         marks,
+                        where_constraint,
                         ..
                     } => {
                         // my $x = expr in block-final position: declare and return value
@@ -705,6 +706,14 @@ impl Compiler {
                             pragma_type_constraint.as_ref().unwrap_or(type_constraint);
                         let named_coercion = Self::named_coercion_constraint(type_constraint);
                         let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
+                        let where_type = self
+                            .where_constraint_subset(
+                                name,
+                                where_constraint.as_deref(),
+                                type_constraint,
+                            )
+                            .map(Some);
+                        let type_constraint = where_type.as_ref().unwrap_or(type_constraint);
                         // Record for an enclosing scope-isolating do-block.
                         self.record_block_decl(name);
                         let is_dynamic = *ast_is_dynamic || self.var_is_dynamic(name);
