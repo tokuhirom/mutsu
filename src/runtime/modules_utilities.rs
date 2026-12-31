@@ -12,6 +12,8 @@ mod proto_resolve_memo;
 mod proto_token_memo;
 pub(crate) use proto_resolve_memo::ProtoResolveMemo;
 pub(crate) mod registry_gen;
+/// The classes the program declared, one table for every thread.
+pub(crate) mod user_declared_classes;
 /// A world table shared live by every thread (ADR-17216).
 pub(crate) mod world_cell;
 /// The `our` variable store as a world table (ADR-17216 slice 4b).

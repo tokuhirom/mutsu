@@ -96,7 +96,7 @@ impl Interpreter {
             let right = if open(&right) {
                 Value::num(f64::INFINITY)
             } else {
-                bare_end(right)
+                last_end(right)
             };
             if let Some(err) = check_range_invalid_arg(&left, &right) {
                 return Err(err);
@@ -104,7 +104,7 @@ impl Interpreter {
             let left = Value::num(f64::NEG_INFINITY);
             return Ok(settled_range(left, right, excludes_min, excludes_max));
         }
-        let right = bare_end(right);
+        let right = last_end(right);
         // `@a .. *` is no Range of numbers: the star leaves the start alone.
         let (left, start) = if open(&right) && is_list(left.descalarize()) {
             (bare_end(left), Start::Other)
@@ -260,6 +260,18 @@ impl Interpreter {
             Some(err) => Err(err),
             None => Ok(number),
         }
+    }
+}
+
+/// [`bare_end`] for the last value of a Range. A string with another one mixed
+/// in stays: the Range runs up to that one, though it compares with its own
+/// characters (`"a" .. ("c" but "b")`).
+// Cost: O(1).
+fn last_end(value: Value) -> Value {
+    let held = value.deref_container().descalarize().clone();
+    match held.view() {
+        ValueView::Mixin(_, mixins) if mixins.contains_key("Str") => held,
+        _ => bare_end(value),
     }
 }
 

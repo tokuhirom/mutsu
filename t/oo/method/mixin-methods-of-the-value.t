@@ -3,7 +3,7 @@ use Test;
 # What the methods of a value read when a role or a string is mixed into it
 # (#25784). Every expectation is what Rakudo answers.
 
-plan 36;
+plan 56;
 
 role Q { }
 role R { method Str { 'rr' } }
@@ -78,3 +78,29 @@ like (<3> but 'al').raku, /'"al"'/, '.raku writes the string mixed in';
 # A type object
 throws-like { (Int but 'in').substr(1) }, X::Multi::NoMatch, 'a type object with a string has no text';
 throws-like { (Int but 'in').contains('n') }, X::Multi::NoMatch, '... to search in';
+
+# A list, a hash or a Pair is searched by what it holds
+ok ((1, 2) but R) ~~ /^\d+$/, 'a regex searches the elements of a list with a role';
+nok ((1, 2) but R) ~~ /r/, '... and not the Str of the role';
+ok (set(1) but R) ~~ /1/, 'the same for a Set';
+ok ((1, 2).Seq but R) ~~ /1/, '... a Seq';
+ok ((a => 1) but R) ~~ /a/, '... a Pair';
+ok ({ a => 1 } but 'zz') ~~ /a/, '... and a hash with a string';
+ok (<3> but 'ab') ~~ /3/, 'an allomorph is searched as it was written';
+
+# `.grep` and `.first` read the string mixed in
+is ('abc' but '3', 'x').grep(/a/).elems, 0, '.grep does not search the string itself';
+is ('abc' but '3', 'x').grep(/3/).elems, 1, '... but the one mixed in';
+ok ('abc' but '3', 'x').first(/3/).defined, 'so does .first';
+is ('abc' but R, 1).grep(/r/).elems, 1, '... and for the Str of a role';
+is ('abc' but Q, 1).grep(/a/).elems, 1, 'a role without a Str changes nothing';
+ok ('abc' but '3', 'x') ~~ /a/, 'a list on the left of ~~ searches the string itself';
+
+# A Range runs up to the string mixed into its end
+is ('a' .. ('c' but 'b')).list.join, 'ab', 'the end of a Range';
+is ('a' .. ('c' but '3')).elems, 0, '... that comes before its beginning';
+is ('a' .. ('c' but Q)).list.join, 'abc', '... with a role';
+is ('a' .. ('c' but 'b')).max.substr(0), 'c', '... and .max is the end as written';
+is (('a' but 'z') .. 'd').list.join, 'abcd', 'the beginning is the string itself';
+is ('a' ... ('c' but 'b')).join, 'abc', 'a sequence ends at the string itself';
+is ('a' ..^ ('c' but 'b')).list.join, 'a', 'an excluded end';
