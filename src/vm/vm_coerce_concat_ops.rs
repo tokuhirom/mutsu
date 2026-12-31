@@ -83,8 +83,15 @@ impl Interpreter {
     // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
     pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
         self.fetch_proxy_on_stack(0)?;
-        if let Some(operand) = self.stack.last().cloned() {
-            self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
+        if let Some(operand) = self.stack.pop() {
+            let operand = operand.into_deref().into_descalarized();
+            if let Some(slip) = Self::plain_array_slip(&operand) {
+                self.stack.push(slip);
+                return Ok(());
+            }
+            // The general slip reads through the same containers.
+            self.stack.push(operand.clone());
+            self.reify_ending_lazy_array(&operand)?;
         }
         self.exec_make_slip_op()?;
         if self.stack.last().is_some_and(Value::is_lazy_tail_slip)
