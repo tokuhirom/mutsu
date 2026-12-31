@@ -223,7 +223,8 @@ impl Interpreter {
         {
             return cells;
         }
-        crate::runtime::value_to_list(list)
+        // Other threads may restructure the list meanwhile.
+        crate::runtime::value_to_list(&crate::value::container_read::read_operand(list.clone()))
     }
 
     /// The reduction of a list, as `.reduce` and `reduce` answer it: a routine

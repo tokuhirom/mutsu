@@ -1081,10 +1081,16 @@ impl Interpreter {
             if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
-            if let Some(value) = self.env.get_sym(sym)
-                && value.is_container_ref()
-            {
+            let Some(value) = self.env.get_sym(sym) else {
+                continue;
+            };
+            if value.is_container_ref() {
                 cells.insert(sym, value.clone());
+            } else if self.lexicals.is_readonly_sym(sym) {
+                // A `constant $z` of the body has no cell, and never another
+                // value: one made for it says whose `$z` the default reads.
+                let cell = crate::value::ContainerCell::new(value.clone());
+                cells.insert(sym, Value::container_ref(crate::gc::Gc::new(cell)));
             }
         }
         // A routine of the declaring block is bound by the registration

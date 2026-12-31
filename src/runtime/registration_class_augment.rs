@@ -1253,7 +1253,7 @@ impl Interpreter {
         // An ancestor's body keeps its own.
         self.persist_role_body_lexicals(role_name, &declared);
         let arguments = role_def.arguments_of_ancestors(&[], &[]);
-        self.run_composed_role_ancestor_bodies(role_name, role_name, &arguments)?;
+        self.run_composed_role_ancestor_bodies(role_name, role_name, &Default::default(), &arguments)?;
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
     }
@@ -1261,11 +1261,14 @@ impl Interpreter {
 
     /// Composing a role composes the roles it composes, so their bodies run
     /// too — nearest first, the order Rakudo runs them in. `arguments` binds
-    /// the parameters of those that have any.
+    /// the parameters of those that have any. `class_body` names what the
+    /// composing class's own body declares: a `sub` of a name an ancestor's
+    /// body also has must not answer for the ancestor's.
     pub(crate) fn run_composed_role_ancestor_bodies(
         &mut self,
         role_name: &str,
         regex_owner: &str,
+        class_body: &crate::opcode::ClassBodyNames,
         arguments: &[(String, super::registration_role_arguments::RoleArguments)],
     ) -> Result<(), RuntimeError> {
         for ancestor in self.types.role_ancestor_names(role_name) {
@@ -1307,6 +1310,17 @@ impl Interpreter {
                 ops,
                 decl_file.as_deref(),
             );
+            // The subs of its body read its parameters in the scope they run
+            // in (#25792); the class's own statics may hold a nearer role's
+            // parameter of the same name.
+            if let Some(bound) = bound.filter(|_| run.is_ok()) {
+                let names: HashSet<String> = bound.iter().map(|(name, _)| name.clone()).collect();
+                let scope = super::registration_role_composition_scope::role_composition_scope(
+                    Symbol::intern(regex_owner),
+                    Symbol::intern(&ancestor),
+                );
+                self.persist_role_body_lexicals_except(scope.as_str(), &names, &names);
+            }
             for (name, prior) in outer.into_iter().rev() {
                 match prior {
                     Some(prior) => self.env.insert_sym(name, prior),
@@ -1333,7 +1347,7 @@ impl Interpreter {
             if let Some(role) = role {
                 self.register_role_body_subs_per_composer(
                     regex_owner,
-                    &Default::default(),
+                    class_body,
                     (&ancestor, &role),
                     (home, &declared),
                     bound.map_or(&[], |list| list.as_slice()),
@@ -1427,14 +1441,17 @@ impl Interpreter {
             return Ok(());
         }
         // `$?ROLE` in the body's own statements is the role (#19926).
-        self.with_role_body_role_var(type_owner, |this| {
+        let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        let result = self.with_role_body_role_var(type_owner, |this| {
             this.run_role_body_ops_for_composition(
                 type_owner,
                 regex_owner,
                 ops,
                 decl_file,
             )
-        })
+        });
+        drop(readonly_scope);
+        result
     }
 
     // Cost: O(o), o = the body's deferred ops, plus running them.

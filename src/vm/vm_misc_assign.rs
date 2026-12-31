@@ -897,6 +897,7 @@ impl Interpreter {
         {
             return Err(RuntimeError::assignment_ro(None));
         }
+        let binds = bind_source.is_some();
         if let Some(source_name) = bind_source {
             let mut resolved_source = source_name;
             let mut seen = std::collections::HashSet::new();
@@ -916,6 +917,18 @@ impl Interpreter {
             self.env_mut()
                 .insert_sym_noting(MetaNs::SigillessReadonly.key(name_sym), Value::FALSE);
             self.lexicals.mark_sigilless_alias_seen();
+        }
+        // A package block's own `my`, as `SetGlobal` stores it: the env may show
+        // a caller's variable of the name.
+        if !binds
+            && !self.vardecl_context().get()
+            && let Some(cell) = self.package_lexical_store_cell(code, code.const_sym(name_idx))
+            && !cell.load().is_proxy_value()
+        {
+            let val = self.coerce_container_cell_store(&cell, val)?;
+            Value::store_through_cell(&cell, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         // If the current value is a Proxy (in locals or env), invoke STORE instead of overwriting
         {
