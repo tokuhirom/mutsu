@@ -607,7 +607,10 @@ impl Interpreter {
     }
 
     /// Put back the bindings [`Self::inject_class_body_statics_saving`]
-    /// displaced, last write first.
+    /// displaced, last write first. `None` for a name that the env had no
+    /// binding of its own for: the one of a frame further out, if any, shows
+    /// again. Put into the env here, it would hide a variable of the calling
+    /// frame that is in its slot alone.
     // Cost: O(s), s = |saved|.
     pub(crate) fn restore_class_body_statics(
         &mut self,
@@ -616,7 +619,7 @@ impl Interpreter {
         for (name, previous) in saved.rev() {
             match previous {
                 Some(v) => self.env_mut().insert_sym(name, v),
-                None => self.env_mut().remove_sym(name),
+                None => self.env_mut().remove_overlay_sym(name),
             };
         }
     }

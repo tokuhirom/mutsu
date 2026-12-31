@@ -78,13 +78,17 @@ impl Interpreter {
     /// `whenever`, a listener, a supplier tap, a scheduled pump, act-loop
     /// workers) and cascading to the taps upstream of it, then run its CLOSE
     /// phasers.
-    // Cost: O(u + c), u = upstream taps, c = CLOSE phasers.
+    // Cost: O(u + c), u = upstream taps, c = CLOSE phasers and, for a `whenever`,
+    // the `.on-close` callbacks of its block's sources.
     pub(crate) fn tap_close(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
         crate::runtime::supply_tap_hook::note_pending_tap_close(attributes);
         if let Some(ValueView::Int(whenever_id)) =
             attributes.get("whenever_id").map(Value::view)
         {
             close_whenever(whenever_id as u64);
+            if let Some(emitter_id) = attributes.get("whenever_emitter_id").and_then(Value::as_int) {
+                self.close_source_of_whenever(emitter_id as u64, whenever_id as u64)?;
+            }
         }
         if let Some(ValueView::Int(listener_id)) =
             attributes.get("listener-id").map(Value::view)

@@ -7,7 +7,7 @@
 //! candidates are `where` clauses, the `where` plan (`where_plan_cache`, #22467)
 //! already records, per type key, the decision tree of `where` checks the
 //! full resolution runs and the winner each path leads to. When every check on
-//! a path is a comparison `where_int_predicate` answers without running code
+//! a path is a clause `where_predicate` answers without running code
 //! (`where_step_answer`), that path is a guard: a call whose checks come out
 //! the same way reaches the same winner.
 //!
@@ -27,8 +27,8 @@
 //!   compute, in the same order: the plan's lane key fixes the type keys, a
 //!   recorded check is only ever of a nominally matched candidate (its nominal
 //!   half is a function of those keys), and `where_step_answer` decides each
-//!   clause exactly as the full check's `where_int_predicate` branch does.
-//! * `where_int_predicate` refuses once any user infix operator is declared,
+//!   clause exactly as the full check's `where_predicate` branch does.
+//! * `where_predicate` refuses once any user infix operator is declared,
 //!   so a guard then fails and the call takes the full path.
 //! * The plan table, the `where` plans and the site cache are all dropped by
 //!   the same registry writes, so a guard never outlives its family.

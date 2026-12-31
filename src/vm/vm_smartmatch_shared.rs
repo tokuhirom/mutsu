@@ -42,8 +42,27 @@ impl Interpreter {
             // The variable of the routine around the running sub: the env may
             // hold a calling routine's parameter of its name (#24036).
             self.assign_through_rw_result(cell, modified_topic.clone())?;
-        } else if let Some(ValueView::ContainerRef(cell)) =
-            self.env().get(var_name).map(Value::view)
+        } else if let Some(cell) = lhs_slot
+            .is_none()
+            .then(|| self.store_scalar_cell_of(code, crate::symbol::Symbol::intern(var_name)))
+            .flatten()
+        {
+            // A package's own variable: the env need not show it.
+            self.assign_through_rw_result(cell, modified_topic.clone())?;
+        } else if let Some(ValueView::ContainerRef(cell)) = self
+            .env()
+            .get(var_name)
+            .filter(|_| {
+                // The routine's own variable is in its slot: what the env
+                // shows of the name is the caller's.
+                lhs_slot.is_none()
+                    || !code.is_routine
+                    || self
+                        .env()
+                        .overlay_get_sym(crate::symbol::Symbol::intern(var_name))
+                        .is_some()
+            })
+            .map(Value::view)
         {
             // A variable a closure captured is bound through its shared
             // cell: store into it, so the declaring frame and every other

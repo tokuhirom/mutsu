@@ -92,7 +92,7 @@ impl HashData {
     pub fn adopt_state_from(&mut self, src: &HashData) {
         let identity = std::mem::take(&mut self.which_id);
         let composition = std::mem::take(&mut self.composition);
-        *self = src.clone();
+        drop(self.refill(src.clone()));
         self.which_id = identity;
         // The same object keeps the role `does` gave it (ADR-20967).
         self.composition = composition;
@@ -149,6 +149,24 @@ impl HashData {
             return v.clone();
         }
         Value::str(str_key.to_string())
+    }
+
+    /// Make an object hash (`my %h{Any}`) a plain one, whose entries lie under
+    /// the text of their keys, as an assignment to a `my %h` leaves them.
+    // Cost: O(1) for a plain hash, O(n) for an object hash, n = entries.
+    pub fn key_by_text(&mut self) {
+        if self.key_type.take().is_none() {
+            return;
+        }
+        let keys = self.original_keys.take().unwrap_or_default();
+        let entries = std::mem::take(&mut self.map);
+        for (which, value) in entries {
+            let text = match keys.get(which.as_str()) {
+                Some(key) => Value::hash_key_encode(key),
+                None => which.to_string(),
+            };
+            self.map.insert(text, value);
+        }
     }
 
     /// Build a `Pair` for a hash entry `(str_key, value)`, honoring object-hash
@@ -299,7 +317,7 @@ impl ArrayData {
     pub fn adopt_state_from(&mut self, src: &ArrayData) {
         let identity = std::mem::take(&mut self.which_id);
         let composition = std::mem::take(&mut self.composition);
-        *self = src.clone();
+        drop(self.refill(src.clone()));
         self.which_id = identity;
         // The same object keeps the role `does` gave it (ADR-20967).
         self.composition = composition;

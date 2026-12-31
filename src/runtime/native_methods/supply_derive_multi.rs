@@ -130,11 +130,14 @@ impl Interpreter {
         live: bool,
     ) -> Value {
         // What the chain ultimately reads is asked of `derive_source`: name a
-        // source with an event channel, if there is one.
-        let reads_channel = |source: &&Value| {
-            crate::runtime::supply_live_recipe::recipe_reads_channel(source)
-        };
-        let root = sources.iter().find(reads_channel).or(sources.first());
+        // source with an event channel if there is one, or else one that starts
+        // to emit when it is tapped.
+        use crate::runtime::supply_live_recipe::{recipe_reads_channel, recipe_starts_when_tapped};
+        let root = sources
+            .iter()
+            .find(|source| recipe_reads_channel(source))
+            .or_else(|| sources.iter().find(|source| recipe_starts_when_tapped(source)))
+            .or(sources.first());
         let root = root.cloned().unwrap_or(Value::NIL);
         let mut producer_attrs = HashMap::new();
         producer_attrs.insert("sources".to_string(), Value::array(sources));

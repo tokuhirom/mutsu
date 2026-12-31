@@ -315,7 +315,8 @@ impl Compiler {
     /// with a declaration of its own, from the closure compile `origin` of the
     /// same body: past that block the name is the enclosing variable again
     /// (`gather { { my $x = 5 }; take $x }`), which a fresh compiler of the
-    /// body alone takes for the block's slot (#23440).
+    /// body alone takes for the block's slot (#23440). The variables of a
+    /// routine around the body are seeded too, for the closures it makes.
     // Cost: O(f + o), f = such names (almost always none), o = ops of `origin`.
     pub fn seed_enclosing_variables_from(&mut self, origin: &crate::opcode::CompiledCode) {
         self.enclosing_local_names.extend(
@@ -327,6 +328,12 @@ impl Compiler {
         self.body_block_names.extend(
             origin
                 .body_block_free
+                .iter()
+                .map(|sym| sym.as_str().to_string()),
+        );
+        self.routine_scoped_names.extend(
+            origin
+                .routine_scoped_free
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );

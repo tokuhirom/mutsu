@@ -310,11 +310,16 @@ impl Interpreter {
     /// itself with `last`? The block is closed then, and runs no more phasers.
     // Cost: O(c), c = streaming consumers.
     pub(super) fn reader_of_callback_ended(&self, callback: &Value) -> bool {
+        Self::block_of_callback(callback).is_some_and(|sid| self.block_reader_ended(sid))
+    }
+
+    /// The supply block the `whenever` with the body `callback` is written in.
+    // Cost: O(1) for a stamped callback, else O(e), e = names it captured.
+    pub(crate) fn block_of_callback(callback: &Value) -> Option<u64> {
         Self::whenever_tap_emitter(callback)
             .0
             .as_ref()
             .and_then(emitter_supplier_id_of)
-            .is_some_and(|sid| self.block_reader_ended(sid))
     }
 
     /// The subscription of the running loop that stands for the block the
@@ -350,7 +355,7 @@ impl Interpreter {
     /// block `own` raised? It ends that block, and nothing around it (#25913).
     /// With no `own` it is the `done` of the react, or of the awaited block.
     // Cost: O(1), plus what waits for the end of the block.
-    pub(super) fn ends_block(&self, err: &RuntimeError, own: Option<u64>) -> bool {
+    pub(crate) fn ends_block(&self, err: &RuntimeError, own: Option<u64>) -> bool {
         match own {
             Some(sid) if err.is_react_done() && err.exception.is_none() => {
                 supplier_done(sid);

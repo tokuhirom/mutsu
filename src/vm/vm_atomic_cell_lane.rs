@@ -69,7 +69,7 @@ impl Interpreter {
     /// Performs the call of the atomic helper `helper` whose arguments are the
     /// stack from `start` on, and answers its result; `None`, with nothing
     /// changed, when the general helper has to run.
-    // Cost: O(1), one probe of the env for a variable of an enclosing scope.
+    // Cost: O(1); as `atomic_outer_binding` for a variable of an enclosing scope.
     pub(super) fn atomic_cell_lane(
         &self,
         code: &CompiledCode,
@@ -94,9 +94,9 @@ impl Interpreter {
                 if code.locals_sym.get(slot) != Some(&name) {
                     return None;
                 }
-                self.locals.get(slot)?
+                self.locals.get(slot)?.clone()
             }
-            None => self.env().get_sym(name)?,
+            None => self.atomic_outer_binding(code, name)?,
         };
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
@@ -147,6 +147,53 @@ impl Interpreter {
                 Some(Value::int(if answers_old { current } else { next }))
             }
         }
+    }
+
+    /// What the plain variable `name` of an enclosing scope is bound to: the
+    /// one of a routine around `code`, else a class body's or a module's own
+    /// before the env, which holds the same-named one of the program that
+    /// called the module.
+    // Cost: O(1), as `package_scope_lexical` and `unit_scope_lexical`.
+    fn atomic_outer_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        // A closure has the variable of a routine around it in its env. The
+        // running code need not be `code`, which a light call enters no frame
+        // for, so the stores cannot tell by themselves.
+        if code.is_routine_scoped_free(name) && !code.declared_in_routine {
+            return self.env().get_sym(name).cloned();
+        }
+        // An `our` variable of the package is left to the general path.
+        if self.our_package_scalar_cell(name.as_str()).is_some() {
+            return None;
+        }
+        self.package_scope_lexical_in(code, name.as_str())
+            .or_else(|| self.unit_scope_lexical(name.as_str(), Some(name)))
+            .or_else(|| self.env().get_sym(name).cloned())
+    }
+
+    /// The machine integer that the plain variable `name` of an enclosing scope
+    /// holds in its shared cell, which is what an atomic read of it answers.
+    // Cost: as `atomic_outer_binding`.
+    pub(super) fn atomic_outer_int(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if name.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL == 0 {
+            return None;
+        }
+        let bound = self.atomic_outer_binding(code, name)?;
+        let ValueView::ContainerRef(cell) = bound.view() else {
+            return None;
+        };
+        Some(cell.load()).filter(|held| held.as_int().is_some())
+    }
+
+    /// The same for the running frame's own variable at `slot`.
+    // Cost: O(1).
+    pub(super) fn atomic_slot_int(&self, name: Symbol, slot: usize) -> Option<Value> {
+        if name.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL == 0 {
+            return None;
+        }
+        let ValueView::ContainerRef(cell) = self.locals.get(slot)?.view() else {
+            return None;
+        };
+        Some(cell.load()).filter(|held| held.as_int().is_some())
     }
 
     /// What a store of `new` puts into the variable `name`, in the running
