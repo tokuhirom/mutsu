@@ -87,10 +87,14 @@ impl Interpreter {
         // op from a different frame/instance) reads and writes the SAME
         // cell instead of a stale by-value snapshot.
         //
-        // After it comes a module's own file-scope variable. Both are asked
+        // After it comes a module's own file-scope variable. These and a
+        // package's `our` variable are asked
         // before the env, which holds the same-named variable of the program
         // that called the module, but not for a variable of the running routine
         // or of one around it.
+        if is_scalar && let Some((_, cell)) = self.our_package_scalar_cell(bare) {
+            return Some(cell);
+        }
         if is_scalar
             && !self.running_routine_binds(bare)
             && let Some(cell) = self
@@ -300,7 +304,8 @@ impl Interpreter {
         if crate::qualified::is_global_package(self.current_package_sym()) {
             return None;
         }
-        let pkg = self.current_package();
+        let home = self.package_lexical_home(bare);
+        let pkg = home.map_or_else(|| self.current_package(), |home| home.resolve());
         let cur = self.lexicals.package_lexicals.read().get(&pkg)?.get(bare)?.clone();
         if let ValueView::ContainerRef(c) = cur.view() {
             return Some(c.clone());

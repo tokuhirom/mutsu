@@ -339,13 +339,19 @@ impl Interpreter {
             // `our` storage lives in its own store; a cell here would detach the
             // slot from it. So does that of a `state`, but a sub of a package
             // outlives the block and keeps the variable.
-            if code.our_locals.iter().any(|(s, _)| *s == slot)
-                || (code.state_locals.iter().any(|(s, _)| *s == slot)
-                    && (hoisted_pass
-                        || crate::qualified::is_global_package(self.current_package_sym())
-                        || crate::qualified::is_routine_scoped_package(self.current_package_sym())))
+            if code.state_locals.iter().any(|(s, _)| *s == slot)
+                && (hoisted_pass
+                    || crate::qualified::is_global_package(self.current_package_sym())
+                    || crate::qualified::is_routine_scoped_package(self.current_package_sym()))
             {
                 return None;
+            }
+            // The value of a `constant` does not change.
+            if code.our_locals.iter().any(|(s, _)| *s == slot) {
+                if hoisted_pass || self.locals.get(slot).is_none_or(Value::is_nil) {
+                    return None;
+                }
+                return self.constant_slot_cell(slot, &name);
             }
             let cur = self.locals.get(slot)?.clone();
             // A readonly signature parameter (no `is copy`/`rw`/`raw`) keeps
@@ -405,6 +411,11 @@ impl Interpreter {
             self.env_mut().insert_sym(a.var, boxed.clone());
             return Some(boxed);
         }
+        // A variable of the package bodies around this routine is in the
+        // package's store; the env can show another one of the name.
+        if let Some(cell) = self.enclosing_package_cell(code, a.var, &name) {
+            return Some(cell);
+        }
         // A module's own file-scope scalar: the env may hold the same-named
         // variable of the program that called the module. One without a cell
         // yet stays on the by-name resolution.
@@ -430,6 +441,24 @@ impl Interpreter {
         // its caller had (#18248 shape D).
         self.lexsub_alias_is_readonly_snapshot(a.var, found)
             .then(|| found.clone())
+    }
+
+    /// The cell of the free variable `var` (its text `name`) of the running
+    /// routine `code` when a package body around the routine declares it.
+    // Cost: O(1) without package variables; else as
+    // `package_scope_lexical_in`.
+    fn enclosing_package_cell(
+        &self,
+        code: &CompiledCode,
+        var: Symbol,
+        name: &str,
+    ) -> Option<Value> {
+        if !code.is_routine {
+            return None;
+        }
+        self.package_routine_our(code, var)
+            .or_else(|| self.package_scope_lexical_in(code, name))
+            .filter(Value::is_container_ref)
     }
 
     /// Whether the running routine-nested sub reads its free variable `var`

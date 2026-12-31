@@ -41,6 +41,10 @@ impl Interpreter {
             None => self.locals.to_vec(),
         };
         self.set_current_package(name.clone());
+        if lexicals_idx == crate::opcode::NO_PACKAGE_LEXICALS {
+            let site = (std::ptr::from_ref(code) as usize, *ip);
+            self.lexicals.forget_previous_package_run(name_sym, site);
+        }
         let lexicals = (lexicals_idx != crate::opcode::NO_PACKAGE_LEXICALS)
             .then(|| crate::vm::vm_value_helpers::const_str(code, lexicals_idx));
         let class_scope =
@@ -104,19 +108,19 @@ impl Interpreter {
         // its routines keep their lexicals in the package store, and two
         // blocks of one unit may each declare the same name (#17944).
         // The caller's variables still go to the unit's bucket.
-        let saved_unit_capture_key = self.module.eval_unit_capture_key.take();
-        let saved_package_capture_key = match &saved_unit_capture_key {
-            Some(key) => self.module.eval_package_capture_key.replace(key.clone()),
-            None => self.module.eval_package_capture_key.clone(),
-        };
+        let unit_keys = self.module.enter_package_of_unit();
         // The read-only marks are by name: those of the body's constants end
         // with it.
         let readonly_scope = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        // An outer variable's mark is not that of the body's own of the name,
+        // which the prologue's part of a split body declared.
+        for name in lexicals.into_iter().flat_map(|names| names.split('\n')) {
+            self.lexicals.unmark_readonly(name);
+        }
         let result = self.run_range(code, *ip + 1, body_end, compiled_fns);
         let read_only = self.lexicals.readonly_vars.borrow().clone();
         drop(readonly_scope);
-        self.module.eval_unit_capture_key = saved_unit_capture_key;
-        self.module.eval_package_capture_key = saved_package_capture_key;
+        self.module.leave_package_of_unit(unit_keys);
         // What the body declared, recorded per package: its routines read the
         // record whatever way they are entered (`declared_meta_lane` asks the
         // running package's record before the calling frames', as a unit's)

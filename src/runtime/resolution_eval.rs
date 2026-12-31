@@ -420,6 +420,8 @@ impl Interpreter {
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the
                 // unit's own code and in the closures it makes (#21673).
+                let in_method = self.routine_stack().last().is_some_and(|f| f.is_method);
+                compiler.seed_eval_our_beside_my(code, in_method, body);
                 eval_routine_names = code.eval_routine_scoped_names.clone();
                 eval_routine_names.extend_from_slice(&code.body_block_free);
                 compiler
@@ -491,6 +493,10 @@ impl Interpreter {
         let (mut code, mut fns) = compiler.compile(body);
         if !eval_routine_names.is_empty() {
             code.routine_scoped_free = eval_routine_names;
+        }
+        // The enclosing package bodies of an EVAL are those of its caller.
+        if is_eval_unit && let Some(caller) = self.running_code() {
+            code.package_homes.clone_from(&caller.package_homes);
         }
         if let Some(saved) = saved_version {
             crate::parser::set_current_language_version(&saved);
@@ -959,6 +965,10 @@ impl Interpreter {
                     continue;
                 }
                 if self.owner_slot_shares_cell(*sym) {
+                    continue;
+                }
+                // A package's own variable is no variable of a caller.
+                if is_eval_unit && self.means_package_variable(&name) {
                     continue;
                 }
                 if is_eval_unit {

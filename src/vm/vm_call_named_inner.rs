@@ -268,10 +268,13 @@ impl Interpreter {
             // finds the block's.
             for &name in block {
                 if let Some(cell) = self.body_block_cell(&cf.code, name) {
-                    shadowed_by_statics.push((name, self.env().get_sym(name).cloned()));
+                    shadowed_by_statics.push((name, self.env().overlay_get_sym(name).cloned()));
                     self.env_mut().insert_sym(name, cell);
                 }
             }
+        }
+        if pkg_guard.is_some() {
+            self.show_package_variables(&cf.code, &mut shadowed_by_statics);
         }
         // When the function has where constraints and there is a &name Sub in
         // env (which carries closure env), merge the Sub's captured variables

@@ -66,6 +66,53 @@ impl Interpreter {
         })
     }
 
+    /// Assign `val` to the `our` container `name` that `code` means although a
+    /// `my` of the name is around, and report whether there is one: the by-name
+    /// stores would find that `my`.
+    // Cost: O(m), m = the names the chunk records (none for most code); then as
+    // `our_package_container_key`, plus the copy of the elements.
+    pub(super) fn our_container_write_over_my(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        sym: Symbol,
+        val: &Value,
+    ) -> bool {
+        use crate::vm::vm_var_assign_ops::{
+            array_inplace_reassign, cell_store_preserving_container_identity, hash_inplace_refill,
+        };
+        if !code.our_over_my.contains(&sym) {
+            return false;
+        }
+        let Some(key) = self.our_package_container_key(name) else {
+            return false;
+        };
+        let Some(held) = self.get_our_var(&key) else {
+            return false;
+        };
+        let stored = match (held.view(), val.view()) {
+            (ValueView::ContainerRef(cell), _) => {
+                cell_store_preserving_container_identity(name, &cell, val);
+                return true;
+            }
+            (ValueView::Array(old, _), ValueView::Array(new, kind)) => {
+                if crate::gc::Gc::ptr_eq(&old, &new) {
+                    return true;
+                }
+                array_inplace_reassign(&old, &new, kind)
+            }
+            (ValueView::Hash(old), ValueView::Hash(new)) => {
+                if crate::gc::Gc::ptr_eq(&old, &new) {
+                    return true;
+                }
+                hash_inplace_refill(&old, val.clone())
+            }
+            _ => return false,
+        };
+        self.set_our_var(key, stored);
+        true
+    }
+
     /// What `probe` finds for the bare container `name` under the first key
     /// it accepts ([`Self::our_package_var_entry`]).
     /// `sym` is the name's symbol when the caller already holds it.
@@ -84,6 +131,28 @@ impl Interpreter {
             return None;
         }
         self.our_package_var_entry(name, sym, probe)
+    }
+
+    /// The container of the `our` scalar `name` of the package that the running
+    /// sub `code` is declared in, for a closure that captures it: the env may
+    /// show the caller's variable of the name.
+    // Cost: O(1) amortized, plus the names `code` records as another scope's.
+    pub(super) fn package_routine_our(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if !code.is_routine
+            || name.as_str().starts_with(['@', '%', '&'])
+            || (code.is_routine_scoped_free(name) && !code.our_over_my.contains(&name))
+            || code.my_over_our.contains(&name)
+            || code.means_block_in_package_body(name)
+            || self.topic_state.name_bound_by_loop_param(name.as_str())
+        {
+            return None;
+        }
+        let key = crate::vm::vm_env_helpers::package_qualified_candidate(
+            name,
+            self.current_package_sym(),
+        )?;
+        self.get_our_var(key.as_str())
+            .filter(|held| held.is_container_ref())
     }
 
     /// Whether the running code means an enclosing `my` by `name`, although the
@@ -249,7 +318,7 @@ impl Interpreter {
     /// mistaken for a package scalar. The shapes `use_our_cell` excludes
     /// (`our constant`, `:=`-bound, sigil-less, traited) keep their existing
     /// two-independent-stores behaviour untouched.
-    pub(super) fn our_package_scalar_cell(
+    pub(crate) fn our_package_scalar_cell(
         &self,
         name: &str,
     ) -> Option<(Symbol, crate::gc::Gc<crate::value::ContainerCell>)> {

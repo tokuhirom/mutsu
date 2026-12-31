@@ -320,7 +320,8 @@ impl Interpreter {
     }
 
     /// The container of the package variable (`our $z`) that the running sub
-    /// means by `name`, for a closure it makes.
+    /// means by `name`, for a closure it makes: one of the sub's own package,
+    /// or of a package around it.
     // Cost: O(1) in a program without such a variable; else as
     // `our_package_scalar_cell`.
     pub(super) fn our_scalar_of_routine(
@@ -331,6 +332,7 @@ impl Interpreter {
         if self.lexicals.our_scalar_cell_names.is_empty()
             || !code.is_routine
             || code.is_routine_scoped_free(name)
+            || code.my_over_our.contains(&name)
             || code.body_block_free.contains(&name)
             || self.topic_state.name_bound_by_loop_param(name.as_str())
         {

@@ -161,6 +161,10 @@ impl Interpreter {
         if code.is_routine_scoped_free(name) && !code.declared_in_routine {
             return self.env().get_sym(name).cloned();
         }
+        // An `our` variable of the package is left to the general path.
+        if self.our_package_scalar_cell(name.as_str()).is_some() {
+            return None;
+        }
         self.package_scope_lexical_in(code, name.as_str())
             .or_else(|| self.unit_scope_lexical(name.as_str(), Some(name)))
             .or_else(|| self.env().get_sym(name).cloned())
