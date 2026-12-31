@@ -2891,9 +2891,12 @@ impl Interpreter {
             // A bare `my MyByte $x;` (no initializer) seeds the slot instead.
             // Any other value is stored unboxed, or refused when it holds
             // another kind of native value (#23382).
+            // The type of a term that names a `my int @v` is its elements'
+            // (see `sigilless_aggregate_restore` below).
             if !is_bind
                 && !scalar_bind
                 && (!is_vardecl || has_explicit_initializer)
+                && !(name.starts_with('\\') && Self::is_sigilless_assignable_aggregate(&val))
                 && let Some(stored) = self.types.native_store_value(constraint, &val)
             {
                 val = stored?;
