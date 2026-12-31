@@ -1117,7 +1117,7 @@ pub(super) fn names_hidden_from_hoisted_methods(body: &[Stmt]) -> std::collectio
 #[derive(Clone, Copy)]
 pub struct PackageBodyLevel {
     /// `local_scopes.len()` where the body's own statements are.
-    scopes: usize,
+    pub(super) scopes: usize,
     /// The index in `local_scopes` of the body's outermost scope.
     from: usize,
     /// Whether a block of the body declares a method, which reads the block's

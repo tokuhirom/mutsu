@@ -4576,11 +4576,24 @@ impl Compiler {
     // Cost: O(n * s), n = the names declared around the site, s = open scopes;
     // O(1) outside such a block.
     fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        // What a loop or a branch declares outside of its blocks is the body's.
         let blocks = if self.body_statement_is_block {
             Some(0)
         } else if self.body_statement_unit {
-            self.local_scopes.iter().position(|frame| !frame.no_block)
+            let around = self.own_body_scopes();
+            self.local_scopes
+                .iter()
+                .skip(around)
+                .position(|frame| !frame.no_block)
+                .map(|at| {
+                    // The parameter of an `if` belongs to the block inside its
+                    // scope; the outermost scope is the statement's.
+                    let params = self.local_scopes[around.max(1)..(around + at).max(1)]
+                        .iter()
+                        .rev()
+                        .take_while(|frame| frame.no_block)
+                        .count();
+                    around + at - params
+                })
         } else {
             self.split_body_scopes
                 .filter(|open| *open < self.local_scopes.len())
@@ -4601,6 +4614,11 @@ impl Compiler {
                     self.package_body_lexicals.contains(name.as_str())
                         || self.enclosing_package_ours.contains(name.as_str())
                         || self.package_body_terms.contains(name.as_str())
+                        // An `our` of the file is found through its package.
+                        || self
+                            .unit_our_names
+                            .as_ref()
+                            .is_some_and(|ours| ours.contains(name.as_str()))
                 })
                 // An `our` or a constant of the block is in the store itself.
                 .filter(move |name| {

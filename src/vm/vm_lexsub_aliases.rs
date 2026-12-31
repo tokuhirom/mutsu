@@ -336,10 +336,14 @@ impl Interpreter {
         if let Some(slot) = a.var_slot.map(|s| s as usize)
             && code.locals.get(slot).is_some_and(|n| *n == name)
         {
-            // `state`/`our` storage lives in its own stores; a cell here would
-            // detach the slot from them.
-            if code.state_locals.iter().any(|(s, _)| *s == slot)
-                || code.our_locals.iter().any(|(s, _)| *s == slot)
+            // `our` storage lives in its own store; a cell here would detach the
+            // slot from it. So does that of a `state`, but a sub of a package
+            // outlives the block and keeps the variable.
+            if code.our_locals.iter().any(|(s, _)| *s == slot)
+                || (code.state_locals.iter().any(|(s, _)| *s == slot)
+                    && (hoisted_pass
+                        || crate::qualified::is_global_package(self.current_package_sym())
+                        || crate::qualified::is_routine_scoped_package(self.current_package_sym())))
             {
                 return None;
             }

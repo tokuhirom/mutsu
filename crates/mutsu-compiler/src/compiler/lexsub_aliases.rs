@@ -58,9 +58,24 @@ impl Compiler {
         match self.split_body_scopes {
             Some(open) => self.local_scopes.len() > open,
             None => {
-                self.body_statement_unit && self.local_scopes.iter().any(|frame| !frame.no_block)
+                self.body_statement_unit
+                    && self
+                        .local_scopes
+                        .iter()
+                        .skip(self.own_body_scopes())
+                        .any(|frame| !frame.no_block)
             }
         }
+    }
+
+    /// How many of the open scopes are around the blocks of the package body
+    /// being compiled: in a statement of a class body none, but a `module` in
+    /// that statement is no block of the class.
+    // Cost: O(1).
+    pub(super) fn own_body_scopes(&self) -> usize {
+        self.package_body_level
+            .as_ref()
+            .map_or(0, |level| level.scopes)
     }
 
     /// Whether `name`, read in a block of a split package body, is the body's
