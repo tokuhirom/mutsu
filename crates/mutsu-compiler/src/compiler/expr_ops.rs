@@ -874,11 +874,14 @@ impl Compiler {
         }
     }
 
-    /// Whether `op`, under `R`, takes a chain of operands in one call: the
-    /// junction operators, the set operators and the list forms of `Z` / `X`.
-    // Cost: O(1).
+    /// Whether a left-nested chain of `op` under `R` is run as one row of
+    /// operands: the junction operators, the set operators, the list forms of
+    /// `Z` / `X`, and an operator of the program, whose own associativity (`list`
+    /// or `right`, or the parser had grouped it to the right) the run time knows.
+    // Cost: O(log n + k), n = built-in operator count, k = length of `op`.
     fn is_reversible_list_op(op: &str) -> bool {
-        matches!(op, "|" | "&" | "^" | ",")
+        (!op.starts_with(['R', '!']) && !mutsu_syntax::op_names::is_builtin_infix(op))
+            || matches!(op, "|" | "&" | "^" | ",")
             || op.starts_with(['Z', 'X'])
             || matches!(op, "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)")
             || matches!(

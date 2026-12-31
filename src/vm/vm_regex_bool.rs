@@ -40,6 +40,25 @@ impl Interpreter {
                 .is_some_and(|tree| tree.declaration_kind.is_some())
     }
 
+    /// What `.match` of `subject` searches: the text of a list, a range, a hash,
+    /// a set or a pair, whatever is mixed into it. `m//` and the truth of a regex
+    /// are such a `.match`, where `~~ / /` asks the elements. Any other value is
+    /// answered as it is.
+    // Cost: O(1) for a value without elements, else as `~$subject`.
+    pub(super) fn text_searched_by_match(&mut self, subject: Value) -> Result<Value, RuntimeError> {
+        let held = subject.descalarize();
+        let elements = match held.view() {
+            ValueView::Mixin(inner, _) => crate::builtins::formats_elements(inner),
+            _ => crate::builtins::formats_elements(held),
+        };
+        if !elements {
+            return Ok(subject);
+        }
+        self.stack.push(subject);
+        self.exec_str_coerce_op(None)?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
+
     /// Boolify a regex value (see the module doc). `quiet` coerces an
     /// undefined *implicit* topic silently, as a bare `/regex/` does (see
     /// `quiet_topic_for_regex_match`).
@@ -61,6 +80,7 @@ impl Interpreter {
         } else {
             topic
         };
+        let topic = self.text_searched_by_match(topic)?;
         self.vm_try_smart_match(&topic, regex)
     }
 

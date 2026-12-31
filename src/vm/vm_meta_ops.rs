@@ -673,7 +673,8 @@ impl Interpreter {
                     self.stack.extend(operands);
                     return self.exec_meta_op_nary(list_meta, base, count);
                 }
-                self.combine_row(&meta_row_combine(op_sym, false), operands)?
+                let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
+                self.combine_row(&combine, operands)?
             }
             // Only `X`, `Z` and `R` over a list-associative operator chain, so
             // the compiler never emits this opcode for another meta-operator.

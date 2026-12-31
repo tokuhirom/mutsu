@@ -1385,10 +1385,11 @@ impl Compiler {
     }
 
     /// Whether the block of `stmts` has to take a `succeed` that code it runs
-    /// raises: it has a clause, and some unit read so far mentions `succeed`.
+    /// raises: it has a clause. Whether any code can raise one is asked when
+    /// the barrier runs, since a unit read later may (#25758).
     // Cost: O(s), s = statements.
     pub fn takes_succeed_calls(stmts: &[Stmt]) -> bool {
-        Self::has_clause(stmts) && super::compile_inputs::succeed_observed()
+        Self::has_clause(stmts)
     }
 
     /// Open the barrier of a body that leaves a value and
@@ -1399,7 +1400,7 @@ impl Compiler {
             self.code.emit(OpCode::SucceedBarrier {
                 body_end: 0,
                 has_value: true,
-                reach: SucceedReach::Calls,
+                reach: SucceedReach::CallsOnly,
             })
         })
     }

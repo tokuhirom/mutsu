@@ -316,7 +316,6 @@ pub fn reversed_infix<'a>(
         return Ok(None);
     };
     crate::parser::expr::precedence::refuse_missing_level(&op.op, &r[op.len..])?;
-    let list = is_list_associative(&op.op);
     // `R` turns the side a declared `is assoc<right>` groups to; `non` stays.
     let declared = op
         .is_reversed()
@@ -330,6 +329,7 @@ pub fn reversed_infix<'a>(
         return Err(non_associative_pair_error(&before, &op.spelling()));
     }
     let declared_right = declared.as_deref() == Some("right");
+    let list = is_list_associative(&op.op) || declared.as_deref() == Some("list");
     if list {
         reject_mixed_list_ops(left, built_here, &op.spelling())?;
     }
@@ -456,6 +456,7 @@ fn reject_mixed_list_ops(left: &Expr, built_here: bool, next: &str) -> Result<()
             dwim_right,
             ..
         } => hyper_spelling(op, (*dwim_left, *dwim_right)),
+        Expr::InfixFunc { name, right, .. } if right.len() == 1 => name.clone(),
         _ => return Ok(()),
     };
     if previous == next {

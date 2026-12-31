@@ -407,9 +407,7 @@ impl Compiler {
                 } else {
                     self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
-                let takes_succeed = Self::takes_succeed_calls(body);
                 let inline_given = topic_slot.is_some()
-                    && !takes_succeed
                     && !self.branch_takes_names_back(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)

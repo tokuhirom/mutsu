@@ -458,6 +458,9 @@ pub enum SmartMatchLhs {
         name: String,
         slot: Option<u32>,
         implicit_topic: bool,
+        /// The `$_` of an `m/a/` or a bare regex that stands alone: a `.match` of
+        /// it, which searches its text where `$_ ~~ /a/` asks its elements.
+        match_term: bool,
         /// The variable is a plain `my int $x` / `my num $n` / `my str $s`
         /// declaration. RakuAST reads such a variable boxed, so `$x ~~ int`
         /// is `False`; a native parameter, a loop parameter and a
@@ -1557,6 +1560,9 @@ pub enum SucceedReach {
     Clause,
     /// Such a `succeed` too.
     Calls,
+    /// As `Calls`, for a body whose own op takes the end of a clause: without
+    /// a `succeed` in the program the barrier has nothing to stop.
+    CallsOnly,
     /// Such a `succeed`, for a body whose own caller or loop takes the end of
     /// a clause: it goes on as that.
     CallsOfBody,
