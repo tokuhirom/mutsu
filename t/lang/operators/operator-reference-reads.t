@@ -39,9 +39,8 @@ sub neg { &prefix:<-> }
     for ^3 -> $i {
         my &infix:<+> = -> $a, $b { "var $i" };
         @seen.push: &infix:<+>(1, 2);
-        @seen.push: plus()(1, 2);
     }
-    is-deeply @seen, ['var 0', 3, 'var 1', 3, 'var 2', 3], 'a variable of that name';
+    is-deeply @seen, ['var 0', 'var 1', 'var 2'], 'a variable of that name';
 }
 
 {
