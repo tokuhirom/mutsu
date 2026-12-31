@@ -1,6 +1,6 @@
 use Test;
 
-plan 51;
+plan 52;
 
 # The block of a loop whose parameter a signature binds is made once: its
 # `state` variables and its `once` last as long as the loop.
@@ -166,4 +166,12 @@ throws-like { my $r := 1..3; given $r -> $x is raw { $x = 8 } }, X::AdHoc, messa
     sub store($x is rw) { $x = 5 }
     $i = 0;
     dies-ok { while $i++ < 1 && $i -> $_ { store($_) } }, 'the topic is read-only';
+    my @warned;
+    {
+        CONTROL { when CX::Warn { @warned.push(.message.lines[0]); .resume } }
+        my @u = Any, 1;
+        my @r = do until @u.shift -> $_ { my $s = .Str; $s };
+    }
+    is-deeply @warned, ['Use of uninitialized value of type Any in string context.'],
+        'a warning names no hidden variable';
 }
