@@ -1,6 +1,6 @@
 use Test;
 
-plan 24;
+plan 26;
 
 # `X OP=` and `Z OP=` store each pair before the next one is computed.
 {
@@ -92,4 +92,14 @@ plan 24;
     my $x = 0;
     ($x, $x) X||= 5, 6;
     is $x, 5, 'an operator that answers its left side';
+}
+
+# An element that is not there yet.
+{
+    my %h;
+    (%h<a>, %h<a>) X+= 2, 3;
+    is-deeply %h, {a => 5}, 'each target steps a container of its own';
+    my %g;
+    %g<a a> X+= 2;
+    is-deeply %g, {a => 2}, 'so in a slice';
 }

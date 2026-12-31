@@ -481,6 +481,18 @@ impl Interpreter {
             (MetaKind::Cross, _) => cells.len() * items.len(),
             _ => cells.len().min(items.len()),
         };
+        // An element that is not there yet is a container of its own for each
+        // target that names it (`%h<a a> X+= 2` stores 2 twice).
+        let mut unmade: Vec<Option<Value>> = cells
+            .iter()
+            .map(|cell| {
+                cell.names_missing_element().then(|| {
+                    let mut value = cell.clone();
+                    value.read_missing_element();
+                    value
+                })
+            })
+            .collect();
         let mut results = Vec::with_capacity(pairs);
         for n in 0..pairs {
             let (l, r) = match (meta, right_outer) {
@@ -492,7 +504,9 @@ impl Interpreter {
                 items[r].deref_container()
             } else {
                 // `||` answers one of its operands, a container.
-                self.eval_infix_shape(shape.as_ref(), &cells[l], &items[r])?
+                let held = unmade[l].take();
+                let left = held.as_ref().unwrap_or(&cells[l]);
+                self.eval_infix_shape(shape.as_ref(), left, &items[r])?
                     .deref_container()
             };
             self.store_meta_target(&cells[l], value.clone())?;
