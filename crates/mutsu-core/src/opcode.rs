@@ -2672,8 +2672,9 @@ pub enum OpCode {
     /// itemization ONLY — no readonly/decont/bind side effects.
     MarkParamRawBindContext,
     /// Signal that the next SetLocal is a `:=` rebind (not a VarDecl).
-    /// Triggers cleanup of old bind pairs and reverse aliases.
-    MarkRebindContext,
+    /// Triggers cleanup of old bind pairs and reverse aliases. `topic`: it is
+    /// `$_` that is bound again, so the block has a topic of its own.
+    MarkRebindContext { topic: bool },
     /// Emitted immediately before a `CallMethod`/`CallMethodMut` whose result is
     /// wanted as a *container* rather than a value copy (a `:=` bind RHS like
     /// `my $ref := $obj.attr`, or the inner call of a `.VAR` chain like

@@ -77,7 +77,7 @@ impl Compiler {
     /// the restore assigns into (and so mutates) the enclosing `@_` Array.
     fn emit_rebind_args(&mut self) {
         self.code.emit(OpCode::MarkBindContext);
-        self.code.emit(OpCode::MarkRebindContext);
+        self.code.emit(OpCode::MarkRebindContext { topic: false });
         self.emit_set_named_var("@_");
     }
 
