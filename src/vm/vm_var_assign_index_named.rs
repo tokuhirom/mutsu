@@ -4289,7 +4289,7 @@ impl Interpreter {
         target_slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
         if self.stack.iter().rev().take(2).any(Value::is_sub_value) {
-            self.from_end_keys_of_nested_store(
+            self.resolve_from_end_store_keys(
                 code,
                 name_idx,
                 target_slot,

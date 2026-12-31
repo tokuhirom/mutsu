@@ -92,7 +92,7 @@ impl Interpreter {
     /// what the store would get by calling the code with their element count.
     /// Whatever else a subscript is, or indexes, stays as it is.
     // Cost: O(1).
-    pub(super) fn from_end_keys_of_nested_store(
+    pub(super) fn resolve_from_end_store_keys(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
