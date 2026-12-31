@@ -181,26 +181,47 @@ impl Interpreter {
         Ok(())
     }
 
-    /// [`crate::opcode::OpCode::AssignedAccessorContainer`]'s handler.
-    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
-    pub(super) fn exec_assigned_accessor_container_op(
+    /// `$!attr`, declared by `class` and held under `key`, took the value of
+    /// the assignment that is running, whose container is wanted.
+    // Cost: O(1) when none is wanted; else O(m), m = the class's MRO length.
+    pub(crate) fn note_assigned_attribute(
         &mut self,
-        code: &CompiledCode,
-        name_idx: u32,
+        attributes: &crate::value::InstanceAttrs,
+        key: &str,
+        class: &str,
+        attr: &str,
     ) {
-        let invocant = self.stack.pop().unwrap_or(Value::NIL).deref_container();
+        if self.topic_state.assigned_container.is_none() {
+            return;
+        }
+        let made = !attributes
+            .as_map()
+            .get(key)
+            .is_some_and(|held| held.is_container_ref() && !held.container_ref_is_itemized());
+        let container = attributes.promote_attr_to_container(key);
+        if made && let ValueView::ContainerRef(cell) = container.view() {
+            let constraint = self.attr_container_type_constraint(class, attr);
+            self.register_attr_cell_constraint(&cell, class, attr, constraint.as_deref());
+            self.register_attr_cell_default(&cell, class, attr);
+        }
+        self.note_assigned_container(&container);
+    }
+
+    /// The container of the attribute that the plain accessor `method` of
+    /// `invocant` reads. `None` for any other method, and for an attribute
+    /// without one (an `@` or `%` attribute, a native one).
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    pub(crate) fn plain_accessor_container(
+        &mut self,
+        invocant: &Value,
+        method: &str,
+    ) -> Option<Value> {
         let ValueView::Instance { class_name, .. } = invocant.view() else {
-            return;
+            return None;
         };
-        let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let method_sym = crate::symbol::Symbol::intern(method);
-        if !self.accessor_read_is_plain(class_name, method_sym) {
-            return;
-        }
-        if let Some(cell) = self.rw_accessor_container(&invocant, class_name.as_str(), method) {
-            self.stack.pop();
-            self.stack.push(cell);
-        }
+        self.accessor_read_is_plain(class_name, method_sym)
+            .then(|| self.rw_accessor_container(invocant, class_name.as_str(), method))?
     }
 
     /// [`crate::opcode::OpCode::ResolveAttrRwCandidate`]'s handler: follows the

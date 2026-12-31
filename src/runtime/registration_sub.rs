@@ -1240,6 +1240,7 @@ impl Interpreter {
                                 .map(|file| file.as_str())
                 });
             if already_installed {
+                self.settle_ahead_registration(fq_sym, compiled);
                 self.note_declared_callable_id(&self.current_package(), name, pass);
                 // The routine the scope's entry installed may be wrapped or
                 // handed out by now: it stays the one.
@@ -1799,6 +1800,11 @@ impl Interpreter {
                 std::sync::Arc::make_mut(slot)
                     .compiled
                     .clone_from(&new_def.compiled);
+            }
+            // What the prepass registered for this declaration is back once the
+            // block around it has ended.
+            if same_decl && existing.body_fingerprint() == new_def.body_fingerprint() {
+                self.settle_ahead_registration(single_key_sym, compiled);
             }
             if same && !has_user_custom_traits {
                 if imported_routine_alias {

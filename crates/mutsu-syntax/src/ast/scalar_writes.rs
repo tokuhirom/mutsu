@@ -16,7 +16,8 @@ struct ScalarWrites<'a> {
 }
 
 impl ScalarWrites<'_> {
-    /// Whether `expr` is the scalar, or a list that holds it as an item.
+    /// Whether `expr` is the scalar, a list that holds it as an item, or a
+    /// conditional that may answer it.
     // Cost: O(i), i = items of the list, nested lists included.
     fn hands_out(&self, expr: &Expr) -> bool {
         let mut pending = vec![expr];
@@ -24,6 +25,11 @@ impl ScalarWrites<'_> {
             match expr.peel_parens() {
                 Expr::Var(name) | Expr::BareWord(name) if name == self.name => return true,
                 Expr::ArrayLiteral(items) => pending.extend(items),
+                Expr::Ternary {
+                    then_expr,
+                    else_expr,
+                    ..
+                } => pending.extend([&**then_expr, &**else_expr]),
                 _ => {}
             }
         }
@@ -72,6 +78,8 @@ impl<'ast> Visit<'ast> for ScalarWrites<'_> {
                     Expr::Subst { .. } | Expr::Transliterate { .. }
                 ) && self.hands_out(left)
             }
+            // `@a[0] := $x`: the element is another name for the scalar.
+            Expr::IndexBindValue(source) => self.hands_out(source),
             Expr::HyperOp { op, left, .. } => op.ends_with('=') && self.hands_out(left),
             _ => false,
         };

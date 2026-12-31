@@ -530,6 +530,18 @@ impl Interpreter {
         result: &Value,
         value: Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        let stored = self.refill_aggregate(result, value)?;
+        if stored.is_some() {
+            self.note_assigned_container(result);
+        }
+        Ok(stored)
+    }
+
+    fn refill_aggregate(
+        &mut self,
+        result: &Value,
+        value: Value,
+    ) -> Result<Option<Value>, RuntimeError> {
         // An unread `gather` or `map` is read here, unless the array keeps it
         // lazy.
         let value = self.read_before_aggregate_store(result, value)?;

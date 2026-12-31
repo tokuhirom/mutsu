@@ -103,6 +103,7 @@ impl Interpreter {
                 Value::instance_sharing_cell(attrs_cell, class_name, attrs_cell.instance_id()),
             );
         }
+        self.note_assigned_container(proxy);
         // The assignment evaluates to the Proxy container (rakudo), not the
         // assigned value nor STORE's return value: a read of it FETCHes (a
         // `--> Type` check sees the fetched value, #20775), a sunk one never

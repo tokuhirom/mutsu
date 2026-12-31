@@ -1993,6 +1993,11 @@ pub struct Compiler {
     pub body_statement_is_block: bool,
     /// See `body_block_names_here`, for the code around this one.
     body_block_names: std::collections::HashSet<String>,
+    /// While the run-time half of a split package body compiles: how many
+    /// scopes are open directly in it. Those opened further in are its blocks.
+    split_body_scopes: Option<usize>,
+    /// Those of the method compiled next, which was hoisted out of its block.
+    next_method_block_names: std::collections::HashSet<String>,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -3088,6 +3093,8 @@ impl Compiler {
             body_statement_unit: false,
             body_statement_is_block: false,
             body_block_names: std::collections::HashSet::new(),
+            split_body_scopes: None,
+            next_method_block_names: std::collections::HashSet::new(),
             in_closure_body: false,
             topic_is_outer: false,
             lexically_in_routine: false,
@@ -4567,26 +4574,64 @@ impl Compiler {
             .chain(own_scopes.into_iter().flatten())
     }
 
-    /// The names that a block standing in a class body declares around code
-    /// nested here, of those the body declares too: the package store holds the
-    /// body's variable (`CompiledCode::body_block_free`).
-    // Cost: O(n), n = the names declared around the site; O(1) outside such a
-    // block.
+    /// The names that a block standing in a class body, also one of a loop or a
+    /// branch there, declares around code nested here, of those the body
+    /// declares too: the package store holds the body's variable
+    /// (`CompiledCode::body_block_free`).
+    // Cost: O(n * s), n = the names declared around the site, s = open scopes;
+    // O(1) outside such a block.
     fn body_block_names_here(&self) -> impl Iterator<Item = &String> {
-        let own = self.body_statement_is_block.then(|| {
-            self.local_map
-                .keys()
+        let blocks = if self.body_statement_is_block {
+            Some(0)
+        } else if self.body_statement_unit {
+            let around = self.own_body_scopes();
+            self.local_scopes
+                .iter()
+                .skip(around)
+                .position(|frame| !frame.no_block)
+                .map(|at| {
+                    // The parameter of an `if` belongs to the block inside its
+                    // scope; the outermost scope is the statement's.
+                    let params = self.local_scopes[around.max(1)..(around + at).max(1)]
+                        .iter()
+                        .rev()
+                        .take_while(|frame| frame.no_block)
+                        .count();
+                    around + at - params
+                })
+        } else {
+            self.split_body_scopes
+                .filter(|open| *open < self.local_scopes.len())
+        };
+        let own = blocks.map(|first| {
+            let whole = self.body_statement_is_block.then(|| self.local_map.keys());
+            whole
+                .into_iter()
+                .flatten()
                 .chain(
-                    self.local_scopes
+                    self.local_scopes[first..]
                         .iter()
                         .flat_map(|frame| frame.all_declared_names()),
                 )
-                .filter(|name| self.package_body_lexicals.contains(name.as_str()))
-                // An `our` or a constant of the block is in the store itself.
+                // The parameter of a `for`, which can have no slot.
+                .chain(&self.for_param_names)
                 .filter(|name| {
-                    self.unit_our_names
-                        .as_ref()
-                        .is_none_or(|ours| !ours.contains(name.as_str()))
+                    self.package_body_lexicals.contains(name.as_str())
+                        || self.enclosing_package_ours.contains(name.as_str())
+                        || self.package_body_terms.contains(name.as_str())
+                        // An `our` of the file is found through its package.
+                        || self
+                            .unit_our_names
+                            .as_ref()
+                            .is_some_and(|ours| ours.contains(name.as_str()))
+                })
+                // An `our` or a constant of the block is in the store itself.
+                .filter(move |name| {
+                    self.local_scopes[first..]
+                        .iter()
+                        .rev()
+                        .find(|frame| frame.declares(name))
+                        .is_none_or(|frame| !frame.declares_our(name))
                 })
         });
         self.body_block_names
