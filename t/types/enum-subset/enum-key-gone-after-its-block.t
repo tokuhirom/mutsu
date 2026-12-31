@@ -3,7 +3,7 @@ use Test;
 # The keys of a `my enum` are lexical: what their names meant before the block
 # shows again when the block ends (#25780).
 
-plan 24;
+plan 30;
 
 sub yy { 8 }
 
@@ -77,3 +77,24 @@ is EVAL('yy.Int'), 8, 'EVAL reads the sub after the block';
 
 sub gone { for ^2 { my enum H (vv => 42); vv.Int }; try { EVAL 'vv.Int' } // 'none' }
 is gone(), 'none', 'a key that hid nothing is gone after the loop';
+
+# A closure in the block of a `.map` or `.grep` reads the key before the enum
+# that declares it, and a scope around has a key of the name, too.
+{
+    my enum G <gg kk>;
+    is (1, 2).map({ my &c = { my $q = kk.Int; my enum H (kk => 42); $q }; c(1) }).join(','),
+        '42,42', 'a closure in a .map block reads its own key ahead';
+    is (1, 2).map({ my &c = sub { my $q = kk.Int; my enum H (kk => 42); $q }; c() }).join(','),
+        '42,42', 'so does a sub';
+    is (1, 2).map({ my &c = { my $q = { kk.Int }(); my enum H (kk => 42); $q }; c(1) }).join(','),
+        '42,42', '... and a block in the closure';
+    is (1, 2).map({ my &c = { my $q = kk.Int; my enum H (kk => 42); $q }; kk.Int ~ c(1) ~ kk.Int }).join(','),
+        '1421,1421', 'the block around reads the outer key';
+    is (1, 2).grep({ my &c = { my $q = kk.Int; my enum H (kk => 42); $q }; c(1) == 42 }).elems,
+        2, 'the same in .grep';
+}
+{
+    sub ss { 8 }
+    is (1, 2).map({ my &c = { my $q = ss.Int; my enum H (ss => 42); $q ~ ss.Int }; c(1) }).join(','),
+        '842,842', 'ahead of the enum a routine around is still called';
+}

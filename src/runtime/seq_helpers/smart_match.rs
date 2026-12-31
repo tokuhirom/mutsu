@@ -102,6 +102,18 @@ impl Interpreter {
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
         }
+        // A string is searched itself, whatever is mixed into it; another value
+        // is read through the `Str` a role brings it.
+        if let ValueView::Mixin(inner, _) = left.view() {
+            if let ValueView::Str(text) = inner.view() {
+                return text.to_string();
+            }
+            if self.types.mixin_role_has_method(left, "Str")
+                && let Some(Ok(text)) = self.dispatch_mixin_method_call(left, "Str", vec![])
+            {
+                return text.to_string_value();
+            }
+        }
         // An object of a class derived from `Str` is the string it holds.
         if let Some(text) = crate::runtime::str_subclass_payload(left) {
             return text.to_string_value();

@@ -713,7 +713,14 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     {
         let allomorph = crate::value::types::allomorph_type_name(inner, mixins).is_some();
         if method == "gist" && (allomorph || super::gist_str::gist_is_its_str(inner)) {
-            return Some(MixinStep::Answer(Ok(str_val.clone())));
+            // `Allomorph.gist` is the text it was written with, also
+            // under a string mixed into it.
+            let text = if allomorph {
+                crate::value::types::allomorph_text(mixins).unwrap_or(str_val)
+            } else {
+                str_val
+            };
+            return Some(MixinStep::Answer(Ok(text.clone())));
         }
         if method == "raku"
             && !allomorph
