@@ -28,6 +28,27 @@ const CODE_PREFIX: &str = "__ANON_CODE_";
 static HASH_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static CODE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+const DECLARED_PREFIX: &str = "ANON_VAR_";
+
+static DECLARED_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A fresh name, without its sigil, for the variable of `my $`, `state @` or
+/// `my %`. Each such declaration makes a variable of its own, and Rakudo names
+/// it like this: `(my $).VAR.name` is `$ANON_VAR_2`. It is an ordinary lexical
+/// from there on.
+// Cost: O(1).
+pub fn fresh_declared_name() -> String {
+    let id = DECLARED_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{DECLARED_PREFIX}{}", id + 1)
+}
+
+/// Whether `name` (without its sigil) is one of [`fresh_declared_name`].
+// Cost: O(|name|).
+pub fn is_declared(name: &str) -> bool {
+    name.strip_prefix(DECLARED_PREFIX)
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// A fresh name for a bare `&` (each occurrence is its own anonymous
 /// callable, #22962).
 // Cost: O(1).

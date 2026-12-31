@@ -323,15 +323,9 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2;
-        // `Pair.new('k', my $ = 1)` keeps the anonymous scalar's container, as
-        // the literal `k => my $ = 1` does.
-        let pair_value_is_anon_scalar =
-            pair_of_two && Self::is_untyped_anon_scalar_decl(args[1].peel_parens());
         let pair_value_capture = pair_of_two
-            && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
-                || self.scalar_decl_container_name(&args[1]).is_some()
-                || Self::scalar_assign_container_name(&args[1]).is_some()
-                || self.sigilless_arg_name(&args[1]).is_some());
+            && !matches!(args[1].peel_parens(), Expr::Var(n) if self.is_readonly_scalar_param(n))
+            && self.raw_arg_container_name(&args[1]).is_some();
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = is_core_type_term(target, "List")
@@ -419,11 +413,7 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
-            self.anon_scalar_arg_is_item = list_item_capture;
-            self.anon_scalar_as_cell = pair_value_is_anon_scalar && i == 1;
             self.compile_method_arg_with_escape(arg, arg_esc);
-            self.anon_scalar_as_cell = false;
-            self.anon_scalar_arg_is_item = false;
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
@@ -452,12 +442,12 @@ impl Compiler {
                 );
             }
             if list_item_capture {
-                let source = match arg {
+                let source = match arg.peel_parens() {
                     // A readonly parameter holds no container.
                     Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n) => {
                         Some(n.clone())
                     }
-                    Expr::DoStmt(_) => Self::method_arg_decl_slot_name(arg),
+                    decl @ Expr::DoStmt(_) => Self::method_arg_decl_slot_name(decl),
                     _ => None,
                 };
                 if let Some(n) = source {
