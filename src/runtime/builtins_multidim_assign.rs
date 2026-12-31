@@ -1290,11 +1290,23 @@ impl Interpreter {
     /// call asks for that: `Nil` when the store names none.
     // Cost: that of [`Self::builtin_assign_method_lvalue`].
     fn assign_method_lvalue(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let wanted = args.len() > crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX;
+        self.answering_container(args.len(), |vm| vm.store_by_method(args))
+    }
+
+    /// What `store` answers for an assignment through a method that has `arity`
+    /// operands: the container it notes, `Nil` without one, where the operands
+    /// ask for that.
+    // Cost: that of `store`.
+    pub(crate) fn answering_container(
+        &mut self,
+        arity: usize,
+        store: impl FnOnce(&mut Self) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        let wanted = arity > crate::lvalue_call::ANSWERS_CONTAINER_ARG_INDEX;
         // An assignment in the code that this one runs has its own container.
         let outer =
             std::mem::replace(&mut self.topic_state.assigned_container, wanted.then_some(None));
-        let stored = self.store_by_method(args);
+        let stored = store(self);
         let container = std::mem::replace(&mut self.topic_state.assigned_container, outer);
         match container {
             Some(container) if stored.is_ok() => Ok(container.unwrap_or(Value::NIL)),

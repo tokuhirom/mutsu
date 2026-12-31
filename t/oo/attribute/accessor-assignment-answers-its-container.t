@@ -2,7 +2,7 @@ use Test;
 
 # `$o.a = v` answers the container of the attribute, whatever the invocant is.
 
-plan 61;
+plan 71;
 
 class P { has $.x is rw; has @.l is rw; has int $.n is rw }
 class Q { has P $.p = P.new }
@@ -175,4 +175,37 @@ is with-element({ (.[0].?x = 4)++ }), 5, '.?';
     is @a[0], 1, 'and stays the element';
     step (%h.BIND-KEY('b', my $y) = 4);
     is %h<b>, 5, 'the variable BIND-KEY bound is passed as an rw argument';
+}
+
+# A method written by hand runs once, also with a value that has to be computed.
+{
+    my $calls = 0;
+    class Counted { has $!v = 5; has @!l; method v is rw { $calls++; $!v }; method l is rw { $calls++; @!l } }
+    sub three { 3 }
+    my $o = Counted.new;
+    my @kept = ($o.v = three), 2;
+    is-deeply @kept, [3, 2], 'the element of a list';
+    is $calls, 1, 'one call';
+    my $pair = k => ($o.v = three);
+    $pair.value = 9;
+    is $calls, 2, 'the value of a Pair, one call';
+    is $o.v, 9, 'which is the attribute';
+    $calls = 0;
+    my @lists = ($o.l = three), 2;
+    is $calls, 1, 'an array the method answers, one call';
+}
+
+# The array of an attribute has no Scalar around it.
+{
+    class Lists { has @.l is rw = 1, 2; has %.h is rw }
+    my $o = Lists.new;
+    my $bound := ($o.l = 4, 5);
+    dies-ok { $bound = 12 }, 'a name bound to an assigned array takes no assignment';
+    my $hash := ($o.h = a => 1);
+    dies-ok { $hash = 12 }, 'nor one bound to a hash';
+    dies-ok { $_ = 16 given ($o.l = 4) }, 'nor a topic';
+    is-deeply $o.l, [4], 'the array is as it was assigned';
+    my $pair = k => ($o.l = 8);
+    $pair.value = 22;
+    is-deeply $o.l, [22], 'the value of a Pair is the array itself';
 }
