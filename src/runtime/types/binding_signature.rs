@@ -796,6 +796,7 @@ impl Interpreter {
         // So does an untyped `$x` or `:$x`, which binds the value read here.
         if pd.type_constraint.as_deref().is_some_and(|tc| tc != "Mu")
             || pd.type_constraint.is_none()
+                && !value.is_proxy_object()
                 && !pd.binds_caller_container()
                 && !pd.is_variadic()
                 && !pd.is_invocant

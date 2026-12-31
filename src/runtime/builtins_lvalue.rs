@@ -164,12 +164,7 @@ impl Interpreter {
             // `proxy_fetch` hands it over: `nqp::decont($proxy)` inside it is
             // the Proxy object, not another FETCH (AttrX::Mooish's
             // `AttrProxy`).
-            let invocant = match current.clone().into_proxy_parts() {
-                Some((fetcher, storer, subclass, _)) => {
-                    Value::proxy_parts(fetcher, storer, subclass, true)
-                }
-                None => current.clone(),
-            };
+            let invocant = current.proxy_object();
             let saved_env = self.env.clone();
             let result = self.vm_call_on_value(fetcher.clone(), vec![invocant], None);
             self.env = saved_env;

@@ -4893,7 +4893,7 @@ impl Interpreter {
                     if storer.is_nil() {
                         return Err(RuntimeError::assignment_ro(None));
                     }
-                    self.call_sub_value(storer.clone(), vec![elem.clone(), val.clone()])?;
+                    self.call_sub_value(storer.clone(), vec![elem.proxy_object(), val.clone()])?;
                     self.stack.push(val);
                     return Ok(());
                 }

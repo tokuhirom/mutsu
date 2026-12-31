@@ -60,7 +60,8 @@ impl Interpreter {
     /// a `Proxy`: the value it reads. Any other argument is answered as it is.
     // Cost: O(1), plus the FETCH of a `Proxy`.
     pub(crate) fn fetched_copy(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if value.is_proxy_value() || value.is_container_ref() && value.deref_container().is_proxy_value() {
+        let fetches = |value: &Value| value.is_proxy_value() && !value.is_proxy_object();
+        if fetches(&value) || (value.is_container_ref() && fetches(&value.deref_container())) {
             return Ok(self.auto_fetch_proxy(&value)?.into_deref());
         }
         Ok(value)

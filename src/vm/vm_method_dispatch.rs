@@ -1747,6 +1747,7 @@ impl Interpreter {
                 // An untyped `$x` is checked and bound by what a `Proxy`
                 // reads; a typed one fetches below.
                 if val.is_proxy_value()
+                    && !val.is_proxy_object()
                     && pd.is_some_and(|pd| pd.type_constraint.is_none() && pd.binds_scalar_value())
                 {
                     match self.auto_fetch_proxy(&val) {
