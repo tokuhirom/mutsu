@@ -211,6 +211,23 @@ pub fn shared_snapshot_after(container: &Value, prepare: impl FnOnce()) -> Optio
     }
 }
 
+/// The right side of a list assignment (`@a = @b`), which reads it in several
+/// passes: a copy of its own of a shared Array ([`Value::aggregate_value_copy`],
+/// a new container), else the value itself. One with elements still to come is
+/// left alone.
+// Cost: O(1) until a second mutator thread exists; then O(n) for an Array, n =
+// elements, which the assignment copies anyway.
+pub fn assigned_list(source: Value) -> Value {
+    let copied = multi_mutator_threads_live()
+        && matches!(source.view(), ValueView::Array(items, kind)
+            if kind.is_real_array() && items.lazy_tail.is_none());
+    if copied {
+        source.aggregate_value_copy()
+    } else {
+        source
+    }
+}
+
 /// An operand of a VM op that only READS a container and is already linear in
 /// its size (`eqv`, the set operators, `Z`/`X`, a hyper or reduction
 /// operand), made safe to walk with nothing held: a [`shared_snapshot`] of a

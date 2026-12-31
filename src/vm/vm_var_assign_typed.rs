@@ -872,6 +872,9 @@ impl Interpreter {
             } else {
                 v
             };
+            // An Array or a Hash is rendered from a copy, as `~` does it: other
+            // threads may restructure it (ADR-0068).
+            let v = crate::value::container_tree::rendered_copy(&v, false).unwrap_or(v);
             // A Range with a `Real`-object endpoint renders its elements.
             let v = self.object_endpoint_range_for_str(v)?;
             // Interpolating a not-yet-run `.map`/`.grep` Seq must run its

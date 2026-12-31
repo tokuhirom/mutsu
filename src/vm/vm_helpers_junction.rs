@@ -157,6 +157,16 @@ impl Interpreter {
         // What `f()` hands back for `$x` is the variable's container (#24116).
         let left = left.into_deref();
         let right = right.into_deref();
+        let (left, right) = match right.view() {
+            // Elements are compared, or searched for regexes: other threads
+            // may restructure the lists (ADR-0068).
+            ValueView::Array(..) | ValueView::Hash(..) => (
+                crate::value::container_read::read_operand(left),
+                crate::value::container_read::read_operand(right),
+            ),
+            // Any other matcher may be code that writes to the left side.
+            _ => (left, right),
+        };
         if regex_is_part_of_match(&left, &right) {
             return self.match_aside(|vm| vm.smartmatch_threaded(left, right, rhs_is_match_regex));
         }

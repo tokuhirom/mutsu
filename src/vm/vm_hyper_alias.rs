@@ -8,6 +8,7 @@ use super::vm_hyper_ops::{
 use super::*;
 use crate::compiled_operator::{InfixRef, InfixShape};
 use crate::opcode::ThroughSource;
+use crate::value::container_read::{read_operand, shared_snapshot};
 use std::collections::HashSet;
 
 /// Which containers and aggregates the operands of a hyper assignment hold.
@@ -55,12 +56,18 @@ impl HyperTargets {
             ValueView::Array(node, kind) => {
                 self.nested |= !top;
                 self.other |= node.lazy_tail.is_some();
+                // The elements are read from a copy while other threads may
+                // restructure the node (ADR-0068).
+                let copy = shared_snapshot(v);
+                let ValueView::Array(items, _) = copy.as_ref().unwrap_or(v).view() else {
+                    return;
+                };
                 // An empty List is one value everywhere.
-                if (kind.is_real_array() || !node.is_empty())
+                if (kind.is_real_array() || !items.is_empty())
                     && self.note(crate::gc::Gc::as_ptr(&node) as usize)
                     && node.native_storage_node().is_none()
                 {
-                    for item in node.iter().filter(|item| !item.is_scalar_leaf()) {
+                    for item in items.iter().filter(|item| !item.is_scalar_leaf()) {
                         self.note_left(item, false);
                     }
                 }
@@ -68,7 +75,11 @@ impl HyperTargets {
             ValueView::Hash(node) => {
                 self.nested |= !top;
                 if self.note(crate::gc::Gc::as_ptr(&node) as usize) {
-                    for item in node.values().filter(|item| !item.is_scalar_leaf()) {
+                    let copy = shared_snapshot(v);
+                    let ValueView::Hash(entries) = copy.as_ref().unwrap_or(v).view() else {
+                        return;
+                    };
+                    for item in entries.values().filter(|item| !item.is_scalar_leaf()) {
                         self.note_left(item, false);
                     }
                 }
@@ -110,7 +121,11 @@ impl HyperTargets {
                 let id = crate::gc::Gc::as_ptr(&node) as usize;
                 self.twice |= self.seen.contains(&id);
                 if walked.insert(id) && node.native_storage_node().is_none() {
-                    for item in node.iter().filter(|item| !item.is_scalar_leaf()) {
+                    let copy = shared_snapshot(v);
+                    let ValueView::Array(items, _) = copy.as_ref().unwrap_or(v).view() else {
+                        return;
+                    };
+                    for item in items.iter().filter(|item| !item.is_scalar_leaf()) {
                         self.note_right(item, false, walked);
                     }
                 }
@@ -186,7 +201,7 @@ impl Interpreter {
         }
         let left = left.clone();
         let mut right = right.clone();
-        let held = deitemize_hyper_operand(&right);
+        let held = read_operand(deitemize_hyper_operand(&right));
         if !targets.twice {
             targets.note_right(&right, true, &mut HashSet::new());
         } else if matches!(held.view(), ValueView::Hash(_)) {
@@ -200,7 +215,7 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        let whole = deitemize_hyper_operand(&left);
+        let whole = read_operand(deitemize_hyper_operand(&left));
         let endless = is_listy(&held) && crate::builtins::methods_0arg::is_value_lazy(&held);
         // The left side is cycled when the right one is longer, at some level.
         let cycled = dl
@@ -270,7 +285,12 @@ impl Interpreter {
                 return Ok(left.clone());
             }
             // One target beside a list is stored once for each of its elements.
-            if dl || self.materialize_hyper_operand(&operand)?.len() == 1 {
+            if dl
+                || self
+                    .materialize_hyper_operand(&read_operand(operand.clone()))?
+                    .len()
+                    == 1
+            {
                 let one = Value::array(vec![left.clone()]);
                 return self.hyper_op_pair_elements(op, &one, &operand, dl, dr);
             }
