@@ -121,6 +121,15 @@ impl Value {
         }
     }
 
+    /// Whether [`Self::gc_trace`] yields any node: the value is one, or an
+    /// inline wrapper of this value alone holds one.
+    // Cost: O(1) for a node or plain data; O(e), e = the elements of a wrapper.
+    pub fn holds_gc_edge(&self) -> bool {
+        let mut found = false;
+        self.gc_trace(&mut |_| found = true);
+        found
+    }
+
     /// [`Self::gc_trace`] for a value that may hold edges.
     #[inline(never)]
     fn gc_trace_edges(&self, visit: &mut dyn FnMut(&ErasedGc)) {
@@ -384,20 +393,11 @@ impl Trace for LazyList {
         // Same shared-overlay rule as `SubData::trace`: claim the captured
         // env map's edges only as its sole holder.
         //
-        // Only the overlay: a layered capture's shared system-name layers
+        // A layered capture's shared system-name layers
         // (`Env::layered_capture`) are held by every closure of their scope
         // and by the tier that memoized them, so they are external holders
         // in exactly the same sense (#9170).
-        if self.env.gc_overlay_uniquely_owned() {
-            for v in self.env.overlay_values() {
-                v.gc_trace(visit);
-            }
-        }
-        if let Some(merged) = self.env.gc_capture_merged() {
-            for v in merged.values() {
-                v.gc_trace(visit);
-            }
-        }
+        self.env.gc_visit_owned_values(&mut |v| v.gc_trace(visit));
         if let Ok(cache) = self.cache.lock()
             && let Some(items) = cache.as_ref()
         {
@@ -418,14 +418,7 @@ impl Trace for LazyList {
     }
     fn drop_gc_edges(&mut self) {
         // Sever only a uniquely-owned overlay — see `SubData::drop_gc_edges`.
-        if self.env.gc_overlay_uniquely_owned() {
-            for v in self.env.overlay_values_mut() {
-                *v = Value::Nil;
-            }
-        }
-        if self.env.gc_capture_merged().is_some() {
-            self.env.drop_capture_merged();
-        }
+        self.env.gc_drop_owned_values();
         if let Ok(mut cache) = self.cache.lock() {
             *cache = None;
         }
@@ -452,20 +445,11 @@ impl Trace for SubData {
         // captures (`clone_env` at Sub creation) build a fresh map, so the
         // common closure-capture cycles stay uniquely owned and collectable.
         //
-        // Only the overlay: a layered capture's shared system-name layers
+        // A layered capture's shared system-name layers
         // (`Env::layered_capture`) are held by every closure of their scope
         // and by the tier that memoized them, so they are external holders
         // in exactly the same sense (#9170).
-        if self.env.gc_overlay_uniquely_owned() {
-            for v in self.env.overlay_values() {
-                v.gc_trace(visit);
-            }
-        }
-        if let Some(merged) = self.env.gc_capture_merged() {
-            for v in merged.values() {
-                v.gc_trace(visit);
-            }
-        }
+        self.env.gc_visit_owned_values(&mut |v| v.gc_trace(visit));
         // The creating method's invocant, held by the closure's record.
         if let Some(Some(invocant)) = self.fixtures.as_ref().map(|f| f.invocant.as_ref()) {
             invocant.gc_trace(visit);
@@ -486,14 +470,7 @@ impl Trace for SubData {
         // is still in use by its other holders — and `values_mut` on it would
         // COW-clone the whole map mid-reclaim, running `Gc::clone`s that
         // corrupt the collector's scratch counts.
-        if self.env.gc_overlay_uniquely_owned() {
-            for v in self.env.overlay_values_mut() {
-                *v = Value::Nil;
-            }
-        }
-        if self.env.gc_capture_merged().is_some() {
-            self.env.drop_capture_merged();
-        }
+        self.env.gc_drop_owned_values();
         if let Some(fixtures) = self.fixtures.as_mut() {
             fixtures.invocant = None;
         }

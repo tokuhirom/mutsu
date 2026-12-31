@@ -785,6 +785,10 @@ impl Interpreter {
             items.reverse();
             return Ok(Value::seq(items));
         }
+        // `reverse($blob)` is `$blob.reverse`: its bytes, not one item.
+        if Self::is_buf_value(&args[0]) {
+            return self.call_method_with_values(args[0].clone(), "reverse", Vec::new());
+        }
         self.caches.native_arm_answered = Some(crate::sym!("reverse"));
         // Single arg: delegate to the single shared native `reverse` (Array / Seq
         // / Slip / Range / 1-D shaped / Str), instead of a drifting second copy
