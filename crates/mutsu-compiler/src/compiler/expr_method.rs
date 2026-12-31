@@ -324,10 +324,8 @@ impl Compiler {
             && !quoted
             && args.len() == 2;
         let pair_value_capture = pair_of_two
-            && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
-                || self.scalar_decl_container_name(&args[1]).is_some()
-                || Self::scalar_assign_container_name(&args[1]).is_some()
-                || self.sigilless_arg_name(&args[1]).is_some());
+            && !matches!(args[1].peel_parens(), Expr::Var(n) if self.is_readonly_scalar_param(n))
+            && self.raw_arg_container_name(&args[1]).is_some();
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = is_core_type_term(target, "List")
@@ -444,12 +442,12 @@ impl Compiler {
                 );
             }
             if list_item_capture {
-                let source = match arg {
+                let source = match arg.peel_parens() {
                     // A readonly parameter holds no container.
                     Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n) => {
                         Some(n.clone())
                     }
-                    Expr::DoStmt(_) => Self::method_arg_decl_slot_name(arg),
+                    decl @ Expr::DoStmt(_) => Self::method_arg_decl_slot_name(decl),
                     _ => None,
                 };
                 if let Some(n) = source {

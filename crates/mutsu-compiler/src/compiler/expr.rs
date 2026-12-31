@@ -1126,6 +1126,8 @@ impl Compiler {
             Expr::CaptureLiteral(items, _) => {
                 self.with_escape(true, |c| {
                     for item in items {
+                        // `\(($a))` captures what `\($a)` does.
+                        let item = Self::peel_variable_parens(Self::peel_assign_parens(item));
                         // A named scalar-var element (`\(:$a)` -> `a => $a`)
                         // captures the variable's container too, so `$c<a>` aliases
                         // `$a`. Compile key + value, tag the value with WrapVarRef,

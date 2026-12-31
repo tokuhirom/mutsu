@@ -2,7 +2,7 @@ use Test;
 
 # A typed variable that a Pair or a List holds refuses a wrong value there.
 
-plan 9;
+plan 13;
 
 {
     my Int $x = 3;
@@ -34,4 +34,23 @@ plan 9;
     my $p = Pair.new('k', $x);
     $p.value = Nil;
     is $p.value, 7, 'a default is kept, too';
+}
+
+# Parentheses around the variable change nothing.
+{
+    my $x = 1;
+    my $p = Pair.new('k', ($x));
+    $p.value++;
+    is $x, 2, 'Pair.new and a variable in parentheses';
+    my $l = List.new(($x), 5);
+    $l[0]++;
+    is $x, 3, 'List.new';
+    my $c = \(($x));
+    $c[0]++;
+    is $x, 4, 'a Capture';
+}
+{
+    my $p = Pair.new('k', (my $n = 1));
+    $p.value = 7;
+    is $n, 7, 'a declaration in parentheses';
 }
