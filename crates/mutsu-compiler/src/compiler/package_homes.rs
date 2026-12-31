@@ -334,6 +334,15 @@ impl Compiler {
         all
     }
 
+    /// Whether the site is in a block of the current package's body, also in one
+    /// that `lexically_in_block` does not stand for (`do`, `try`, `given`).
+    // Cost: O(s), s = the scopes open around the site.
+    pub(super) fn in_block_of_package_body(&self) -> bool {
+        self.package_body_frames()
+            .and_then(|body| self.local_scopes.get(body.end..))
+            .is_some_and(|inner| inner.iter().any(|frame| !frame.no_block))
+    }
+
     /// The scope frames that make up the body of the package being compiled:
     /// more than one where a `CATCH` puts the body in a region of its own
     /// (`ScopeFrame::no_block`).
