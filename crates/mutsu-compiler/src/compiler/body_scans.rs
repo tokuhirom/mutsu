@@ -1096,11 +1096,28 @@ impl<'ast> Visit<'ast> for NestedMethodScan {
     }
 }
 
+/// The variables that the package body `body` declares itself, for the methods
+/// hoisted out of its blocks; empty without such a method.
+// Cost: O(s), s = the body's statements, without such a method; else O(n), n =
+// size of `body`.
+pub(super) fn names_hidden_from_hoisted_methods(body: &[Stmt]) -> std::collections::HashSet<&str> {
+    let mut own = OwnDeclNames::default();
+    if crate::ast::scope_members(body).any(|stmt| {
+        matches!(
+            stmt,
+            Stmt::MethodDecl { nested_capture_names, .. } if !nested_capture_names.is_empty()
+        )
+    }) {
+        walk_stmts(&mut own, body);
+    }
+    own.0
+}
+
 /// The own level of a package body whose statements are being compiled.
 #[derive(Clone, Copy)]
 pub struct PackageBodyLevel {
     /// `local_scopes.len()` where the body's own statements are.
-    scopes: usize,
+    pub(super) scopes: usize,
     /// The index in `local_scopes` of the body's outermost scope.
     from: usize,
     /// Whether a block of the body declares a method, which reads the block's

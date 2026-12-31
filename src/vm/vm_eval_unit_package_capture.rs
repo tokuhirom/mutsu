@@ -15,7 +15,7 @@ impl Interpreter {
     /// EVAL unit or the scope around the class that declared it, or `None` when the running routine is not
     /// such a routine or captured no `name`.
     // Cost: O(1) expected: the `active_unit_lexical_entry` probes plus one
-    // bucket lookup; a program with no captured unit lexicals pays one
+    // bucket lookup, and on a hit O(v), v = the call's cells; a program with no captured unit lexicals pays one
     // `is_empty` test.
     pub(super) fn eval_unit_package_capture(&self, name: &str) -> Option<Value> {
         if self.lexicals.mainline_lexical_subs.is_empty() {
@@ -29,6 +29,12 @@ impl Interpreter {
         if !crate::runtime::is_package_capture_key(key) {
             return None;
         }
-        cells.get(name).cloned()
+        // A block that ran several times left the variable of its last turn in
+        // the bucket; the running call was entered with that of its own.
+        cells.get(name).map(|cell| {
+            self.lexsub_call_cell(crate::qualified::known_symbol(name))
+                .unwrap_or(cell)
+                .clone()
+        })
     }
 }

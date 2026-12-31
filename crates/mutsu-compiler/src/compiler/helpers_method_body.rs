@@ -125,6 +125,9 @@ impl Compiler {
         self.hand_down_import_hiders(&mut method_compiler);
         self.inherit_deferred_unit_sets(&mut method_compiler);
         self.inherit_my_over_our(&mut method_compiler);
+        let block_names = std::mem::take(&mut self.next_method_block_names);
+        method_compiler.mean_block_variables(&block_names);
+        method_compiler.body_block_names = block_names;
         // Only the enclosing `my &k` Callable containers are handed down (not the
         // whole scope chain, design decision 2): `&k = ...` in a method body
         // must assign through the outer container rather than being rejected as
