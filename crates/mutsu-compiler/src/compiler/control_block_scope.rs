@@ -135,7 +135,7 @@ impl Compiler {
         // ADR-20766: a mainline block's own routines may be frame lexicals.
         self.begin_block_lexical_routines(stmts);
         // A `proto` first: registering it clears its family (#20907).
-        self.hoist_protos(stmts);
+        self.hoist_protos(stmts, true);
         self.hoist_subs_in_order(stmts, true);
         // Raku's `my TYPE $x` is in effect for the WHOLE block, not
         // just from its textual position, so an earlier statement
