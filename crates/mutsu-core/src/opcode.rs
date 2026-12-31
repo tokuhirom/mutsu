@@ -19379,8 +19379,9 @@ impl FastParamCheck {
     }
 
     /// The sigil and the element type of a required positional `Int @x` or
-    /// `Int %x`, plain but for its type, a built-in one that no declaration of
-    /// the program shadows where the signature is written. An argument that
+    /// `Int %x`, plain but for its type: a built-in one that no declaration of
+    /// the program shadows where the signature is written, or a type the
+    /// program declares, by its registered name. An argument that
     /// declares the very same element type binds as to an untyped parameter:
     /// the container carries the constraint. Every other argument, one of a
     /// narrower type included, is the general binder's.
@@ -19403,11 +19404,17 @@ impl FastParamCheck {
         use crate::param_code::ParamCode;
         let element = pd.type_constraint.as_deref()?;
         let sigil = Self::sigil_of_plain_shape(pd).filter(|sigil| *sigil != '&')?;
-        (pd.default.is_none()
-            && pd.no_traits()
-            && (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
-                || crate::native_types::is_native_int_type(element))
-            && pd.code.written_type().is_none())
+        if pd.default.is_some() || !pd.no_traits() {
+            return None;
+        }
+        if let Some(registered) = pd.code.written_type() {
+            // A smiley, a coercion and a type argument ask for more than the
+            // name.
+            let plain = !element.replace("::", "").contains([':', '(', '[', '{', ' ']);
+            return plain.then_some((sigil, registered));
+        }
+        (matches!(element, "Int" | "Num" | "Str" | "num" | "num64" | "str")
+            || crate::native_types::is_native_int_type(element))
         .then_some((sigil, element))
     }
 

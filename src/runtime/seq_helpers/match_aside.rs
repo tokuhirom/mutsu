@@ -32,6 +32,24 @@ fn holds_regex(value: &Value) -> bool {
     }
 }
 
+/// Whether the plain string or integer `matcher` accepts the element `item`,
+/// a plain value of the same type or a container of one. `None` for any other
+/// pair, which `try_smart_match` answers.
+// Cost: O(1), O(c) for two strings of c bytes.
+pub(crate) fn literal_element_match(item: &Value, matcher: &Value) -> Option<bool> {
+    match matcher.view() {
+        ValueView::Str(wanted) => item.with_deref(|item| match item.view() {
+            ValueView::Str(text) => Some(*text == *wanted),
+            _ => None,
+        }),
+        ValueView::Int(wanted) => item.with_deref(|item| match item.view() {
+            ValueView::Int(number) => Some(number == wanted),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Run `test`, then put back the `$/` and captures it changed.
     // Cost: that of `test`, plus `save_match_state`.
@@ -74,6 +92,9 @@ impl Interpreter {
         item: &Value,
         matcher: &Value,
     ) -> Result<bool, RuntimeError> {
+        if let Some(answer) = literal_element_match(item, matcher) {
+            return Ok(answer);
+        }
         match self.text_of_element(item, matcher)? {
             Some(text) => self.try_smart_match(&text, matcher),
             None => self.try_smart_match(item, matcher),
