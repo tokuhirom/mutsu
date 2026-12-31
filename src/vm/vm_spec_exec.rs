@@ -755,11 +755,9 @@ impl Interpreter {
                     // Itemized already: what the `my` would hold.
                     ValueView::Array(_, kind) if kind.is_itemized() => v,
                     ValueView::Sub(_) => v,
-                    _ if v.is_inert_scalar_store_payload()
-                        || v.plain_instance_class().is_some() =>
-                    {
-                        v
-                    }
+                    _ if v.is_inert_scalar_store_payload() => v,
+                    // One of an Iterable class is one item in a `$`.
+                    _ if v.plain_instance_class().is_some() => v.with_instance_itemized(true),
                     // Any other aggregate is the frame's to itemize.
                     _ => return None,
                 };

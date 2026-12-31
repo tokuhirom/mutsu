@@ -5,7 +5,7 @@ use Test;
 # does the role, however often the methods run and whatever the calling method
 # declares itself.
 
-plan 12;
+plan 14;
 
 # The number of calls of `&a` that do not answer `&want` of the call's number.
 sub wrong(&a, &want) {
@@ -59,6 +59,8 @@ role Shadowed {
     method add { my $c = 100; EVAL '1'; add(1) + 0 * $c }
     method outer { outer(1) }
     method param { param(3) }
+    sub only-reads($n) { $c }
+    method only-reads { my $c = 5; only-reads(1) }
 }
 class SA does Shadowed { }
 class SB does Shadowed { my $c = 1000; method own { $c } }
@@ -68,3 +70,12 @@ is wrong({ SA.param }, { 3 }), 0, 'a parameter is nearer than the body\'s variab
 is SB.own, 1000, 'the class\'s own variable stays apart';
 my $mixed = 3 but Shadowed;
 is wrong({ $mixed.outer }, { 6 }), 0, 'a role mixed into a value';
+
+role OnlyReads {
+    my $c = 7;
+    sub read($n) { $c }
+    method m { my $c = 5; read(1) }
+}
+class OA does OnlyReads { }
+is wrong({ OA.m }, { 7 }), 0, 'a sub that only answers the variable';
+is wrong({ $mixed.only-reads }, { 7 }), 0, 'and one of a role mixed into a value';

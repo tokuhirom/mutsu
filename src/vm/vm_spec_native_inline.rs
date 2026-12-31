@@ -289,6 +289,8 @@ pub(super) extern "C" fn spec_native_inline_enter(
     let ok = with_env(ctx, |env| {
         let (interp, run, plan) = (&*env.interp, env.run, &*site.plan);
         (target.plain_instance_class() == Some(site.class)
+            // `self` would be the `$`-held item, not the object.
+            && !target.instance_is_itemized()
             && interp.types.registry_write_generation() == site.generation
             && interp.method_site_ic_gates_clear_for_replay()
             // The body's own stores may be to the callee's receiver.
