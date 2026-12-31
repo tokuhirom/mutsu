@@ -15399,6 +15399,65 @@ impl CompiledCode {
         }
     }
 
+    /// The names of `free` that are keys of an enum this code declares and that
+    /// it, or a closure in it, also reads or writes as a variable: `$cc` beside
+    /// `my enum E <cc>`. The key is the word `cc`, another symbol.
+    // Cost: O(k), k = this code's enum names, when none is in `free`; else O(o),
+    // o = ops of this code and of the closures nested in it.
+    fn variables_beside_enum_keys(
+        &self,
+        free: &rustc_hash::FxHashSet<Symbol>,
+    ) -> rustc_hash::FxHashSet<Symbol> {
+        let mut keys: rustc_hash::FxHashSet<Symbol> = self
+            .my_declared_enum_sym
+            .iter()
+            .filter(|sym| free.contains(sym))
+            .copied()
+            .collect();
+        // The type's own name is bound under the plain name.
+        for stmt in &self.stmt_pool {
+            if let Stmt::EnumDecl { name, .. } = stmt {
+                keys.remove(name);
+            }
+        }
+        let mut found = rustc_hash::FxHashSet::default();
+        let mut pending: Vec<(&CompiledCode, rustc_hash::FxHashSet<Symbol>)> = vec![(self, keys)];
+        while let Some((code, keys)) = pending.pop() {
+            if keys.is_empty() {
+                continue;
+            }
+            let names = code
+                .ops
+                .iter()
+                .filter(|op| {
+                    !matches!(
+                        op,
+                        OpCode::GetBareWord(..) | OpCode::GetBareWordOverScalar(..)
+                    )
+                })
+                .filter_map(Self::op_name_const_idx);
+            for idx in names {
+                if let Some(ValueView::Str(name)) =
+                    code.constants.get(idx as usize).map(Value::view)
+                {
+                    let sym = Symbol::intern(&name);
+                    if keys.contains(&sym) {
+                        found.insert(sym);
+                    }
+                }
+            }
+            for nested in &code.closure_compiled_codes {
+                let seen = keys
+                    .iter()
+                    .filter(|sym| nested.free_var_syms.contains(sym))
+                    .copied()
+                    .collect();
+                pending.push((nested, seen));
+            }
+        }
+        found
+    }
+
     pub fn compute_free_vars(&mut self) {
         let own: rustc_hash::FxHashSet<&str> = self.locals.iter().map(|s| s.as_str()).collect();
         let mut free: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
@@ -16317,7 +16376,8 @@ impl CompiledCode {
         // closure-exit writeback filters would push the block-private binding
         // back onto a same-named caller lexical. See `my_declared_enum_sym`.
         if !self.my_declared_enum_sym.is_empty() {
-            free.retain(|sym| !self.my_declared_enum_sym.contains(sym));
+            let variables = self.variables_beside_enum_keys(&free);
+            free.retain(|sym| !self.my_declared_enum_sym.contains(sym) || variables.contains(sym));
         }
         // A plain-scalar for-loop parameter (`for @a -> $i {...}`) is this
         // code's OWN binding, never something to capture from an enclosing
@@ -16347,7 +16407,7 @@ impl CompiledCode {
         if !self.container_ref_capture_syms.is_empty() {
             if !self.my_declared_enum_sym.is_empty() {
                 self.container_ref_capture_syms
-                    .retain(|sym| !self.my_declared_enum_sym.contains(sym));
+                    .retain(|sym| !self.my_declared_enum_sym.contains(sym) || free.contains(sym));
             }
             if !self.for_loop_param_syms.is_empty() {
                 self.container_ref_capture_syms
