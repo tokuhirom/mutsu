@@ -527,11 +527,6 @@ pub(in crate::runtime) fn where_constraint_matches(
             }
             r
         }
-        Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") =>
-        {
-            let ev = interpreter.eval_param_where_value(pd, false);
-            interpreter.where_truthy(ev)
-        }
         _ => {
             let ev = interpreter.eval_param_where_value(pd, false);
             interpreter.where_smartmatch(candidate, ev)

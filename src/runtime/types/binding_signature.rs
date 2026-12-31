@@ -305,9 +305,6 @@ impl Interpreter {
                 }
                 r
             }
-            Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
-            }
             _ => self
                 .eval_param_where_value(pd, true)
                 .and_then(|v| self.vm_try_smart_match(&bound_val, &v)),
@@ -459,13 +456,6 @@ impl Interpreter {
                     self.env.remove(&k);
                 }
                 r
-            }
-            // Method calls on $_ (topic) in where constraints:
-            // evaluate and check truthiness of the result, not smart-match.
-            // `where .method: args` is equivalent to `where { .method: args }`.
-            Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, record_free_var_writes)
-                    .and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)

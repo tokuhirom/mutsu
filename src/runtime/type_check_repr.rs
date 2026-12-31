@@ -245,7 +245,8 @@ impl Interpreter {
         } else {
             self.type_check_got_repr(value)
         };
-        let mut explain = format!("expected {expected} but got {got_type}");
+        let shown = crate::value::user_facing_type_name(expected);
+        let mut explain = format!("expected {shown} but got {got_type}");
         if !repr.is_empty() {
             explain.push(' ');
             explain.push_str(&repr);
