@@ -463,7 +463,8 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
             Some(match index {
                 None => var,
                 Some(index) => Expr::Index {
-                    is_positional: name.starts_with('@'),
+                    // A key of a scalar's hash is saved as a nested lvalue.
+                    is_positional: !name.starts_with('%'),
                     target: Box::new(var),
                     index: index.clone(),
                     spelling: Default::default(),

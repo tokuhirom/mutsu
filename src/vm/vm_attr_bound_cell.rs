@@ -275,7 +275,7 @@ impl Interpreter {
             if !self.declared_type_accepts(&constraint, &new)? {
                 return Err(self.type_check_assignment_failure(name, &constraint, &new));
             }
-            new = loan_env!(self, try_coerce_value_for_constraint(&constraint, new))?;
+            new = self.coerced_item(&constraint, new)?;
         }
         if Self::attr_where_constraint_seen() {
             self.check_scalar_attr_where_on_assign(name, &new)?;
