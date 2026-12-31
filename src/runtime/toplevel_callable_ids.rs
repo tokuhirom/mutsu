@@ -220,6 +220,35 @@ impl Interpreter {
         }
     }
 
+    /// Record the id of a sub declared in a routine under the package its
+    /// calls look it up in as well.
+    ///
+    /// A sub in a method is compiled under the class, while a method's body
+    /// runs under its caller's package unless the class declares subs of its
+    /// own (`method_body_package`). A call asked for `K::f` where the
+    /// registration had recorded `GLOBAL::f`, so the sub's `state` was the
+    /// method's and went on counting in the method's next call.
+    ///
+    /// `compiled_key` is the routine's key in its unit, `Pkg::name/arity#..`.
+    // Cost: O(|compiled_key|); a hash lookup and an insert when they differ.
+    pub(crate) fn note_callable_id_of_compiled_package(&mut self, name: &str, compiled_key: &str) {
+        let Some((qualified, _)) = compiled_key.rsplit_once('/') else {
+            return;
+        };
+        let package = qualified
+            .strip_suffix(name)
+            .and_then(|rest| rest.strip_suffix("::"));
+        let running = self.current_package();
+        let Some(package) = package.filter(|package| *package != &*running) else {
+            return;
+        };
+        let recorded = MetaNs::CallableId.key_pair_for_strs(&running, name);
+        if let Some(id) = self.registration_callable_id(recorded) {
+            let key = MetaNs::CallableId.key_pair_for_strs(package, name);
+            self.env.insert_sym_noting(key, Value::int(id));
+        }
+    }
+
     /// Put back the ids that the subs of an ended `EVAL` took: its `sub f` is
     /// lexical to it, and the registry has the program's own `f` again. `ids`
     /// and `functions` are the tables from before the `EVAL`.

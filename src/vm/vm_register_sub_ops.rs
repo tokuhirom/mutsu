@@ -696,6 +696,11 @@ impl Interpreter {
                     )
                 })?
             };
+            if self.enclosing_routine_exists()
+                && let Some(key) = compiled_routine_keys.first()
+            {
+                self.note_callable_id_of_compiled_package(&resolved_name, key.as_str());
+            }
             // ADR-18012 S2a: the log keys a deferrable trait by the plan's
             // site, which a warm load's registration op reads.
             if let Some(site) = site_fp
