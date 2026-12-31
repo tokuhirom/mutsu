@@ -3066,7 +3066,10 @@ impl Compiler {
                         && let crate::ast::LitView::Str(key) = lit.view()
                         && !self.named_value_needs_pair(right, &args[i + 1..])
                     {
-                        let right = Self::ungrouped_variable(right);
+                        // `k => item($x)` hands on the container of `$x`.
+                        let right = Self::ungrouped_variable(
+                            Self::container_behind_item(right).unwrap_or(right),
+                        );
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         // A fat-arrow value naming a scalar carries its
                         // container, even when a later argument writes to it
@@ -3089,14 +3092,7 @@ impl Compiler {
                             self.register_container_ref_capture_if_free(source);
                         }
                         let before = self.code.ops.len();
-                        if matches!(right, Expr::Index { .. }) {
-                            // The out-of-band named lane builds no fat-arrow
-                            // expression, so compile its element value in the
-                            // same container mode as an in-band named Pair.
-                            self.compile_rw_chain_index_arg(right);
-                        } else {
-                            self.compile_call_arg_with_escape(right, escaping_args);
-                        }
+                        self.compile_named_value(right, escaping_args);
                         let wrap = if captured_scalar.is_some() {
                             self.code.emit(OpCode::CaptureRwArgCell);
                             None

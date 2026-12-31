@@ -72,6 +72,8 @@ pub(crate) struct OurVarTable {
     /// reads as a type or term, so this is the only record that `Baz` is
     /// `$Baz` (#17364).
     scalar_keys: Arc<FxHashSet<Symbol>>,
+    /// The packages of `scalar_keys`.
+    scalar_packages: Arc<FxHashSet<Symbol>>,
     /// The `our`-scoped routines (`our sub`, a package's `sub`), keyed by
     /// their package-qualified name, as published to the package stash. A
     /// thread's own routine tables are lexical (ADR-17216 §3.2) and keep
@@ -226,6 +228,19 @@ impl OurVarTable {
         !self.repeated_terms.is_empty() && self.repeated_terms.contains(&key)
     }
 
+    /// Whether any package has an `our` scalar.
+    // Cost: O(1).
+    pub(crate) fn has_scalar_keys(&self) -> bool {
+        !self.scalar_keys.is_empty()
+    }
+
+    /// Whether `package` declares an `our` scalar.
+    // Cost: O(1).
+    pub(crate) fn declares_scalar(&self, package: Symbol) -> bool {
+        self.scalar_packages.contains(&package)
+    }
+
+    /// Whether `key` is that of an `our` scalar.
     // Cost: O(1).
     pub(crate) fn is_scalar_key(&self, key: Symbol) -> bool {
         self.scalar_keys.contains(&key)
@@ -328,6 +343,12 @@ impl OurVarTable {
     /// Mark `key` as a sigil-less term (`true`) or a `$` scalar (`false`).
     // Cost: O(1) plus a copy of a shared index set.
     fn mark_term_or_scalar(&mut self, key: Symbol, term: bool) {
+        if !term
+            && let Some(package) = crate::qualified::package_parent(key)
+            && !self.scalar_packages.contains(&package)
+        {
+            Arc::make_mut(&mut self.scalar_packages).insert(package);
+        }
         let (add, drop) = if term {
             (&mut self.term_keys, &mut self.scalar_keys)
         } else {
