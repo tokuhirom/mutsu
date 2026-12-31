@@ -263,6 +263,27 @@ impl Interpreter {
             ValueView::Mixin(..) => return self.promote_mixin_attr_container(&base, attr),
             _ => return None,
         };
+        // A private attribute a parent and a child both declare is stored per
+        // declaring class (`Owner\0x`): the access's owner -- the method's, or
+        // for a closure the method it was made in -- names its copy (#17936).
+        let owner = self.attr_access_owner(Some((code, 0)));
+        self.promote_instance_attr(&base, (attributes, class_name), owner, attr)
+    }
+
+    /// The shared container of the attribute `attr` of the object `base`, of
+    /// class `class_name` with the storage `attributes`, reached from code of
+    /// `owner` (and whether that is a role).
+    // Cost: O(1) attribute map probes, plus an MRO walk for a typed attribute.
+    pub(super) fn promote_instance_attr(
+        &mut self,
+        base: &Value,
+        (attributes, class_name): (
+            crate::gc::Gc<crate::value::InstanceAttrs>,
+            crate::symbol::Symbol,
+        ),
+        (owner, owner_is_role): (Option<crate::symbol::Symbol>, bool),
+        attr: &str,
+    ) -> Option<Value> {
         // Public `has $.v` stores under `v`; private-only `has $!v` under `v!`.
         // A scalar whose name another sigil's attribute also carries is stored
         // under the sigil-qualified key (`attribute_storage_key`), and the bare
@@ -273,14 +294,10 @@ impl Interpreter {
         let mut key = String::with_capacity(attr.len() + 1);
         key.push('$');
         key.push_str(attr);
-        // A private attribute a parent and a child both declare is stored per
-        // declaring class (`Owner\0x`): the access's owner -- the method's, or
-        // for a closure the method it was made in -- names its copy (#17936).
-        let (owner, owner_is_role) = self.attr_access_owner(Some((code, 0)));
         let current = {
             let map = attributes.as_map();
             let bare = crate::symbol::Symbol::intern(attr);
-            let owner = self.private_attr_owner_in(&base, owner, owner_is_role, bare, '$', &map);
+            let owner = self.private_attr_owner_in(base, owner, owner_is_role, bare, '$', &map);
             let owner_key = owner.and_then(|_| {
                 Self::attr_key_in_map(owner, bare, true, '$', &map)
                     .filter(|k| k.as_str().contains('\0'))
