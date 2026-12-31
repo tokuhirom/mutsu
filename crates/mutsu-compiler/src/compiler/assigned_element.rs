@@ -321,6 +321,7 @@ impl Compiler {
     /// Compile `expr`, for which [`Self::names_tail_container`] holds, as the
     /// container it names: for a slice the List of its elements' containers.
     // Cost: O(n), n = nodes of `expr`.
+    // ast-walkers: allow -- a spine: follows the operands a conditional chooses from
     pub(super) fn compile_tail_container(&mut self, expr: &Expr) {
         if Self::reads_variable_slice(expr) {
             let slice = expr.peel_parens();
