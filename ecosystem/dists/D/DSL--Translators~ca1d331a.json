@@ -114,7 +114,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 240.11,
+        "secs": 240.1,
         "skip": 0,
         "todo": 0,
         "verdict": "timeout"
@@ -142,7 +142,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 116.71,
+        "secs": 119.57,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -156,7 +156,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 12.21,
+        "secs": 13.6,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -170,7 +170,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 12.16,
+        "secs": 13.81,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -184,7 +184,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 13.73,
+        "secs": 13.18,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -198,7 +198,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 12.99,
+        "secs": 14.06,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -212,7 +212,7 @@
         "nok": 4,
         "ok": 0,
         "plan": 4,
-        "secs": 14.32,
+        "secs": 13.56,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -226,7 +226,7 @@
         "nok": 3,
         "ok": 1,
         "plan": 4,
-        "secs": 14.3,
+        "secs": 13.12,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -241,7 +241,7 @@
     "date": "2026-12-31",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0f03f0d5",
+    "mutsu_commit": "06487171",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

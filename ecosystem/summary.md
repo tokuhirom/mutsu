@@ -7,19 +7,18 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.9%** (1376/1378) |
-| file parity | 100.0% (5432/5434) |
+| **dist parity** (published headline) | **99.9%** (1377/1378) |
+| file parity | 100.0% (5432/5433) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `green` | 1376 |
-| `no_baseline` | 357 |
+| `green` | 1377 |
+| `no_baseline` | 358 |
 | `partial` | 1 |
-| `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -31,8 +30,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `L10N::ES` 0.0.2: green → red (1 file lost parity: `t/01-basic.rakutest`)
-- `String::Utils` 0.0.41: green → partial (1 file lost parity: `t/01-basic.rakutest`)
+- `AttrX::Mooish` 1.0.10: green → partial (1 file lost parity: `t/020-role.custom.rakutest`)
 
 ## Distributions
 
@@ -189,7 +187,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Async::Workers` | 0.3.1 | no_baseline | — |
 | `Attribute::Lazy` | 0.0.7 | green | 3/3 |
 | `Attribute::Predicate` | 0.0.6 | green | 1/1 |
-| `AttrX::Mooish` | 1.0.10 | green | 34/34 |
+| `AttrX::Mooish` | 1.0.10 | partial | 33/34 |
 | `AU::BuilderContractRules` | 1.0.0 | no_baseline | — |
 | `Audio::Convert::Samplerate` | 0.0.11 | green | 3/3 |
 | `Audio::Encode::LameMP3` | 0.0.15 | green | 2/2 |
@@ -218,7 +216,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Benchmark` | 2.1 | green | 2/2 |
 | `Benchy` | 1.001001 | green | 1/1 |
 | `Bencode` | 0.2 | green | 1/1 |
-| `BigRoot` | 0.1.1 | green | 3/3 |
+| `BigRoot` | 0.1.1 | green | 2/2 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
 | `BinaryHeap` | 2.1.4 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
@@ -283,7 +281,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -466,7 +464,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Discogs::API` | 0.0.5 | no_baseline | — |
 | `Display::Listings` | 0.1.9 | green | 2/2 |
 | `Dist::META` | 0.0.4 | green | 3/3 |
-| `Distribution::Builder::Auto` | 0.0.1 | no_baseline | — |
+| `Distribution::Builder::Auto` | 1.0.24 | no_baseline | — |
 | `Distribution::Builder::Cmake` | 0.0.10 | green | 1/1 |
 | `Distribution::Builder::Cmake-alt` | 1.0.32 | no_baseline | — |
 | `Distribution::Extension::Updater` | 0.0.3 | green | 1/1 |
@@ -730,7 +728,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -815,7 +813,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Java::Generate` | 1.0.0 | green | 9/9 |
 | `JavaScript::D3` | 0.3.12 | green | 16/16 |
 | `JavaScript::Google::Charts` | 0.1.1 | green | 1/1 |
-| `jmp` | 58 | green | 11/11 |
+| `jmp` | 59 | green | 11/11 |
 | `JobQueue` | 0.1.3 | green | 5/5 |
 | `JQ` | 0.1.0 | no_baseline | — |
 | `JSON-CSV` | 0.0.1 | no_baseline | — |
@@ -865,7 +863,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `L10N::DE` | 0.0.4 | green | 1/1 |
 | `L10N::EN` | 0.0.5 | green | 1/1 |
 | `L10N::EO` | 0.0.3 | green | 1/1 |
-| `L10N::ES` | 0.0.2 | red | 0/1 |
+| `L10N::ES` | 0.0.2 | green | 1/1 |
 | `L10N::FR` | 0.0.5 | green | 1/1 |
 | `L10N::HU` | 0.0.4 | green | 1/1 |
 | `L10N::IT` | 0.0.4 | green | 1/1 |
@@ -1076,7 +1074,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `MIME::Base64` | 1.2.5 | green | 4/4 |
 | `MIME::Types` | 0.3 | green | 1/1 |
 | `ML::AssociationRuleLearning` | 0.1.6 | green | 5/5 |
-| `ML::Clustering` | 0.2.1 | green | 1/1 |
+| `ML::Clustering` | 0.2.1 | green | 2/2 |
 | `ML::FindTextualAnswer` | 0.2.8 | green | 1/1 |
 | `ML::LatentSemanticAnalyzer` | 0.0.3 | green | 1/1 |
 | `ML::NLPTemplateEngine` | 0.1.10 | no_baseline | — |
@@ -1227,7 +1225,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.6 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 48/48 |
+| `ParaSeq` | 0.2.7 | green | 46/46 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1238,7 +1236,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.19 | green | 30/30 |
+| `PDF` | 0.6.19 | green | 31/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.1 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
@@ -1246,9 +1244,9 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
-| `PDF::Grammar` | 0.3.7 | green | 10/10 |
+| `PDF::Grammar` | 0.3.8 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
 | `PDF::ISO_32000_2` | 0.0.3 | green | 2/2 |
 | `PDF::Lite` | 0.0.15 | no_baseline | — |
@@ -1357,7 +1355,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `RakudoContainerfileBuilder` | 1.0.0 | no_baseline | — |
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
-| `Rakuish` | 1.49.2 | green | 65/65 |
+| `Rakuish` | 1.58.0 | green | 65/65 |
 | `RakuPM` | 1.18.7 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
@@ -1484,6 +1482,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `SQL::Builder` | 0.2.0 | green | 11/11 |
 | `SQL::Builder::ExecuteWithDBIish` | 0.0.1 | no_baseline | — |
 | `SQL::NamedPlaceholder` | 0.1.2 | green | 7/7 |
+| `srcpans` | 0.2.0 | no_baseline | — |
 | `SSH::LibSSH` | 0.10.2 | green | 1/1 |
 | `SSH::LibSSH::Tunnel` | 0.0.11 | green | 2/2 |
 | `static` | 0.0.1 | green | 14/14 |
@@ -1491,14 +1490,14 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Statistics` | 0.0.6 | no_baseline | — |
 | `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
-| `Stomp` | 0.1.0 | green | 5/5 |
+| `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
 | `String::Color` | 0.0.11 | green | 1/1 |
 | `String::Fields` | 0.0.7 | green | 1/1 |
 | `String::FuzzyIndex` | 0.3 | green | 1/1 |
 | `String::Rotate` | 0.0.2 | green | 1/1 |
 | `String::Splice` | 0.0.4 | green | 1/1 |
-| `String::Utils` | 0.0.41 | partial | 2/3 |
+| `String::Utils` | 0.0.41 | green | 3/3 |
 | `Sub::Memoized` | 0.0.8 | green | 1/1 |
 | `Sub::Name` | 0.0.10 | green | 1/1 |
 | `Sub::Util` | 0.0.7 | green | 3/3 |
