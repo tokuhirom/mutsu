@@ -92,6 +92,14 @@ impl Compiler {
         true
     }
 
+    /// Whether `is default(...)` is the only trait written on a declaration.
+    // Cost: O(t), t = the traits.
+    pub(super) fn only_default_traits(traits: &[(String, Option<Expr>)]) -> bool {
+        traits
+            .iter()
+            .all(|(name, _)| name == "default" || name.starts_with("__"))
+    }
+
     /// Whether an expression-position scalar declaration (`(my int $j =
     /// $i)` inside an `nqp::stmts`, `(my $x = f())` as an argument) takes a
     /// local slot like the statement form, instead of living in `env` only.
@@ -100,9 +108,8 @@ impl Compiler {
     /// form paid a by-name lookup per access -- in a loop body, per
     /// iteration. Left env-only: `state` (its own slot route), anonymous
     /// scalars, container sigils (their own rules above), a declaration with
-    /// a trait (`is default(...)` is applied by the env-only store path),
-    /// and compiler temporaries (`__with_tmp_*`), whose stores keep the
-    /// value un-itemized.
+    /// a trait other than `is default(...)`, and compiler temporaries
+    /// (`__with_tmp_*`), whose stores keep the value un-itemized.
     fn expr_scalar_decl_takes_slot(
         name: &str,
         is_state: bool,
@@ -766,7 +773,7 @@ impl Compiler {
                             name,
                             *is_state,
                             anonymous_scalar,
-                            custom_traits.is_empty(),
+                            Self::only_default_traits(custom_traits),
                         )
                         || self.call_arg_decl_slots.contains(name))
                 {
