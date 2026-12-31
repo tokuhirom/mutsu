@@ -184,18 +184,15 @@ impl Interpreter {
     /// Give the methods of the classes that earlier compositions made of the
     /// declaration `base` (`R::K[Int]`) the arguments of the newest one,
     /// `newest`: Rakudo has one class for them all.
-    // Cost: O(c), c = registered classes, plus O(m) for each such class with m
-    // methods. Only a class declared in a role with type parameters asks.
+    // Cost: O(s * m), s = those classes, m = the methods of one. Only a class
+    // declared in a role with type parameters asks.
     pub(super) fn renew_sibling_compositions(&mut self, base: &str, newest: Symbol) {
         let mut registry = self.types.registry_mut();
         let siblings: Vec<Symbol> = registry
-            .classes
-            .keys()
-            .filter(|name| {
-                name.strip_prefix(base).is_some_and(|rest| rest.starts_with('['))
-                    && name.as_str() != newest.as_str()
-            })
-            .map(|name| Symbol::intern(name))
+            .note_role_body_class(base, newest)
+            .iter()
+            .copied()
+            .filter(|class| *class != newest)
             .collect();
         if siblings.is_empty() {
             return;
@@ -295,6 +292,22 @@ impl Interpreter {
             }
         }
         saved
+    }
+}
+
+impl Registry {
+    /// Record that a composition made `class` (`R::K[Int]`) of the declaration
+    /// `base` (`R::K`), and answer all the classes made of it.
+    // Cost: O(s), s = those classes.
+    pub(super) fn note_role_body_class(&mut self, base: &str, class: Symbol) -> &[Symbol] {
+        let classes = self
+            .role_body_class_compositions
+            .entry(base.to_string())
+            .or_default();
+        if !classes.contains(&class) {
+            classes.push(class);
+        }
+        classes
     }
 }
 
