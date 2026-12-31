@@ -1508,6 +1508,9 @@ impl Interpreter {
             }
             pd.slurpy
                 || pd.double_slurpy
+                // `+@x` collects its arguments; the fast binder would bind the
+                // one argument itself.
+                || pd.onearg
                 || pd.named
                 || pd.where_constraint.is_some()
                 || pd.literal_value.is_some()

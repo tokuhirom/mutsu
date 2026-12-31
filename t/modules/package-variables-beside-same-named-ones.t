@@ -4,7 +4,7 @@ use MONKEY-SEE-NO-EVAL;
 # The variables a routine of a package means, beside the variables of a block, of the file and of the caller that have the same name (#25789).
 # Each program is run by EVAL; its output, or the first line of its error, is compared.
 
-plan 233;
+plan 236;
 
 sub shows(Str $code, Str $expected) {
     my $got = '';
@@ -486,3 +486,9 @@ shows Q«my $z = 3; { class C901 { my $z = 18; multi h901($a) { say (-> { $z })(
     "18\n4\n";
 shows Q«my $z = 3; { class { my $z = 18; multi h902($a) { say (-> { $z })(); $z = 4 }; h902(1); say $z } }; { our $z }»,
     "18\n4\n";
+shows Q«my @z = 7; sub t { my @z = 1, 2; class C914 { our sub g914 { say @z } }; C914::g914() }; t; t»,
+    "[1 2]\n[1 2]\n";
+shows Q«my $z = 3; module M916 { our $z = 38; if 1 { our sub g916 { my $q = do { my $z = 77; $z }; say $q; say $z } } }; M916::g916()»,
+    "77\n38\n";
+shows Q«my $z = 3; module M917 { my $z = 12; our module N917 { our $z = 38; if 1 { our sub g917 { my $q = do { my $z = 77; $z }; say $q; say $z } } } }; M917::N917::g917()»,
+    "77\n38\n";

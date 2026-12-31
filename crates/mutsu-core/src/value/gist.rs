@@ -15,6 +15,10 @@ fn container_id(value: &Value) -> Option<usize> {
         ValueView::Array(data, _) => Some(crate::gc::Gc::as_ptr(&data) as usize),
         ValueView::Hash(data) => Some(crate::gc::Gc::as_ptr(&data) as usize),
         ValueView::ContainerRef(cell) => Some(crate::gc::Gc::as_ptr(&cell) as usize),
+        ValueView::Slip(items) => Some(items.storage_addr()),
+        ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+            Some(std::sync::Arc::as_ptr(&body) as usize)
+        }
         _ => None,
     }
 }
@@ -251,6 +255,21 @@ fn pop_ptr(
 fn cycle_binding(name: &str, id: u64, rendered: &str) -> String {
     format!("(\\{}_{} = {})", name, id, rendered)
 }
+/// The gist of a Slip or a Seq, which can hold itself too
+/// (`@l[0] = @l.Slip`). `addr` is the node of its elements.
+// Cost: O(t), t = rendered size of its elements.
+fn gist_list_of(name: &str, addr: usize, items: &mut dyn Iterator<Item = &Value>) -> String {
+    if SEEN_PTRS.with(|seen| check_and_push(seen, addr)) {
+        return format!("{name}_{addr}");
+    }
+    let rendered = format!("({})", gist_elements(items, " "));
+    if SEEN_PTRS.with(|seen| pop_ptr(seen, addr)) {
+        cycle_binding(name, addr as u64, &rendered)
+    } else {
+        rendered
+    }
+}
+
 /// Append the gist of the non-lazy Array or List `value` (whose node is
 /// `items`) to `out`: its elements go into the same buffer, and a cycle that
 /// loops back to it is named by a `(\\Name = ...)` preamble inserted in
@@ -551,13 +570,14 @@ fn gist_value_node(value: &Value) -> String {
             }
         }
         ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
-            format!("({})", gist_elements(items.iter(), " "))
+            let addr = std::sync::Arc::as_ptr(&items) as usize;
+            gist_list_of("List", addr, &mut items.iter())
         }
         // A lazy-tail Slip (`(1..*).Slip`, #13117) is a lazy list.
         ValueView::Slip(_) if value.is_lazy_tail_slip() => {
             crate::value::lazy_list_placeholder("gist", false)
         }
-        ValueView::Slip(items) => format!("({})", gist_elements(items.iter(), " ")),
+        ValueView::Slip(items) => gist_list_of("Slip", items.storage_addr(), &mut items.iter()),
         ValueView::Version { .. } => format!("v{}", value.to_string_value()),
         ValueView::Nil => "Nil".to_string(),
         // `any((1 2), 3)`: the gists of its eigenstates, also inside a list.

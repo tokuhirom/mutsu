@@ -75,7 +75,8 @@ pub(super) fn hash_key_types<'a>(declared: &str, rest: &'a str) -> PResult<'a, O
         ));
     }
     let types = enclosed(written).unwrap_or(written);
-    Ok((after, Some(types.to_string())))
+    let types = crate::parser::stmt::sub_param::drop_empty_type_arguments(types.to_string());
+    Ok((after, Some(types)))
 }
 
 /// What is in the parentheses that all of `written` stands in.

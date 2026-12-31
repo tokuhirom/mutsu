@@ -1059,7 +1059,7 @@ impl Interpreter {
                 };
                 if let Some(where_expr) = &pd.where_constraint
                     && let Some(arg) = where_default.as_ref().or(arg_for_checks.as_ref())
-                    && let Some(ok) = super::where_int_predicate::answer(where_expr, &pd.name, arg)
+                    && let Some(ok) = super::where_predicate::answer(where_expr, &pd.name, arg)
                 {
                     if !ok {
                         return Ok(false);

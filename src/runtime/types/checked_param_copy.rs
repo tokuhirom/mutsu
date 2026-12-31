@@ -57,13 +57,18 @@ impl Interpreter {
     }
 
     /// What an `is copy` parameter holds for the argument `value`: a `Proxy`
-    /// is read, also when it came as the object it is (`f($p.VAR)`).
+    /// is read, also when it came as the object it is (`f($p.VAR)`), and so is an
+    /// element that does not exist.
     // Cost: O(1), plus the FETCH of a `Proxy`.
     pub(crate) fn read_copy(&mut self, value: Value) -> Result<Value, RuntimeError> {
         if value.is_proxy_value()
             || (value.is_container_ref() && value.deref_container().is_proxy_value())
         {
             return Ok(self.auto_fetch_proxy(&value)?.into_deref());
+        }
+        // The place of a missing element (`f(@a[3])`) is no copy of it.
+        if value.with_deref(Value::is_hash_entry_ref_value) {
+            return Ok(value.deref_container().hash_entry_read());
         }
         Ok(value)
     }

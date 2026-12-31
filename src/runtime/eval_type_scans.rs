@@ -872,7 +872,7 @@ impl<'a> TypeArgs<'a> {
                 let named = if let Some(named) = self.plain_aliases.get(target) {
                     named.clone()
                 } else if self.plain_classes.contains(target)
-                    || super::runtime_class_query::is_non_parametric_builtin_type_name(target)
+                    || crate::known_types::is_non_parametric_builtin_type_name(target)
                         && !self.visible.contains(target)
                         && !self.pending.contains(target)
                 {
@@ -917,7 +917,7 @@ impl<'a> TypeArgs<'a> {
         // running program's class `Out`).
         let base = crate::type_smiley::strip_type_smiley(&name);
         if self.plain_classes.contains(base)
-            || super::runtime_class_query::is_non_parametric_builtin_type_name(base)
+            || crate::known_types::is_non_parametric_builtin_type_name(base)
         {
             self.check_parametric(&format!("{name}["));
         }

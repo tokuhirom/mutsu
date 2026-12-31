@@ -237,6 +237,11 @@ impl Interpreter {
         if let Some(result) = self.try_held_cells_site_front(code, ip) {
             return result;
         }
+        // `.head` / `.elems` of a `Seq` only this call holds
+        // (`vm_ready_seq_lane`).
+        if self.try_ready_seq_site_front(code, ip) {
+            return Ok(());
+        }
         // A built-in method with a row in the method table, on an inline
         // receiver of a shape the table covers (`vm_call_method_site_lane`).
         if let Some(answer) = self.try_call_method_site_lane(code, ip) {

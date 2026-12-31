@@ -173,11 +173,11 @@ pub(in crate::parser) use pragma_preseed::{
     note_import_export_hook, nqp_pragma, parses_eval, perl5_isms, push_package_path,
     register_imported_enum_type, register_imported_enum_value, register_imported_type,
     register_imported_type_constant, register_imported_value_term, register_type_capture,
-    register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
-    set_attributes_pragma, set_eval_caller_operators, set_eval_operator_preseed,
-    set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
-    set_fatal_pragma, set_monkey_typing_pragma, set_nqp_pragma, set_perl5_isms,
-    set_variables_pragma,
+    register_unparametric_type, register_user_enum_type, register_user_enum_value,
+    register_user_type, reset_package_path, set_attributes_pragma, set_eval_caller_operators,
+    set_eval_operator_preseed, set_eval_user_sub_preseed, set_eval_user_type_preseed,
+    set_eval_user_value_term_preseed, set_fatal_pragma, set_monkey_typing_pragma, set_nqp_pragma,
+    set_perl5_isms, set_variables_pragma, takes_no_type_argument,
 };
 pub(in crate::parser) use pragma_preseed::{
     enter_unnamed_package_body, hides_used_type, in_package_body, in_unit_module_body,
@@ -315,6 +315,9 @@ pub(in crate::parser) struct LexicalScope {
     /// User-declared class/role/grammar/enum names. Used to disambiguate
     /// identifiers like `S` from the `S///` substitution operator.
     user_types: HashSet<String>,
+    /// Those of them that take no type argument: classes, grammars, enums and
+    /// subsets.
+    unparametric_types: HashSet<String>,
     /// The type names a `use` in this scope imports.
     used_types: HashSet<String>,
     /// The type names an `EVAL`'s calling unit declares, shared rather than
