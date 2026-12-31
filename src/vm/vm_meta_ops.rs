@@ -366,19 +366,7 @@ impl Interpreter {
         } else {
             runtime::value_to_list(&left)
         };
-        // `Z` pulls no more of an endless right side than it pairs.
-        let right_list = match right.view() {
-            ValueView::LazyList(_) if meta == MetaKind::Zip => {
-                let mut pulled = Vec::with_capacity(left_cells.len());
-                while pulled.len() < left_cells.len()
-                    && let Some(item) = self.pull_source_element(&right, pulled.len())?
-                {
-                    pulled.push(item);
-                }
-                pulled
-            }
-            _ => runtime::value_to_list(&right),
-        };
+        let right_list = self.meta_assign_right_items(meta, &right, left_cells.len())?;
 
         // Per-op assignment results, in evaluation order.
         let mut results: Vec<Value> = Vec::new();
@@ -428,6 +416,108 @@ impl Interpreter {
         // the compiler stores back into the lvalue.
         self.stack.push(result_seq);
         self.stack.push(mutated_left);
+        Ok(())
+    }
+
+    /// The items an `X`/`Z` assignment takes from its right side for `targets`
+    /// left ones: `Z` pulls no more of an endless one than it pairs.
+    // Cost: O(r), r = items taken.
+    fn meta_assign_right_items(
+        &mut self,
+        meta: MetaKind,
+        right: &Value,
+        targets: usize,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let wanted = match (right.view(), meta) {
+            (ValueView::LazyList(_) | ValueView::Seq(_), MetaKind::Zip) => targets,
+            // A `Seq` that nothing read yet (`X+= gather { ... }`).
+            (ValueView::Seq(_), _) => usize::MAX,
+            _ => return Ok(runtime::value_to_list(right)),
+        };
+        if super::vm_helpers_lazy_adaptor::is_item_seq(right) {
+            return Ok(vec![right.clone()]);
+        }
+        let mut pulled = Vec::new();
+        while pulled.len() < wanted
+            && let Some(item) = self.pull_source_element(right, pulled.len())?
+        {
+            pulled.push(item);
+        }
+        Ok(pulled)
+    }
+
+    /// [`Self::exec_meta_op_assign`] over the targets `OpCode::AssignTargets`
+    /// settled: each pair reads its operands after the pairs before it have
+    /// stored (`($a, $a) X+= 1` steps `$a` twice). Leaves the results.
+    // Cost: as `exec_meta_op_assign`, plus the stores.
+    pub(super) fn exec_meta_assign_through(
+        &mut self,
+        meta: MetaKind,
+        op: Symbol,
+        right_outer: bool,
+    ) -> Result<(), RuntimeError> {
+        let targets = self.stack[self.stack.len() - 2].clone();
+        let cells = match targets.view() {
+            ValueView::Array(items, kind) if !kind.is_real_array() => items.to_vec(),
+            // An array without element containers (shaped, native).
+            _ => {
+                self.exec_meta_op_assign(meta, op, right_outer)?;
+                let mutated = self.stack.pop().unwrap_or(Value::NIL);
+                // An empty right side pairs with nothing: no target is
+                // assigned, not even an immutable one.
+                if self
+                    .stack
+                    .last()
+                    .is_some_and(|results| !runtime::value_to_list(results).is_empty())
+                {
+                    self.store_meta_results(&targets, &mutated)?;
+                }
+                return Ok(());
+            }
+        };
+        self.settle_item_list_operands(1)?;
+        let right = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.pop();
+        let items = self.meta_assign_right_items(meta, &right, cells.len())?;
+        let op = op.as_str();
+        let base_op = &op[..op.len() - 1];
+        let shape = crate::compiled_operator::InfixShape::lower_assigning(base_op);
+        let pairs = match (meta, right_outer) {
+            (MetaKind::Cross, _) => cells.len() * items.len(),
+            _ => cells.len().min(items.len()),
+        };
+        // An element that is not there yet is a container of its own for each
+        // target that names it (`%h<a a> X+= 2` stores 2 twice).
+        let mut unmade: Vec<Option<Value>> = cells
+            .iter()
+            .map(|cell| {
+                cell.names_missing_element().then(|| {
+                    let mut value = cell.clone();
+                    value.read_missing_element();
+                    value
+                })
+            })
+            .collect();
+        let mut results = Vec::with_capacity(pairs);
+        for n in 0..pairs {
+            let (l, r) = match (meta, right_outer) {
+                (MetaKind::Cross, false) => (n / items.len(), n % items.len()),
+                (MetaKind::Cross, true) => (n % cells.len(), n / cells.len()),
+                _ => (n, n),
+            };
+            let value = if base_op.is_empty() {
+                items[r].deref_container()
+            } else {
+                // `||` answers one of its operands, a container.
+                let held = unmade[l].take();
+                let left = held.as_ref().unwrap_or(&cells[l]);
+                self.eval_infix_shape(shape.as_ref(), left, &items[r])?
+                    .deref_container()
+            };
+            self.store_meta_target(&cells[l], value.clone())?;
+            results.push(value);
+        }
+        self.stack.push(Value::seq(results));
         Ok(())
     }
 

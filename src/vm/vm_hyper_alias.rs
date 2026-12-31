@@ -265,6 +265,61 @@ impl Interpreter {
         Ok(true)
     }
 
+    /// As [`Self::store_each_hyper_pair`], for a routine as the operator
+    /// (`(@a, @a) »[&f]=» 1`): one call for each target of a list that names
+    /// one twice, or is cycled by a longer right side.
+    // Cost: O(n) for n targets or right items, plus the calls.
+    pub(super) fn store_each_hyper_func_pair(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        (dl, dr): (bool, bool),
+        compiled_fns: &CompiledFns,
+    ) -> Result<bool, RuntimeError> {
+        let end = self.stack.len();
+        let ValueView::Array(cells, kind) = self.stack[end - 3].view() else {
+            return Ok(false);
+        };
+        if kind.is_real_array() || cells.len() < 2 {
+            return Ok(false);
+        }
+        let mut targets = HyperTargets::default();
+        targets.note_left(&self.stack[end - 3], true);
+        if targets.other {
+            return Ok(false);
+        }
+        let cells = cells.to_vec();
+        let right = self.stack[end - 1].clone();
+        let operand = read_operand(deitemize_hyper_operand(&right));
+        let items = match operand.view() {
+            ValueView::Array(items, _) => items.to_vec(),
+            _ if is_listy(&operand) => return Ok(false),
+            _ => vec![right],
+        };
+        let cycled = items.len() > cells.len();
+        // Another length is an error.
+        if items.is_empty()
+            || !(targets.twice || cycled)
+            || (cycled && !dl)
+            || (items.len() < cells.len() && !dr)
+        {
+            return Ok(false);
+        }
+        let steps = items.len().max(cells.len());
+        self.stack.truncate(end - 3);
+        let mut results = Vec::with_capacity(steps);
+        for (cell, item) in cells.iter().cycle().zip(items.iter().cycle()).take(steps) {
+            self.stack.push(cell.deref_container());
+            self.stack.push(item.deref_container());
+            self.exec_hyper_func_op(code, name_idx, dl, dr, false, None, compiled_fns)?;
+            let result = self.stack.pop().unwrap_or(Value::NIL);
+            self.store_hyper_leaf(cell, &result)?;
+            results.push(result);
+        }
+        self.stack.push(Value::array(results));
+        Ok(true)
+    }
+
     /// `hyper_op_pair` of an operator under `MetaLayer::Store`, `inner` being
     /// the operator without it: the result of each pair of leaves is stored in
     /// the left one, whose container is the answer.

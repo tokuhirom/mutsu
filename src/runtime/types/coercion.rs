@@ -131,6 +131,9 @@ pub(crate) fn coerce_value(target: &str, value: Value) -> Value {
             };
             as_list.unwrap_or(array)
         }
+        "Hash" if value.descalarize().is_quanthash() => {
+            crate::builtins::map_hash_coerce::quanthash_object_hash(value.descalarize(), false)
+        }
         "Hash" => crate::runtime::utils::coerce_to_hash(value),
         "Rat" => {
             match value.view() {

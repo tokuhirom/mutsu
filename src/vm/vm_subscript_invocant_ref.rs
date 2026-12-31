@@ -1101,6 +1101,10 @@ impl Interpreter {
         // literal range (Algorithm::GooglePolylineEncoding's
         // `@chunks[0..*-2].map({ $_ = $_ +| 0x20 })`).
         let index = if is_positional && matches!(index.view(), ValueView::Sub(_)) {
+            // Only an array has cells; the ordinary read counts a `Seq`.
+            if !matches!(target.view(), ValueView::Array(..)) {
+                return None;
+            }
             self.resolve_whatever_index_for_target(index, Some(&target))
         } else {
             index

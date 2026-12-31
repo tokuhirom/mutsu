@@ -38,6 +38,8 @@ impl Interpreter {
         while let ValueView::Mixin(inner, _) = current.view() {
             current = inner;
         }
+        // A Range in a `$` counts its elements, as a bare one does.
+        let current = current.descalarize();
         match current.view() {
             ValueView::Whatever => Ok(None),
             ValueView::Int(i) => Ok(Some(i)),
