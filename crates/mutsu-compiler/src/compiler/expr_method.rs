@@ -1561,11 +1561,9 @@ impl Compiler {
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
         let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
-        for arg in args {
-            self.compile_method_arg(arg);
-        }
-        self.reread_late_written_args(None, args, &[]);
         let name_idx = self.add_method_name_constant(name, args);
+        self.compile_hyper_method_args(&crate::opcode::RwArgCallee::HyperMethod { name_idx }, args);
+        self.reread_late_written_args(None, args, &[]);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // For a plain `@`/`%` variable target, record its name so a mutating
@@ -1678,9 +1676,7 @@ impl Compiler {
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
         let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
-        for arg in args {
-            self.compile_method_arg(arg);
-        }
+        self.compile_hyper_method_args(&crate::opcode::RwArgCallee::HyperDynamicMethod, args);
         self.reread_late_written_args(None, args, &[]);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));

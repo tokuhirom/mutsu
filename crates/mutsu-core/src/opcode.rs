@@ -15159,6 +15159,12 @@ impl CompiledCode {
             }
             | OpCode::CallOnCodeVar {
                 arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCall {
+                arg_sources_idx, ..
+            }
+            | OpCode::HyperMethodCallDynamic {
+                arg_sources_idx, ..
             } => *arg_sources_idx,
             _ => None,
         }
@@ -18968,6 +18974,12 @@ pub enum RwArgCallee {
     /// `<invocant>."$name"(...)` / `<invocant>.$code(...)` — the stack value is
     /// the method's name or the code itself, and the invocant lies below it.
     DynamicMethod,
+    /// `<list>».NAME(...)` — each element decides which method it calls, so
+    /// the answer is that of every method of the name.
+    HyperMethod { name_idx: u32 },
+    /// `<list>»."$name"(...)` / `<list>».&code(...)` — as
+    /// [`Self::DynamicMethod`], for the elements of the list.
+    HyperDynamicMethod,
 }
 
 /// [`RwArgCalleeMark::positional`] for an argument after a `|slip`: its
