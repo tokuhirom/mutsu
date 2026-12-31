@@ -3780,7 +3780,7 @@ pub enum Stmt {
         nested_capture_index: Option<u32>,
         /// The variables declared by the blocks and routines around such a
         /// method, inside the package body.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(default)]
         nested_capture_names: Vec<String>,
         /// Where the name, signature and block were written (ADR-10723
         /// Stage 2); `None` for a declaration nobody wrote.
