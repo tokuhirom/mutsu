@@ -37,10 +37,12 @@ pub struct NativeNilStore {
 /// to the element's ordinary type check or coercion.
 // Cost: O(1).
 pub fn native_store_refuses(v: &Value) -> bool {
-    matches!(
-        v.view(),
-        super::ValueView::Nil | super::ValueView::Package(_)
-    )
+    match v.view() {
+        super::ValueView::Nil => true,
+        // The null string of `nqp::null_s` is a native string.
+        super::ValueView::Package(name) => name != crate::sym!("VMNullStr"),
+        _ => false,
+    }
 }
 
 /// Which store a [`NativeNilStore`] refusal came from: rakudo words each one

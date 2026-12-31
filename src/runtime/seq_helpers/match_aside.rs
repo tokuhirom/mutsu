@@ -103,6 +103,9 @@ impl Interpreter {
             | ValueView::Hash(_)
             | ValueView::Pair(..)
             | ValueView::ValuePair(..) => true,
+            // The string or the role mixed in answers, not the value's own
+            // characters as for `~~`; a plain allomorph has just the one text.
+            ValueView::Mixin(inner, mixins) => inner.is_str_value() || mixins.len() > 1,
             _ => crate::runtime::cool_type_object_gate::holds_elements(&item),
         };
         if !searched_deeper {
@@ -121,7 +124,14 @@ impl Interpreter {
         err: &mut Option<RuntimeError>,
     ) -> bool {
         for item in items {
-            match self.list_element_matches(&item, regex) {
+            // A string is searched itself, whatever is mixed into it.
+            let own = matches!(item.view(), ValueView::Mixin(..));
+            let found = if own {
+                self.try_smart_match(&item, regex)
+            } else {
+                self.list_element_matches(&item, regex)
+            };
+            match found {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(e) => {

@@ -332,16 +332,26 @@ impl Interpreter {
                 .get(s as usize)
                 .is_some_and(|local| local == name)
         });
+        let holds_cell = slot.is_some_and(|s| {
+            code.binds_slot_in_routine(s as usize)
+                && self
+                    .locals
+                    .get(s as usize)
+                    .is_some_and(Value::is_container_ref)
+        });
         let own_env_container = slot
+            .filter(|_| !holds_cell)
             .and_then(|s| self.own_env_container_for_store(code, s as usize, name, Some(name_sym)));
         let slot_val = slot
             .filter(|_| own_env_container.is_none())
             .and_then(|s| self.locals.get(s as usize).cloned());
         // With several variables of the name in this chunk the slot says which
         // is meant: a block of a package body has its own beside the body's,
-        // which the package store may hold while the block runs (#23667).
+        // which the package store may hold while the block runs (#23667). So
+        // does the slot of a block's variable that a `:=` bound in a sub which
+        // captured the outer one.
         let shadowing_val = slot
-            .filter(|_| code.local_slots_of(name_sym).len() > 1)
+            .filter(|_| holds_cell || code.local_slots_of(name_sym).len() > 1)
             .and_then(|_| own_env_container.or_else(|| slot_val.clone()))
             .filter(|v| !v.is_nil());
         let raw_val = self

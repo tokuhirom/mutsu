@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::builtins_atomic::swap_if_unchanged;
+use crate::runtime::builtins_atomic::finish_update;
 use crate::value::ValueMap;
 
 impl Interpreter {
@@ -1225,6 +1225,7 @@ impl Interpreter {
         } else {
             None
         };
+        let mut attempt = 0;
         loop {
             let mut guard = arc.lock().unwrap();
             if matches!(
@@ -1278,7 +1279,8 @@ impl Interpreter {
                     return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
                 }
                 self.check_step_converts(constraint, &new_val)?;
-                if swap_if_unchanged(arc, &current, &new_val).is_err() {
+                if finish_update(&self.threads, arc, (&current, &new_val), attempt).is_err() {
+                    attempt += 1;
                     continue;
                 }
             } else {

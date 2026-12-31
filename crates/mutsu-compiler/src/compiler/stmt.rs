@@ -923,6 +923,7 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                 } else if Self::stmt_value_is_index_bind(expr)
                     || Self::stmt_value_is_assignment(expr)
+                    || super::sunk_tail::answers_container(expr)
                 {
                     self.code.emit(OpCode::SinkPopAssign);
                 } else if self.stmt_unsunk {
