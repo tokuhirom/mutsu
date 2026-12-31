@@ -2474,6 +2474,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// The `my role`s the current scope has declared so far: a further one of
+    /// the name is a candidate of the same role, not a role of its own.
+    lexical_roles_current_scope: std::collections::HashSet<Symbol>,
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,
@@ -3179,6 +3182,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            lexical_roles_current_scope: std::collections::HashSet::new(),
             bound_vars_current_scope: std::collections::HashSet::new(),
             redeclared_params: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),

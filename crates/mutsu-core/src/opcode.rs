@@ -8624,6 +8624,9 @@ pub struct CompiledRoleDeclPlan {
     pub is_rw: bool,
     /// A `my role`: stored under its declaration-site storage name.
     pub is_lexical: bool,
+    /// A `my role` of a block or a routine whose scope declares no other of
+    /// the name before it: it hides a role of the name instead of joining it.
+    pub hides_outer: bool,
     /// The types of enclosing routines and of the unit that the declaration
     /// names, each with its registered name (`Compiler::outer_types_named`).
     /// The routine that runs the declaration may be called from a block with
@@ -18466,6 +18469,7 @@ impl CompiledCode {
             export_tags: export_tags.clone(),
             is_rw: *is_rw,
             is_lexical: *is_lexical,
+            hides_outer: false,
             language_version: language_version.clone(),
             declarator: marks.declarator.clone(),
             source_compound_name: marks.source_compound_name.clone(),
