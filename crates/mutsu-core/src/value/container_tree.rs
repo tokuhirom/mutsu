@@ -8,7 +8,7 @@
 //! walked while another thread restructures it (ADR-0068).
 
 use super::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
-use super::container_read::shared_snapshot;
+use super::container_read::{array_held_as, hash_held_as, shared_snapshot};
 use crate::value::{Value, ValueView};
 use rustc_hash::FxHashMap;
 
@@ -56,7 +56,11 @@ impl TreeCopy {
             ValueView::ContainerRef(cell) => {
                 let held = cell.load();
                 self.copy(&held, depth + 1)?.map(|held| {
-                    Value::container_ref(crate::gc::Gc::new(cell.with_same_rules(held)))
+                    let cell = crate::gc::Gc::new(cell.with_same_rules(held));
+                    match value.container_ref_is_itemized() {
+                        true => Value::container_ref_itemized(cell),
+                        false => Value::container_ref(cell),
+                    }
                 })
             }
             ValueView::Scalar(inner) => self.copy(inner, depth + 1)?.map(Value::scalar),
@@ -167,11 +171,9 @@ impl TreeCopy {
 fn held_as(copy: &Value, original: &Value) -> Value {
     match (copy.view(), original.view()) {
         (ValueView::Array(data, _), ValueView::Array(_, kind)) => {
-            Value::array_with_kind(data.clone(), kind)
+            array_held_as(original, data.clone(), kind)
         }
-        (ValueView::Hash(data), ValueView::Hash(_)) => {
-            Value::hash_with_data_itemized(data.clone(), original.hash_is_itemized())
-        }
+        (ValueView::Hash(data), ValueView::Hash(_)) => hash_held_as(original, data.clone()),
         _ => copy.clone(),
     }
 }

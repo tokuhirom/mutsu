@@ -1627,6 +1627,15 @@ impl Value {
         }
     }
 
+    /// Whether this is a container, or stands for the one of an element that is
+    /// not there: what a store of values reads ([`Value::deref_container`])
+    /// before it keeps it.
+    // Cost: O(1).
+    #[inline]
+    pub fn names_container(&self) -> bool {
+        self.is_container_ref() || self.is_hash_entry_ref_value()
+    }
+
     /// Whether this stands for an element that is not there, bare or in a cell.
     // Cost: O(1).
     pub fn names_missing_element(&self) -> bool {

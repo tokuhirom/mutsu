@@ -181,6 +181,12 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
     if matches!(method, "hyper" | "race") && matches!(container.view(), ValueView::Array(..)) {
         return None;
     }
+    // A renderer names a container that it is inside of already, so a copy
+    // of one that holds itself must hold the copy.
+    if matches!(method, "gist" | "raku" | "Str" | "Stringy" | "join" | "fmt") {
+        return super::container_tree::rendered_copy(container, false)
+            .or_else(|| shared_snapshot(container));
+    }
     shared_snapshot(container)
 }
 
@@ -205,20 +211,46 @@ pub fn shared_snapshot_after(container: &Value, prepare: impl FnOnce()) -> Optio
     structure.as_ref()?;
     match container.view() {
         ValueView::Hash(map) => {
-            let copy = HashData::clone(&map);
+            let mut copy = HashData::clone(&map);
             copy.which_id.adopt(&map.which_id);
-            Some(Value::hash_with_data_itemized(
-                crate::gc::Gc::new(copy),
-                container.hash_is_itemized(),
-            ))
+            copy.composition = map.composition.copy_for_clone();
+            Some(hash_held_as(container, crate::gc::Gc::new(copy)))
         }
         ValueView::Array(items, kind) => {
             let mut copy = ArrayData::clone(&items);
             copy.which_id.adopt(&items.which_id);
             copy.row_view = items.row_view;
-            Some(Value::array_with_kind(crate::gc::Gc::new(copy), kind))
+            copy.composition = items.composition.copy_for_clone();
+            Some(array_held_as(container, crate::gc::Gc::new(copy), kind))
         }
         _ => None,
+    }
+}
+
+/// `node` in the kind of handle `original` is: a raw `nqp` collection, an
+/// `IterationBuffer`, or an Array of `kind`.
+// Cost: O(1).
+pub(super) fn array_held_as(
+    original: &Value,
+    node: crate::gc::Gc<ArrayData>,
+    kind: crate::value::ArrayKind,
+) -> Value {
+    if original.is_iteration_buffer_view() {
+        Value::iteration_buffer_view(node)
+    } else if original.is_vm_array() {
+        Value::vm_array_from_gc(node)
+    } else {
+        Value::array_with_kind(node, kind)
+    }
+}
+
+/// [`array_held_as`] for a Hash.
+// Cost: O(1).
+pub(super) fn hash_held_as(original: &Value, node: crate::gc::Gc<HashData>) -> Value {
+    if original.is_vm_hash() {
+        Value::vm_hash_from_gc(node)
+    } else {
+        Value::hash_with_data_itemized(node, original.hash_is_itemized())
     }
 }
 
@@ -258,4 +290,18 @@ pub fn read_operand(operand: Value) -> Value {
         };
     }
     shared_snapshot(&operand).unwrap_or(operand)
+}
+
+/// [`read_operand`] of both sides of a comparison. One container on both sides
+/// stays one container: `@a ~~ @a` is true without a look at the elements,
+/// which may be endless or unequal to themselves.
+// Cost: as `read_operand`, once for a container met twice.
+pub fn read_operands(left: Value, right: Value) -> (Value, Value) {
+    if multi_mutator_threads_live()
+        && crate::value::identity::same_aggregate_node(left.descalarize(), right.descalarize())
+    {
+        let read = read_operand(left);
+        return (read.clone(), read);
+    }
+    (read_operand(left), read_operand(right))
 }
