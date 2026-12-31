@@ -694,6 +694,22 @@ thread_local! {
     static SEEN_PTRS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<bool>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
 }
 
+/// Whether the walk is inside the node at `ptr`, which is then named; else it
+/// enters the node.
+// Cost: O(1), as `AncestorStack`.
+fn met_again(
+    seen: &std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<bool>>,
+    ptr: usize,
+) -> bool {
+    let mut seen = seen.borrow_mut();
+    if let Some(looped) = seen.get_mut(ptr) {
+        *looped = true;
+        return true;
+    }
+    seen.push(ptr, false);
+    false
+}
+
 /// Append the `.raku` of `v` to `out`. A nested Array or List appends its
 /// elements into the same buffer, so rendering a structure nested d levels
 /// deep is O(d) bytes copied, not O(d^2) (#12714).
@@ -732,19 +748,7 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
     let ptr = crate::gc::Gc::as_ptr(&items) as usize;
     // Rakudo names the node a walk loops back to after its type.
     let list = matches!(kind, ArrayKind::List | ArrayKind::ItemList);
-    let looped_back = SEEN_PTRS.with(|seen| {
-        let mut seen = seen.borrow_mut();
-        match seen.get_mut(ptr) {
-            Some(looped) => {
-                *looped = true;
-                true
-            }
-            None => {
-                seen.push(ptr, false);
-                false
-            }
-        }
-    });
+    let looped_back = SEEN_PTRS.with(|seen| met_again(seen, ptr));
     if looped_back {
         out.push_str(if list { "List_" } else { "@Array_" });
         out.push_str(&items.which_id.get().to_string());
@@ -978,11 +982,17 @@ fn raku_value_node(v: &Value) -> String {
                 };
             }
             items.retain_rendered();
-            let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
-            let rendered = if items.len() == 1 {
-                format!("({},).Seq", inner)
+            let addr = std::sync::Arc::as_ptr(&items) as usize;
+            let rendered = if SEEN_PTRS.with(|seen| met_again(seen, addr)) {
+                format!("List_{addr}.Seq")
             } else {
-                format!("({}).Seq", inner)
+                let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
+                let comma = if items.len() == 1 { "," } else { "" };
+                if SEEN_PTRS.with(|seen| seen.borrow_mut().pop(addr)) == Some(true) {
+                    format!("(my \\List_{addr} = ({inner}{comma})).Seq")
+                } else {
+                    format!("({inner}{comma}).Seq")
+                }
             };
             // A `Seq` read out of a `$` container renders the container too —
             // rakudo's `Seq.raku` checks `nqp::iscont(SELF)`, so `my $s =
@@ -999,7 +1009,16 @@ fn raku_value_node(v: &Value) -> String {
             if items.is_empty() {
                 return "Empty".to_string();
             }
+            let addr = items.storage_addr();
+            if SEEN_PTRS.with(|seen| met_again(seen, addr)) {
+                return format!("slipList_{addr}");
+            }
             let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
+            if SEEN_PTRS.with(|seen| seen.borrow_mut().pop(addr)) == Some(true) {
+                let item = if v.slip_is_itemized() { "$" } else { "" };
+                let comma = if items.len() == 1 { "," } else { "" };
+                return format!("slip(my \\List_{addr} = {item}({inner}{comma}))");
+            }
             // A one-element slip keeps the list's trailing comma: `slip(3,)`.
             let rendered = if items.len() == 1 {
                 format!("slip({},)", inner)

@@ -1273,17 +1273,12 @@ impl Value {
             ValueView::Seq(items) if items.is_io_lines_source() => "(...)".to_string(),
             ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 items.retain_rendered();
-                items
-                    .iter()
-                    .map(|v| v.to_str_context())
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                let addr = Arc::as_ptr(&items) as usize;
+                joined_elements(self, addr, &mut items.iter())
             }
-            ValueView::Slip(items) => items
-                .iter()
-                .map(|v| v.to_str_context())
-                .collect::<Vec<_>>()
-                .join(" "),
+            ValueView::Slip(items) => {
+                joined_elements(self, items.storage_addr(), &mut items.iter())
+            }
             ValueView::Promise(p) => {
                 format!("Promise<{}>", crate::value::which_id::shown(p.which_id()))
             }
@@ -1571,4 +1566,26 @@ fn seconds_text(seconds: Option<&Value>) -> String {
         Some(v) => v.to_f64().to_string(),
         None => "0".to_string(),
     }
+}
+
+/// The `.Str` of a Slip or a Seq `list` over the elements at `addr`: they are
+/// joined by a space. One that holds itself shows `(...)` there, as an Array
+/// shows `[...]`; rakudo does not end.
+// Cost: O(t), t = rendered size of the elements.
+fn joined_elements(list: &Value, addr: usize, items: &mut dyn Iterator<Item = &Value>) -> String {
+    if let Some(rendered) =
+        crate::value::render_guard::render_on_fresh_segment(|| list.to_string_value())
+    {
+        return rendered;
+    }
+    thread_local! {
+        static SEEN_LISTS: std::cell::RefCell<crate::value::ancestor_stack::AncestorStack<()>> = std::cell::RefCell::new(crate::value::ancestor_stack::AncestorStack::new());
+    }
+    if SEEN_LISTS.with(|seen| seen.borrow().get(addr).is_some()) {
+        return "(...)".to_string();
+    }
+    SEEN_LISTS.with(|seen| seen.borrow_mut().push(addr, ()));
+    let texts: Vec<_> = items.map(|v| v.to_str_context()).collect();
+    SEEN_LISTS.with(|seen| seen.borrow_mut().pop(addr));
+    texts.join(" ")
 }

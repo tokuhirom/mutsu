@@ -2,7 +2,7 @@ use Test;
 
 # `cas` and the atomic operators on a scalar, which write its shared container
 # without asking again what the declaration already says.
-plan 66;
+plan 88;
 
 subset Even of Int where * %% 2;
 class P { has $.n }
@@ -56,4 +56,20 @@ for 1, 2 -> $call {
         is $v, 1200, "steps from several threads ($call)";
     }
     { my atomicint $v = 1; my $seen = $v; $v⚛++; is $seen, 1, "what was read stays ($call)" }
+
+    # The value that is there, or the one that was seen, may be wrapped.
+    { my @l = 5, 6; my $x; my &f = { $x }; $x := @l[0]; is-deeply (cas($x, 5, 10), $x, f()), (5, 10, 10), "bound to an element after a closure ($call)"; is @l.join(' '), '10 6', "and the element has it ($call)" }
+    { my $h = 5; my $x = $h; cas($x, 5, 10); is $x, 10, "assigned from a variable ($call)" }
+    { my Any $x = $(5); cas($x, 5, 10); is $x, 10, "assigned an item ($call)" }
+    { my $x = 5; cas($x, $(5), 10); is $x, 10, "an item was seen ($call)" }
+    { my $x = 5; my $y := $x; cas($x, $y, 11); cas($y, $x, 12); is $x, 12, "an alias was seen ($call)" }
+    { my atomicint $x = 5; cas($x, 5.0, 9); is $x, 9, "a native one takes a Rat for its integer ($call)" }
+    { my atomicint $x = 5; cas($x, <5>, 9); is $x, 9, "or an allomorph ($call)" }
+    { my $h = 5e0; my $x = $h; cas($x, 5, 10); is-deeply $x, 5e0, "a Num from a variable is no Int ($call)" }
+    { my $h = $(5); my class C { has $.v is rw; method t { cas($!v, 5, 9); $!v } }; is C.new(v => $h).t, 9, "an attribute ($call)" }
+    {
+        my @l = 5, 6; my $x; my &f = { $x }; $x := @l[0];
+        await (^4).map: { start { for ^50 { loop { my $o = $x; last if cas($x, $o, $o + 1) === $o } } } };
+        is $x, 205, "no store is lost through it ($call)";
+    }
 }
