@@ -68,6 +68,56 @@ pub(super) fn where_values(
 }
 
 impl Interpreter {
+    /// Whether every argument of a parameter after the first deferred `where`
+    /// clause of `def` has the parameter's type. The fast binder raises a
+    /// mismatch while it binds, before a deferred clause has run; the general
+    /// binder asks each parameter in turn, so such a call is left to it. So is
+    /// a later parameter with a user's subset: asking it here would run the
+    /// subset's own clause once more.
+    // Cost: O(1) for a method without such a clause; else O(p * a) type
+    // checks, p = parameters after it, a = arguments. Not asked on a replay.
+    pub(super) fn args_after_a_where_fit(
+        &mut self,
+        def: &crate::runtime::MethodDef,
+        args: &[Value],
+    ) -> bool {
+        let Some(&first) = def.where_prologue().first() else {
+            return true;
+        };
+        let mut positional = args
+            .iter()
+            .map(Value::unwrap_varref)
+            .filter(|arg| !arg.is_string_pair_value());
+        for (idx, pd) in def.param_defs.iter().enumerate() {
+            if pd.is_invocant || pd.slurpy || pd.double_slurpy {
+                continue;
+            }
+            let arg = if pd.named {
+                args.iter().rev().find_map(|arg| {
+                    let (key, value) = arg.unwrap_varref().as_string_pair()?;
+                    super::vm_call_eligibility::named_param_takes_key(pd, key)
+                        .then(|| value.clone())
+                })
+            } else {
+                positional.next().cloned()
+            };
+            // (A coercion is on the fast path only when it keeps its argument.)
+            let Some(constraint) = pd.type_constraint.as_deref().filter(|tc| !tc.contains('('))
+            else {
+                continue;
+            };
+            if idx <= first as usize {
+                continue;
+            }
+            if self.constraint_may_run_where(constraint)
+                || arg.is_some_and(|arg| !self.type_matches_value(constraint, &arg.into_deref()))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Run the defaults the fast binder deferred and the `where` clauses of
     /// `wheres`, both in parameter order, inside the method frame.
     // Cost: as `run_method_default_prologue`, plus running each clause.

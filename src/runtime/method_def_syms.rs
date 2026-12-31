@@ -398,7 +398,9 @@ impl super::MethodDef {
     /// runs in the finished frame, ahead of the body, in binding order
     /// (`run_method_where_prologue`): the clauses the light sub call runs
     /// there (`positional_where_deferrable`), of a parameter that is always
-    /// given an argument. Empty for a multi, whose dispatch runs them.
+    /// given an argument. A clause with a `once` keeps the general binder,
+    /// which gives a wrapped method's call a `once` of its own. Empty for a
+    /// multi, whose dispatch runs them.
     // Cost: O(1) after the first call; O(p * (w + p)) once, p = parameters,
     // w = size of a clause.
     #[inline]
@@ -416,6 +418,11 @@ impl super::MethodDef {
                         && pd.default.is_none()
                         && !pd.optional_marker
                         && positional_where_deferrable(&self.param_defs, *i)
+                        && !pd
+                            .code
+                            .chunks()
+                            .and_then(|chunks| chunks.where_chunk.as_ref())
+                            .is_some_and(|chunk| chunk.code.has_once)
                 })
                 .map(|(i, _)| i as u32)
                 .collect()
