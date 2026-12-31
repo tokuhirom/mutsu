@@ -24,12 +24,17 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// The aggregates a walk is inside of, so that one holding itself ends it.
 type Ancestors = crate::value::ancestor_stack::AncestorStack<()>;
 
-/// Identity of an array or hash, the aggregates that can hold themselves.
+/// Identity of an array, a hash, a Slip or a Seq, the aggregates that can hold
+/// themselves.
 // Cost: O(1).
 fn aggregate_node(value: &Value) -> Option<usize> {
     match value.view() {
         ValueView::Array(items, ..) => Some(crate::gc::Gc::as_ptr(&items) as usize),
         ValueView::Hash(map) => Some(crate::gc::Gc::as_ptr(&map) as usize),
+        ValueView::Slip(items) => Some(items.storage_addr()),
+        ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+            Some(std::sync::Arc::as_ptr(&body) as usize)
+        }
         _ => None,
     }
 }
@@ -100,9 +105,9 @@ impl crate::Interpreter {
                 let node = crate::gc::Gc::as_ptr(&items) as usize;
                 Self::any_needs_interpreter(node, items.iter(), above)
             }
-            ValueView::Slip(items) => items
-                .iter()
-                .any(|item| Self::element_needs_interpreter(item, above)),
+            ValueView::Slip(items) => {
+                Self::any_needs_interpreter(items.storage_addr(), items.iter(), above)
+            }
             // An already-reified Seq stringifies its elements like an Array;
             // one still holding a deferred source is left to the caller's own
             // reify guard (`reify_or_consume_seq_target`), which hands the
@@ -110,13 +115,12 @@ impl crate::Interpreter {
             // A `Seq.new($iterator)` nothing has pulled is read by the
             // interpreter, wherever it stands in the list.
             ValueView::Seq(..) if Self::is_unread_seq(value) => true,
-            ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => value
-                .as_list_items()
-                .is_some_and(|items| {
-                    items
-                        .iter()
-                        .any(|item| Self::element_needs_interpreter(item, above))
-                }),
+            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+                let node = std::sync::Arc::as_ptr(&body) as usize;
+                value
+                    .as_list_items()
+                    .is_some_and(|items| Self::any_needs_interpreter(node, items.iter(), above))
+            }
             // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
             ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(value, above),
             // `Hash.Str` is its pairs' `.Str`, a line each (#23062).
