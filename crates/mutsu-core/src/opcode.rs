@@ -19014,8 +19014,8 @@ impl NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
-    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]): it takes the
-    /// positional arguments the parameters before it left.
+    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]) or `**@r`
+    /// ([`FastParamCheck::is_plain_lol_slurpy`]): it takes the positional arguments the parameters before it left.
     ArraySlurpy {
         /// The parameter's locals slot, when it has one.
         slot: Option<usize>,
@@ -19569,6 +19569,18 @@ impl FastParamCheck {
             let mut bare = pd.clone();
             bare.slurpy = false;
             Self::light_aggregate_sigil(&bare) == Some(sigil)
+        }
+    }
+
+    /// Whether `pd` is a `**@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_lol_slurpy(pd: &ParamDef) -> bool {
+        pd.double_slurpy && !pd.onearg && {
+            let mut bare = pd.clone();
+            bare.double_slurpy = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
         }
     }
 
@@ -20184,7 +20196,9 @@ impl CompiledFunction {
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
         let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
-        let array_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '@');
+        let array_slurpy = |pd: &ParamDef| {
+            FastParamCheck::is_plain_slurpy(pd, '@') || FastParamCheck::is_plain_lol_slurpy(pd)
+        };
         if !self
             .param_defs
             .iter()
