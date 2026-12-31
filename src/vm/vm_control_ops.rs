@@ -203,7 +203,9 @@ impl Interpreter {
                 })
             });
         }
-        self.topic_state.loop_local_vars.pop();
+        if let Some(scope) = self.topic_state.loop_local_vars.pop() {
+            self.topic_state.loop_cond_active = scope.opened_in_condition;
+        }
         self.topic_state.active_loop_param_names.pop();
         self.topic_state.active_loop_rw_param_names.pop();
         if let Some(saved) = self.topic_state.loop_local_saved_env.pop() {
@@ -1195,8 +1197,9 @@ impl crate::runtime::topic_state::TopicState {
         param_names: rustc_hash::FxHashSet<Symbol>,
         rw_param_names: rustc_hash::FxHashSet<String>,
     ) {
-        self.loop_local_vars
-            .push(crate::runtime::topic_state::LoopLocals::default());
+        let mut scope = crate::runtime::topic_state::LoopLocals::default();
+        scope.opened_in_condition = std::mem::take(&mut self.loop_cond_active);
+        self.loop_local_vars.push(scope);
         self.loop_local_saved_env
             .push(rustc_hash::FxHashMap::default());
         self.active_loop_param_names.push(param_names);

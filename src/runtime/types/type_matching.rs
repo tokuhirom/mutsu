@@ -1171,7 +1171,8 @@ impl Interpreter {
         why: &mut Option<Box<RuntimeError>>,
     ) -> bool {
         if (core_scalar_satisfies(constraint, value)
-            || (constraint == "str" && crate::runtime::box_native::is_null_string("a str", value)))
+            || (matches!(constraint, "str" | "Str")
+                && crate::runtime::box_native::is_null_string("a str", value)))
             && !self.core_name_subset_applies(constraint)
         {
             return true;

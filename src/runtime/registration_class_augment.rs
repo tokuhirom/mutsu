@@ -1328,6 +1328,18 @@ impl Interpreter {
             collect_role_body_declared_names(ops, &mut declared);
             let home = self.role_body_lexicals_home(regex_owner, &ancestor, &Default::default(), &declared);
             self.persist_role_body_lexicals(home.as_str(), &declared);
+            // Its subs close over those variables, as a direct role's do.
+            let role = self.types.registry().roles.get(&ancestor).cloned();
+            if let Some(role) = role {
+                self.register_role_body_subs_per_composer(
+                    regex_owner,
+                    &Default::default(),
+                    (&ancestor, &role),
+                    (home, &declared),
+                    bound.map_or(&[], |list| list.as_slice()),
+                    true,
+                )?;
+            }
             self.restore_role_body_constant_bindings(saved_constants);
         }
         Ok(())

@@ -47,6 +47,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let _region = crate::profile::enter(crate::profile::Region::Nqp);
+        if let Some(refusal) = super::nqp_null_string::null_string_refusal(op, args) {
+            return Err(refusal);
+        }
         if let Some(result) = self.call_nqp_interpreter_op(op, args) {
             return result;
         }
@@ -81,6 +84,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let _region = crate::profile::enter(crate::profile::Region::Nqp);
         let op = crate::runtime::nqp_op_ids::nqp_op_name(id);
+        if let Some(refusal) = super::nqp_null_string::null_string_refusal(op, args) {
+            return Err(refusal);
+        }
         // A `ConcBlockingQueue` takes `push`/`shift`/`elems` (#11502), which
         // the REPR check would refuse for an object.
         if let Some(result) = self.nqp_queue_op(op, args) {
