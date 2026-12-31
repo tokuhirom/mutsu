@@ -8,7 +8,8 @@ mod promise_supply;
 mod compiler_config;
 pub(crate) mod emit_scope;
 mod concurrency;
-pub(crate) use concurrency::plain_lock;
+mod critical_section;
+pub(crate) use critical_section::{LockWait, plain_lock};
 mod encoding;
 pub(crate) mod interval_timer;
 mod native_shim;
@@ -61,7 +62,7 @@ pub(crate) use state::{
     unbind_whenever_close_flag,
     split_supply_chunks_into_lines, supply_channel_is_exclusive, take_supply_channel, whenever_closed_seq,
 };
-pub(crate) use state_lock::{acquire_lock, current_thread_id, lock_runtime_by_id, release_lock};
+pub(crate) use state_lock::{acquire_lock, lock_runtime_by_id, release_lock};
 pub(crate) use proc::{PROC_OPTIONS, ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
 
 mod descriptor_forward;
