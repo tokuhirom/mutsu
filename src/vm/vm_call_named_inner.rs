@@ -866,7 +866,7 @@ impl Interpreter {
                 // entry here comes from a `pd.sigilless` parameter already.
                 restored_env.insert(
                     target.clone(),
-                    crate::runtime::utils::shape_value_for_sigiled_target(target, val),
+                    crate::runtime::utils::shape_value_written_back(target, val),
                 );
             }
             // A by-name write whose target name only exists at run time
