@@ -1598,13 +1598,14 @@ impl Value {
         if self.is_lazy_match_value() {
             return self.clone();
         }
-        self.with_deref(|inner| {
-            if inner.is_hash_entry_ref_value() {
-                inner.hash_entry_read()
-            } else {
-                inner.clone()
-            }
-        })
+        let held = self.with_deref(Value::clone);
+        // Read with the cell released: the read takes the lock of the entry's
+        // container, and a thread holds one at a time.
+        if held.is_hash_entry_ref_value() {
+            held.hash_entry_read()
+        } else {
+            held
+        }
     }
 
     /// Owned counterpart of [`Value::deref_container`]: read through a
@@ -1624,6 +1625,15 @@ impl Value {
         } else {
             self
         }
+    }
+
+    /// Whether this is a container, or stands for the one of an element that is
+    /// not there: what a store of values reads ([`Value::deref_container`])
+    /// before it keeps it.
+    // Cost: O(1).
+    #[inline]
+    pub fn names_container(&self) -> bool {
+        self.is_container_ref() || self.is_hash_entry_ref_value()
     }
 
     /// Whether this stands for an element that is not there, bare or in a cell.
