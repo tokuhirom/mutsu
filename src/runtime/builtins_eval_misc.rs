@@ -798,11 +798,12 @@ impl Interpreter {
         } else {
             self.module.eval_context_lexicals.take()
         };
+        let plain = args.len() == 1 && repl_unit.is_none();
         let run = |interp: &mut Self| {
             if check_only {
                 interp.eval_eval_string_check_only(&code)
             } else {
-                interp.eval_eval_string(&code)
+                interp.eval_source_unit(&code, plain)
             }
         };
         // The frame behind `context` had its slot-only locals flushed for by-name
