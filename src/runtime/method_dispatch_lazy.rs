@@ -222,6 +222,14 @@ impl Interpreter {
     }
 
 
+    /// Whether a deferral from `method` of `class` may reach a candidate that
+    /// binds an argument to the caller's container.
+    // Cost: O(1) amortized, as [`Self::deferral_site_needs`].
+    pub(crate) fn deferral_takes_containers(&mut self, class: Symbol, method: Symbol) -> bool {
+        self.deferral_site_needs(class, method, class.as_str(), method.as_str())
+            .containers
+    }
+
     /// What `(receiver_class, method_name)`'s frame asks of the call site.
     ///
     /// `context_free`: building it reads nothing of the call site but the

@@ -161,6 +161,10 @@ impl Compiler {
             return;
         }
         self.compile_method_arg(arg);
+        if Self::may_hand_out_container(arg) {
+            self.mark_arg_as_rw_container_candidate_callee(callee, positional, below, arg);
+            return;
+        }
         self.mark_arg_index_as_container_candidate_callee(callee, asked, below, arg);
     }
 }
