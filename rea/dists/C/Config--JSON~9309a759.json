@@ -32,7 +32,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.09,
+        "secs": 1.34,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -42,11 +42,11 @@
       "cmp": "no_baseline",
       "path": "t/02-custom-file-in-use.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/D69D52916941695C7E60C587DD497E0A6C025E28700A93D2099B6BD3F1CED07A: Read-only file system [at Config-JSON-master/t/02-custom-file-in-use.t:9]",
+        "first_failure": "Failed to open file /tmp/A530D6330EDEEDFFB217ADDA29B089E7D03DE979D947C4A957599A2716CC55C0: Read-only file system [at Config-JSON-master/t/02-custom-file-in-use.t:9]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 7.47,
+        "secs": 11.68,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -56,11 +56,11 @@
       "cmp": "no_baseline",
       "path": "t/03-custom-file-in-param.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/DCADC75E931C4358DDEFF994010AE409FC1C5F7DD96ABAC9C8702ECF48BCF8CF: Read-only file system",
+        "first_failure": "Failed to open file /tmp/4D250C8A434904818A6FD0CE92AEC9561C32031AB08125DB3480C86659C2ECFE: Read-only file system",
         "nok": 0,
         "ok": 2,
         "plan": 6,
-        "secs": 1.4,
+        "secs": 2.15,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -72,10 +72,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-30",
+    "date": "2026-12-31",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "d929cadd",
+    "mutsu_commit": "05115a36",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
