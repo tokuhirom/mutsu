@@ -3657,6 +3657,15 @@ impl Compiler {
                 }) {
                     return;
                 }
+                if !*is_statement_modifier
+                    && !self.rw_tail_branch
+                    && let Some(given) =
+                        super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                {
+                    self.with_element_tag_pending = false;
+                    self.compile_stmt(&given);
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
