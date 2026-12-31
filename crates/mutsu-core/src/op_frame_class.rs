@@ -285,8 +285,6 @@ impl OpCode {
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
             | OpCode::ForReboundSource { .. }
-            | OpCode::WrapScalar
-            | OpCode::WrapTypedContainer { .. }
             | OpCode::NotThreaded
             | OpCode::BoolCoerce
             | OpCode::WrapVarRef { .. }

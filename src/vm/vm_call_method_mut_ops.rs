@@ -744,12 +744,13 @@ impl Interpreter {
             arg_sources_idx,
             decoded_sources,
         );
-        let args = crate::vm::vm_call_helpers::hllize_call_args(args);
+        let mut args = crate::vm::vm_call_helpers::hllize_call_args(args);
         // The callee reads the same names this op keeps using below: share
         // one allocation rather than cloning the vector and every name in it.
         self.dispatch
             .set_pending_call_arg_sources_shared(arg_sources.clone());
         self.note_native_method_args(&name, arity);
+        self.seat_special_arguments(name.sym, &mut args);
         // Elements appended to a NATIVE integer array store through the native
         // slot, so each one wraps to the element width exactly as an assignment
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
@@ -922,7 +923,7 @@ impl Interpreter {
                             // container, and raku aliases it --
                             // `my Int $x; my $p = Pair.new("k", $x);
                             // $p.value = 5` leaves `$x` at 5.
-                            self.capture_rw_arg_cell(code, name.as_str(), inner, slot_hint)
+                            self.held_variable_cell(code, name.as_str(), inner, slot_hint)
                         } else {
                             inner
                         }
