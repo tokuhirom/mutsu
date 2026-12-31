@@ -18,6 +18,8 @@ struct ParamChunkScope {
     /// The names the whole signature binds: the scope `OUTER::` names from one
     /// of its expressions.
     bound: Vec<String>,
+    /// The natively typed scalars among them, with their types.
+    natives: Vec<(String, String)>,
 }
 
 impl Compiler {
@@ -61,6 +63,7 @@ impl Compiler {
             scope: format!("{package}::&{routine}"),
             package,
             bound,
+            natives: self.native_params(param_defs),
         };
         let mut sigilless = Vec::new();
         Self::collect_signature_sigilless(param_defs, &mut sigilless);
@@ -390,6 +393,19 @@ impl Compiler {
         }
     }
 
+    /// The parameters of `param_defs` that hold a native integer, with their
+    /// types.
+    // Cost: O(p), p = parameters.
+    fn native_params(&self, param_defs: &[crate::ast::ParamDef]) -> Vec<(String, String)> {
+        param_defs
+            .iter()
+            .filter(|pd| !pd.slurpy && !pd.double_slurpy && !pd.name.starts_with(['@', '%', '&']))
+            .filter_map(|pd| Some((&pd.name, pd.type_constraint.as_deref()?)))
+            .filter(|(_, ty)| self.is_native_type_constraint(ty))
+            .map(|(name, ty)| (name.clone(), self.resolve_type_alias_constraint(ty)))
+            .collect()
+    }
+
     fn signature_needs_chunks(pd: &crate::ast::ParamDef) -> bool {
         (!pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd))
             || [&pd.sub_signature, &pd.outer_sub_signature]
@@ -414,6 +430,7 @@ impl Compiler {
             Self::collect_signature_bound_names(std::slice::from_ref(pd), &mut bound);
             let scope = ParamChunkScope {
                 bound,
+                natives: self.native_params(std::slice::from_ref(pd)),
                 package: self
                     .enclosing_package
                     .clone()
@@ -755,6 +772,9 @@ impl Compiler {
         chunk_compiler
             .routine_scoped_names
             .extend(package.bound.iter().cloned());
+        chunk_compiler
+            .local_types
+            .extend(package.natives.iter().cloned());
         let hands_out_container = chunk_compiler.raw_default_tail;
         let (mut code, fns) = chunk_compiler.compile(body);
         // The routine can write to the variable it takes the container of, so

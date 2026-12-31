@@ -14,6 +14,34 @@
 use super::*;
 use crate::ast::call_result;
 
+/// Whether the arguments of a `BIND-KEY` or `BIND-POS` bind a scalar variable.
+/// An array or hash is assigned as a whole, not through a container.
+// Cost: O(1).
+fn binds_scalar(args: &[Expr]) -> bool {
+    match args.get(1) {
+        Some(Expr::Var(_)) => true,
+        Some(Expr::DoStmt(stmt)) => {
+            matches!(stmt.as_ref(), Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
+        }
+        _ => false,
+    }
+}
+
+/// Whether the method call `call` changes an element itself and answers that
+/// element (`@a.ASSIGN-POS(0, 5)`), so that asking it again would undo an
+/// assignment to its result.
+// Cost: O(1).
+pub(super) fn changes_element(call: &Expr) -> bool {
+    let Expr::MethodCall { name, args, .. } = call else {
+        return false;
+    };
+    name.with_str(|name| match name {
+        "ASSIGN-KEY" | "ASSIGN-POS" => true,
+        "BIND-KEY" | "BIND-POS" => binds_scalar(args),
+        _ => false,
+    })
+}
+
 impl Compiler {
     /// Remember the method call `decl` binds a temporary to.
     // Cost: O(1) for any other declaration; O(n) to copy the call, n = its size.
@@ -106,15 +134,7 @@ impl Compiler {
         else {
             return false;
         };
-        // An array or hash is assigned as a whole, not through a container.
-        let binds_scalar = match call_args.get(1) {
-            Some(Expr::Var(_)) => true,
-            Some(Expr::DoStmt(stmt)) => {
-                matches!(stmt.as_ref(), Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
-            }
-            _ => false,
-        };
-        if !binds_scalar {
+        if !binds_scalar(call_args) {
             return false;
         }
         let (decl, result) = call_result::bind_call_result(Expr::MethodCall {
@@ -194,12 +214,7 @@ impl Compiler {
         inc: bool,
         prefix: bool,
     ) -> bool {
-        let label = match (prefix, inc) {
-            (true, true) => "prefix:<++>",
-            (true, false) => "prefix:<-->",
-            (false, true) => "postfix:<++>",
-            (false, false) => "postfix:<-->",
-        };
+        let label = step_label(prefix, inc);
         if let Expr::CompoundAssign { expanded, .. } = operand
             && let Some(result) = call_result::bound_temporary(expanded)
         {
@@ -235,10 +250,62 @@ impl Compiler {
             self.emit_step_through(&result, label);
             return true;
         };
-        let slot = self.call_result_slot(&result);
+        self.emit_step_call(&result, call, (prefix, inc));
+        true
+    }
+
+    /// Drop the value of an assignment to the temporary `result`, which is
+    /// read next. A store that went through the method, for want of a container,
+    /// has left the temporary bound to what the method answered before it: ask
+    /// again (`for ($o.list = 4, 5) { $_++ }` over an `@` attribute).
+    // Cost: O(n) compile time, n = size of the method call.
+    pub(super) fn finish_call_result_store(&mut self, result: &Expr) {
+        self.code.emit(OpCode::Pop);
+        // The store names the temporary as the source of a topic to come.
+        self.code.emit(OpCode::ClearContainerRefTag);
+        self.ask_call_result_again(result);
+    }
+
+    /// Bind the temporary `result` to what its method call answers now, unless
+    /// it holds a container.
+    // Cost: O(n) compile time, n = size of the method call.
+    pub(super) fn ask_call_result_again(&mut self, result: &Expr) {
+        let Some(rebind) = self
+            .call_result_method(result)
+            .and_then(|call| call_result::rebind_call_result(result, call))
+        else {
+            return;
+        };
+        let slot = self.call_result_slot(result);
+        self.code.emit(OpCode::LocalHoldsContainer(slot));
+        self.code.emit(OpCode::Not);
+        let to_end = self.code.emit(OpCode::JumpIfFalse(0));
+        self.outside_container_position(|c| c.compile_stmt(&rebind));
+        self.code.patch_jump(to_end);
+    }
+
+    /// Step the temporary `result`, which an assignment through a method just
+    /// stored into (`($o.a = 4)++`). `false`, with nothing emitted, when it is
+    /// not bound to what a method answered.
+    // Cost: O(n) compile time, n = size of the method call.
+    pub(super) fn step_assigned_call(&mut self, result: &Expr, inc: bool, prefix: bool) -> bool {
+        let Some(call) = self.call_result_method(result) else {
+            return false;
+        };
+        self.emit_step_call(result, call, (prefix, inc));
+        true
+    }
+
+    /// Step what the method call `call` answered, bound to the temporary
+    /// `result`: its container, or without one the value, which is then
+    /// assigned through the method. `(prefix, inc)` choose the operator.
+    // Cost: O(n) compile time, n = size of the method call.
+    fn emit_step_call(&mut self, result: &Expr, call: Expr, (prefix, inc): (bool, bool)) {
+        let label = step_label(prefix, inc);
+        let slot = self.call_result_slot(result);
         self.code.emit(OpCode::LocalHoldsContainer(slot));
         let to_method = self.code.emit(OpCode::JumpIfFalse(0));
-        self.emit_step_through(&result, label);
+        self.emit_step_through(result, label);
         let to_end = self.code.emit(OpCode::Jump(0));
         self.code.patch_jump(to_method);
         // Step a copy of the value, then assign it through the method.
@@ -247,7 +314,7 @@ impl Compiler {
         let answer = format!("__mutsu_call_result_answer_{n}");
         let stepped_idx = self.code.add_constant(Value::str(stepped.clone()));
         let answer_idx = self.code.add_constant(Value::str(answer.clone()));
-        self.compile_expr(&result);
+        self.compile_expr(result);
         self.code.emit(OpCode::DerefContainer);
         self.emit_store_by_name(stepped_idx);
         self.code.emit(match (prefix, inc) {
@@ -261,7 +328,6 @@ impl Compiler {
         self.code.emit(OpCode::Pop);
         self.compile_expr(&Expr::Var(answer));
         self.code.patch_jump(to_end);
-        true
     }
 
     /// Compile `$o.m ~~ s/a/b/` or `l()[0] ~~ tr/a/b/`, a match that changes what
@@ -409,6 +475,17 @@ impl Compiler {
         self.compile_stmt(&decl);
         self.compile_expr(&changed(result));
         true
+    }
+}
+
+/// The name of the operator `++` or `--`.
+// Cost: O(1).
+fn step_label(prefix: bool, inc: bool) -> &'static str {
+    match (prefix, inc) {
+        (true, true) => "prefix:<++>",
+        (true, false) => "prefix:<-->",
+        (false, true) => "postfix:<++>",
+        (false, false) => "postfix:<-->",
     }
 }
 

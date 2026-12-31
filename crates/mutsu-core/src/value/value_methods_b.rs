@@ -57,10 +57,11 @@ impl Value {
     /// there: its holders read through a container only (`hash_entry_read`).
     // Cost: O(k), k = path length.
     pub fn hash_entry_write(&self, val: Value) {
+        // The walk may replace the slot `self` was borrowed from.
+        let deferred = matches!(self.view(), ValueView::HashEntryRef { eager: false, .. });
         let Some(terminal) = self.hash_entry_terminal() else {
             return;
         };
-        let deferred = matches!(self.view(), ValueView::HashEntryRef { eager: false, .. });
         terminal.insert(val);
         if deferred {
             terminal.promote();

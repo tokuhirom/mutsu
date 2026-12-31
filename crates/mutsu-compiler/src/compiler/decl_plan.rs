@@ -50,6 +50,7 @@ impl Compiler {
             .declaring_scopes
             .extend(self.full_scope_chain());
         self.seed_type_body_scopes(&mut chunk_compiler);
+        chunk_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         chunk_compiler
             .class_body_types
             .clone_from(&self.class_body_types);
@@ -275,6 +276,17 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl {
+                name,
+                type_constraint: Some(ty),
+                is_our: false,
+                ..
+            } = stmt
+            {
+                frame.note_predeclared_type(name, ty);
+            }
+        }
         for term in Self::sigilless_predecls(body) {
             frame.note_future_sigilless(&term);
         }
@@ -1011,6 +1023,7 @@ impl Compiler {
         // line has to be tracked here, walking the body in source order.
         let mut decl_line = self.last_source_line;
         let member_around = self.member_stmt_from.take();
+        let body_names = super::body_scans::names_hidden_from_hoisted_methods(body);
         for stmt in flattened {
             if let Stmt::SetLine(line, span) = stmt {
                 decl_line = Some(*line);
@@ -1109,11 +1122,17 @@ impl Compiler {
                 is_rw,
                 is_raw,
                 return_type,
+                nested_capture_names,
                 ..
             } = stmt
             else {
                 continue;
             };
+            self.next_method_block_names = nested_capture_names
+                .iter()
+                .filter(|name| body_names.contains(name.as_str()))
+                .cloned()
+                .collect();
             // A dynamically named method (`method ::('x') { ... }`) is compiled
             // here too: its body must see the routines the `use`s around the
             // class bound (`lexical_import_chain`), which the registration-time

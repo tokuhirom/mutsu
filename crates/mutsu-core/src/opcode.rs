@@ -2634,13 +2634,6 @@ pub enum OpCode {
     /// takes the elements of it. Operand: the constant-pool index of the name.
     // Cost: O(1) once memoized for the current registry generation.
     BindsWithoutScalar(u32),
-    /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
-    /// replaces the assigned value below it with the attribute's cell when `w`
-    /// is a generated `is rw` accessor. The method is not called again, so the
-    /// value stays for a method the class wrote. Operand: the constant-pool
-    /// index of the accessor's name.
-    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
-    AssignedAccessorContainer(u32),
     /// Follows the plain [`Self::GetLocal`] read of a `$!attr`/`$.attr`
     /// positional call argument, honoring a pending [`Self::MarkRwArgRefContext`]
     /// / [`Self::MarkRwArgRefContextCallee`] the same way [`Self::AttrContainerRef`]
@@ -4921,6 +4914,9 @@ pub enum OpCode {
         /// Under `use fatal` or in a `try`: a Failure that the operator answers
         /// is thrown before the store.
         fatal: bool,
+        /// The operation on native integers (`unsigned` or not) that computes
+        /// it, as in `NativeIntArithmetic`.
+        native: Option<bool>,
     },
     /// Nested index assignment: `var[outer][inner] = value` (sigil included in name).
     /// `outer_positional` is true if the outer subscript was `[...]` (positional),
