@@ -1979,8 +1979,7 @@ impl Interpreter {
                             ));
                         }
                         if !val.is_nil() && binds.is_none() {
-                            val =
-                                loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
+                            val = self.coerced_item(&constraint, val)?;
                         }
                         // Wrap native integer values on assignment (overflow wrapping)
                         val = Self::wrap_native_int_by_constraint(&constraint, val)?;

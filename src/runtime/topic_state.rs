@@ -26,6 +26,10 @@ pub(crate) struct LoopLocals {
     /// to. The name's other slots are further enclosing variables.
     /// [`Self::NO_SLOT`]: the hidden variable is an enclosing routine's.
     pub(crate) shadowed_slots: Vec<(Symbol, u32)>,
+    /// Whether the scope opened inside a loop's condition
+    /// (`while (do { for @a { my $x } })`): its own declarations are not the
+    /// condition's, what follows it is.
+    pub(crate) opened_in_condition: bool,
 }
 
 impl LoopLocals {

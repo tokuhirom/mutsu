@@ -120,6 +120,26 @@ impl<T> ScopeStack<T> {
         }
     }
 
+    /// The scope a declaration belongs to: the innermost one, or the one
+    /// around it for a declaration in a loop's condition (`in_condition`),
+    /// which runs with the loop's scope open.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn declaring(&self, in_condition: bool) -> Option<&T> {
+        self.len()
+            .checked_sub(1 + usize::from(in_condition))
+            .and_then(|at| self.get(at))
+    }
+
+    /// [`Self::declaring`], to write.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn declaring_mut(&mut self, in_condition: bool) -> Option<&mut T> {
+        self.len()
+            .checked_sub(1 + usize::from(in_condition))
+            .and_then(|at| self.get_mut(at))
+    }
+
     /// Every frame of every live call. **This, not the `Deref` window, is what
     /// a GC root scan must visit** — the window covers one call, and suspended
     /// callers below it hold live values.

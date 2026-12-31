@@ -220,7 +220,7 @@ impl Compiler {
     // Cost: O(w), w = such words of `origin` and the closures in it.
     pub fn seed_written_types_from(&mut self, origin: &crate::opcode::CompiledCode) {
         let mut frame = super::lex_scope::ScopeFrame::new();
-        note_written_types(origin, &mut frame, &mut self.types_over_terms);
+        note_written_types(origin, &[], &mut frame, &mut self.types_over_terms);
         self.declaring_scopes.push(std::rc::Rc::new(frame));
     }
 
@@ -946,16 +946,27 @@ impl Compiler {
 
 /// Record in `frame` each type a bare word of `code`, or of a closure in it,
 /// names, each package its qualified names start with, and in `over_terms` those spelled like a variable or a constant
-/// around it.
-// Cost: O(w + o), w = such words, o = ops of the code.
+/// around it. A key of an enum that a closure declares means that enum in the
+/// closure only: `inside` are the closures around `code`, itself included.
+// Cost: O(w * d + o), w = such words, d = declarations of the closures around
+// them, o = ops of the code.
 fn note_written_types(
     code: &crate::opcode::CompiledCode,
+    inside: &[&crate::opcode::CompiledCode],
     frame: &mut super::lex_scope::ScopeFrame,
     over_terms: &mut std::collections::HashSet<String>,
 ) {
+    let of_inner_enum = |word: &str| {
+        inside
+            .iter()
+            .any(|closure| declares_enum_key(closure, word))
+    };
     for (idx, registered) in &code.written_type_words {
         if let Some(word) = code.constants[*idx as usize].as_str() {
             let (word, _) = crate::value::missing_param::strip_type_smiley(word);
+            if of_inner_enum(word) {
+                continue;
+            }
             let (registered, _) = crate::value::missing_param::strip_type_smiley(registered);
             frame.record_type(word, registered.to_string());
         }
@@ -964,6 +975,7 @@ fn note_written_types(
         for op in &code.ops {
             if let crate::opcode::OpCode::GetBareWordOverScalar(idx, _) = op
                 && let Some(word) = code.constants[*idx as usize].as_str()
+                && !of_inner_enum(word)
             {
                 over_terms.insert(word.to_string());
             }
@@ -974,6 +986,16 @@ fn note_written_types(
         frame.note_open_package(head.as_str(), full.as_str().to_string());
     }
     for closure in &code.closure_compiled_codes {
-        note_written_types(closure, frame, over_terms);
+        let inside: Vec<_> = inside.iter().copied().chain([&**closure]).collect();
+        note_written_types(closure, &inside, frame, over_terms);
     }
+}
+
+/// Whether `code` declares an enum with the key `word`.
+// Cost: O(d + k), d = declarations of the code, k = the keys of its enums.
+fn declares_enum_key(code: &crate::opcode::CompiledCode, word: &str) -> bool {
+    code.stmt_pool.iter().any(|stmt| {
+        matches!(stmt, crate::ast::Stmt::EnumDecl { variants, .. }
+            if variants.iter().any(|(key, _)| key.as_str() == word))
+    })
 }

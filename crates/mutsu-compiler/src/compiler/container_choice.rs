@@ -1023,6 +1023,21 @@ impl Compiler {
             )
     }
 
+    /// Whether the target of `cas($target, &code)` is a container no name
+    /// leads to: what an accessor answers (`$o.x`), or an element of anything
+    /// but an `@` or `%` variable (`$o.x[0]`, `@a[0][1]`, `$r<a>`, `@a[0;1]`).
+    // Cost: O(d), d = the parentheses around `target`.
+    pub(super) fn cas_code_target_is_held(target: &Expr) -> bool {
+        match target.peel_parens() {
+            Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => true,
+            Expr::MultiDimIndex { .. } => true,
+            Expr::Index { target, .. } => {
+                !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+            }
+            _ => false,
+        }
+    }
+
     /// Turn the entry just read ([`Self::is_outer_entry`]) into its variable's
     /// cell. `false` when the read names no variable of this unit.
     // Cost: O(1).

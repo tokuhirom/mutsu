@@ -220,8 +220,16 @@ impl Interpreter {
             }
             // A branch or loop body gives an outer same-named type its binding
             // back on exit; a bare block does so for the names recorded below.
-            if *is_my && !name.as_str().is_empty() {
-                self.save_lexical_type_binding_for_scope_exit(name.as_str());
+            if *is_my {
+                if !name.as_str().is_empty() {
+                    self.save_lexical_type_binding_for_scope_exit(name.as_str());
+                }
+                // Also the keys: a loop body has no other record of them.
+                for (variant, _) in variants {
+                    self.save_lexical_type_binding_for_scope_exit(
+                        &crate::runtime::enum_bare_names::enum_bare_key(variant),
+                    );
+                }
             }
             let shell_package = match code.constants.get(package as usize).map(Value::view) {
                 Some(ValueView::Str(package)) if *is_my => Some(package.to_string()),

@@ -316,7 +316,7 @@ impl Compiler {
     /// same body: past that block the name is the enclosing variable again
     /// (`gather { { my $x = 5 }; take $x }`), which a fresh compiler of the
     /// body alone takes for the block's slot (#23440).
-    // Cost: O(f), f = such names (almost always none).
+    // Cost: O(f + o), f = such names (almost always none), o = ops of `origin`.
     pub fn seed_enclosing_variables_from(&mut self, origin: &crate::opcode::CompiledCode) {
         self.enclosing_local_names.extend(
             origin
@@ -324,6 +324,14 @@ impl Compiler {
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );
+        // A word that `origin` reads beside a `$`-variable of its name.
+        self.types_beside_scalars
+            .extend(origin.ops.iter().filter_map(|op| match op {
+                OpCode::GetBareWordOverScalar(idx, _) => {
+                    origin.constants[*idx as usize].as_str().map(str::to_string)
+                }
+                _ => None,
+            }));
     }
 
     /// Seed the `&name` variables of the code around a body that is compiled

@@ -72,6 +72,7 @@ impl Interpreter {
             ValueView::Mixin(inner, _) if inner.is_package_value() => {
                 return self.try_mixin_type_object_site(code, ip, key, method, arity);
             }
+            ValueView::Mixin(..) => return self.try_value_mixin_site(code, ip, method, arity),
             _ => return None,
         };
         let (action, write_generation) = self.method_site_ic_entry(key, class, method)?;
