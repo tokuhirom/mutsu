@@ -1,6 +1,6 @@
 use Test;
 
-plan 46;
+plan 52;
 
 # The block of a loop whose parameter a signature binds is made once: its
 # `state` variables and its `once` last as long as the loop.
@@ -147,4 +147,31 @@ throws-like { my $r := 1..3; given $r -> $x is raw { $x = 8 } }, X::AdHoc, messa
     is $v, 1, 'nor does the block around it';
     throws-like { given 1 { given 2 { $_ := $v }; $_ = 5 } }, X::AdHoc, message => $refused,
         'whose `$_` is as read-only as before';
+}
+
+# A body that only reads its `$_`.
+{
+    $_ = 'outer';
+    my $i = 0;
+    my @seen;
+    while $i++ < 3 && $_ ~ $i -> $_ { next if .ends-with('2'); @seen.push($_) }
+    is-deeply @seen, ['outer1', 'outer3'], 'the condition reads the enclosing topic';
+    is $_, 'outer', 'which is there after the loop';
+    my @q = 0, '', 7;
+    my @falsy;
+    until @q.shift -> $_ { @falsy.push($_) }
+    is-deeply @falsy, [0, ''], 'until hands over the false values';
+    $i = 0;
+    is-deeply (do while $i++ < 3 && $i -> $_ { $_ * 2 }).List, (2, 4, 6), 'the values of the loop';
+    sub store($x is rw) { $x = 5 }
+    $i = 0;
+    dies-ok { while $i++ < 1 && $i -> $_ { store($_) } }, 'the topic is read-only';
+    my @warned;
+    {
+        CONTROL { when CX::Warn { @warned.push(.message.lines[0]); .resume } }
+        my @u = Any, 1;
+        my @r = do until @u.shift -> $_ { my $s = .Str; $s };
+    }
+    is-deeply @warned, ['Use of uninitialized value of type Any in string context.'],
+        'a warning names no hidden variable';
 }

@@ -4870,7 +4870,14 @@ impl Interpreter {
                 } else {
                     None
                 };
-            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() {
+            // A variable that a `:=` rebinds puts its container in env under its
+            // name. In a closure the entry there may be of a variable of the
+            // enclosing routine, which has no slot in this chunk.
+            let hides_outer_routines = local_slot.is_some_and(|slot| {
+                code.shadowed_slot(slot).is_none() && code.rebound_slots.contains(&slot)
+            });
+            if has_coherent_slot || shadows_by_name || hidden_cell.is_some() || hides_outer_routines
+            {
                 // The shadowed variable's type record goes back with it: this
                 // declaration rewrites (`my Int $x`) or removes (an untyped
                 // `my $x`) `__mutsu_type::x` for the body only (#21717).
@@ -4880,6 +4887,9 @@ impl Interpreter {
                 {
                     let (hidden_slot, prev) = match hidden_cell {
                         Some((slot, cell)) => (Some(slot), cell),
+                        None if hides_outer_routines => {
+                            (Some(crate::runtime::topic_state::LoopLocals::NO_SLOT), prev)
+                        }
                         None => (local_slot.and_then(|slot| code.shadowed_slot(slot)), prev),
                     };
                     saved.insert(name_sym, Some(prev));

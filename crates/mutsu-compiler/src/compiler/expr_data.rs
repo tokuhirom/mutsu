@@ -770,9 +770,10 @@ impl Compiler {
             body_end: 0,
             candidate: 0,
         });
-        // A `my $*x` is found by name, so the block has to take it away.
+        // The block's exit takes away what its declarations left by name.
         let scope = (!super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::declares_dynamic_local(body))
+            && (super::body_scans::declares_dynamic_local(body)
+                || super::body_scans::declares_block_local(body)))
         .then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,

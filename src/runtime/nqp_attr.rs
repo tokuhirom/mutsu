@@ -31,6 +31,12 @@ impl NqpAttrConvNqpAttrExt for NqpAttrConv {
     fn read(self, value: Option<Value>) -> Value {
         match self {
             Self::Obj => value.unwrap_or(Value::NIL),
+            Self::Str if value
+                .as_ref()
+                .is_some_and(|v| crate::runtime::box_native::is_null_string("a str", v)) =>
+            {
+                value.unwrap_or(Value::NIL)
+            }
             Self::Int => Value::int(value.as_ref().map(to_int).unwrap_or(0)),
             Self::Num => Value::num(value.as_ref().map(|v| v.to_f64()).unwrap_or(0.0)),
             Self::Str => Value::str(
@@ -51,6 +57,7 @@ impl NqpAttrConvNqpAttrExt for NqpAttrConv {
             Self::Obj => raw,
             Self::Int => Value::int(to_int(&raw)),
             Self::Num => Value::num(raw.to_f64()),
+            Self::Str if crate::runtime::box_native::is_null_string("a str", &raw) => raw,
             Self::Str => Value::str(raw.to_string_value()),
         }
     }
