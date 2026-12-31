@@ -4,7 +4,7 @@
 //! - D1: a native-int `nqp::` comparison in a condition position, and a
 //!   native-int `add_i` / `sub_i` / `mul_i`, become the Raku infix on the same
 //!   operands when every operand is a signed native-int variable, one of those
-//!   arithmetic ops or a 32-bit integer literal (the operands for which the Raku infix is the wrapping
+//!   arithmetic ops or an integer literal (the operands for which the Raku infix is the wrapping
 //!   machine operation, `native_int_operand_signedness`); `bitand_i` /
 //!   `bitor_i` / `bitxor_i` likewise. A comparison answers
 //!   an `int` 0/1 where the infix answers a `Bool`, so it is only rewritten
@@ -68,7 +68,7 @@ pub(super) fn is_wrapping_op(op: &str) -> bool {
 
 impl super::Compiler {
     /// Whether `e` is a signed native-int variable, another wrapping `_i` op
-    /// or a 32-bit integer literal: an operand on which the Raku infix is the
+    /// or an integer literal: an operand on which the Raku infix is the
     /// machine operation the `_i` op is.
     // Cost: O(1).
     fn is_signed_native_operand(&self, e: &Expr) -> bool {

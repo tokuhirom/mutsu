@@ -66,6 +66,10 @@ pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
             };
             Some(Value::truth(zero(&divide(DivOp::Mod, a, b)?)? == wanted))
         }
+        DivOp::NativePow => Some(Value::int(crate::runtime::nqp_native::pow_i(
+            a.as_int()?,
+            b.as_int()?,
+        ))),
         DivOp::Pow => {
             if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
                 return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));

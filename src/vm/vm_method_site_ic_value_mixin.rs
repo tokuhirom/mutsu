@@ -158,6 +158,7 @@ fn works_on_own_frame(code: &CompiledCode) -> bool {
             | OpCode::Div
             | OpCode::Mod
             | OpCode::Pow
+            | OpCode::NativeIntArithmetic { .. }
             | OpCode::IntDiv
             | OpCode::IntMod
             | OpCode::Negate
