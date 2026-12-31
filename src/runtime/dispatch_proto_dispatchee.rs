@@ -313,7 +313,7 @@ impl Interpreter {
         // The general call runs the candidate with the family's dispatcher
         // bound as `&<family>`; the light bind never reads the candidate's env,
         // so it takes the candidate as it is.
-        let result = match self.call_captured_winner_light(&candidate, &args, key_decided) {
+        let result = match self.call_captured_winner_light(&candidate, &args, &dispatcher, key_decided) {
             Some(result) => result,
             None => {
                 let family_name = (!family.is_empty()).then_some(family);
@@ -344,6 +344,7 @@ impl Interpreter {
         &mut self,
         candidate: &Value,
         args: &[Value],
+        dispatcher: &Value,
         key_decided: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         if !key_decided {
@@ -365,7 +366,7 @@ impl Interpreter {
         // `&<family>` the general call binds into the env is never read. Its
         // unit must be one the light paths already run (this unit or a
         // settled loaded module), as for a by-name call.
-        if !data.name.as_str().contains(":<") && !self.captured_plain_winner_light_ok(&data, &cf)
+        if !data.name.as_str().contains(":<") && !self.captured_plain_winner_light_ok(&data, &cf, dispatcher)
         {
             return None;
         }
@@ -426,7 +427,9 @@ impl Interpreter {
         &self,
         data: &crate::value::SubData,
         cf: &crate::opcode::CompiledFunction,
+        dispatcher: &Value,
     ) -> bool {
+        use crate::opcode::ScopeReach;
         let name = data.name;
         // A candidate declared inside a routine closes over that routine's
         // frame (`self` of a method, its lexicals), and a CORE routine over
@@ -437,18 +440,26 @@ impl Interpreter {
             || cf.code.declared_in_routine
             || cf.code.declared_in_block
             || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
-            || *cf
-                .names_self_or_closes_cache
-                .get_or_init(|| {
-                    // A name the candidate's captured scope binds is that
-                    // scope's to answer; any other resolves from the routine's
-                    // unit and package, which the light binds enter.
-                    let declared = |n: &str| {
-                        data.env.contains_key(n) || data.env.contains_key(&format!("&{n}"))
-                    };
-                    name.with_str(|n| cf.code.makes_closure_or_reaches(n, declared))
-                })
         {
+            return false;
+        }
+        let reach = *cf.names_self_or_closes_cache.get_or_init(|| {
+            // A name the candidate's captured scope binds is that scope's to
+            // answer; any other resolves from the routine's unit and package,
+            // which the light binds enter.
+            let declared =
+                |n: &str| data.env.contains_key(n) || data.env.contains_key(&format!("&{n}"));
+            name.with_str(|n| cf.code.scope_reach(n, declared))
+        });
+        // A call of its own family resolves like that of any other family of
+        // the unit, unless `add_dispatchee` has grown the dispatcher.
+        let reaches_only_unit = match reach {
+            ScopeReach::Nothing => true,
+            ScopeReach::Family => matches!(dispatcher.view(), ValueView::Sub(family)
+                if !family.routine_cell.has_added_dispatchees()),
+            ScopeReach::Scope => false,
+        };
+        if !reaches_only_unit {
             return false;
         }
         let unit = self.io.unit_of_source_sym(cf.source_file_sym());

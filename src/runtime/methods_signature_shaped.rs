@@ -174,8 +174,16 @@ impl Interpreter {
         &mut self,
         target: Value,
         method: &str,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // Each class's method binds the caller's variables, which only the
+        // frame running now can find by name.
+        if !args.is_empty()
+            && Symbol::lookup(method).is_some_and(|name| self.method_name_takes_containers(name))
+        {
+            self.hand_on_containers(&mut args);
+            self.dispatch.set_pending_call_arg_sources(None);
+        }
         if let ValueView::Instance {
             class_name,
             attributes,
