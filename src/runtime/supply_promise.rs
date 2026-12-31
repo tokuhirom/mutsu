@@ -549,7 +549,9 @@ impl Interpreter {
                 _ => None,
             };
             let mut thread_interp = self.fork_for_callback();
-            promise.on_resolve_in_supply_group(
+            let stand_in = supplier.clone();
+            let subscribed = self.subscribe_to_promise(
+                &promise,
                 Box::new(move |status, result, _output, _stderr| {
                     let method = if status == "Kept" { "emit" } else { "quit" };
                     let _ = thread_interp.call_method_with_values(
@@ -563,6 +565,12 @@ impl Interpreter {
                 }),
                 group,
             );
+            // A scheduler that refuses the cue quits the `whenever`, as a
+            // source whose tap dies does.
+            if let Err(err) = subscribed {
+                let reason = err.exception_value();
+                let _ = self.call_method_with_values(stand_in, "quit", vec![reason]);
+            }
         }
     }
 
@@ -753,6 +761,17 @@ impl Interpreter {
         }
     }
 
+    /// Drop what opening the sources of an awaited block registered beyond
+    /// `bases` (stream consumers, promise arms, nested subscriptions): nothing
+    /// will drive it.
+    // Cost: O(r), r = registrations dropped.
+    fn drop_drive_registrations(&mut self, bases: (usize, usize, usize)) {
+        let state = &mut self.async_state;
+        state.supply_stream_consumers.truncate(bases.0);
+        state.pending_promise_whenever_arms.truncate(bases.1);
+        state.pending_react_subscriptions.truncate(bases.2);
+    }
+
     /// Run the block behind [`Self::supply_promise_on_demand`] until `promise`
     /// is resolved. Once only live sources are left, a worker does that and
     /// then resolves `awaited`.
@@ -855,11 +874,32 @@ impl Interpreter {
         // in a `whenever` body) queue here during the replay below; the drive
         // loop adopts them.
         let nested_subs_base = self.async_state.pending_react_subscriptions.len();
+        let drive_bases = (stream_consumers_base, promise_arms_base, nested_subs_base);
         for sub_val in &subscriptions {
             if let ValueView::Array(items, ..) = sub_val.view()
                 && items.len() >= 2
             {
-                let source = items[0].clone();
+                // A live per-tap recipe gets an instance of its own, as in a
+                // `react` (`build_react_subscriptions`): the end of the drive
+                // closes it, and with it its source.
+                // The awaiter's `CATCH` does not see what opening it dies of:
+                // that is the block's failure.
+                let source = if Self::is_live_recipe_for_react(&items[0]) {
+                    let hidden = std::mem::take(&mut self.control.catch_handlers);
+                    let instance = self.instantiate_live_recipe(&items[0], true);
+                    self.control.catch_handlers = hidden;
+                    match instance {
+                        Ok(instance) => instance,
+                        Err(err) if err.control.is_none() => {
+                            self.drop_drive_registrations(drive_bases);
+                            promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    }
+                } else {
+                    items[0].clone()
+                };
                 let callback = items[1].clone();
                 let last_cbs = items
                     .get(2)
@@ -875,10 +915,21 @@ impl Interpreter {
                 // whenever's QUIT phaser) instead of emitting its cause as a
                 // value (#12789).
                 if let ValueView::Promise(shared) = source.view() {
-                    let rx =
+                    let hidden = std::mem::take(&mut self.control.catch_handlers);
+                    let events =
                         crate::runtime::native_methods::supply_channel::promise_source_events(
-                            &shared,
+                            self, &shared,
                         );
+                    self.control.catch_handlers = hidden;
+                    let rx = match events {
+                        Ok(rx) => rx,
+                        Err(err) if err.control.is_none() => {
+                            self.drop_drive_registrations(drive_bases);
+                            promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    };
                     react_subs.push(crate::runtime::react_whenever::ReactSubscription {
                         receiver: Some(rx),
                         promise: Some(shared.clone()),
@@ -984,15 +1035,7 @@ impl Interpreter {
                     self.control.catch_handlers = hidden;
                     let nested = match nested {
                             Err(err) if err.control.is_none() => {
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_consumers_base);
-                                self.async_state
-                                    .pending_promise_whenever_arms
-                                    .truncate(promise_arms_base);
-                                self.async_state
-                                    .pending_react_subscriptions
-                                    .truncate(nested_subs_base);
+                                self.drop_drive_registrations(drive_bases);
                                 promise.break_with(quit_reason_of(&err), String::new(), String::new());
                                 return Ok(());
                             }
@@ -1048,15 +1091,7 @@ impl Interpreter {
                         &quit_cbs,
                         &mut lv,
                     )? {
-                        self.async_state
-                            .supply_stream_consumers
-                            .truncate(stream_consumers_base);
-                        self.async_state
-                            .pending_promise_whenever_arms
-                            .truncate(promise_arms_base);
-                        self.async_state
-                            .pending_react_subscriptions
-                            .truncate(nested_subs_base);
+                        self.drop_drive_registrations(drive_bases);
                         promise.break_with(reason, String::new(), String::new());
                         return Ok(());
                     }

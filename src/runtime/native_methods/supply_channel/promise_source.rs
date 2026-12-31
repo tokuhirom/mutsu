@@ -16,14 +16,19 @@ use crate::value::SharedPromise;
 /// peaked at 420 concurrent `promise-wait` threads). `mark_observed` is what
 /// `wait()` used to do: a Broken promise consumed by a `whenever` must not
 /// also trip the destruction-time "unhandled" diagnostic. The waiter runs
-/// either inline (an already-resolved promise, on this registered thread) or
-/// on a pooled worker from `dispatch_waiters`; both are registered GC
-/// mutators, which the `Value` clone in `send` requires.
-// Cost: O(1) to register; the waiter sends one or two events.
-pub(crate) fn promise_source_events(shared: &SharedPromise) -> SupplyReceiver {
+/// either inline (an already-resolved promise, on this registered thread), on
+/// a pooled worker from `dispatch_waiters`, or in the task a user scheduler was
+/// cued with; all are registered GC mutators, which the `Value` clone in
+/// `send` requires. A user scheduler whose `.cue` dies is the error returned.
+// Cost: O(1) to register, plus a user scheduler's `.cue`; the waiter sends one
+// or two events.
+pub(crate) fn promise_source_events(
+    interp: &mut crate::runtime::Interpreter,
+    shared: &SharedPromise,
+) -> Result<SupplyReceiver, crate::value::RuntimeError> {
     let (tx, rx) = supply_event_channel();
     shared.mark_observed();
-    shared.on_resolve(Box::new(move |status, result, _output, _stderr| {
+    let waiter = Box::new(move |status: String, result, _output, _stderr| {
         if status == "Broken" {
             let _ = tx.send(SupplyEvent::Quit(
                 crate::runtime::promise_errors::promise_cause_value(result),
@@ -32,6 +37,7 @@ pub(crate) fn promise_source_events(shared: &SharedPromise) -> SupplyReceiver {
             let _ = tx.send(SupplyEvent::Emit(result));
             let _ = tx.send(SupplyEvent::Done);
         }
-    }));
-    rx
+    });
+    interp.subscribe_to_promise(shared, waiter, None)?;
+    Ok(rx)
 }

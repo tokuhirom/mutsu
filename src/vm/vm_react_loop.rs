@@ -266,22 +266,11 @@ impl Interpreter {
                 // A `react` subscribes to a live per-tap recipe through an
                 // instance of its own (ADR-18443).
                 let bridged;
-                let source = match items[0].view() {
-                    ValueView::Instance { attributes, .. }
-                        if attributes
-                            .as_map()
-                            .contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY)
-                            && crate::runtime::Interpreter::wrap_proc_derived_stages(
-                                &attributes.as_map(),
-                                Value::NIL,
-                                Vec::new(),
-                            )
-                            .is_none() =>
-                    {
-                        bridged = self.instantiate_live_recipe(&items[0], true)?;
-                        &bridged
-                    }
-                    _ => &items[0],
+                let source = if Self::is_live_recipe_for_react(&items[0]) {
+                    bridged = self.instantiate_live_recipe(&items[0], true)?;
+                    &bridged
+                } else {
+                    &items[0]
                 };
                 let callback = items[1].clone();
                 let quit_callbacks = items
@@ -680,8 +669,8 @@ impl Interpreter {
                         // whenever's QUIT phaser may handle.
                         let rx =
                             crate::runtime::native_methods::supply_channel::promise_source_events(
-                                &shared,
-                            );
+                                self, &shared,
+                            )?;
                         let quit_callbacks = items
                             .get(3)
                             .and_then(crate::runtime::react_whenever::value_array_items)

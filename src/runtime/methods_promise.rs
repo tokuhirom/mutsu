@@ -69,7 +69,7 @@ impl Interpreter {
         block: Value,
         should_run: fn(&str) -> bool,
         propagate_kept: bool,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         let orig = shared.clone();
         let new_promise = SharedPromise::new_with_class(shared.class_name());
         // Rakudo's `.then` result is `self.new(:$!scheduler)`: it inherits the
@@ -79,7 +79,10 @@ impl Interpreter {
         // its vow: `$p.then({...}).keep` is X::Promise::Vowed in Rakudo.
         new_promise.mark_vowed();
         let ret = Value::promise(new_promise.clone());
-        if orig.is_resolved() {
+        // A user scheduler is cued with the callback also when the promise is
+        // resolved already; the built-in one, which cannot be observed, runs it
+        // here.
+        if orig.is_resolved() && !(orig.scheduler().is_some() && should_run(&orig.status())) {
             let (result, output, stderr) = orig.wait();
             let status = orig.status();
             if should_run(&status) {
@@ -119,7 +122,7 @@ impl Interpreter {
             // spawn an independent OS thread racing the same
             // `Condvar::notify_all` wake-up, so which one actually ran first
             // depended on OS scheduling and could reorder under load.
-            orig.on_resolve(Box::new(move |status, result, output, stderr| {
+            let waiter = Box::new(move |status: String, result, output, stderr| {
                 if should_run(&status) {
                     let promise_val = Value::promise(orig_for_waiter);
                     // Each queued waiter is a stack of its own (`$*STACK-ID`),
@@ -140,9 +143,10 @@ impl Interpreter {
                 } else {
                     new_promise.break_with(result, output, stderr);
                 }
-            }));
+            });
+            self.subscribe_to_promise(&orig, waiter, None)?;
         }
-        ret
+        Ok(ret)
     }
 
     /// `Promise.result`: wait for the promise to resolve (blocks while it is
@@ -209,7 +213,7 @@ impl Interpreter {
         block: Value,
     ) -> Result<Value, RuntimeError> {
         self.bind_callable_param("&code", &block)?;
-        Ok(match chain {
+        match chain {
             PromiseChain::AndThen => {
                 self.promise_chain_method(shared, block, |s| s == "Kept", false)
             }
@@ -217,7 +221,7 @@ impl Interpreter {
                 self.promise_chain_method(shared, block, |s| s == "Broken", true)
             }
             PromiseChain::Then => self.promise_chain_method(shared, block, |_| true, true),
-        })
+        }
     }
 
     /// `Promise.keep` / `.break`: take the promise's single vow, then resolve
