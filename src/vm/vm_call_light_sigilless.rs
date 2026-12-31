@@ -23,8 +23,9 @@ pub(super) enum LightSigillessBind {
     /// `self`, a type object named by its own name, a read-only source): the
     /// parameter is a read-only term holding the value.
     Readonly,
-    /// A native variable (`my int8 $s`), which has no Scalar: the parameter is
-    /// a read-only term holding the value the variable has (#25797).
+    /// A native variable (`my int8 $s`), which has no Scalar (#25797), or an
+    /// `@`/`%` variable whose aggregate a closure's cell holds: the parameter
+    /// is a read-only term holding the value the variable has.
     NativeValue,
     /// The argument already is a shared cell (an element lvalue, or a caller
     /// variable an earlier light call promoted): bind that cell.
@@ -535,6 +536,58 @@ fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
         return None;
     }
     Some(LightSigillessBind::Readonly)
+}
+
+/// Whether `value`, what an `@`/`%` variable holds, is an Array, List or Hash a
+/// `\x` binds as it is. Not one with a declared element or key type: the refusal of
+/// a store through the term names the caller's variable, which only the
+/// general binder's alias record knows.
+// Cost: O(1).
+pub(super) fn is_untyped_aggregate(value: &Value) -> bool {
+    let untyped = |value_type: &Option<String>, key_type: &Option<String>| {
+        value_type
+            .as_deref()
+            .is_none_or(|ty| matches!(ty, "" | "Mu" | "Any"))
+            && key_type.as_deref().is_none_or(str::is_empty)
+    };
+    // The cell of a captured variable holds the aggregate.
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    match value.view() {
+        // A List of containers binds element-wise, as a slice does.
+        ValueView::Array(items, kind) => {
+            untyped(&items.value_type, &items.key_type)
+                && !kind.is_itemized()
+                && (kind.is_real_array()
+                    || kind.is_shaped()
+                    || !light_sigilless_array_is_slice(value))
+        }
+        ValueView::Hash(map) => {
+            !value.hash_is_itemized() && untyped(&map.value_type, &map.key_type)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a `\x` of a call with named arguments binds `arg` as a read-only
+/// term: a value with no container behind it, or an `@`/`%` variable's own
+/// aggregate. A `$` variable keeps the general binder, which aliases it.
+// Cost: O(1), as `light_sigilless_array_is_slice`.
+pub(super) fn light_term_value_arg(arg: &Value) -> bool {
+    match arg.as_varref() {
+        Some((name, value, index)) => {
+            index.is_none() && name.as_str().starts_with(['@', '%']) && is_untyped_aggregate(value)
+        }
+        None => {
+            !(arg.is_container_ref() || arg.is_hash_entry_ref_value())
+                && light_sigilless_plain_bind(arg).is_some()
+        }
+    }
 }
 
 /// A cell that is not a read-only binding (`my $x := 5` holds one, and

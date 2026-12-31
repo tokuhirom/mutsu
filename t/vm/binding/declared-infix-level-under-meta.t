@@ -3,7 +3,7 @@ use Test;
 # The `R` and the hyper form of an operator declared `is tighter` or `is looser`
 # keep its level (#25830). What rakudo 2026.11 answers.
 
-plan 46;
+plan 60;
 
 {
     sub infix:<op>($a, $b) is tighter(&infix:<+>) { $a * 10 + $b }
@@ -110,4 +110,30 @@ plan 46;
     sub infix:<op>(*@a) is tighter(&infix:<+>) is assoc<list> { "(@a[])" }
     is (1 op 2 op 3), '(1 2 3)', 'an operator that is assoc<list>';
     nok (try EVAL '1 op 2 Rop 3'), '... does not mix with its R form';
+}
+# An operand that starts with a prefix operator, beside an operator that binds
+# tighter than the prefix does.
+{
+    sub infix:<zz>($a, $b) is tighter(&infix:<**>) { "($a zz $b)" }
+    my $v = 4;
+    is 1 zz -2, '(1 zz -2)', 'a prefix operator after an operator tighter than **';
+    is 1 Rzz -2, '(-2 zz 1)', '... after its R form';
+    is 1 RRzz -2, '(1 zz -2)', '... after its RR form';
+    is 1 «zz« -2, '(1 zz -2)', '... after a hyper form';
+    is 1 Rzz !2, '(False zz 1)', '... a !';
+    is 1 Rzz ++$v, '(5 zz 1)', '... a ++';
+    is 1 zz -2 ** 2, '(1 zz -4)', 'the prefix takes a ** after it';
+    is 1 zz ~2 zz 3, '(1 zz (2 zz 3))', '... and the operator itself';
+}
+{
+    sub infix:<zz>($a, $b) is equiv(&infix:<**>) { "($a zz $b)" }
+    is 1 zz -2, '(1 zz -2)', 'after an operator at the level of **';
+    is 1 Rzz -2, '(-2 zz 1)', '... and its R form';
+    is 1 zz -2 ** 2, '(1 zz -4)', '... with a ** in the operand';
+}
+{
+    sub infix:<zz>(\a, \b) is equiv(&infix:<**>) { "(" ~ a ~ "z" ~ b ~ ")" }
+    is (1 RRzz 2 RRzz 3), '((1z2)z3)', 'an operator at the level of ** groups to the left under RR';
+    is (1 RRzz 2 zz 3), '((1z2)z3)', '... before the plain one';
+    is (1 Rzz 2 Rzz 3), '((3z2)z1)', '... and to the right under R';
 }

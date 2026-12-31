@@ -20216,7 +20216,7 @@ impl CompiledFunction {
             }
             if !pd.named {
                 positional_count += 1;
-                let slot = slot_of(&pd.name);
+                let slot = slot_of(&pd.storage_name());
                 params.push(LightParamBind::Positional(PositionalParamBind {
                     slot,
                     needs_env: needs_env_of(slot),
