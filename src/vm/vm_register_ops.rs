@@ -1974,7 +1974,12 @@ impl Interpreter {
                 let package_body = || {
                     code.local_slots_of(*sym)
                         .is_empty()
-                        .then(|| self.package_body_routine_read(code, sym.as_str()))
+                        .then(|| {
+                            // Declared in an inner block of the body, it is
+                            // nearer than the body's.
+                            self.escaping_our_write_cell(code, sym.as_str())
+                                .or_else(|| self.package_body_routine_read(code, sym.as_str()))
+                        })
                         .flatten()
                 };
                 let resolved = if let Some(val) = package_body() {

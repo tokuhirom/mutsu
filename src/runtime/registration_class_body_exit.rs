@@ -219,6 +219,8 @@ impl Interpreter {
                 match saved_env.get(&bare) {
                     Some(previous) => {
                         let previous = previous.clone();
+                        self.lexicals
+                            .drop_captures_of_outer_name(name, &bare, &previous);
                         self.env.insert(bare, previous);
                     }
                     None => {

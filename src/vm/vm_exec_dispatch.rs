@@ -3914,7 +3914,9 @@ impl Interpreter {
                     && bind_source
                     && *ip > 0
                     && matches!(code.ops[*ip - 1], OpCode::ContainerizePair)
-                    && let Some(cell) = self.hidden_bind_source(code, *name_idx, *upvalue)
+                    && let Some(cell) = self
+                        .outer_store_bind_source(code, *name_idx)
+                        .or_else(|| self.hidden_bind_source(code, *name_idx, *upvalue))
                 {
                     self.stack.pop();
                     self.stack.push(cell);

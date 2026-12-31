@@ -128,7 +128,16 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Option<Value> {
-        let sym = code.const_sym(name_idx);
+        self.hidden_store_cell_of(code, code.const_sym(name_idx))
+    }
+
+    /// [`Self::hidden_store_cell`] of the variable `sym`.
+    // Cost: as `hidden_store_cell`.
+    pub(super) fn hidden_store_cell_of(
+        &mut self,
+        code: &CompiledCode,
+        sym: Symbol,
+    ) -> Option<Value> {
         let name = sym.as_str();
         if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
             return None;
@@ -196,6 +205,28 @@ impl Interpreter {
         {
             cell = super::vm_register_ops::readonly_binding_of(cell, kind);
         }
+        if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+            crate::value::name_container_cell(&cell, name);
+        }
+        Some(cell)
+    }
+
+    /// The container of the module's or package's own scalar `name_idx`, the
+    /// source of a `:=`. A bind by name would seat the container under the
+    /// name in the env, from where it reaches the caller's variable of the
+    /// name: `class M { my $z = 4; our sub f { my $q := $z } }; my $z = 9`.
+    // Cost: as `outer_store_lexical_cell`.
+    pub(super) fn outer_store_bind_source(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<Value> {
+        let sym = code.const_sym(name_idx);
+        let name = sym.as_str();
+        if name.starts_with(['@', '%', '&', '\\']) || !crate::env::is_plain_user_lexical(name) {
+            return None;
+        }
+        let cell = Self::bound_container(self.outer_store_lexical_cell(code, sym)?);
         if matches!(cell.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
             crate::value::name_container_cell(&cell, name);
         }
