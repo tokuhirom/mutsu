@@ -199,6 +199,11 @@ From ADR-19315 §3, unchanged:
 
 - `MUTSU_SPEC_STRESS=1`: every guard fails on its first check and every specialization deopts
   at every guard once. Runs `t/` and the whitelisted roast in CI.
+- `MUTSU_SPEC_EAGER=1` (added 2026-12-31): a routine is compiled from its second call on and lowered
+  to native code after three runs, a loop is hot after one iteration. The stress mode does not lower
+  these thresholds, stops a body right after its first effect and turns native code off, so it runs
+  neither a whole body nor an inlined one; this mode runs both under tests that call a routine a few
+  times.
 - Three-way differential runs of the `t/` fixtures: interpreter only, current tiers, the new
   tier. Byte-identical output.
 - An invalidation matrix test: each source in D5 applied mid-loop to a hot specialized call,

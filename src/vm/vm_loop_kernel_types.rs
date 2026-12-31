@@ -403,6 +403,9 @@ pub(super) fn carried_slots(
     code: &CompiledCode,
     shape: &LoopShape,
 ) -> Option<(CarriedRegion, BailPoints)> {
+    if shape.condition_may_skip_a_declaration(code) {
+        return None;
+    }
     let mut bails = BailPoints::default();
     loop {
         let mut walk = BranchWalk::new(&bails);

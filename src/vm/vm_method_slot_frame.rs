@@ -903,7 +903,7 @@ impl Interpreter {
             for (i, init) in plan.locals.iter().enumerate() {
                 let value = match *init {
                     LocalInit::Param(idx) => param_value(self, idx as usize),
-                    LocalInit::Invocant => base.clone(),
+                    LocalInit::Invocant => base.clone().with_instance_itemized(false),
                     LocalInit::Class => class_val.clone(),
                     LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
                     LocalInit::Nil | LocalInit::Declared => Value::NIL,
