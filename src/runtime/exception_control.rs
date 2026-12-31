@@ -155,6 +155,13 @@ impl Interpreter {
         {
             return Some(answer);
         }
+        if cn == "X::AdHoc"
+            && let ValueView::Instance { attributes, .. } = target.view()
+            && let Some(payload) = attributes.as_map().get("payload").cloned()
+            && let Err(error) = self.reify_elements_of_args(std::slice::from_ref(&payload))
+        {
+            return Some(Err(error));
+        }
         if (matches!(method, "gist" | "Str" | "Stringy")
             && self.exception_render_needs_interpreter(target, &cn))
         {
