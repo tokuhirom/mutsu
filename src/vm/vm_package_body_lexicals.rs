@@ -143,7 +143,38 @@ impl Interpreter {
         {
             return false;
         }
+        // The code reads the name elsewhere: an `our` of the package, or what an
+        // `our sub` of a block keeps of it.
+        if self.package_scope_lexical_key(name).is_none() {
+            return false;
+        }
+        if !self.lexicals.escaping_our_lexical_names.is_empty()
+            && self
+                .escaping_our_read(name)
+                .is_some_and(|held| held.is_container_ref())
+        {
+            return false;
+        }
         let scalar = !name.starts_with(['@', '%', '&']);
+        // A closure of the block captured the variable: it and the store share
+        // a binding cell, and the new binding goes inside that.
+        let shared = self
+            .lexicals
+            .package_lexicals
+            .read()
+            .get(cur)
+            .and_then(|m| m.get(name))
+            .and_then(Self::binding_cell_of);
+        if let Some(cell) = shared {
+            crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
+                val.clone(),
+                cell,
+                scalar,
+                source_kind,
+            );
+            self.lexicals.unit_lexical_gen = self.lexicals.unit_lexical_gen.wrapping_add(1);
+            return true;
+        }
         let (container, decision) =
             crate::vm::vm_var_assign_set_local::rebound_container(val.clone(), scalar, source_kind);
         // A `:=` of an immutable value seated a readonly binding cell, whose
