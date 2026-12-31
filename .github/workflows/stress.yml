@@ -12,6 +12,8 @@ name: Stress
 #   call-frames: MUTSU_CALL_FRAME=full (ADR-23784 D6; t/ on the release binary)
 #   spec-eager: MUTSU_SPEC_EAGER=1 (ADR-22739 D7; t/ and roast on the release
 #               binary)
+#   eval-lane:  the t/ files that use EVAL, with and without
+#               MUTSU_EVAL_LANE=off (ADR-23291 A1.6; release binary)
 #
 # These were blocking jobs in ci.yml on every PR while the cycle collector
 # (ADR-0003) and the JIT (ADR-0004) were being brought up. Both are shipped and
@@ -920,12 +922,66 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # ── `eval-lane`: the EVAL lane against the full path ────────────────────
+  #
+  # ADR-23291 A1.6. An `EVAL` whose unit only reads skips steps of the full
+  # path. The files of t/ that use EVAL run both ways; a file whose result
+  # differs shows a skipped step that mattered.
+  eval-lane:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      XDG_CACHE_HOME: ${{ github.workspace }}/tmp/eval-lane-cache
+      MUTSU_CRASH_DIR: ${{ github.workspace }}/tmp/crash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Download the release binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutsu-release-binary
+          path: target/release
+
+      - name: Restore the binary
+        # See `gc-stress-roast`'s step of the same name.
+        run: |
+          set -euo pipefail
+          chmod +x target/release/mutsu
+          target/release/mutsu --version
+
+      # A guard, not an install — see ci.yml's `test-tap` job for the reasoning,
+      # and for why the apt mirror pin sits inside the fallback branch.
+      - name: Ensure prove is available
+        run: |
+          if ! command -v prove >/dev/null; then
+            if [ -f /etc/apt/apt-mirrors.txt ]; then
+              echo 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
+            fi
+            sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/sources.list 2>/dev/null || true
+            sudo apt-get update && sudo apt-get install -y perl
+          fi
+          prove --version | head -1
+
+      - name: EVAL files of t/, with and without the lane
+        run: scripts/eval-lane-compare.sh
+        env:
+          MUTSU_BIN: target/release/mutsu
+          MUTSU_T_TIMEOUT: "60"
+
+      - name: Crash reports (fatal signals, eval lane)
+        if: always()
+        run: scripts/report-crash-reports.sh
+
   # A red nightly run must reach a person: nobody watches a scheduled run's
   # checks. Open the `ci:stress` tracking issue, or comment on it if one is
   # already open, naming the failed jobs and the run. On-demand runs report to
   # whoever started them and file nothing.
   report:
-    needs: [build, gc-stress-tap, gc-stress-roast, jit-stress-tap, jit-stress-roast, precomp-verify, call-frames, spec-eager]
+    needs: [build, gc-stress-tap, gc-stress-roast, jit-stress-tap, jit-stress-roast, precomp-verify, call-frames, spec-eager, eval-lane]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -946,6 +1002,7 @@ jobs:
             precomp-verify=${{ needs.precomp-verify.result }}
             call-frames=${{ needs.call-frames.result }}
             spec-eager=${{ needs.spec-eager.result }}
+            eval-lane=${{ needs.eval-lane.result }}
         run: |
           set -euo pipefail
           failed=""

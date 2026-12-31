@@ -142,6 +142,12 @@ impl Interpreter {
             });
         }
         if entry & LANE_RW == 0 {
+            // A read-only accessor answers what the `Proxy` its attribute is
+            // bound to FETCHes, also when the answer is not used: the full
+            // dispatch runs that code.
+            if value.is_proxy_value() {
+                return None;
+            }
             return Some(Self::accessor_read_value('$', value));
         }
         Some(value)

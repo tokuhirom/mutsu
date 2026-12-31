@@ -90,7 +90,12 @@ impl Interpreter {
         // is still the current one (`class C { my $k; method m { D.new.h } }`,
         // `D` composing `role R[$k] { method h { $k } }`).
         let binds = method_def.role_param_bindings.is_some()
-            || (role.is_some() && self.types.class_role_param_bindings(owner_class).is_some());
+            || (role.is_some()
+                && self
+                    .types
+                    .registry()
+                    .class_role_param_bindings
+                    .contains_key(owner_class));
         binds.then(crate::symbol::wk::global_package)
     }
 }

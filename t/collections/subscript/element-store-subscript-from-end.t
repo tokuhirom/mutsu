@@ -1,6 +1,6 @@
 use Test;
 
-plan 19;
+plan 24;
 
 # `@a[*-1][0] = v` and its kin: a subscript counted from the end in a store
 # through two levels.
@@ -61,4 +61,12 @@ is @file[1][1], 6, 'an array of the file';
     is @t[0], 1, 'and keeps them';
     my @e;
     dies-ok { @e[*-1][0] = 1 }, 'an empty array has no last row';
+}
+{
+    my @a = [1, 2], 1..4, (1, 2), (1, 2).Seq;
+    for 'a Range' => 1, 'a List' => 2, 'a Seq' => 3 {
+        throws-like { @a[.value][*-1] = 9 }, X::Assignment::RO, "{.key} as the row is not written";
+    }
+    throws-like { @a[1][*-9] = 9 }, X::Assignment::RO, 'nor before the start of a Range';
+    throws-like { @a[2][*-9] = 9 }, X::Assignment::RO, 'or of a List';
 }

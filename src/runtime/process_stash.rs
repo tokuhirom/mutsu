@@ -424,6 +424,17 @@ impl Interpreter {
         self.resolve_process_dynamic("%*ENV", self.env().get("%*ENV").cloned())
     }
 
+    /// [`Self::process_env_hash`] for a child process, which gets the text of
+    /// the values.
+    // Cost: as `process_env_hash`, plus O(n), n = entries.
+    pub(crate) fn child_env_hash(&mut self) -> Result<Option<Value>, RuntimeError> {
+        let env = self.process_env_hash();
+        if let Some(hash) = &env {
+            self.reify_nested_map_grep_for_read(hash)?;
+        }
+        Ok(env)
+    }
+
     /// Publish the `%*ENV` the env now holds, after an element store/delete
     /// that [`Self::process_hash_store_begin`] approved. `%*ENV` lives in the
     /// per-interpreter base tier, so the store lands in the writer's frame
