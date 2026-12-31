@@ -198,22 +198,21 @@ pub fn index_assign_method(
 pub const ANSWERS_CONTAINER_ARG_INDEX: usize = 7;
 
 /// The [`ASSIGN_METHOD`] call `assign`, answering the container it stored into,
-/// or `Nil` when it knows of none. `None` for any other expression.
+/// or `Nil` when it knows of none. Any other expression comes back unchanged.
 // Cost: O(1) (`assign` is moved).
-pub fn answering_container(assign: Expr) -> Option<Expr> {
-    let Expr::LvalueCall {
+pub fn answering_container(mut assign: Expr) -> Expr {
+    if let Expr::LvalueCall {
         form: LvalueCallForm::AssignMethod,
-        mut args,
-    } = assign
-    else {
-        return None;
-    };
-    args.resize(
-        ANSWERS_CONTAINER_ARG_INDEX,
-        Expr::Literal(crate::ast::Literal::NIL),
-    );
-    args.push(Expr::Literal(crate::ast::Literal::TRUE));
-    Some(call(LvalueCallForm::AssignMethod, args))
+        args,
+    } = &mut assign
+    {
+        args.resize(
+            ANSWERS_CONTAINER_ARG_INDEX,
+            Expr::Literal(crate::ast::Literal::NIL),
+        );
+        args.push(Expr::Literal(crate::ast::Literal::TRUE));
+    }
+    assign
 }
 
 /// The arguments of an [`ASSIGN_METHOD`] call, named (ADR-17198 step 2b).

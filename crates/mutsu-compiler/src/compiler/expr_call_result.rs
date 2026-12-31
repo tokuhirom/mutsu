@@ -14,6 +14,34 @@
 use super::*;
 use crate::ast::call_result;
 
+/// Whether the arguments of a `BIND-KEY` or `BIND-POS` bind a scalar variable.
+/// An array or hash is assigned as a whole, not through a container.
+// Cost: O(1).
+fn binds_scalar(args: &[Expr]) -> bool {
+    match args.get(1) {
+        Some(Expr::Var(_)) => true,
+        Some(Expr::DoStmt(stmt)) => {
+            matches!(stmt.as_ref(), Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
+        }
+        _ => false,
+    }
+}
+
+/// Whether the method call `call` changes an element itself and answers that
+/// element (`@a.ASSIGN-POS(0, 5)`), so that asking it again would undo an
+/// assignment to its result.
+// Cost: O(1).
+pub(super) fn changes_element(call: &Expr) -> bool {
+    let Expr::MethodCall { name, args, .. } = call else {
+        return false;
+    };
+    name.with_str(|name| match name {
+        "ASSIGN-KEY" | "ASSIGN-POS" => true,
+        "BIND-KEY" | "BIND-POS" => binds_scalar(args),
+        _ => false,
+    })
+}
+
 impl Compiler {
     /// Remember the method call `decl` binds a temporary to.
     // Cost: O(1) for any other declaration; O(n) to copy the call, n = its size.
@@ -106,15 +134,7 @@ impl Compiler {
         else {
             return false;
         };
-        // An array or hash is assigned as a whole, not through a container.
-        let binds_scalar = match call_args.get(1) {
-            Some(Expr::Var(_)) => true,
-            Some(Expr::DoStmt(stmt)) => {
-                matches!(stmt.as_ref(), Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
-            }
-            _ => false,
-        };
-        if !binds_scalar {
+        if !binds_scalar(call_args) {
             return false;
         }
         let (decl, result) = call_result::bind_call_result(Expr::MethodCall {

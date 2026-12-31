@@ -2,7 +2,7 @@ use Test;
 
 # `$o.a = v` answers the container of the attribute, whatever the invocant is.
 
-plan 53;
+plan 61;
 
 class P { has $.x is rw; has @.l is rw; has int $.n is rw }
 class Q { has P $.p = P.new }
@@ -153,4 +153,26 @@ is with-element({ (.[0].?x = 4)++ }), 5, '.?';
     $pair.freeze;
     dies-ok { $pair.value = 3 }, 'the value of a frozen pair';
     is $pair.value, 1, '... which stays';
+}
+
+# A method that changes an element itself is not called twice.
+{
+    sub step($x is rw) { $x++ }
+    my @a = 1, 2;
+    (@a.ASSIGN-POS(0, 5) = 7)++;
+    is-deeply @a, [8, 2], 'the element ASSIGN-POS answers is stepped';
+    step (@a.ASSIGN-POS(0, 5) = 9);
+    is-deeply @a, [10, 2], 'and passed as an rw argument';
+    my &store = { @a.ASSIGN-POS(1, 5) = $_ };
+    is store(3), 3, 'and is the value of a block';
+    is-deeply @a, [10, 3], 'which stored it once';
+    my %h;
+    (%h.ASSIGN-KEY('a', 5) = 7) += 2;
+    is-deeply %h, {a => 9}, 'the element ASSIGN-KEY answers takes an operator';
+    (@a.BIND-POS(0, my $z) = 7)++;
+    is $z, 8, 'the variable BIND-POS bound is stepped';
+    $z = 1;
+    is @a[0], 1, 'and stays the element';
+    step (%h.BIND-KEY('b', my $y) = 4);
+    is %h<b>, 5, 'the variable BIND-KEY bound is passed as an rw argument';
 }

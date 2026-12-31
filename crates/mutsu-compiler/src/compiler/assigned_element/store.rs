@@ -63,32 +63,26 @@ impl Compiler {
     /// its messages. One that knows of no container (a native attribute, the
     /// value of a Pair) runs no code of the program, so the method is asked.
     // Cost: O(n), n = nodes of `call` and `value`.
-    pub(in crate::compiler) fn assign_through_method(&mut self, call: Expr, value: Expr) -> Expr {
-        let (mut body, result) = call_result::bind_call(call);
-        let Some((
-            Expr::Var(name),
-            Stmt::VarDecl {
-                expr: held_call, ..
-            },
-        )) = body.last_mut().map(|decl| (&result, decl))
-        else {
-            unreachable!("a call's result is bound to a variable");
-        };
+    pub(in crate::compiler) fn assign_through_method(
+        &mut self,
+        mut call: Expr,
+        value: Expr,
+    ) -> Expr {
+        let invocant = call_result::bind_invocant(&mut call);
         let assign = crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
-            held_call.clone(),
+            call.clone(),
             value,
         ));
-        let Some(assign) = crate::lvalue_call::answering_container(assign) else {
-            unreachable!("an assignment to a method call stores through the method");
-        };
-        let call = std::mem::replace(held_call, assign);
-        let name = name.clone();
+        let (decl, result) =
+            call_result::bind_call_result(crate::lvalue_call::answering_container(assign));
         self.outside_container_position(|c| {
-            for stmt in &body {
+            for stmt in invocant.iter().chain([&decl]) {
                 c.compile_stmt(stmt);
             }
         });
-        self.note_call_result(&name, &call);
+        if let Expr::Var(name) = &result {
+            self.note_call_result(name, &call);
+        }
         self.ask_call_result_again(&result);
         result
     }

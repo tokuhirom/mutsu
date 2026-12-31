@@ -232,7 +232,17 @@ pub fn bind_container(entry: Expr) -> (Stmt, Expr) {
 // Cost: O(1) (`call` is moved).
 pub fn bind_call(mut call: Expr) -> (Vec<Stmt>, Expr) {
     let mut body = Vec::with_capacity(3);
-    if let Expr::MethodCall { target, .. } | Expr::DynamicMethodCall { target, .. } = &mut call
+    body.extend(bind_invocant(&mut call));
+    let (decl, result) = bind_call_result(call);
+    body.push(decl);
+    (body, result)
+}
+
+/// Bind the invocant of the method call `call` to a temporary, which takes its
+/// place, unless reading it twice is the same.
+// Cost: O(1) (the invocant is moved).
+pub fn bind_invocant(call: &mut Expr) -> Option<Stmt> {
+    if let Expr::MethodCall { target, .. } | Expr::DynamicMethodCall { target, .. } = call
         && !matches!(
             target.as_ref(),
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BareWord(_)
@@ -240,12 +250,10 @@ pub fn bind_call(mut call: Expr) -> (Vec<Stmt>, Expr) {
     {
         let invocant = std::mem::replace(target.as_mut(), Expr::Literal(crate::ast::Literal::NIL));
         let (decl, name) = bind_call_result(invocant);
-        body.push(decl);
         **target = name;
+        return Some(decl);
     }
-    let (decl, result) = bind_call_result(call);
-    body.push(decl);
-    (body, result)
+    None
 }
 
 /// For an element of what a call returns (`l()[0]`, `$o.h<a><b>`): the binding

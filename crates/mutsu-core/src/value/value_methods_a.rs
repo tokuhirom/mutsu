@@ -1750,7 +1750,8 @@ impl Value {
             if let Some(terminal) = token.hash_entry_terminal() {
                 return Self::store_into_missing_element(&arc, &terminal, val);
             }
-            arc.lock().unwrap().clone_from(val);
+            let mut inner = arc.lock().unwrap_or_else(|e| e.into_inner());
+            inner.clone_from(val);
             return;
         }
         // A cell whose CONTENTS is itself a `ContainerRef` is a nested-cell
@@ -1792,7 +1793,7 @@ impl Value {
         terminal: &crate::value::EntryTerminal,
         val: &Value,
     ) {
-        let mut inner = arc.lock().unwrap();
+        let mut inner = arc.lock().unwrap_or_else(|e| e.into_inner());
         if !inner.is_hash_entry_ref_value() {
             // Another thread has made the element meanwhile.
             drop(inner);

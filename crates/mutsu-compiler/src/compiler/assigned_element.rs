@@ -444,7 +444,11 @@ impl Compiler {
                 quoted: true,
             },
         };
-        Some(self.assign_through_method(method, call.value.clone()))
+        Some(if super::expr_call_result::changes_element(&method) {
+            self.assign_to_call_result(method, call.value.clone())
+        } else {
+            self.assign_through_method(method, call.value.clone())
+        })
     }
 
     /// Read `expr`, just compiled, as the List of its elements' containers when
