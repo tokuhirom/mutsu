@@ -4,7 +4,7 @@ use Test;
 # the variable itself is what the callee gets, with and without parameters of
 # the routine's own, and on each of several calls (#23855).
 
-plan 86;
+plan 103;
 
 sub three(&code) { my @got; for ^3 { my $got = code(1); @got.push($got) }; @got }
 sub raw2($x is raw, $v, *@) { $x = $v }
@@ -367,3 +367,63 @@ sub b6($q) { my $b = 1; give-back($b) = 8; $b }
     my @got; @got.push(b6n()) for ^3;
     is @got.join(' '), '8 8 8', q[an assignment to what an `is rw` sub returns, no parameters];
 }
+
+# One variable passed twice is one container.
+sub raw-twice($a is raw, $b is raw) { $a = 2; $b.defined }
+sub rw-twice($a is rw, $b is rw) { $a = 2; $b }
+sub term-twice(\a, \b) { a = 2; b }
+sub capture-twice(|c) { c[0] = 2; c[1] }
+sub raw-then-value($a is raw, $b) { $a = 2; $b }
+sub same($a is rw, $b is rw) { $a =:= $b }
+sub native-twice(int $a is rw, int $b is rw) { $a = 7; $b }
+sub twice-in-a-sub() {
+    my sub f { my $s = 1; raw-twice($s, $s); $s }; f()
+}
+sub twice-with-a-parameter($q) {
+    my $s = 1; raw-twice($s, $s); $s
+}
+is twice-in-a-sub(), 2, 'is raw twice, in a nested sub';
+is twice-with-a-parameter(1), 2, 'is raw twice';
+sub twice($k) {
+    my $s = 1;
+    my int $i = 1;
+    my $r = do given $k {
+        when 'rw' { rw-twice($s, $s) }
+        when 'term' { term-twice($s, $s) }
+        when 'capture' { capture-twice($s, $s) }
+        when 'value' { raw-then-value($s, $s) }
+        when 'native' { native-twice($i, $i) }
+    }
+    "$r $s $i"
+}
+is twice('rw'), '2 2 1', 'is rw twice';
+is twice('term'), '2 2 1', 'two terms';
+is twice('capture'), '2 2 1', 'a capture of one variable twice';
+is twice('value'), '1 2 1', 'raw, then a value';
+is twice('native'), '7 1 7', 'a native variable twice';
+sub rw-twice-flat($q) { my $s = 1; my $r = rw-twice($s, $s); "$r $s" }
+sub term-twice-flat($q) { my $s = 1; my $r = term-twice($s, $s); "$r $s" }
+sub capture-twice-flat($q) { my $s = 1; my $r = capture-twice($s, $s); "$r $s" }
+sub native-twice-flat($q) { my int $s = 1; my $r = native-twice($s, $s); "$r $s" }
+sub same-flat($q) { my $s = 1; my $t = 1; same($s, $s) ~ same($s, $t) }
+is rw-twice-flat(1), '2 2', 'is rw twice, without a given';
+is term-twice-flat(1), '2 2', 'two terms, without a given';
+is capture-twice-flat(1), '2 2', 'a capture, without a given';
+is native-twice-flat(1), '7 7', 'native, without a given';
+is same-flat(1), 'TrueFalse', '=:=';
+
+# A native variable has no Scalar for a raw parameter to bind.
+sub set-raw($x is raw) { $x = 3 }
+sub set-term(\x) { x = 3 }
+sub set-rw($x is rw) { $x = 3 }
+sub set-capture(|c) { c[0] = 3 }
+sub native-raw($q) { my int $s = 2; set-raw($s); $s }
+sub native-num($q) { my num $s = 2e0; set-raw($s); $s }
+sub native-term($q) { my int $s = 2; set-term($s); $s }
+sub native-rw($q) { my int $s = 2; set-rw($s); $s }
+sub native-capture($q) { my int $s = 2; set-capture($s); $s }
+dies-ok { native-raw(1) }, 'int to is raw';
+dies-ok { native-num(1) }, 'num to is raw';
+dies-ok { native-term(1) }, 'int to a term';
+is native-rw(1), 3, 'int to is rw';
+is native-capture(1), 3, 'int to a capture';

@@ -231,7 +231,7 @@ impl Interpreter {
             });
         }
         Ok(
-            match self.run_list_kernel(
+            match self.run_first_list_kernel(
                 code,
                 spec,
                 items,
@@ -255,6 +255,26 @@ impl Interpreter {
                 }
             },
         )
+    }
+
+    /// [`Self::run_list_kernel`] before the driver has bound anything: the
+    /// variables the kernel declares belong to a scope of the body's own, as
+    /// the driver's iterations have one, and are gone after the loop.
+    // Cost: as `run_list_kernel`.
+    fn run_first_list_kernel(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        items: &[Value],
+        first: (bool, bool),
+        range: (usize, usize),
+        compiled_fns: &CompiledFns,
+    ) -> Result<LoopOutcome, RuntimeError> {
+        self.topic_state
+            .push_loop_local_scope(Default::default(), Default::default());
+        let ran = self.run_list_kernel(code, spec, items, first, range, compiled_fns);
+        self.pop_loop_local_scope(code);
+        ran
     }
 
     /// Run `items`, all or a window of the loop's, in the loop's kernel. A

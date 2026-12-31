@@ -130,9 +130,57 @@ fn string_sub_subject<'a>(name: &str, args: &'a [Value]) -> Option<&'a Value> {
 
 /// The text methods a number answers itself: `Int.uniname` and its kin name
 /// the character of that code point, and `fmt` hands the number to `sprintf`.
-const NUMBERS_OWN_TEXT_METHODS: [&str; 7] = [
-    "fmt", "uniname", "uniprop", "uniprops", "unival", "univals", "unimatch",
+const NUMBERS_OWN_TEXT_METHODS: [&str; 5] = ["fmt", "uniname", "uniprop", "unival", "unimatch"];
+
+/// The methods that `Str` has itself, on its own characters: a string with
+/// another one mixed in reads that one for the rest of `Cool`'s.
+const STRINGS_OWN_TEXT_METHODS: [&str; 17] = [
+    "substr",
+    "contains",
+    "split",
+    "subst",
+    "trans",
+    "match",
+    "index",
+    "rindex",
+    "indices",
+    "starts-with",
+    "ends-with",
+    "IO",
+    "comb",
+    "substr-eq",
+    "wordcase",
+    "fmt",
+    "path",
 ];
+
+/// Whether the `Cool` method `method` of a value like `inner` is
+/// `self.Str.METHOD`, so that a `Str` mixed into the value answers it.
+// Cost: O(m + f), m = the names, f = length of a format.
+fn reads_mixed_in_text(inner: &Value, method: &str, args: &[Value]) -> bool {
+    let named = crate::builtins::method_table::cool_text_for_shapeless(method)
+        || matches!(
+            method,
+            "IO" | "match" | "substr-eq" | "path" | "Version" | "univals" | "uniprops" | "uniname"
+                | "uniprop"
+        );
+    if inner.is_numeric() || matches!(inner.view(), ValueView::Bool(_)) {
+        return (named || matches!(method, "join" | "sprintf"))
+            && (!NUMBERS_OWN_TEXT_METHODS.contains(&method) || formats_text(method, args));
+    }
+    named
+        && !matches!(method, "fmt" | "unival" | "unimatch")
+        && matches!(
+            inner.view(),
+            ValueView::Array(..)
+                | ValueView::Hash(_)
+                | ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+        )
+}
 
 /// Whether `method` is a `.fmt` that writes a text (`.fmt`, `.fmt("%-5s")`),
 /// which is the object's `Str` and not its number.
@@ -213,11 +261,18 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if let ValueView::Mixin(inner, mixins) = target.view() {
+            if mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER)
+                // An allomorph (`<3> but 'al'`) is a string of its own.
+                && let Some(text) = crate::value::types::allomorph_text(mixins)
+            {
+                let text = text.clone();
+                return self.mixed_in_text(target, inner, text, method, args);
+            }
             // An allomorph's text is not a method's.
             if !mixins.keys().any(|k| k.starts_with("__mutsu_role__")) {
                 return None;
             }
-            return self.number_mixin_text_via_str(target, inner, method, args);
+            return self.role_text_via_str(target, inner, method, args);
         }
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
@@ -249,23 +304,47 @@ impl Interpreter {
         Some(self.call_method_with_values(text, method, args.to_vec()))
     }
 
-    /// [`Self::cool_instance_text_via_str`] of a number with a role mixed in
-    /// that declares `Str` (`5 but role { method Str { … } }`).
+    /// [`Self::cool_instance_text_via_str`] of a value with a string mixed in
+    /// (`3 but 'three'`), which gives it a `Str` that answers the string. A
+    /// string reads its own characters: `Str` has these methods itself, except
+    /// those it takes from `Cool`.
+    // Cost: O(m) for the name test, m = `Cool`'s text names, plus the call.
+    fn mixed_in_text(
+        &mut self,
+        target: &Value,
+        inner: &Value,
+        text: Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if self.types.mixin_role_has_method(target, method) {
+            return None;
+        }
+        if inner.is_str_value() {
+            return (STRINGS_OWN_TEXT_METHODS.contains(&method)
+                && !(method == "fmt" && args.is_empty()))
+            .then(|| self.call_method_with_values(inner.clone(), method, args.to_vec()));
+        }
+        if !reads_mixed_in_text(inner, method, args) {
+            return None;
+        }
+        Some(self.call_method_with_values(text, method, args.to_vec()))
+    }
+
+    /// [`Self::cool_instance_text_via_str`] of a number or a list with a role
+    /// mixed in that declares `Str` (`5 but role { method Str { … } }`).
     // Cost: O(m) for the name test, then the role walk and the two calls.
-    fn number_mixin_text_via_str(
+    fn role_text_via_str(
         &mut self,
         target: &Value,
         inner: &Value,
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !inner.is_numeric()
+        if !reads_mixed_in_text(inner, method, args)
             // The composition's own method of that name runs instead.
             || self.types.mixin_role_has_method(target, method)
             || !self.types.mixin_role_has_method(target, "Str")
-            || NUMBERS_OWN_TEXT_METHODS.contains(&method) && !formats_text(method, args)
-            || !(crate::builtins::method_table::cool_text_for_shapeless(method)
-                || matches!(method, "join" | "IO" | "match" | "substr-eq" | "sprintf"))
         {
             return None;
         }

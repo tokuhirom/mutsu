@@ -331,7 +331,7 @@ pub(super) fn guard_op(
                 crate::opcode::RwArgCallee::Method { name_idx }
                     if !matches!(
                         crate::vm::vm_value_helpers::const_str(body, name_idx),
-                        "BIND-POS" | "BIND-KEY" | "int-bounds"
+                        "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                     )
             ) =>
         {
@@ -370,7 +370,7 @@ pub(super) fn guard_op(
                     crate::opcode::RwArgCallee::Method { name_idx }
                         if !matches!(
                             crate::vm::vm_value_helpers::const_str(body, name_idx),
-                            "BIND-POS" | "BIND-KEY" | "int-bounds"
+                            "BIND-POS" | "BIND-KEY" | "int-bounds" | "set_value"
                         )
                         // `Pair.new($k, %h{$i})` keeps the element's container.
                         && !(m.mark.positional == 1

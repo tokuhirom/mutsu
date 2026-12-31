@@ -254,30 +254,45 @@ impl Interpreter {
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
         // signature lookup at all — which is most of them (`die "..."`).
-        let rw_mask = if untyped.is_some()
-            || !call.args.iter().any(|a| !matches!(a, TrArg::Value(_)))
+        let takes = if untyped.is_some() || !call.args.iter().any(|a| !matches!(a, TrArg::Value(_)))
         {
-            0
+            ContainerArgs::default()
         } else if let Some(target) = &lexical {
-            target.def.as_deref().map_or(0, rw_positional_mask)
+            target
+                .def
+                .as_deref()
+                .map_or_else(ContainerArgs::default, ContainerArgs::of)
         } else if let Some((_, family)) = &family {
             family
                 .candidates()
                 .iter()
-                .fold(0, |mask, def| mask | rw_positional_mask(def))
+                .fold(ContainerArgs::default(), |takes, def| {
+                    takes.or(ContainerArgs::of(def))
+                })
         } else if call.name.as_str() == crate::lvalue_call::ASSIGN_METHOD {
             // `$s.m = v`: a method with a raw invocant writes `$s` itself.
             // An object's accessor writes the object, a value will do.
             match &call.args[0] {
-                TrArg::Obj(s) => u64::from(!self.trir.ol[obase + *s as usize].is_instance_value()),
-                _ => 0,
+                TrArg::Obj(s) if !self.trir.ol[obase + *s as usize].is_instance_value() => {
+                    ContainerArgs { any: 1, native: 1 }
+                }
+                _ => ContainerArgs::default(),
             }
         } else {
-            self.trir_callee_rw_mask(call.name.as_str())
+            self.trir_callee_container_args(call.name.as_str())
         };
         let mut args: Vec<Value> = vec![Value::NIL; call.args.len()];
         for (i, arg) in call.args.iter().enumerate().rev() {
-            let wants_container = rw_mask >> i.min(63) & 1 == 1;
+            let wants_container = takes.boxed_at(i);
+            // One variable is one container, however often it is passed.
+            if wants_container
+                && let Some(same) = (i + 1..args.len()).find(|&later| {
+                    args[later].is_container_ref() && passes_same_slot(arg, &call.args[later])
+                })
+            {
+                args[i] = args[same].clone();
+                continue;
+            }
             args[i] = match arg {
                 TrArg::Value(TrKind::Int) => Value::int(self.ipop()),
                 TrArg::Value(TrKind::Num) => Value::num(f64::from_bits(self.ipop() as u64)),
@@ -303,7 +318,7 @@ impl Interpreter {
                 // container, so an `is rw` parameter refuses it (#13782).
                 TrArg::Native(s, kind) => {
                     let v = kind.box_native(self.trir.nl[nbase + *s as usize]);
-                    if wants_container && !chunk.is_readonly_param_slot(*s, *kind) {
+                    if takes.native_at(i) && !chunk.is_readonly_param_slot(*s, *kind) {
                         v.into_container_ref()
                     } else {
                         v
@@ -312,7 +327,7 @@ impl Interpreter {
                 TrArg::Ref(s, kind) => {
                     let r = self.trir.nl[nbase + *s as usize] as usize;
                     let v = kind.box_native(self.trir.nl[r]);
-                    if wants_container {
+                    if takes.native_at(i) {
                         v.into_container_ref()
                     } else {
                         v
@@ -368,7 +383,7 @@ impl Interpreter {
         }
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
-        let kept = (rw_mask != 0).then(|| args.clone());
+        let kept = (takes.any != 0).then(|| args.clone());
         let result = match &lexical {
             None if let Some((r, family)) = &family => {
                 self.call_lexical_family_values((*r, family), args, compiled_fns, &call_site)
@@ -643,11 +658,11 @@ impl Interpreter {
         self.resolve_function_with_types_at(name, args, site)
     }
 
-    /// Which of the routine named `name`'s first 64 positional parameters are
-    /// `is rw` or sigilless, as a bitmask — the arguments a generic call must hand over as
-    /// containers so the callee's write reaches this frame's slot.
+    /// Which of the routine named `name`'s first 64 positional parameters bind
+    /// a container: the arguments a generic call must hand over as containers
+    /// so the callee's write reaches this frame's slot.
     ///
-    /// `0` for everything this cannot resolve to a routine: a builtin or an
+    /// None for everything this cannot resolve to a routine: a builtin or an
     /// interpreter hook. That is the right default — those take values, and
     /// handing one a container is what broke `nativecast` and every `proto`
     /// candidate's type check. A multi contributes the positions where any
@@ -656,7 +671,7 @@ impl Interpreter {
     /// that candidate out (`multi k($a, $p is rw)` called as `k($x, $r)`).
     // Cost: O(c·p) amortized, c = candidates (memoized per registry
     // generation), p = their positional parameters.
-    fn trir_callee_rw_mask(&mut self, name: &str) -> u64 {
+    fn trir_callee_container_args(&mut self, name: &str) -> ContainerArgs {
         // `++`/`--` reach a call only through a user `multi` of the operator;
         // its core candidates (`Mu:D $a is rw`, ...) bind the operand's
         // container, so the variable is handed over as one (#20869).
@@ -664,18 +679,21 @@ impl Interpreter {
             crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(name)
                 .is_some(),
         );
-        let mut mask = core_rw
-            | self
-                .resolve_function(name)
-                .map_or(0, |def| rw_positional_mask(&def));
+        let mut takes = ContainerArgs {
+            any: core_rw,
+            native: core_rw,
+        };
+        if let Some(def) = self.resolve_function(name) {
+            takes = takes.or(ContainerArgs::of(&def));
+        }
         let sym = crate::symbol::Symbol::intern(name);
         for cand in self
             .resolve_all_multi_candidates_cached_sym(name, sym)
             .iter()
         {
-            mask |= rw_positional_mask(cand);
+            takes = takes.or(ContainerArgs::of(cand));
         }
-        mask
+        takes
     }
 
     /// Put a call's result on the bank the compiler expects it on.
@@ -688,31 +706,77 @@ impl Interpreter {
     }
 }
 
-/// The bits of `def`'s first 64 positional parameters that bind the
-/// argument's container: `is rw`, `is raw`, a sigilless (`\x`) parameter, which
-/// is implicitly raw and aliases a variable handed to it (as the untyped
-/// call's `WrapVarRef` lets it), and every argument a `|c` or a `*@a is raw` takes.
-// Cost: O(p), p = the routine's parameters.
-fn rw_positional_mask(def: &crate::ast::FunctionDef) -> u64 {
-    let mut mask = 0u64;
-    let mut positional = 0usize;
-    for pd in def.param_defs.iter() {
-        if pd.named {
-            continue;
+/// Which of a call's first 64 positional arguments its callee binds as
+/// containers, as bit masks.
+#[derive(Clone, Copy, Default)]
+struct ContainerArgs {
+    /// `is rw`, `is raw`, a sigilless (`\x`) parameter, which is implicitly raw
+    /// and aliases a variable handed to it (as the untyped call's `WrapVarRef`
+    /// lets it), and every argument a `|c` or a `*@a is raw` takes.
+    any: u64,
+    /// The same for a native variable. It has no Scalar, so a raw parameter
+    /// binds its value, which cannot be assigned to.
+    native: u64,
+}
+
+impl ContainerArgs {
+    // Cost: O(p), p = the routine's parameters.
+    fn of(def: &crate::ast::FunctionDef) -> Self {
+        let mut takes = Self::default();
+        let mut positional = 0usize;
+        for pd in def.param_defs.iter() {
+            if pd.named {
+                continue;
+            }
+            if positional >= 64 {
+                break;
+            }
+            let raw = pd.traits.iter().any(|t| t == "raw");
+            if crate::value::signature::is_capture_param(pd) || (pd.slurpy && raw) {
+                let rest = u64::MAX << positional;
+                return takes.or(Self {
+                    any: rest,
+                    native: rest,
+                });
+            }
+            let bit = 1 << positional;
+            if pd.traits.iter().any(|t| t == "rw") {
+                takes.any |= bit;
+                takes.native |= bit;
+            } else if raw || (pd.sigilless && !pd.slurpy && !pd.onearg) {
+                takes.any |= bit;
+            }
+            positional += 1;
         }
-        if positional >= 64 {
-            break;
-        }
-        let raw = pd.traits.iter().any(|t| t == "raw");
-        if crate::value::signature::is_capture_param(pd) || (pd.slurpy && raw) {
-            return mask | (u64::MAX << positional);
-        }
-        if pd.traits.iter().any(|t| t == "rw" || t == "raw")
-            || (pd.sigilless && !pd.slurpy && !pd.onearg)
-        {
-            mask |= 1 << positional;
-        }
-        positional += 1;
+        takes
     }
-    mask
+
+    // Cost: O(1).
+    fn or(self, other: Self) -> Self {
+        Self {
+            any: self.any | other.any,
+            native: self.native | other.native,
+        }
+    }
+
+    // Cost: O(1).
+    fn boxed_at(self, argument: usize) -> bool {
+        self.any >> argument.min(63) & 1 == 1
+    }
+
+    // Cost: O(1).
+    fn native_at(self, argument: usize) -> bool {
+        self.native >> argument.min(63) & 1 == 1
+    }
+}
+
+/// Whether two arguments pass the same variable of the calling frame.
+// Cost: O(1).
+fn passes_same_slot(a: &TrArg, b: &TrArg) -> bool {
+    match (a, b) {
+        (TrArg::Native(a, _), TrArg::Native(b, _))
+        | (TrArg::Ref(a, _), TrArg::Ref(b, _))
+        | (TrArg::Obj(a), TrArg::Obj(b)) => a == b,
+        _ => false,
+    }
 }
