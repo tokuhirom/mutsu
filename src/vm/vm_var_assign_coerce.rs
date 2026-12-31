@@ -757,7 +757,8 @@ impl Interpreter {
                 build_items(self, vec![value], nil_value)?
             }
             ValueView::ValuePair(key, _)
-                if Self::key_runs_str(key) && self.is_str_keyed_hash_var(decl, name) =>
+                if (Self::key_runs_str(key) || key.awaits_reading())
+                    && self.is_str_keyed_hash_var(decl, name) =>
             {
                 build_items(self, vec![value], nil_value)?
             }

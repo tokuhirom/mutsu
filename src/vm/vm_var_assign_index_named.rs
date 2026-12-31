@@ -5029,9 +5029,16 @@ impl Interpreter {
                 _ => None,
             };
             drop(structure);
-            refuse_before_start(
-                self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref()),
-            )?
+            let index = self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref());
+            // A row without containers refuses any index (a `Range` or a `Seq`
+            // is not counted above, so `*-1` is before its start).
+            if matches!(index.view(), ValueView::Int(i) if i < 0)
+                && !is_bind_value
+                && let Some(row) = inner_container.as_ref().and_then(row_without_containers)
+            {
+                return Err(RuntimeError::assignment_ro_value(row));
+            }
+            refuse_before_start(index)?
         } else {
             outer_idx
         };
@@ -9348,4 +9355,18 @@ fn refuse_before_start(index: Value) -> Result<Value, RuntimeError> {
         }
         _ => Ok(index),
     }
+}
+
+/// `row`, what a subscript of a store led to, when it is a list whose elements
+/// have no containers: a `Range`, a `List` or a `Seq`.
+// Cost: O(1).
+fn row_without_containers(row: &Value) -> Option<Value> {
+    let row = row.deref_container().descalarize().clone();
+    let refuses = row.is_range()
+        || match row.view() {
+            ValueView::Array(_, kind) => kind.is_immutable_list(),
+            ValueView::Seq(_) => true,
+            _ => false,
+        };
+    refuses.then_some(row)
 }

@@ -92,7 +92,9 @@ fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 // Cost: O(e), e = elements of the receiver.
 pub(crate) fn list_runs_str(target: &Value) -> Option<Vec<Value>> {
     let runs_str = |item: &Value| match item.view() {
-        ValueView::ValuePair(key, _) => crate::Interpreter::key_runs_str(key),
+        ValueView::ValuePair(key, _) => {
+            crate::Interpreter::key_runs_str(key) || key.awaits_reading()
+        }
         _ => {
             item.with_deref(|item| item.seq_body_of().is_some_and(|body| body.needs_touch()))
                 || crate::Interpreter::key_runs_str(item)

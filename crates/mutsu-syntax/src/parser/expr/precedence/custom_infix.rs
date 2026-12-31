@@ -728,6 +728,8 @@ fn declared_between_after<'a>(
     if !crate::parser::expr::any_user_infix() {
         return Ok((rest, left));
     }
+    // The level of the application that `left` is, when this loop built it.
+    let mut applied = None;
     loop {
         let (r, _) = ws(rest)?;
         if crate::parser::expr::no_tight_infix_at(r)
@@ -736,6 +738,21 @@ fn declared_between_after<'a>(
             )
         {
             break;
+        }
+        let tighter_operand: &dyn for<'b> Fn(&'b str, i32) -> PResult<'b, Expr> = &|s, level| {
+            let (rest, right) = operand(s)?;
+            declared_between_after(s, rest, right, (level, tighter), commas, operand)
+        };
+        if let Some((after, level)) = crate::parser::expr::precedence_meta_ops::reversed_between(
+            r,
+            &mut left,
+            applied,
+            (looser, tighter),
+            tighter_operand,
+        )? {
+            rest = after;
+            applied = Some(level);
+            continue;
         }
         // The operand of an infix has the tighter ones of its own space in it.
         let Some((name, level)) = declared_level_at(r).filter(|(_, level)| {
@@ -753,10 +770,12 @@ fn declared_between_after<'a>(
             if like_assignment && commas == Commas::Taken {
                 return crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(s);
             }
-            let (rest, right) = operand(s)?;
-            declared_between_after(s, rest, right, (looser, tighter), commas, operand)
+            tighter_operand(s, looser)
         })? {
-            Some(after) => rest = after,
+            Some(after) => {
+                rest = after;
+                applied = Some(level);
+            }
             None => break,
         }
     }

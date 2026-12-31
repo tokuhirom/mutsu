@@ -160,7 +160,8 @@ impl Interpreter {
         else {
             return None;
         };
-        let class_name = class_sym.resolve();
+        let class_sym = *class_sym;
+        let class_name = class_sym.as_str();
         let caller_class = self.private_calling_package();
         let (pm_name, resolved) =
             match crate::qualified::split_qualified(crate::qualified::known_symbol(private_rest))
@@ -170,41 +171,43 @@ impl Interpreter {
                     let (canonical_owner, _) = self.resolve_and_check_private_owner_on(
                         caller_class.as_deref(),
                         owner_class,
-                        Some(&class_name),
+                        Some(class_name),
                     );
                     let resolved = self.resolve_private_method_with_owner(
-                        &class_name,
+                        class_name,
                         &canonical_owner,
                         pm_name,
                         args,
-                    );
+                    )
+                    .map(|found| {
+                        found.map(|(owner, def)| (Symbol::intern(&owner), std::sync::Arc::new(def)))
+                    });
                     (pm_name, resolved)
                 }
                 None => (
                     private_rest,
-                    self.resolve_private_method_any_owner(&class_name, private_rest, args),
+                    self.resolve_private_method_for_vm_sym(class_sym, Symbol::intern(method), args),
                 ),
             };
         let (owner, method_def) = match resolved {
             Ok(resolved) => resolved?,
             Err(e) => return Some(Err(e)),
         };
-        if !self.private_owner_trusts_caller(caller_class.as_deref(), &owner)
-            && !self.lexical_self_allows_private(&owner)
+        if !self.private_owner_trusts_caller(caller_class.as_deref(), owner.as_str())
+            && !self.lexical_self_allows_private(owner.as_str())
         {
             return Some(Err(make_private_permission_error(
                 pm_name,
-                &class_name,
+                class_name,
                 caller_class.as_deref().unwrap_or("GLOBAL"),
             )));
         }
         let on_var_object = target.is_proxy_var_object();
         let result = self
-            .run_resolved_method_compiled_or_treewalk(
-                &class_name,
-                &owner,
-                pm_name,
-                method_def,
+            .run_resolved_method_shared(
+                class_name,
+                (owner, Symbol::intern(pm_name)),
+                &method_def,
                 AttrMap::new(),
                 args.to_vec(),
                 Some(target.clone()),
