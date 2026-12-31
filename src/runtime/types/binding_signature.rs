@@ -388,7 +388,9 @@ impl Interpreter {
             value.into_deref()
         };
         if value.is_proxy_value() {
-            return self.auto_fetch_proxy(&value).unwrap_or(value);
+            return self
+                .auto_fetch_proxy(&value)
+                .map_or(value, Value::into_deref);
         }
         value
     }
@@ -791,7 +793,13 @@ impl Interpreter {
         // `Mu` accepts the Proxy as it is, so its FETCH has nothing to decide
         // (and AttrX::Mooish's builder re-entering its own FETCH would hang).
         // A `@`/`%` parameter carries an implicit `Positional`/`Associative` check.
+        // So does an untyped `$x` or `:$x`, which binds the value read here.
         if pd.type_constraint.as_deref().is_some_and(|tc| tc != "Mu")
+            || pd.type_constraint.is_none()
+                && !pd.binds_caller_container()
+                && !pd.is_variadic()
+                && !pd.is_invocant
+                && !pd.is_does_target()
             || (pd.name.starts_with(['@', '%']) && !pd.slurpy)
         {
             if value.is_proxy_value() {
@@ -3128,6 +3136,8 @@ impl Interpreter {
                         {
                             bound_value = self.param_container_copy(&pd.name, bound_value)?;
                             bound_value.stamp_descriptor_name("element");
+                        } else if pd.traits.iter().any(|t| t == "copy") {
+                            bound_value = self.fetched_copy(bound_value)?;
                         }
                         if self.named_scalar_container_share_eligible(pd)
                             && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
@@ -3427,6 +3437,8 @@ impl Interpreter {
                     {
                         value = self.param_container_copy(&pd.name, value)?;
                         value.stamp_descriptor_name("element");
+                    } else if pd.traits.iter().any(|t| t == "copy") {
+                        value = self.fetched_copy(value)?;
                     }
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
@@ -4428,6 +4440,7 @@ impl Interpreter {
                         if value.is_container_ref() {
                             value = value.deref_container();
                         }
+                        value = self.fetched_copy(value)?;
                         // A `@`-sigil copy is a fresh, mutable, untyped Array
                         // whatever the argument was (`param_container_copy`).
                         // A `$` copy gets a fresh Scalar around the SAME Array or

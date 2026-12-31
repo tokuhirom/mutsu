@@ -991,10 +991,14 @@ fn proxy_args_kept(param_defs: &[crate::ast::ParamDef], arity: usize) -> Vec<boo
     // parameter -- except to a variadic `is raw` slurpy (`*@a is raw`,
     // `+@a is raw`), which keeps each element's container (a `Proxy` stays a
     // Proxy in the List).
-    // So does a `|c`: the Capture holds the arguments' containers.
+    // So does a `|c`: the Capture holds the arguments' containers. The binder of
+    // a `*@a` reads the Proxy itself, and gives the element a container because
+    // of it.
     let raw_slurpy_at = positional.clone().position(|p| {
         (p.is_variadic() && !p.sigilless && p.traits.iter().any(|t| t == "raw"))
-            || (p.slurpy && p.sigilless && !p.onearg)
+            || (p.slurpy
+                && !p.onearg
+                && (p.sigilless || (p.name.starts_with('@') && !p.double_slurpy)))
     });
     flags.resize(arity, false);
     if let Some(at) = raw_slurpy_at {

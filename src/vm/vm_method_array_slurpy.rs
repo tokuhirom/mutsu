@@ -246,7 +246,7 @@ impl Interpreter {
             }
         }
         for item in &mut items {
-            if item.is_container_ref() || item.is_hash_entry_ref_value() {
+            if item.is_container_ref() || item.is_hash_entry_ref_value() || item.is_proxy_value() {
                 let held = std::mem::replace(item, Value::NIL);
                 *item = self.slurpy_item(held);
             }

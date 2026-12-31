@@ -31,8 +31,9 @@ impl Interpreter {
     /// `my %h = value`, a fresh mutable Array or Hash of the argument's
     /// elements whatever Positional or Associative it was (a `Range`, a
     /// `Seq`, a `Bag`, #23229). A `$` copy is a fresh Scalar holding the same
-    /// Array or Hash, as in rakudo (#22954).
-    // Cost: O(1) for a `$` parameter; O(n), n = elements copied, produced or
+    /// Array or Hash, as in rakudo (#22954). A `Proxy` is copied as what it
+    /// reads.
+    // Cost: O(1) for a `$` parameter (plus the FETCH of a `Proxy`); O(n), n = elements copied, produced or
     // looked at, otherwise. An unbounded `Range` or a
     // lazy `Seq` stays lazy.
     pub(crate) fn param_container_copy(
@@ -40,6 +41,7 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        let value = self.fetched_copy(value)?;
         let sigil = match name.chars().next() {
             Some(sigil @ ('@' | '%')) => sigil,
             _ => return Ok(value),
@@ -52,6 +54,16 @@ impl Interpreter {
         } else {
             copied
         })
+    }
+
+    /// What an `is copy` or read-only parameter holds for the argument `value` when that is
+    /// a `Proxy`: the value it reads. Any other argument is answered as it is.
+    // Cost: O(1), plus the FETCH of a `Proxy`.
+    pub(crate) fn fetched_copy(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.is_proxy_value() || value.is_container_ref() && value.deref_container().is_proxy_value() {
+            return Ok(self.auto_fetch_proxy(&value)?.into_deref());
+        }
+        Ok(value)
     }
 
     /// The Array or Hash of the elements of `value` for

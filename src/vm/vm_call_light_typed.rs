@@ -652,6 +652,16 @@ impl Interpreter {
             let v = crate::vm::vm_call_light::arg_binding_value(v)
                 .into_owned()
                 .into_deref();
+            let v = match v.is_proxy_value() {
+                true => match self.auto_fetch_proxy(&v) {
+                    Ok(fetched) => fetched.into_deref(),
+                    Err(e) => {
+                        bind_err = Some(e);
+                        break 'bind;
+                    }
+                },
+                false => v,
+            };
             // An untyped named parameter is implicitly `Any` too (#10878).
             if matches!(
                 cf.param_fast_types.get(i),
