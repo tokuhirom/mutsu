@@ -169,7 +169,16 @@ pub fn reads_live_receiver(method: &str) -> bool {
 /// elements out, and store the written ones back, under the stripe.
 // Cost: O(1) when no snapshot is taken; `shared_snapshot`'s otherwise.
 pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> {
-    if !multi_mutator_threads_live() || reads_live_receiver(method) {
+    if !multi_mutator_threads_live() {
+        return None;
+    }
+    // On an Array these make a new hash of its elements; on a Hash they answer
+    // the receiver.
+    if matches!(method, "Hash" | "hash" | "Map") && matches!(container.view(), ValueView::Array(..))
+    {
+        return shared_snapshot(container);
+    }
+    if reads_live_receiver(method) {
         return None;
     }
     if matches!(
