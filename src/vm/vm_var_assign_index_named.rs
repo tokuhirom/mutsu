@@ -5917,7 +5917,7 @@ impl Interpreter {
     /// index 0 is the variable's own container, which takes `val` through the
     /// ordinary scalar assignment (type check and container identity kept);
     /// any other index is out of range `0..0` (#18952, #18960).
-    // Cost: O(1) besides the assignment.
+    // Cost: O(1) besides the assignment, O(n) into a bound hash, n = its new pairs.
     pub(super) fn store_index_zero_into_var(
         &mut self,
         code: &CompiledCode,
@@ -5934,6 +5934,21 @@ impl Interpreter {
             ));
         }
         let name_sym = code.const_sym(name_idx);
+        // A name bound to a hash (`\h`, `$h is raw`, `my $h := %h`) has no
+        // container of its own: the hash takes the assignment.
+        let bound = match target_slot {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(name_sym),
+        };
+        if let Some(hash) = bound
+            .map(Value::deref_container)
+            .filter(Self::is_sigilless_assignable_aggregate)
+        {
+            let val = val.into_deref();
+            let stored = self.store_into_aggregate_lvalue(&hash, val.clone())?;
+            self.stack.push(stored.unwrap_or(val));
+            return Ok(());
+        }
         let bound_to_value = self
             .lexicals
             .readonly_kind_sym(name_sym)

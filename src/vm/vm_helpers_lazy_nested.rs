@@ -33,7 +33,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let mut seen = SeenNodes {
             for_text: true,
-            for_gist: gist,
+            pulled: gist.then_some(super::vm_gist_prefix::GIST_PULL),
             ..SeenNodes::default()
         };
         self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)?;
@@ -113,15 +113,32 @@ impl Interpreter {
 
     /// Read what `value` holds unread, for a reader that goes on without the
     /// elements that cannot be read. No `CATCH` of the program sees such an
-    /// error. Of an endless gather only a prefix is read, as `.gist` does.
+    /// error. Of a gather, which may be endless, only a prefix is read, as
+    /// `.gist` does.
     // Cost: as `reify_for_pure_text`.
     pub(crate) fn reify_dropping_errors(&mut self, value: &Value) {
+        self.reify_prefix_dropping_errors(value, super::vm_gist_prefix::GIST_PULL);
+    }
+
+    /// [`Self::reify_dropping_errors`] for the reason of a broken promise,
+    /// whose text shows every element. The limit is there for an endless
+    /// gather: breaking the promise must return.
+    // Cost: as `reify_for_pure_text`.
+    pub(crate) fn reify_promise_reason(&mut self, value: &Value) {
+        const REASON_PULL: usize = 100_000;
+        self.reify_prefix_dropping_errors(value, REASON_PULL);
+    }
+
+    /// [`Self::reify_dropping_errors`], with up to `limit` elements of each
+    /// gather.
+    // Cost: as `reify_for_pure_text`.
+    fn reify_prefix_dropping_errors(&mut self, value: &Value, limit: usize) {
         if !Self::holds_elements(value) && !value.with_deref(Value::holds_seq_body) {
             return;
         }
         let handlers = std::mem::take(&mut self.control.catch_handlers);
         let mut seen = SeenNodes {
-            for_gist: true,
+            pulled: Some(limit),
             ..SeenNodes::default()
         };
         let _ = self.reify_nested_map_grep_for_read_inner(value, true, &mut seen);
@@ -433,8 +450,8 @@ impl Interpreter {
                             )?)
                 {
                     let body = std::sync::Arc::clone(&body);
-                    if seen.for_gist {
-                        self.reify_seq_body_prefix(&body, super::vm_gist_prefix::GIST_PULL)?;
+                    if let Some(limit) = seen.pulled {
+                        self.reify_seq_body_prefix(&body, limit)?;
                     } else {
                         self.pull_seq_body(&body)?;
                     }
@@ -578,8 +595,9 @@ struct SeenNodes {
     /// Whether the walk reads for a text: it throws at a `Seq` that was read
     /// before and kept nothing, and caches the others.
     for_text: bool,
-    /// Whether that text is a gist, which shows the head of a list.
-    for_gist: bool,
+    /// The most elements to pull of a nested gather, for a gist, which shows
+    /// the head of a list. `None` reads it whole.
+    pulled: Option<usize>,
     /// Whether the walk reads for `.raku`, which shows what `make` left in a
     /// nested Match.
     for_raku: bool,
