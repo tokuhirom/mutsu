@@ -28,6 +28,13 @@ pub(super) struct MethodDispatchWinner {
     pub(super) rw_params: std::sync::Arc<[(usize, String)]>,
 }
 
+/// What the deferral frame of a method asks of the call site.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DeferralSiteNeeds {
+    context_free: bool,
+    containers: bool,
+}
+
 /// The arguments of [`Interpreter::build_method_dispatch_frame`], kept until
 /// a deferral builtin needs the frame.
 #[derive(Debug)]
@@ -160,12 +167,24 @@ impl Interpreter {
         // deferral builtin never reads them.
         let receiver_class = receiver_sym.as_str();
         let method_name = method_sym.as_str();
-        if !self.deferral_build_is_context_free(
-            receiver_sym,
-            method_sym,
-            receiver_class,
-            method_name,
-        ) {
+        let needs =
+            self.deferral_site_needs(receiver_sym, method_sym, receiver_class, method_name);
+        // The next candidate binds the variables of this call site, which only
+        // the frame running now can find.
+        let mut shared_args = shared_args;
+        let handed_on = needs.containers.then(|| {
+            let mut args = args.to_vec();
+            self.hand_on_containers(&mut args);
+            args
+        });
+        let args = match &handed_on {
+            Some(handed_on) => {
+                shared_args = None;
+                handed_on.as_slice()
+            }
+            None => args,
+        };
+        if !needs.context_free {
             let frame = match self.build_method_dispatch_frame(
                 receiver_class,
                 method_name,
@@ -203,36 +222,54 @@ impl Interpreter {
     }
 
 
-    /// Whether building `(receiver_class, method_name)`'s frame reads nothing
-    /// of the call site but the argument values, so it gives the same answer
-    /// after the callee has started. Matching a candidate's parameter reads
+    /// Whether a deferral from `method` of `class` may reach a candidate that
+    /// binds an argument to the caller's container.
+    // Cost: O(1) amortized, as [`Self::deferral_site_needs`].
+    pub(crate) fn deferral_takes_containers(&mut self, class: Symbol, method: Symbol) -> bool {
+        self.deferral_site_needs(class, method, class.as_str(), method.as_str())
+            .containers
+    }
+
+    /// What `(receiver_class, method_name)`'s frame asks of the call site.
+    ///
+    /// `context_free`: building it reads nothing of the call site but the
+    /// argument values, so it gives the same answer after the callee has
+    /// started. Matching a candidate's parameter reads
     /// the caller's context for an `is rw`/`is raw`/sigilless parameter (the
     /// call-site source names), a typed `@`/`%` parameter and a native-typed
     /// one (the source variable's declared type, looked up in the current
     /// env, and the call-site literal mask), and a `where` clause, sub-signature
     /// or shape runs user code against the current env. Any of those in any
     /// deferral candidate keeps the frame eager.
+    ///
+    /// `containers`: a candidate a deferral may reach binds an argument to the
+    /// caller's container.
     // Cost: O(1) amortized (memoized per `(class, method)` for one registry
     // write generation); a miss is O(c * p) over the deferral expansion's
     // candidates and their parameters.
-    fn deferral_build_is_context_free(
+    fn deferral_site_needs(
         &mut self,
         receiver_sym: Symbol,
         method_sym: Symbol,
         receiver_class: &str,
         method_name: &str,
-    ) -> bool {
+    ) -> DeferralSiteNeeds {
         self.refresh_method_caches_for_generation();
         let key = (receiver_sym, method_sym);
-        if let Some(&free) = self.caches.deferral_build_context_free.get(&key) {
-            return free;
+        if let Some(&needs) = self.caches.deferral_site_needs.get(&key) {
+            return needs;
         }
-        let free = self
-            .deferral_expansion_shared(receiver_class, method_name)
-            .iter()
-            .all(|(_, def)| def.param_defs.iter().all(param_match_is_context_free));
-        self.caches.deferral_build_context_free.insert(key, free);
-        free
+        let candidates = self.deferral_expansion_shared(receiver_class, method_name);
+        let mut params = candidates.iter().flat_map(|(_, def)| def.param_defs.iter());
+        let needs = DeferralSiteNeeds {
+            context_free: params.clone().all(param_match_is_context_free),
+            containers: candidates.len() > 1
+                && params.any(|pd| {
+                    !pd.is_invocant && (pd.binds_caller_container() || pd.collects_containers())
+                }),
+        };
+        self.caches.deferral_site_needs.insert(key, needs);
+        needs
     }
 
     /// [`Self::is_metamodel_how_class`], memoized per class for one registry
@@ -399,7 +436,7 @@ pub(super) fn invocant_carries_native_storage(invocant: &Value) -> bool {
                 || attributes.contains_key(crate::symbol::wk::baggy_data())
     )
 }
-/// See [`Interpreter::deferral_build_is_context_free`].
+/// See [`Interpreter::deferral_site_needs`].
 fn param_match_is_context_free(pd: &ParamDef) -> bool {
     // Only `is rw` asks the call site: a candidate matches when the argument
     // is a writable variable, which the call's source names and the source's

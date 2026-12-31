@@ -2313,7 +2313,15 @@ impl Interpreter {
                         // cannot reach -- follow the rebind, and it is why
                         // `Value::with_deref` collapses a chain of cells rather
                         // than stopping at the first.
-                        self.set_env_with_main_alias(&name, container.clone());
+                        //
+                        // A `my` of a class body or a package block has its
+                        // store: the routine gives it the container there, with
+                        // the decision that it is writable now.
+                        if !is_rebind
+                            || !self.package_scope_lexical_rebind(&name, &container, source_kind)
+                        {
+                            self.set_env_with_main_alias(&name, container.clone());
+                        }
                         if let Some(cell) = binding_cell.clone() {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
@@ -3794,44 +3802,6 @@ impl Interpreter {
         _compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
-            // Cost: O(1).
-            OpCode::WrapScalar => {
-                // Wrap the top-of-stack value in a Scalar container.
-                // Used for `my $ = expr` (anonymous scalar) in argument position
-                // so the container is preserved when stored in an immutable List.
-                let mut val = self.stack.pop().unwrap_or(Value::NIL);
-                // Its only producer is an untyped `my $ = expr`, whose
-                // container holds its default after a `Nil` store.
-                if val.is_nil() {
-                    val = Value::package(crate::symbol::wk::any());
-                }
-                self.stack.push(Value::scalar(val));
-                *ip += 1;
-            }
-            // Cost: O(1) (plus a copy of the type name).
-            OpCode::WrapTypedContainer {
-                type_idx,
-                default_of,
-            } => {
-                // Wrap a typed anonymous scalar (`my T $`) in a ContainerRef cell
-                // and record its `of`-type, so the constraint travels with the
-                // value (e.g. into a Pair value) and is enforced on assignment.
-                let type_name = crate::vm::vm_value_helpers::const_str(code, *type_idx).to_string();
-                let mut val = self.stack.pop().unwrap_or(Value::NIL);
-                // An untyped anonymous scalar (`k => my $ = Nil`) holds its
-                // default after a `Nil` store, as any `my $` does.
-                if val.is_nil() && type_name == "Mu" {
-                    val = Value::package(crate::symbol::wk::any());
-                }
-                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(val));
-                crate::value::register_container_constraint(&cell, &type_name);
-                if let Some(name) = default_of {
-                    let name = crate::vm::vm_value_helpers::const_str(code, *name);
-                    self.register_container_cell_default_for_name(&cell, name);
-                }
-                self.stack.push(Value::container_ref(cell));
-                *ip += 1;
-            }
             // Cost: O(e), e = flattened elements (a Range operand is expanded).
             OpCode::FlattenSlurpy { bare } => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);

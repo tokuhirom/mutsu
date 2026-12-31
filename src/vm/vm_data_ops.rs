@@ -173,6 +173,10 @@ impl Interpreter {
                     continue;
                 }
                 let slot_hint = val.varref_slot();
+                if let Some(held) = self.aggregate_of_term(source_sym, slot_hint, &inner) {
+                    elems.push(held);
+                    continue;
+                }
                 // A `$` variable is a container whatever it holds; one bound
                 // to a list or a hash has none.
                 let box_references = !source_name.starts_with(['@', '%', '&'])
@@ -641,11 +645,26 @@ impl Interpreter {
         cell
     }
 
+    /// The container of the variable `name` as a Pair or a List that is built
+    /// from it holds it: with the variable's own type and default.
+    // Cost: O(l), l = locals of the frame, plus the type lookups by name.
+    pub(super) fn held_variable_cell(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        slot_hint: Option<u32>,
+    ) -> Value {
+        let cell = self.capture_rw_arg_cell(code, name, inner, slot_hint);
+        self.type_variable_cell(&cell, name);
+        cell
+    }
+
     /// The element `\($name)` captures: the variable's container
     /// ([`Self::capture_rw_arg_cell`]), carrying the variable's own type and
     /// default, which a store through the Capture obeys (#23222).
     // Cost: O(l), l = locals of the frame, plus the type lookups by name.
-    fn captured_var_cell(
+    pub(super) fn captured_var_cell(
         &mut self,
         code: &CompiledCode,
         name: &str,
@@ -1008,9 +1027,13 @@ impl Interpreter {
                 ..
             } = val.view()
             {
+                let slot_hint = val.varref_slot();
+                if let Some(held) = self.aggregate_of_term(source_name, slot_hint, inner) {
+                    positional.push(held);
+                    continue;
+                }
                 let source_name = source_name.resolve();
                 let inner = inner.clone();
-                let slot_hint = val.varref_slot();
                 // A name bound to a value (`for 1, 2 -> \x { \(x) }`) has no
                 // container to capture.
                 if self.lexicals.readonly_kind(&source_name)
