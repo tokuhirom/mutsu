@@ -10489,8 +10489,8 @@ pub struct CompiledCode {
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
     /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
     /// two native integers, by op index, sorted: one by zero dies at once
-    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
-    /// when an op made a Failure.
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Also the
+    /// `Negate` of one native integer, which stays within 64 bits. Read only when an op made a Failure or a number past 64 bits.
     pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in

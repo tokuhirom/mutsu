@@ -3420,6 +3420,9 @@ impl Interpreter {
             // Cost: O(1) (O(n) to numify a Str operand, O(d) on BigInt).
             OpCode::Negate => {
                 self.with_named_operand_site(code, *ip, |vm| vm.exec_negate_op())?;
+                if !code.native_divisions.is_empty() {
+                    self.wrap_native_negation(code, *ip);
+                }
                 *ip += 1;
             }
             // Cost: O(1) (O(d) on BigInt).

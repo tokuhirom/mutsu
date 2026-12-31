@@ -1265,6 +1265,11 @@ impl Compiler {
             {
                 self.compile_expr(&Self::succeed_of_when_block(args.clone()));
             }
+            Expr::Call { name, args, .. }
+                if let Some(infix) = self.native_infix_call(*name, args) =>
+            {
+                self.compile_expr(&infix);
+            }
             // `list($a, $b)` is the List `($a, $b)`.
             Expr::Call { name, .. }
                 if *name == crate::sym!("list")
