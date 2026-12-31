@@ -730,6 +730,18 @@ impl ParamDef {
             .or_else(|| self.name.starts_with('&').then_some("Callable"))
     }
 
+    /// The type of the container a block's parameter gets. That of an untyped
+    /// `$x is copy` takes any `Mu` and is that again after `$x = Nil`.
+    // Cost: O(t), t = traits of the parameter.
+    pub fn pointy_container_type(&self) -> Option<&str> {
+        self.pointy_type_constraint().or_else(|| {
+            (!self.sigilless
+                && !self.name.starts_with(['@', '%'])
+                && self.traits.iter().any(|t| t == "copy"))
+            .then_some("Mu")
+        })
+    }
+
     /// True when the *source* declares a parameter spelled `$self` — an explicit
     /// invocant (`method m($self: $n)`, `method symbol(::?CLASS $self: ...)`) or
     /// an ordinary parameter (`sub ($self)`, `-> $self, $x`). A parser-synthesized
