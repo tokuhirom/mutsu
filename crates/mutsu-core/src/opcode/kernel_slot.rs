@@ -386,6 +386,8 @@ pub struct LoopSite {
     /// Iterations completed in the kernel since its last bail, over all runs
     /// of the loop (ADR-18034 D5).
     pub good: u64,
+    /// Entries in a row for whose kinds no kernel could be compiled.
+    pub declined: u32,
     /// The iterations the last bail makes the loop wait.
     pub wait: u32,
     /// The starts of the loop still to be turned away.
@@ -421,9 +423,35 @@ pub struct LoopSite {
 #[derive(Debug, Default)]
 pub struct LoopKernelTable {
     pub sites: std::sync::Mutex<Vec<LoopSite>>,
+    /// The loops that are no kernels, as far as their entries tell, by the low
+    /// bits of their op index: one that starts asks this before it takes the
+    /// lock. A bit two loops share is never set.
+    settled: std::sync::atomic::AtomicU64,
 }
 
 impl LoopKernelTable {
+    /// Whether the loop at `ip` was found to be no kernel. A loop may become
+    /// one when its variables hold other kinds, so it is asked again now and
+    /// then.
+    // Cost: O(1), no lock.
+    #[inline]
+    pub fn is_settled(&self, ip: u32) -> bool {
+        self.settled.load(std::sync::atomic::Ordering::Relaxed) >> (ip % 64) & 1 != 0
+    }
+
+    /// Records whether the loop at `ip`, one of `sites`, is no kernel.
+    // Cost: O(s), s = loop sites.
+    pub fn settle(&self, sites: &[LoopSite], ip: u32, no_kernel: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let bit = 1u64 << (ip % 64);
+        let alone = sites.iter().filter(|s| s.ip % 64 == ip % 64).count() == 1;
+        if no_kernel && alone {
+            self.settled.fetch_or(bit, Relaxed);
+        } else if self.settled.load(Relaxed) & bit != 0 {
+            self.settled.fetch_and(!bit, Relaxed);
+        }
+    }
+
     /// Whether a kernel of these loops has run and is not waiting after a
     /// bail.
     // Cost: O(s), s = loop sites; one lock.

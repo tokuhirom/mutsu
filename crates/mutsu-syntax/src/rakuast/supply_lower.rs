@@ -14,6 +14,12 @@ use crate::symbol::Symbol;
 /// block has no other statement.
 pub const SOLE_EMIT_MARK: &str = "__mutsu_sole_emit";
 
+/// Prefix of the parameter of a `react` block's closure ([`react_block`]), the
+/// `react` counterpart of [`SUPPLY_EMITTER_PREFIX`](crate::parser::SUPPLY_EMITTER_PREFIX).
+/// The name differs since the loop that runs a `react` tells its `whenever`
+/// callbacks from those of a `supply` by the emitter they captured.
+pub const REACT_EMITTER_PREFIX: &str = "__mutsu_react_emitter_";
+
 static SUPPLY_EMITTER_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
@@ -57,6 +63,50 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
         modifier: None,
         quoted: false,
         sugar: false,
+    }
+}
+
+/// The closure a `react { BODY }` hands to whoever waits for it: the block of
+/// `supply { BODY }`, which rakudo makes of it too. Its `CLOSE` phasers are
+/// registered on the emitter; an `emit` and a `done` stay the calls they are
+/// and reach the block by the way of a routine it calls, since the event loop
+/// that runs the block on the waiting thread has no taps for the emitter to end.
+// Cost: O(n), n = size of the body's subtree.
+pub fn react_block(mut stmts: Vec<Stmt>) -> Expr {
+    let id = SUPPLY_EMITTER_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let emitter_name = format!("{}{id}", REACT_EMITTER_PREFIX);
+    let calls = SupplyBody {
+        emitter: &emitter_name,
+        depth: 0,
+    };
+    let closes_first = ends_with_its_only_whenever(&stmts);
+    let mut closes = false;
+    for stmt in &mut stmts {
+        if let Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Close,
+            body,
+            ..
+        } = stmt
+        {
+            let phaser = vec![make_anon_sub(std::mem::take(body))];
+            *stmt = Stmt::Expr(calls.emitter_call("__mutsu_register_close_phaser", phaser));
+            closes = true;
+        }
+    }
+    if closes_first {
+        // Behind the line marker that tells a block's body.
+        let at = usize::from(matches!(stmts.first(), Some(Stmt::SetLine(..))));
+        let mark = calls.emitter_call("__mutsu_closes_first", Vec::new());
+        stmts.insert(at, Stmt::Expr(mark));
+    }
+    if closes {
+        stmts = hoist_close_registrations(stmts);
+    }
+    Expr::Lambda {
+        param: emitter_name,
+        body: stmts,
+        is_whatever_code: false,
+        param_sigilless: false,
     }
 }
 

@@ -154,6 +154,22 @@ impl WheneverEnd {
     }
 }
 
+/// The tap a `whenever` of a tapped block has on a source an act loop reads
+/// (`Supply.interval`, a listening socket): closing it stops the loop
+/// registered as `act_loop_close_id`, and the listener if there is one.
+// Cost: O(1).
+pub(crate) fn act_loop_tap(act_loop_close_id: u64, listener_id: Option<Value>) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "act_loop_close_ids".to_string(),
+        Value::array(vec![Value::int(act_loop_close_id as i64)]),
+    );
+    if let Some(id) = listener_id {
+        attrs.insert("listener-id".to_string(), id);
+    }
+    Value::make_instance(crate::sym!("Tap"), attrs)
+}
+
 /// Is `done_cb` the end marker of a `whenever`?
 // Cost: O(1).
 pub(crate) fn is_whenever_end(done_cb: &Value) -> bool {
@@ -257,7 +273,22 @@ impl Interpreter {
     /// Close the tap on the source and run its `.on-close` callbacks.
     // Cost: O(c) plus the callbacks, c = callbacks.
     fn close_whenever_source(&mut self, end: &WheneverEnd) -> Result<(), RuntimeError> {
-        for closer in end.take_closers() {
+        match end.emitter_id {
+            Some(id) => self.close_source_of_whenever(id, end.id),
+            None => Ok(()),
+        }
+    }
+
+    /// Close the tap the `whenever` `whenever_id` of the block whose emitter is
+    /// `emitter_id` has on its source, and run the source's `.on-close`
+    /// callbacks. They run once, whichever way the `whenever` ends.
+    // Cost: O(c) plus the callbacks, c = `.on-close` callbacks of the block's sources.
+    pub(crate) fn close_source_of_whenever(
+        &mut self,
+        emitter_id: u64,
+        whenever_id: u64,
+    ) -> Result<(), RuntimeError> {
+        for closer in take_whenever_closers(emitter_id, whenever_id) {
             match closer.view() {
                 ValueView::Instance { attributes, .. } => {
                     let attrs = attributes.as_map().clone();

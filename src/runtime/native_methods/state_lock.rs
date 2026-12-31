@@ -260,14 +260,8 @@ pub(crate) fn release_lock(
             if state.recursion > 1 {
                 state.recursion -= 1;
             } else {
-                state.recursion = 0;
-                state.owner = None;
                 super::thread_lock_count::note_lock_released();
-                // Drop the MutexGuard before notifying to reduce contention:
-                // waiters wake up and can immediately try to acquire the mutex.
-                drop(state);
-                runtime.lock_cv.notify_one();
-                return Ok(());
+                hand_on(runtime, state);
             }
             Ok(())
         }
@@ -306,7 +300,7 @@ pub(crate) fn async_acquire_lock(
 /// and keep its Promise. Throws X::Lock::Async::NotLocked when the lock
 /// is not held.
 pub(crate) fn async_release_lock(runtime: &LockRuntime) -> Result<(), RuntimeError> {
-    let mut state = runtime
+    let state = runtime
         .state
         .lock()
         .map_err(|_| RuntimeError::new("Lock state is poisoned"))?;
@@ -324,6 +318,15 @@ pub(crate) fn async_release_lock(runtime: &LockRuntime) -> Result<(), RuntimeErr
         err.exception = Some(Box::new(ex));
         return Err(err);
     }
+    hand_on(runtime, state);
+    Ok(())
+}
+
+/// The holder of the lock is done with it: the promise that waits longest
+/// (`Lock::Async.lock`) gets it, or else it is free and a waiting thread may
+/// take it.
+// Cost: O(1), plus what waits for the promise.
+fn hand_on(runtime: &LockRuntime, mut state: std::sync::MutexGuard<'_, LockState>) {
     if let Some(next) = state.async_waiters.pop_front() {
         // Transfer ownership to the next waiter and keep their Promise.
         // We use the current thread's id as the owner because async locks
@@ -337,10 +340,11 @@ pub(crate) fn async_release_lock(runtime: &LockRuntime) -> Result<(), RuntimeErr
     } else {
         state.owner = None;
         state.recursion = 0;
+        // Drop the MutexGuard before notifying to reduce contention:
+        // waiters wake up and can immediately try to acquire the mutex.
         drop(state);
         runtime.lock_cv.notify_one();
     }
-    Ok(())
 }
 
 pub(super) fn ensure_condition(

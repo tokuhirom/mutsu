@@ -3698,7 +3698,7 @@ impl Interpreter {
     /// variables of that name it is the one that already shows the value
     /// (`-> $e is rw { { my $e; $e.push(4) } }`), else the first.
     // Cost: O(1); O(s) for a name with s > 1 slots.
-    fn slot_of_written_name(&self, code: &CompiledCode, name: &str) -> Option<usize> {
+    pub(super) fn slot_of_written_name(&self, code: &CompiledCode, name: &str) -> Option<usize> {
         let slots = code.local_slots_named(name);
         if slots.len() > 1
             && let Some(written) = self.env().get(name)

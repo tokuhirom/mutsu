@@ -10,9 +10,10 @@
 
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
+use std::borrow::Cow;
 
 /// An atomic helper the lane answers.
-enum AtomicOp {
+pub(super) enum AtomicOp {
     Fetch,
     Store,
     Cas,
@@ -27,7 +28,7 @@ enum AtomicOp {
 impl AtomicOp {
     /// The operation helper `name` performs with `arity` arguments.
     // Cost: O(1).
-    fn of(name: Symbol, arity: usize) -> Option<Self> {
+    pub(super) fn of(name: Symbol, arity: usize) -> Option<Self> {
         let step = |delta, answers_old| {
             Some(AtomicOp::Add {
                 delta: Some(delta),
@@ -88,15 +89,19 @@ impl Interpreter {
         {
             return None;
         }
+        let held;
         let bound = match slot {
             Some(slot) => {
                 let slot = slot as usize;
                 if code.locals_sym.get(slot) != Some(&name) {
                     return None;
                 }
-                self.locals.get(slot)?.clone()
+                self.locals.get(slot)?
             }
-            None => self.atomic_outer_binding(code, name)?,
+            None => {
+                held = self.atomic_outer_binding(code, name)?;
+                &*held
+            }
         };
         let ValueView::ContainerRef(cell) = bound.view() else {
             return None;
@@ -154,12 +159,12 @@ impl Interpreter {
     /// before the env, which holds the same-named one of the program that
     /// called the module.
     // Cost: O(1), as `package_scope_lexical` and `unit_scope_lexical`.
-    fn atomic_outer_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+    fn atomic_outer_binding(&self, code: &CompiledCode, name: Symbol) -> Option<Cow<'_, Value>> {
         // A closure has the variable of a routine around it in its env. The
         // running code need not be `code`, which a light call enters no frame
         // for, so the stores cannot tell by themselves.
         if code.is_routine_scoped_free(name) && !code.declared_in_routine {
-            return self.env().get_sym(name).cloned();
+            return self.env().get_sym(name).map(Cow::Borrowed);
         }
         // An `our` variable of the package is left to the general path.
         if self.our_package_scalar_cell(name.as_str()).is_some() {
@@ -167,7 +172,8 @@ impl Interpreter {
         }
         self.package_scope_lexical_in(code, name.as_str())
             .or_else(|| self.unit_scope_lexical(name.as_str(), Some(name)))
-            .or_else(|| self.env().get_sym(name).cloned())
+            .map(Cow::Owned)
+            .or_else(|| self.env().get_sym(name).map(Cow::Borrowed))
     }
 
     /// The machine integer that the plain variable `name` of an enclosing scope
