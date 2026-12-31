@@ -73,6 +73,9 @@ impl Interpreter {
                 return Ok(current);
             }
             if let Some(cell) = scalar_cell {
+                if cell.load().is_proxy_value() {
+                    return Err(proxy_swap_refusal());
+                }
                 let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
                 let current = guard.clone();
                 if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
@@ -91,6 +94,9 @@ impl Interpreter {
                     continue;
                 }
                 let current = self.atomic_current_value(&shared, &name, &value_key);
+                if current.is_proxy_value() {
+                    return Err(proxy_swap_refusal());
+                }
                 if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
                     shared.insert(value_key.clone(), coerced.clone());
                     did_swap = true;
@@ -210,6 +216,9 @@ impl Interpreter {
                     let shared = atomic_root.own_map().read().unwrap();
                     self.atomic_current_value(&shared, &name, &value_key)
                 };
+                if current.is_proxy_value() {
+                    return Err(proxy_load_refusal());
+                }
                 self.env.insert_sym_noting(name_sym, current.clone());
                 let new_val = {
                     let bind_dollar_topic =
@@ -447,4 +456,16 @@ fn atomic_lane_is_live(
         .get(&crate::runtime::builtins_atomic::atomic_shared_name_key(name))
         .and_then(Value::as_str)
         == Some(value_key)
+}
+
+/// A `cas` with a block on a `Proxy`, which has no atomic operations.
+// Cost: O(1).
+pub(super) fn proxy_load_refusal() -> RuntimeError {
+    RuntimeError::new("A Proxy container does not know how to do an atomic load")
+}
+
+/// A `cas` with a new value on a `Proxy`.
+// Cost: O(1).
+fn proxy_swap_refusal() -> RuntimeError {
+    RuntimeError::new("A Proxy container does not know how to do atomic compare and swap")
 }

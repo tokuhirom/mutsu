@@ -8,6 +8,10 @@ pub fn auto_invoke_bareword_method_target(expr: Expr) -> Expr {
     let Expr::BareWord(name) = expr else {
         return expr;
     };
+    // `self` is a term of the grammar, whatever routine has the name.
+    if name == "self" {
+        return Expr::BareWord(name);
+    }
     // When a name is declared as a type (class/role/grammar/enum) in scope, a
     // bareword-dot like `foo.new` is a method call on the type object, NOT a
     // call to a same-named sub. The type shadows the sub for this syntax — e.g.

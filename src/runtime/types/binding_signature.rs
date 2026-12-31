@@ -3740,8 +3740,24 @@ impl Interpreter {
                         args[positional_idx].unwrap_varref().view(),
                         ValueView::ContainerRef(cell) if !cell.is_readonly()
                     );
+                    // A native variable has no Scalar: a raw parameter binds
+                    // the value it holds (#25797).
+                    let arg_is_native_variable = is_raw
+                        && arg_source_name
+                            .as_deref()
+                            .is_some_and(|name| !name.starts_with(['@', '%', '&']))
+                        && !matches!(
+                            indexed_varref_from_value(&args[positional_idx]),
+                            Some((_, _, Some(_)))
+                        )
+                        && args[positional_idx]
+                            .unwrap_varref()
+                            .deref_container()
+                            .is_scalar_leaf()
+                        && self.native_source_type(args, Some(positional_idx)).is_some();
                     let raw_readonly_source = is_raw
-                        && (arg_is_readonly_topic
+                        && (arg_is_native_variable
+                            || arg_is_readonly_topic
                             || !arg_is_writable_cell
                                 && arg_source_name
                                     .as_deref()
@@ -4142,6 +4158,9 @@ impl Interpreter {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     }
                     let mut raw_arg = args[positional_idx].clone();
+                    if arg_is_native_variable {
+                        raw_arg = raw_arg.unwrap_varref().deref_container();
+                    }
                     // An element container that came with a slip whose other
                     // items an `is rw` parameter takes (`f(|@a)`): a parameter
                     // that binds values gets the value (#23190).

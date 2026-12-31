@@ -577,7 +577,9 @@ impl Compiler {
                 // declaration follows the use (CBOR::Simple's decoders). As a
                 // call it is recorded as a free `&decode`, so a closure
                 // captures the declaring frame's binding (#18248).
+                // `self` is no call of a `&self`: only `self()` is.
                 if !name.contains("::")
+                    && name != "self"
                     && !self.names_sigilless_binding(name)
                     && !self.names_term_constant(name)
                     && self.names_lexical_code_var(name)
