@@ -3009,7 +3009,11 @@ impl Interpreter {
                     || val.is_nil()
                     || binding && val.is_proxy_value())
                 {
-                    val = loan_env!(self, try_coerce_value_for_constraint(constraint, val))?;
+                    val = if binding || name.starts_with(['@', '%']) {
+                        loan_env!(self, try_coerce_value_for_constraint(constraint, val))?
+                    } else {
+                        self.coerced_item(constraint, val)?
+                    };
                 }
                 // Wrap native integer values on assignment (overflow wrapping).
                 // A vouched-for declaration is never native: `TypeCheck`'s
@@ -4694,8 +4698,10 @@ impl Interpreter {
         // which notes the cell for the scope to put back.
         let env_free_slot =
             self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot);
-        let hides_cell =
-            env_free_slot.is_some() && shadows_by_name && self.env_holds_container(name_sym);
+        // So does one whose hidden variable a `:=` left there under the name.
+        let hides_cell = env_free_slot
+            .is_some_and(|slot| shadows_by_name || code.shadowed_slot(slot as u32).is_some())
+            && self.env_holds_container(name_sym);
         if !hides_cell && let Some(slot) = env_free_slot {
             self.drop_outlived_env_cell(code, slot);
             // An untyped declaration still drops a stale same-named constraint.

@@ -138,7 +138,9 @@ impl Interpreter {
             // the null string, which a `str` slot takes
             // (`box_native::is_null_string`).
             // Cost: O(1).
-            "null" | "null_s" => Ok(crate::runtime::nqp_hash_key::vm_null()),
+            "null" => Ok(crate::runtime::nqp_hash_key::vm_null()),
+            // Cost: O(1).
+            "null_s" => Ok(crate::runtime::nqp_hash_key::vm_null_string()),
             // A `str` attribute that nothing was stored into is null in MoarVM
             // and "" here, so `isnull_s` counts "" as null too, also a string
             // that was made empty.
@@ -179,7 +181,12 @@ impl Interpreter {
             "atpos_s" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 match crate::runtime::nqp_backing::elem_at(&target, iarg(args, 1)) {
-                    Ok(Some(e)) if e.is_str_value() => Ok(e),
+                    Ok(Some(e))
+                        if e.is_str_value()
+                            || crate::runtime::box_native::is_null_string("a str", &e) =>
+                    {
+                        Ok(e)
+                    }
                     Ok(e) => Ok(Value::str(
                         e.map(|v| v.to_string_value()).unwrap_or_default(),
                     )),
@@ -256,7 +263,7 @@ pub(crate) fn push_s_onto_str_array(target: &Value, val: &Value) -> bool {
 /// already be strings, while the compiler handles literal coercion.
 // Cost: O(1).
 pub(crate) fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
-    if val.is_str_value() {
+    if val.is_str_value() || crate::runtime::box_native::is_null_string("a str", val) {
         return Ok(val.clone());
     }
     if let ValueView::Mixin(inner, mixins) = val.view() {
