@@ -14,6 +14,7 @@
 use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
+use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
@@ -50,6 +51,8 @@ struct WriteScan {
     /// attributes it has.
     in_rw_class: bool,
     own_rw: HashSet<String>,
+    /// The subs of the tree named like a core routine.
+    core_named: HashSet<Symbol>,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -71,8 +74,10 @@ impl WriteScan {
             attributes,
             methods,
             class_rw,
+            core_named,
             ..
         } = inner;
+        self.core_named.extend(core_named);
         for (class, own) in class_rw {
             self.add_class(class, own);
         }
@@ -226,6 +231,17 @@ impl<'ast> Visit<'ast> for WriteScan {
         if let Stmt::For { iterable, .. } = stmt {
             self.pair_values |= matches!(iterable.peel_parens(),
                 Expr::HyperMethodCall { name, .. } if *name == crate::sym!("value"));
+        }
+        // An exported one is the meaning of its name wherever the unit imports
+        // it.
+        if let Stmt::SubDecl {
+            name,
+            is_export: false,
+            ..
+        } = stmt
+            && name.with_str(is_hideable_core_routine)
+        {
+            self.core_named.insert(*name);
         }
         if let Stmt::MethodDecl { name, .. } = stmt {
             self.own_map |= *name == crate::sym!("map");
@@ -462,6 +478,32 @@ pub(super) struct UnitWrites {
     /// Whether the unit declares a method `map`, which a `for` over an object
     /// of that class may have to call (`for_own_map`).
     pub(super) own_map: bool,
+    /// The core routines a sub of an inner scope of the unit is named like. A
+    /// call outside of that scope means the core one, also while the scope
+    /// runs (#25877).
+    pub(super) hidden_core: HashSet<Symbol>,
+}
+
+/// Whether `name` is a core routine that a call may reach through its value
+/// (`&CORE::uc`): one that leaves a frame of its caller has to run in it.
+// Cost: O(l), l = length of the name.
+fn is_hideable_core_routine(name: &str) -> bool {
+    crate::builtin_functions::is_builtin_function(name)
+        && !matches!(
+            name,
+            "die"
+                | "fail"
+                | "succeed"
+                | "proceed"
+                | "next"
+                | "last"
+                | "redo"
+                | "warn"
+                | "sink"
+                | "quietly"
+                | "exit"
+                | "RUN-MAIN"
+        )
 }
 
 /// The [`UnitWrites`] of `body`.
@@ -475,7 +517,14 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
         scan.visit_stmt(stmt);
     }
     scan.written.extend(scan.aliased);
+    // A routine of the unit itself is the meaning of its name everywhere.
+    for stmt in body {
+        if let Stmt::SubDecl { name, .. } = stmt {
+            scan.core_named.remove(name);
+        }
+    }
     UnitWrites {
+        hidden_core: scan.core_named,
         captured: scan.written,
         bound: scan.bound,
         pair_values: scan.pair_values,

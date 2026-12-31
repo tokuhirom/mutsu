@@ -2369,6 +2369,12 @@ impl Compiler {
                     self.compile_expr(&own);
                     return;
                 }
+                if let Some(core) = crate::symbol::Symbol::lookup(name)
+                    .and_then(|name| self.core_routine_hidden_elsewhere(name))
+                {
+                    self.compile_expr(&core);
+                    return;
+                }
                 if let Some(member) =
                     self.class_body_symbol(name, super::class_body_types::Written::Code)
                 {

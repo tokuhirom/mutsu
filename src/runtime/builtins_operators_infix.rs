@@ -110,7 +110,26 @@ impl Interpreter {
             return Err(signal);
         }
         let (args, _) = self.sanitize_call_args_owned(args);
+        // The method the routine calls runs its wrappers, as for a call by name.
+        if self.types.has_any_wrap_chains()
+            && !args
+                .iter()
+                .any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+            && let Some(result) =
+                self.call_wrapped_method_of_core_sub(Symbol::intern(name), args.clone())
+        {
+            return result;
+        }
         match self.call_function_arms(name, args.clone(), None) {
+            // A routine over all of its arguments (`sum(1, 2)`).
+            Err(err)
+                if err.is_multi_no_match()
+                    && args.len() > 1
+                    && let Some(answer) =
+                        crate::builtins::native_function(Symbol::intern(name), &args) =>
+            {
+                answer
+            }
             // A `Cool` routine (`abs`, `uc`, `sqrt`, ...) is its invocant's
             // method of the same name.
             Err(err) if err.is_multi_no_match() && !args.is_empty() => {
@@ -124,8 +143,9 @@ impl Interpreter {
     /// The call of the built-in routine value `&name` (a `Routine` of the
     /// setting) where the calling scope has a routine or a `&name` variable
     /// of its own: the value is the built-in one wherever it is called
-    /// (#25866). `None` when nothing there takes the name, or for a value
-    /// that is no routine of the setting.
+    /// (#25866). Also where a method is wrapped, which the routine may be a
+    /// call of. `None` otherwise, or for a value that is no routine of the
+    /// setting.
     // Cost: O(1) hashed probes beyond the built-in's own cost.
     pub(crate) fn call_shadowed_core_routine(
         &mut self,
@@ -148,11 +168,14 @@ impl Interpreter {
         } else {
             Self::is_builtin_routine_name(text)
         };
-        if !built_in
-            || self.env().get_sym(crate::runtime::dispatch_key::amp_sym(name)).is_none()
-                && !self.has_declared_function_cached(text)
-                && !self.has_multi_candidates(text)
-        {
+        let taken = self
+            .env()
+            .get_sym(crate::runtime::dispatch_key::amp_sym(name))
+            .is_some()
+            || self.has_declared_function_cached(text)
+            || self.has_multi_candidates(text);
+        let method_wrapped = !is_operator && self.types.has_any_wrap_chains();
+        if !built_in || !(taken || method_wrapped) {
             return None;
         }
         if let (Some(op), [arg]) = (operator("prefix"), args) {
