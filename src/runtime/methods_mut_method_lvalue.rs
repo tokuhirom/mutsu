@@ -298,6 +298,19 @@ impl Interpreter {
                 return Ok(value);
             }
         }
+        // `$p.AT-KEY("a") = v`: the element of what the `Proxy` holds. The
+        // target may have been FETCHed already.
+        if matches!(method, "AT-KEY" | "AT-POS")
+            && (target.with_deref(Value::is_proxy_value)
+                || target_var
+                    .and_then(|name| self.env.get(name))
+                    .is_some_and(|held| held.with_deref(Value::is_proxy_value)))
+            && let Some(element) =
+                self.element_container_call(&target, Symbol::intern(method), &method_args)
+            && let Some(assigned) = self.assign_lvalue_container(&element?, value.clone())
+        {
+            return assigned;
+        }
         // Handle AT-KEY assignment on Hash: h.AT-KEY("k") = v  =>  ASSIGN-KEY("k", v)
         if method == "AT-KEY" && method_args.len() == 1 {
             let inner = match target.view() {
