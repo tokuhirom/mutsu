@@ -597,13 +597,10 @@ impl Interpreter {
         }
 
         // comb($matcher, $str) or comb($matcher, $str, $limit)
-        if name == "comb" && args.len() >= 2 {
-            let target = args[1].clone();
-            let mut method_args = vec![args[0].clone()];
-            for arg in &args[2..] {
-                method_args.push(arg.clone());
-            }
-            return self.call_method_with_values(target, "comb", method_args);
+        if name == "comb"
+            && let [matcher, text, limit @ ..] = args
+        {
+            return self.comb_routine(matcher, text, limit);
         }
 
         // An `nqp::` op mutsu does not implement must NOT fall through to the
