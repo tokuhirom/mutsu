@@ -180,6 +180,12 @@ pub(in crate::runtime) fn claim_thread_start(thread_id: u64) -> bool {
         .unwrap_or(true)
 }
 
+/// Was `thread_id` ever started?
+// Cost: O(1).
+pub(in crate::runtime) fn thread_was_started(thread_id: u64) -> bool {
+    STARTED_THREADS.lock().map_or(true, |set| set.contains(&thread_id))
+}
+
 /// Join every still-running non-`app_lifetime` `Thread`.
 ///
 /// Rakudo's `Thread.new`/`.start` default `:!app_lifetime` means "the process

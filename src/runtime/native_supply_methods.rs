@@ -362,7 +362,14 @@ impl Interpreter {
         // Per-thread, not per-process: the phaser body runs synchronously here,
         // so only a `done` raised on this thread can be its doing.
         let done_before = thread_supplier_done_count();
+        let (emitter, stamped) = Self::whenever_tap_emitter(&quit_cb);
+        let emitter = emitter.filter(|_| stamped);
+        // A bare `done` in a routine the phaser calls completes the block too.
+        let done_handler = emitter
+            .as_ref()
+            .map(|_| crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new());
         let result = self.call_sub_value(quit_cb, vec![reason.clone()]);
+        drop(done_handler);
         let matched = self.topic_state.when_matched();
         self.topic_state.set_when_matched(saved_when);
         // If the phaser called `done` (it ran `$emitter.done()`), the supply
@@ -370,6 +377,12 @@ impl Interpreter {
         // downstream done a second time. The `done` rewrite returns from the
         // phaser sub normally, so this is the reliable signal.
         if thread_supplier_done_count() > done_before {
+            return Ok(QuitOutcome::HandledViaDone);
+        }
+        if let Some(emitter) = emitter
+            && matches!(&result, Err(err) if err.is_react_done())
+        {
+            self.call_method_with_values(emitter, "done", vec![])?;
             return Ok(QuitOutcome::HandledViaDone);
         }
         Ok(match result {

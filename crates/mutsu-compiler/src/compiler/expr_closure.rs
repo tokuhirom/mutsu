@@ -355,7 +355,9 @@ impl Compiler {
         // `supply { … }` lowers to `Supply.on-demand(-> $__mutsu_supply_emitter_N
         // { … })`, so the generated emitter parameter identifies the supply body.
         // See `CompiledCode::is_supply_block_body`.
-        compiled.is_supply_block_body = param.starts_with(crate::parser::SUPPLY_EMITTER_PREFIX);
+        // So does the one of a `react` block.
+        compiled.is_supply_block_body = param.starts_with(crate::parser::SUPPLY_EMITTER_PREFIX)
+            || param.starts_with(crate::rakuast::REACT_EMITTER_PREFIX);
         compiled.supply_emitter_sym = compiled
             .is_supply_block_body
             .then(|| crate::symbol::Symbol::intern(param));

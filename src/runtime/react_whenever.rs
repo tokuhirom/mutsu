@@ -219,10 +219,7 @@ impl Interpreter {
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
         // A consumer written in no `supply` block belongs to the react itself.
-        let block = Self::whenever_tap_emitter(&cb)
-            .0
-            .as_ref()
-            .and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
+        let block = Self::block_of_callback(&cb);
         let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
         // The body has a frame of its own: a `whenever` in it is not one of the
         // running source.
@@ -240,6 +237,12 @@ impl Interpreter {
         drop(_react_done_handler);
         self.hand_registrations_to_loop();
         match cb_result {
+            // A routine's `done` ends the block this `whenever` is written in,
+            // which closes its tap of the source.
+            Err(e) if self.ends_block(&e, block) => {
+                self.async_state.supply_stream_consumers[idx].ended = true;
+                Some(self.run_supply_close_callbacks(supplier_id))
+            }
             Err(e) if e.is_react_done() => {
                 self.async_state.supply_stream_consumers[idx].done = true;
                 for close_cb in
@@ -441,6 +444,14 @@ impl Interpreter {
             ValueView::Package(name) if crate::value::supply_class::is_supply_class(name) => {
                 return Err(RuntimeError::attributes_of_type_object(name.as_str()));
             }
+            ValueView::Package(name)
+                if crate::runtime::types::strip_type_smiley(name.as_str()).0 == "Channel" =>
+            {
+                return Err(RuntimeError::new(format!(
+                    "Invocant of method 'list' must be an object instance of type 'Channel',\n\
+                     not a type object of type '{name}'. Did you forget a '.new'?"
+                )));
+            }
             ValueView::Instance { class_name, .. }
                 if class_name == crate::sym!("Supplier")
                     || class_name == crate::sym!("Supplier::Preserving")
@@ -573,14 +584,8 @@ impl Interpreter {
             // stages run where the source emits, the body on the react
             // thread, and the react's end closes the instance.
             let supply_val = match supply_val.view() {
-                ValueView::Instance { attributes, .. }
-                    if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY)
-                        && Self::wrap_proc_derived_stages(
-                            &attributes.as_map(),
-                            Value::NIL,
-                            Vec::new(),
-                        )
-                        .is_none()
+                ValueView::Instance { .. }
+                    if Self::is_live_recipe_for_react(&supply_val)
                         && self
                             .async_state
                             .supply_emit_buffer
@@ -691,7 +696,7 @@ impl Interpreter {
                 }
             }
 
-            return Ok(result_tap(new_whenever_tap(whenever_id)));
+            return Ok(result_tap(new_whenever_tap_in(whenever_id, own_block)));
         }
 
         // Not in react mode: original behavior.
@@ -805,7 +810,8 @@ impl Interpreter {
             // already kept by the time this runs reserves its place right
             // here, on this thread, so it queues behind the bodies created
             // before it instead of running inline ahead of them (#7831).
-            shared.on_resolve_in_supply_group(
+            self.subscribe_to_promise(
+                &shared,
                 Box::new(move |status, result, _output, _stderr| {
                     if status == "Kept" {
                         let ran = thread_interp.call_supply_tap(callback, vec![result]);
@@ -841,7 +847,7 @@ impl Interpreter {
                     }
                 }),
                 emitter_supplier_id,
-            );
+            )?;
         } else if let Some(marker) = group_marker {
             // No subscription was registered for this source kind; undo the
             // group join so the enclosing supply's done is not held hostage.
@@ -861,9 +867,20 @@ pub(crate) fn value_array_items(value: &Value) -> Option<Vec<Value>> {
     }
 }
 
+// Cost: O(1).
 fn new_whenever_tap(whenever_id: u64) -> Value {
+    new_whenever_tap_in(whenever_id, None)
+}
+
+/// The Tap of a `whenever` of the supply block whose emitter is `emitter_id`:
+/// closing it closes the source that block opened for it.
+// Cost: O(1).
+fn new_whenever_tap_in(whenever_id: u64, emitter_id: Option<u64>) -> Value {
     let mut attributes = HashMap::new();
     attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
+    if let Some(emitter_id) = emitter_id {
+        attributes.insert("whenever_emitter_id".to_string(), Value::int(emitter_id as i64));
+    }
     Value::make_instance(crate::sym!("Tap"), attributes)
 }
 

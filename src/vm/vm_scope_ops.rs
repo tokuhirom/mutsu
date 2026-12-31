@@ -1,130 +1,7 @@
-//! Scope ops: `react` and `whenever` scope execution.
+//! Scope ops: `whenever` scope execution.
 use super::*;
 
 impl Interpreter {
-    pub(super) fn exec_react_scope_op(
-        &mut self,
-        code: &CompiledCode,
-        body_end: u32,
-        ip: &mut usize,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
-        let end = body_end as usize;
-        let body_start = *ip + 1;
-
-        // `whenever` callbacks run as compiled bytecode (the drive loop lives on
-        // `impl Interpreter`, see `vm_react_loop.rs`) but still capture their lexicals from
-        // env. First pull any pending env updates into locals (e.g. instance
-        // attribute mutations written into the shared cell after bind-stdin), then
-        // flush all locals to env so captured vars are visible/mutable from the
-        // whenever callbacks.
-        self.sync_env_from_locals(code);
-
-        // Enter react mode: whenever blocks will register subscriptions
-        self.async_state.enter_react();
-        let saved_depth = self.stack.len();
-        // A bare `done` written directly in the react body's own top level
-        // (not inside a `whenever`) is handled by the `body_done` check just
-        // below — see `runtime::react_done_handler_depth`.
-        let _react_done_handler =
-            crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
-        // What the body dies of becomes `X::React::Died` too: hide the CATCH
-        // of the code around the `react` until then.
-        self.push_catch_marker();
-        let run_result = self.run_range(code, body_start, end, compiled_fns);
-        self.control.catch_handlers.pop();
-        drop(_react_done_handler);
-        self.stack.truncate(saved_depth);
-
-        // If `done;` was called in the react body, skip the event loop —
-        // the body already signaled that no further events should be processed.
-        // `last` ends the react too, not a loop around it.
-        let body_done = matches!(&run_result, Err(e)
-            if e.is_react_done() || (e.is_last() && e.label.is_none()));
-        // The react/supply drive loop runs Interpreter-side and dispatches every
-        // whenever / LAST / QUIT / CLOSE callback as compiled bytecode
-        // (Stage 2 #3038/#3039; QUIT handlers Interpreter-native in the Stage 3 follow-up).
-        // No drive-loop callback routes back through the tree-walk interpreter.
-        // The `whenever` callbacks mutate captured-outer lexicals by name in env,
-        // with no per-write record this site can drain. Snapshot the caller frame's
-        // slot-backing env values right before the event loop so that, after it,
-        // only the slots whose env value actually changed are written through.
-        let pre_env: Vec<Option<Value>> = code
-            .locals
-            .iter()
-            .map(|n| {
-                self.env().get(n).cloned().or_else(|| {
-                    n.strip_prefix('$')
-                        .or_else(|| n.strip_prefix('@'))
-                        .or_else(|| n.strip_prefix('%'))
-                        .or_else(|| n.strip_prefix('&'))
-                        .and_then(|b| self.env().get(b).cloned())
-                })
-            })
-            .collect();
-        // The event loop catches what a `whenever` callback throws (it becomes
-        // `X::React::Died`, or goes to a QUIT), so it blocks the inline CATCH
-        // chain (ADR-0072): no handler outside the `react` sees the raw error
-        // at its throw.
-        self.push_catch_marker();
-        let died = matches!(&run_result, Err(err)
-            if !err.is_fail() && super::vm_misc_block::is_exceptional_block_exit(err));
-        let event_result = if run_result.is_ok() {
-            self.run_react_event_loop()
-        } else {
-            // The body did not reach its end: nothing it subscribed to is
-            // heard. `done` and an exception close its taps; a `return` or a
-            // loop control leaves them, as in rakudo.
-            self.drop_react_subscriptions(body_done || died)
-        };
-        self.control.catch_handlers.pop();
-        // Slice F (react/whenever coherence): the `whenever` callbacks ran as
-        // compiled bytecode on *this* VM (synchronous `from-list` emit) and
-        // mutated captured-outer caller lexicals (`my $i; whenever ... { $i++ }`)
-        // straight into `env` by name. Reconcile the caller's local slots from
-        // env so the slot stays coherent (same HashEntryRef / `!attr` per-slot
-        // skips); this is what keeps `$i` correct.
-        for (i, name) in code.locals.iter().enumerate() {
-            if name.starts_with('!')
-                || matches!(self.locals[i].view(), ValueView::HashEntryRef { .. })
-            {
-                continue;
-            }
-            let cur = self.env().get(name).cloned().or_else(|| {
-                name.strip_prefix('$')
-                    .or_else(|| name.strip_prefix('@'))
-                    .or_else(|| name.strip_prefix('%'))
-                    .or_else(|| name.strip_prefix('&'))
-                    .and_then(|b| self.env().get(b).cloned())
-            });
-            if let Some(cur) = cur
-                && pre_env.get(i).map(|p| p.as_ref()) != Some(Some(&cur))
-            {
-                self.locals[i] = cur;
-            }
-        }
-
-        *ip = end;
-        if let Err(err) = run_result
-            && !body_done
-        {
-            // A body that dies is reported as one of its `whenever`s is; a
-            // control exception goes to the construct it is meant for.
-            return Err(if died {
-                self.wrap_react_died_if_needed(err)
-            } else {
-                err
-            });
-        }
-        if let Err(err) = event_result
-            && !err.is_react_done()
-        {
-            // Wrap in X::React::Died if not already wrapped
-            return Err(self.wrap_react_died_if_needed(err));
-        }
-        Ok(())
-    }
-
     /// Promote the `supply` block's own `my` lexicals to shared container cells
     /// so every callback the block registers reads and writes ONE binding.
     ///
@@ -161,8 +38,13 @@ impl Interpreter {
             if matches!(current.view(), ValueView::ContainerRef(_)) {
                 continue;
             }
-            self.env_mut()
-                .insert_sym(*sym, current.into_container_ref());
+            let cell = current.into_container_ref();
+            // The body's own slot holds the cell the environment does
+            // (ADR-0097 §15).
+            if let Some(slot) = sym.with_str(|name| self.slot_of_written_name(code, name)) {
+                self.locals[slot] = cell.clone();
+            }
+            self.env_mut().insert_sym(*sym, cell);
         }
     }
 
@@ -183,11 +65,9 @@ impl Interpreter {
         // A name that is also a free var of this frame refers to the OUTER
         // binding for its pre-declaration uses, so it is not owned here.
         //
-        // Restricted to a supply body on purpose: a `react { … }` block
-        // compiles inline into the enclosing frame, so `my_declared_sym`
-        // there is the WHOLE frame's declarations — including the lexicals
-        // sibling `whenever`s are supposed to share (t/react-whenever-
-        // shared-lexical.t). See `CompiledCode::is_supply_block_body`.
+        // Restricted to the body of a `supply` or `react` block on purpose:
+        // any other frame's `my_declared_sym` is more than the block's. See
+        // `CompiledCode::is_supply_block_body`.
         //
         // A `whenever` registered from inside ANOTHER `whenever`'s body runs
         // in that callback's compiled closure, which is not the supply body

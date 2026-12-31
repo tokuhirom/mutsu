@@ -393,7 +393,7 @@ impl Interpreter {
 
     /// Whether `arg` is a `$` variable of a native type.
     // Cost: O(1) for a `VarRef` its site resolved; else the type record's probe.
-    pub(super) fn is_native_variable_arg(&self, arg: &Value) -> bool {
+    pub(crate) fn is_native_variable_arg(&self, arg: &Value) -> bool {
         let Some((name, _, None)) = arg.as_varref() else {
             return false;
         };
