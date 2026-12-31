@@ -74,7 +74,9 @@ impl Interpreter {
             .code
             .free_var_syms
             .iter()
-            .chain(&body.code.free_var_writes);
+            .chain(&body.code.free_var_writes)
+            // The variable of a package around this one is in the store.
+            .filter(|sym| body.code.package_home(**sym).is_none());
         let cells: Vec<(String, Value)> = free
             .filter_map(|sym| {
                 let cell = self.eval_caller_capture(code, *sym, None)?;

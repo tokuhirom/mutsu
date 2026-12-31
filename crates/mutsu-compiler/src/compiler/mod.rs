@@ -1803,7 +1803,7 @@ pub struct Compiler {
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
     /// Those of `package_body_lexicals` that the body itself declares.
-    package_own_lexicals: HashSet<String>,
+    package_own_lexicals: std::rc::Rc<HashSet<String>>,
     /// The constants and sigilless variables of those bodies that are lexicals,
     /// under the names they are stored by.
     package_body_terms: HashSet<String>,
@@ -1992,7 +1992,7 @@ pub struct Compiler {
     /// for a bare block, whose own declarations hide those of the body.
     pub body_statement_declares: Option<HashSet<String>>,
     /// See `inherit_body_block_names`, for the code around this one.
-    pub(super)     body_block_names: std::collections::HashSet<String>,
+    pub(super) body_block_names: std::collections::HashSet<String>,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -2019,6 +2019,9 @@ pub struct Compiler {
     /// The variables of the package bodies around the current package's
     /// (`package_homes.rs`).
     package_homes: package_homes::PackageHomes,
+    /// The current package's body, where this code is a routine or a closure
+    /// in it with a compiler of its own.
+    around_body: Option<std::rc::Rc<package_homes::AroundBody>>,
     /// The index in `local_scopes` of the current package's body.
     package_body_frame: Option<usize>,
     /// What the class body being compiled declares at its own level
@@ -3044,7 +3047,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
-            package_own_lexicals: HashSet::new(),
+            package_own_lexicals: Default::default(),
             package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
@@ -3102,6 +3105,7 @@ impl Compiler {
             my_over_our: Default::default(),
             our_over_my: Default::default(),
             package_homes: None,
+            around_body: None,
             package_body_frame: None,
             class_body_names: None,
             types_beside_scalars: Default::default(),

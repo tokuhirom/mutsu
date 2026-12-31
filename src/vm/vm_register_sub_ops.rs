@@ -942,6 +942,15 @@ impl Interpreter {
                     .lexicals
                     .escaping_our_lexical_names
                     .iter()
+                    // The variable of a package body around the sub's package
+                    // is in the package store.
+                    .filter(|name| {
+                        !primary_compiled.is_some_and(|compiled| {
+                            let sub = &compiled.get().code;
+                            !sub.package_homes.is_empty()
+                                && sub.package_home(Symbol::intern(name)).is_some()
+                        })
+                    })
                     .filter(|name| {
                         !in_eval_package_body
                             || code
@@ -1258,6 +1267,14 @@ impl Interpreter {
                     // variable rather than a type, which is all the lowercase
                     // rule of `is_plain_user_lexical` was guessing at.
                     if !crate::env::is_user_variable_key(&name) {
+                        continue;
+                    }
+                    // The variable of a package body around the sub's package
+                    // is in the package store.
+                    if of_eval_package
+                        && primary_compiled
+                            .is_some_and(|compiled| compiled.get().code.package_home(sym).is_some())
+                    {
                         continue;
                     }
                     // A variable of the code that called the `EVAL`. Of a

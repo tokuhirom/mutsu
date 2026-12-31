@@ -636,13 +636,10 @@ impl Interpreter {
     /// `None` for an `our` variable that is no constant.
     // Cost: O(1).
     pub(super) fn constant_slot_cell(&self, slot: usize, name: &str) -> Option<Value> {
-        let kind = self
-            .lexicals
-            .readonly_kind(name)
-            .filter(|kind| {
-                use crate::ast::ReadonlyKind::{Immutable, ImmutableValue};
-                matches!(kind, Immutable | ImmutableValue)
-            })?;
+        let kind = self.lexicals.readonly_kind(name).filter(|kind| {
+            use crate::ast::ReadonlyKind::{Immutable, ImmutableValue};
+            matches!(kind, Immutable | ImmutableValue)
+        })?;
         let held = self.locals.get(slot)?.clone().into_deref();
         let constant = held.into_container_ref();
         if let ValueView::ContainerRef(cell) = constant.view() {
