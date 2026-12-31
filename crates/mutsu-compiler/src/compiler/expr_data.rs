@@ -31,7 +31,8 @@ impl Compiler {
             self.code.emit(OpCode::MarkScalarBindContext);
         }
         // Signal rebind context for cleanup of old bind pairs / aliases.
-        self.code.emit(OpCode::MarkRebindContext);
+        self.code
+            .emit(OpCode::MarkRebindContext { topic: name == "_" });
     }
 
     /// Compile AssignExpr: assignment as expression.
@@ -84,7 +85,9 @@ impl Compiler {
                 self.emit_rebind_marks(name);
             }
             if scalar_target
-                && (matches!(expr, Expr::Index { .. }) || Self::is_bind_container_block(expr))
+                && (matches!(expr, Expr::Index { .. })
+                    || self.is_container_choice(expr)
+                    || Self::is_bind_container_block(expr))
             {
                 // `($x := @a[0])`: alias the element's own cell, exactly as the
                 // statement form (`Stmt::Assign`'s `scalar_elem_bind`) does.

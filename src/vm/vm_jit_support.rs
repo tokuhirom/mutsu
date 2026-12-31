@@ -309,7 +309,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // A statement-level `$x := ...`'s rebind marker: sets one flag
             // and steps, like the scalar-bind marker beside it. Unlisted,
             // every loop holding a value rebind ran interpreted (ADR-9291 K0).
-            | OpCode::MarkRebindContext
+            | OpCode::MarkRebindContext { .. }
             | OpCode::MarkVarDeclContext
             // A sigilless or `constant` declaration's marker (`my \y = $i`):
             // sets one flag and steps. Unlisted, every loop holding such a

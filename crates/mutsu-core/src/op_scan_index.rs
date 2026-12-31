@@ -76,7 +76,7 @@ pub struct BlockRangeFacts {
     pub state_slots: rustc_hash::FxHashSet<usize>,
     /// Whether the range binds a topic of its own anywhere: an opcode that can
     /// leave `$_` pointing at something the block chose, or a `$_ := ...`
-    /// rebinding (`MarkRebindContext` plus a store to `_`). A plain `$_ = ...`
+    /// rebinding (`MarkRebindContext`). A plain `$_ = ...`
     /// assignment is not one.
     pub binds_own_topic: bool,
     /// Whether the range registers a declaration (`RegisterDecl`: a `sub`,
@@ -115,8 +115,6 @@ impl BlockRangeFacts {
     pub fn scan(code: &CompiledCode, start: usize, end: usize) -> Self {
         let ops = &code.ops[start..end.min(code.ops.len()).max(start)];
         let mut facts = Self::default();
-        let mut rebind_context = false;
-        let mut stores_topic = false;
         for op in ops {
             match op {
                 OpCode::SetVarDynamic {
@@ -147,21 +145,12 @@ impl BlockRangeFacts {
                 | OpCode::ForLoop(_)
                 | OpCode::Given { .. }
                 | OpCode::DoGivenExpr { .. }
-                | OpCode::When { .. } => facts.binds_own_topic = true,
-                OpCode::MarkRebindContext => rebind_context = true,
+                | OpCode::When { .. }
+                | OpCode::MarkRebindContext { topic: true } => facts.binds_own_topic = true,
                 OpCode::RegisterDecl(_) => facts.declares_routines = true,
-                OpCode::SetGlobal(idx, _)
-                    if code
-                        .constants
-                        .get(*idx as usize)
-                        .is_some_and(|c| c.as_str() == Some("_")) =>
-                {
-                    stores_topic = true;
-                }
                 _ => {}
             }
         }
-        facts.binds_own_topic |= rebind_context && stores_topic;
         facts
     }
 }
