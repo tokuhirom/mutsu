@@ -3659,6 +3659,15 @@ impl Compiler {
                 }) {
                     return;
                 }
+                if !*is_statement_modifier
+                    && !self.rw_tail_branch
+                    && let Some(given) =
+                        super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                {
+                    self.with_element_tag_pending = false;
+                    self.compile_stmt(&given);
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
@@ -3688,6 +3697,7 @@ impl Compiler {
                 // so a bare-variable topic is not tagged for writeback
                 // (`given $x -> $_ is copy { $_ = ... }` leaves `$x` untouched).
                 let is_copy_topic = body.first().is_some_and(|stmt| {
+                    let stmt = crate::ast::var_marks::pointy_parameter(stmt);
                     matches!(
                         stmt,
                         Stmt::VarDecl { marks, .. } if marks.pointy_copy
@@ -3912,21 +3922,22 @@ impl Compiler {
                         _ => None,
                     })
                 };
-                let pointy_param_name = match body.first() {
-                    // `my $x := $_ given 5` declares a variable of the scope
-                    // around it; a modifier has no parameter.
-                    Some(group @ crate::ast::sequence!(inner))
-                        if !*is_statement_modifier
-                            && (matches!(group, Stmt::BindGroup(_))
-                                || inner.iter().any(is_pointy_native_decl)) =>
-                    {
-                        param_name_of(inner)
-                    }
-                    Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
-                        Some(name.clone())
-                    }
-                    _ => None,
-                };
+                let pointy_param_name =
+                    match body.first().map(crate::ast::var_marks::pointy_parameter) {
+                        // `my $x := $_ given 5` declares a variable of the scope
+                        // around it; a modifier has no parameter.
+                        Some(group @ crate::ast::sequence!(inner))
+                            if !*is_statement_modifier
+                                && (matches!(group, Stmt::BindGroup(_))
+                                    || inner.iter().any(is_pointy_native_decl)) =>
+                        {
+                            param_name_of(inner)
+                        }
+                        Some(s @ Stmt::VarDecl { name, .. }) if is_pointy_native_decl(s) => {
+                            Some(name.clone())
+                        }
+                        _ => None,
+                    };
                 // A scalar placeholder in the body is the given/with BLOCK's
                 // parameter, bound to the topic (`with 2 { $^a == 3 ?? … }`
                 // sees 2). The topic value is on the stack here; keep a copy
@@ -5589,9 +5600,24 @@ impl Compiler {
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
                     self.record_block_enum_key_decl(variant);
+                    if let Some(frame) = self.local_scopes.last_mut() {
+                        std::rc::Rc::make_mut(frame).reach_enum_key(variant);
+                    }
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
-                self.code.emit(OpCode::RegisterEnum(idx));
+                let scope = self.lexical_scope_number();
+                // The body of a type or a package runs in its own package, a
+                // role's in that of the type that composes it.
+                let in_routine = self.lexically_in_method || self.current_package.contains("::&");
+                let package = (*is_my && in_routine && !self.in_role_body).then(|| {
+                    let package = self.runtime_current_package().to_string();
+                    self.code.add_constant(Value::str(package))
+                });
+                self.code.emit(OpCode::RegisterEnum {
+                    idx,
+                    scope,
+                    package: package.unwrap_or(u32::MAX),
+                });
                 self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}

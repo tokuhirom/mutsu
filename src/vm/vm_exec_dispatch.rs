@@ -1321,7 +1321,13 @@ impl Interpreter {
                         .trim_start_matches(['$', '@', '%', '&'])
                         .starts_with("__")
                 {
-                    self.fetch_proxy_for_store(raw_val)?
+                    let raw_val = self.fetch_proxy_for_store(raw_val)?;
+                    if name.starts_with('@') {
+                        // Other threads may restructure the source (ADR-0068).
+                        crate::value::container_read::assigned_list(raw_val)
+                    } else {
+                        raw_val
+                    }
                 } else {
                     raw_val
                 };
@@ -8838,9 +8844,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.
-            OpCode::RegisterEnum(idx) => {
+            OpCode::RegisterEnum {
+                idx,
+                scope,
+                package,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_register_enum_op(code, *idx)?;
+                self.exec_register_enum_op(code, *idx, *scope, *package)?;
                 *ip += 1;
             }
             // Cost: O(k), k = enum values registered.

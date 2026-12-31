@@ -23,6 +23,20 @@ pub fn shaped_array_has_rows(value: &Value) -> bool {
     shaped_array_shape(value).is_some_and(|shape| shape.len() > 1)
 }
 
+/// The row at `idx` of a shaped array of several dimensions. It is part of the
+/// array, not an element with a container of its own. `None` for any other
+/// value.
+// Cost: O(d), d = dimensions.
+pub fn shaped_array_row(value: &Value, idx: usize) -> Option<Value> {
+    if !shaped_array_has_rows(value) {
+        return None;
+    }
+    let ValueView::Array(rows, _) = value.view() else {
+        return None;
+    };
+    rows.items().get(idx).map(Value::deref_container)
+}
+
 // Cost: O(d), d = dimensions, when the array carries its shape (the cached shape is
 // checked along the first-child spine only); O(E), E = leaves, the first time a shape
 // has to be inferred, which then caches it on the array.

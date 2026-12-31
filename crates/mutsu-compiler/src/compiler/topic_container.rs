@@ -70,21 +70,23 @@ pub(super) fn is_nested_element(topic: &Expr) -> bool {
 
 /// The scalar pointy parameter declared writable at the head of `body`. `is
 /// copy`, a native type and a destructuring parameter hold no container of the
-/// topic. Second, whether it needs a container: `-> \x` takes a bare value too.
+/// topic. Second, whether it needs a container: `-> \x` and `-> $x is raw`
+/// take a bare value too.
 // Cost: O(1).
 fn writable_scalar_param(body: &[Stmt]) -> Option<(&str, bool)> {
-    let Some(Stmt::BindGroup(group)) = body.first() else {
+    let parameter = body.first().map(crate::ast::var_marks::pointy_parameter);
+    let Some(Stmt::BindGroup(group)) = parameter else {
         return None;
     };
     match group.first() {
         Some(Stmt::VarDecl { name, marks, .. })
             if marks.bound
-                && !marks.pointy_readonly
+                && (!marks.pointy_readonly || marks.pointy_raw)
                 && !marks.pointy_native_param
                 && !name.starts_with(['@', '%', '&', '!', '.'])
                 && name != crate::ast::PARENS_PARAM =>
         {
-            Some((name, marks.term == TermMark::No))
+            Some((name, marks.term == TermMark::No && !marks.pointy_raw))
         }
         _ => None,
     }
@@ -174,7 +176,11 @@ impl Compiler {
                 }
                 other => Self::is_choice_topic(other) || is_block_topic(other),
             };
-        let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
+        let written = match param {
+            crate::rakuast::pointy_bind::GIVEN_POINTY_TOPIC => "_",
+            param => param,
+        };
+        let name = must_hold.then(|| self.code.add_constant(Value::str(written.to_string())));
         (true, name)
     }
 

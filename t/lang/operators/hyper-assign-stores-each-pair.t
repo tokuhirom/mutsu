@@ -4,7 +4,7 @@ use Test;
 # one, so a target that is met twice is stepped twice (#25739). And `>>.=`
 # assigns its answer: an element bound before is no longer one of the array.
 
-plan 40;
+plan 44;
 
 {
     my @b = 1, 2;
@@ -196,4 +196,25 @@ plan 40;
     @a >>+=>> 1;
     e = 9;
     is-deeply @a, [9, 3], 'and >>+=>>';
+}
+
+# A native element has no container of its own: what is bound to it is the
+# position.
+{
+    my int @a = 1, 2, 3;
+    my \e := @a[0];
+    @a>>.=pred;
+    e = 77;
+    is @a.join(' '), '77 1 2', 'a name bound to a native element, after >>.=pred';
+}
+# A row of a shaped array is read, not turned into an element.
+{
+    my int @a[2;2] = (1, 2), (3, 4);
+    my @i = 1, 2;
+    @i >>+=<< @a[1];
+    is @i.join(' '), '4 6', 'a row of a native array on the right';
+    is @a.raku, 'array[int].new(:shape(2, 2), [1, 2], [3, 4])', '... stays a row';
+    my @b[2;2] = (1, 2), (3, 4);
+    @i >>+=<< @b[0];
+    is @b.raku, 'Array.new(:shape(2, 2), [1, 2], [3, 4])', '... and one of a boxed array';
 }

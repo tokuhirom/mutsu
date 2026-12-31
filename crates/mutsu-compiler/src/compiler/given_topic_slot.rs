@@ -46,6 +46,23 @@ pub fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
     scan_body(body, topic_readonly, false, false)
 }
 
+/// `given EXPR -> $_ { BODY }` as a `given` over the value of `topic`, when the
+/// body can read its `$_` from a slot alone: the read-only parameter then needs
+/// neither a bind nor an env entry. `None` for any other `given`.
+// Cost: O(n), n = AST nodes of the body.
+pub(super) fn plain_pointy_topic_in_slot(topic: &Expr, body: &[Stmt]) -> Option<Stmt> {
+    let (head, own) = body.split_first()?;
+    let applies = !own.is_empty()
+        && crate::ast::var_marks::binds_plain_pointy_topic(head)
+        && topic_slot_closed(own, true);
+    applies.then(|| Stmt::Given {
+        topic: Expr::Itemize(Box::new(topic.clone())),
+        body: own.to_vec(),
+        is_statement_modifier: false,
+        with_kind: None,
+    })
+}
+
 /// Whether `body` holds to the same rules and names no `$_` at all, so a
 /// topicalizer around it has nothing to bind. A match against a type name
 /// (`$x ~~ Int:D`) is then allowed: it binds `$_` for its right side only.

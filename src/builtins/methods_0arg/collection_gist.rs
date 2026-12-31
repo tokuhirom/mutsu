@@ -206,7 +206,7 @@ fn gist_route(v: &Value) -> GistRoute {
 }
 
 /// One element's gist inside a list, `Seq` or `Slip`.
-// Cost: O(d), d = rendered size of the element (nested aggregates render in full).
+// Cost: O(d), d = rendered size of the element.
 fn gist_item(v: &Value) -> String {
     let mut out = String::new();
     gist_item_into(v, &mut out);
@@ -401,7 +401,7 @@ fn gist_real_array_item_into(v: &Value, out: &mut String) {
 /// `Some(None)` sends the call to the interpreter (an element may carry a user
 /// `gist`); `Some(Some(r))` is the answer.
 // Cost: O(min(e, 100) * d), e = elements, d = rendered size of each shown element
-// (nested aggregates render in full); the `gist_route` probe adds O(t) for the
+// ; the `gist_route` probe adds O(t) for the
 // whole structure, t = nodes it reaches.
 pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, RuntimeError>>> {
     if !matches!(
