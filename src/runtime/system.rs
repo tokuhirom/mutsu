@@ -975,8 +975,13 @@ impl Interpreter {
             } = &stmt
             {
                 let resolved_method_name = method_name.resolve();
-                let effective_param_defs =
+                let mut effective_param_defs =
                     crate::method_signature_shared::effective_method_param_defs(param_defs, false);
+                crate::ast::slurpy_elems::mark_implicit_named(
+                    &mut effective_param_defs,
+                    method_body,
+                    true,
+                );
                 let effective_params: Vec<String> = effective_param_defs
                     .iter()
                     .map(|p| p.name.clone())

@@ -93,10 +93,45 @@ impl Interpreter {
     /// variable is bound to `container` as well.
     // Cost: O(1), two table probes.
     pub(super) fn bind_our_var_of_method_class(&mut self, name: Symbol, container: &Value) {
-        let Some(class) = self.types.method_class_stack_top_sym() else {
+        if let Some(class) = self.types.method_class_stack_top_sym() {
+            self.bind_our_var_of(class, name, container);
+        }
+    }
+
+    /// `$x := $y` in a routine of a package that declares `our $x`, or stands
+    /// in one that does: the package variable is bound to `container` as well.
+    // Cost: O(d), d = depth of the package's name, plus the name probes.
+    pub(super) fn bind_our_var_of_package(&mut self, name: Symbol, container: &Value) {
+        let package = self.current_package_sym();
+        if crate::qualified::is_global_package(package)
+            || crate::qualified::is_qualified(name)
+            || self.running_code_routine_scoped(name.as_str(), Some(name))
+            || self.escaping_our_read(name.as_str()).is_some()
+            || self.running_code_means_block_variable(name)
+            // The variable of a block around the sub, which it captured.
+            || self.lexsub_call_cell(name).is_some()
+            || self.lexsub_alias_slot_sym(name.as_str(), Some(name)).is_some()
+            || self.env().frame_capture_holds_name(name.as_str(), Some(name))
+        {
             return;
-        };
-        let qualified = crate::qualified::qualified(class, name).as_str();
+        }
+        let declaring = crate::qualified::package_ancestors(package).find(|&around| {
+            self.has_our_var(crate::qualified::qualified(around, name).as_str())
+                || self
+                    .lexicals
+                    .package_lexicals
+                    .read()
+                    .get(around.as_str())
+                    .is_some_and(|held| held.contains_key(name.as_str()))
+        });
+        if let Some(around) = declaring {
+            self.bind_our_var_of(around, name, container);
+        }
+    }
+
+    // Cost: O(1), two table probes.
+    fn bind_our_var_of(&mut self, package: Symbol, name: Symbol, container: &Value) {
+        let qualified = crate::qualified::qualified(package, name).as_str();
         if self.has_our_var(qualified) {
             self.set_our_var(qualified.to_string(), container.clone());
             self.env_mut()

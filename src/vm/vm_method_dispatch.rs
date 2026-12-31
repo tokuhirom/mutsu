@@ -2202,12 +2202,12 @@ impl Interpreter {
         // named args on every call and immediately threw it away.
         crate::alloc_scope_named!(_sc_loc_slurpy, "mfast:loc:slurpy-hash");
         let implicit_named_slurpy: Option<Value> = if cc.may_observe_named_slurpy
-            && method_def
+            && let Some(pd) = method_def
                 .param_defs
                 .iter()
-                .any(|pd| pd.slurpy && pd.name == "%_")
+                .find(|pd| pd.slurpy && pd.name == "%_")
         {
-            Some(if cc.exposes_named_slurpy {
+            Some(if cc.exposes_named_slurpy || pd.elems_exposed {
                 let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, &args);
                 crate::runtime::types::bare_named_values(&mut entries);
                 Value::hash_bare_values(entries)

@@ -2317,12 +2317,15 @@ impl Interpreter {
                         // A `my` of a class body or a package block has its
                         // store: the routine gives it the container there, with
                         // the decision that it is writable now.
-                        if !is_rebind
-                            || !self.package_scope_lexical_rebind(&name, &container, source_kind)
-                        {
+                        let in_package_store = is_rebind
+                            && self.package_scope_lexical_rebind(&name, &container, source_kind);
+                        if !in_package_store {
+                            if is_rebind {
+                                self.bind_our_var_of_package(name_sym, &container);
+                            }
                             self.set_env_with_main_alias(&name, container.clone());
                         }
-                        if let Some(cell) = binding_cell.clone() {
+                        if let Some(cell) = binding_cell.clone().filter(|_| !in_package_store) {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
                         let source_is_unit_lexical =

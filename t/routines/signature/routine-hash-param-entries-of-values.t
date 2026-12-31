@@ -1,6 +1,6 @@
 use Test;
 
-plan 37;
+plan 60;
 
 # An entry of a slurpy `*%h` is the argument itself: one that is in no
 # container cannot be assigned, one that is a variable writes that variable.
@@ -89,3 +89,63 @@ is $p.l.join(','), '1,2', 'is not stored';
 my $pair = k => (1, 2);
 dies-ok { $pair.value[0] = 9 }, 'an item of the List that is the value of a Pair';
 is $pair.value.join(','), '1,2', 'is not stored either';
+
+# The elements of a hash that is no variable are containers too.
+{
+    sub opts { %(k => 1) }
+    my %deep = a => { k => 1 };
+    is C.under(|opts()), 9, 'the result of a call';
+    is C.under(|{ k => 1 }), 9, 'a hash literal';
+    is C.under(|%deep<a>), 9, 'an element that is a hash';
+    is %deep<a><k>, 9, 'is written';
+    is store(|opts()), 9, 'the result of a call, in a sub';
+    my class Own { has %.o = k => 1; method go { C.under(|%!o) } }
+    my $own = Own.new;
+    is $own.go, 9, 'an attribute';
+    is $own.o<k>, 9, 'is written too';
+}
+
+# A method that hands its arguments on keeps the containers.
+{
+    my class Base {
+        method implicit      { %_<k>++; %_<k> }
+        method explicit(*%h) { %h<k>++; %h<k> }
+        method with          { %_<k>++; %_<k> }
+        method next          { %_<k>++; %_<k> }
+    }
+    my class Sub is Base {
+        method implicit      { callsame }
+        method explicit(*%h) { nextsame }
+        method with(*%h)     { callwith(|%h) }
+        method next          { nextwith(|%_) }
+    }
+    for <implicit explicit with next> -> $m {
+        my %fw = k => 5;
+        Sub."$m"(|%fw) for ^3;
+        is %fw<k>, 8, "an element, through .$m";
+        my $v = 3;
+        Sub."$m"(:k($v)) for ^3;
+        is $v, 6, "a variable, through .$m";
+    }
+    dies-ok { Sub.implicit(:k(3)) }, 'a value has no container behind `callsame`';
+    dies-ok { Sub.next(:k(3)) }, 'nor behind `nextwith`';
+}
+
+# An element that does not exist yet is made by the first store.
+{
+    my %g; my @a;
+    sub mapped(*%h) { %h.map({ .value = 9 }).eager }
+    mapped(k => %g<a>);
+    is %g<a>, 9, 'through the Pairs of `.map`';
+    mapped(k => @a[1]);
+    is @a[1], 9, 'of an array';
+    sub pairs(*%h) { .value = 8 for %h.pairs }
+    pairs(k => %g<b>);
+    is %g<b>, 8, 'through `.pairs`';
+    sub after(*%h) { %h<k> = 1; .value = 3 for %h; %h<k> }
+    is after(k => %g<c>), 3, 'after a store by key';
+    is %g<c>, 3, 'which wrote the same element';
+    sub looked(*%h) { %h.raku; %h.pairs.elems }
+    looked(k => %g<d>);
+    nok %g<d>:exists, 'a read makes none';
+}
