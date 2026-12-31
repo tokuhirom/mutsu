@@ -269,6 +269,59 @@ impl Interpreter {
         self.package_scope_lexical_in(code, name)
     }
 
+    /// The container of the variable `name` of a block standing in a class
+    /// body, for a closure that an `our sub` of the block makes.
+    // Cost: O(f), f = the code's `body_block_free` (usually 0), plus the
+    // alias probe.
+    pub(super) fn body_block_cell(
+        &self,
+        code: &CompiledCode,
+        name: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if code.body_block_free.is_empty() || !code.body_block_free.contains(&name) {
+            return None;
+        }
+        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
+            .filter(|cell| cell.is_container_ref())
+            .cloned()
+    }
+
+    /// The value of such a variable that is held without a container: nothing
+    /// assigns to it after its declaration.
+    // Cost: as `body_block_cell`.
+    pub(super) fn body_block_value(
+        &self,
+        code: &CompiledCode,
+        name: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if code.body_block_free.is_empty() || !code.body_block_free.contains(&name) {
+            return None;
+        }
+        self.lexsub_alias_slot_sym(name.as_str(), Some(name))
+            .filter(|held| !held.is_container_ref())
+            .cloned()
+    }
+
+    /// The container of the package variable (`our $z`) that the running sub
+    /// means by `name`, for a closure it makes.
+    // Cost: O(1) in a program without such a variable; else as
+    // `our_package_scalar_cell`.
+    pub(super) fn our_scalar_of_routine(
+        &self,
+        code: &CompiledCode,
+        name: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if self.lexicals.our_scalar_cell_names.is_empty()
+            || !code.is_routine
+            || code.is_routine_scoped_free(name)
+            || self.topic_state.name_bound_by_loop_param(name.as_str())
+        {
+            return None;
+        }
+        let (_, cell) = self.our_package_scalar_cell(name.as_str())?;
+        Some(Value::container_ref(cell))
+    }
+
     /// The running frame's env binding of the plain scalar `name` when the
     /// by-name chain provably answers from the env: no store the chain asks
     /// ahead of the env knows the name. Those stores are the compunit's
