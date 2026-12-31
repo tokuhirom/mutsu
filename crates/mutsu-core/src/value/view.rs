@@ -967,6 +967,15 @@ impl Value {
         self.0.as_match_node().is_some()
     }
 
+    /// Whether this is a lazy `Match` whose attribute map nothing has built
+    /// yet.
+    // Cost: O(1).
+    pub fn is_unbuilt_match_value(&self) -> bool {
+        self.0
+            .as_match_node()
+            .is_some_and(|node| node.forced().is_none())
+    }
+
     /// Whether this is a `Pair` or `ValuePair`. A pure tag probe (see
     /// [`Self::is_junction_value`]).
     #[inline]

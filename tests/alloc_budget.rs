@@ -13,7 +13,6 @@ use std::cell::Cell;
 
 mod attribute_source_file_alloc_budget;
 mod grammar_parse_alloc_budget;
-mod match_method_call_alloc_budget;
 mod source_file_sym_fallback_alloc_budget;
 
 struct CountingAllocator;

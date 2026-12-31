@@ -108,3 +108,27 @@ impl Interpreter {
         own
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::opcode::CompiledCode;
+    use crate::value::regex_caps::{CapNode, MatchTarget};
+
+    /// The front sees the receiver of every method call, so asking whether it
+    /// is an enum member must not build a lazy `Match` (#25777).
+    #[test]
+    fn a_lazy_match_is_declined_unbuilt() {
+        let cap = CapNode {
+            from: 0,
+            to: 2,
+            ..Default::default()
+        };
+        let receiver = Value::lazy_match(std::sync::Arc::new(cap), MatchTarget::new("ab"));
+        assert!(receiver.is_unbuilt_match_value());
+        let mut interp = Interpreter::new();
+        interp.stack.push(receiver);
+        assert!(!interp.try_enum_row_front(&CompiledCode::default(), 0));
+        assert!(interp.stack[0].is_unbuilt_match_value());
+    }
+}
