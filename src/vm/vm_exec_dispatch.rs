@@ -1487,11 +1487,12 @@ impl Interpreter {
                     // it to a Hash would drop the subclass and its methods.
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
                     raw_val
-                } else if name.starts_with('%')
-                    && (is_bind_ctx || is_rebind)
-                    && matches!(raw_val.deref_container().view(), ValueView::Hash(..))
-                {
-                    // `%h := $hash` binds the Hash itself, exactly as the
+                } else if name.starts_with('%') && (is_bind_ctx || is_rebind) && {
+                    let bound = raw_val.deref_container();
+                    matches!(bound.view(), ValueView::Hash(..)) || bound.is_quanthash()
+                } {
+                    // `%h := $hash` binds the Hash (or the Set, Bag or Mix)
+                    // itself, exactly as the
                     // `SetLocal` twin does (`vm_var_assign_set_local.rs`, its
                     // `is_bind` arm). Coercing it like an assignment took a
                     // snapshot of a shared node, so a by-name bind (a closure

@@ -2,7 +2,7 @@ use Test;
 
 # #25753: differences found by chaining list, string and hash operations.
 
-plan 44;
+plan 46;
 
 # A slice up to `*-1` of a Seq counts its elements.
 is-deeply "abc".comb[0..^*-1].List, <a b>, 'a WhateverCode range on a Seq';
@@ -82,3 +82,10 @@ is ([[2, 3], 1] (|) <a>).keys.map(*.raku).sort.join(' '), '"a" $[2, 3] 1', 'a Se
 is-deeply { a => bag(<x x>) } (+) mix(<a b b>), (a => 3, b => 2).Mix, 'a Bag weighs its total';
 is-deeply (a => (x => 1.5).Mix).Mix, (a => 1.5).Mix, '... and a Mix';
 is-deeply ([\x] [1..3, 4..6])[1], '1 2 3' x 3, 'a Range of an array as a count';
+
+{
+    my %set := set(1, 2);
+    { %set := set(3, 4) }();
+    is-deeply %set.keys.sort.List, (3, 4), 'a Set bound to a hash variable from a closure keeps its keys';
+    is %set.^name, 'Set', '... and is that Set';
+}

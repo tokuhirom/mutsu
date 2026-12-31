@@ -117,10 +117,11 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
             }
             // A Capture passed with the `\(...)` slurpy syntax contributes
             // its positional arguments to the surrounding list context. Its
-            // named arguments are call metadata, not Set elements.
+            // named arguments are call metadata, not Set elements. An argument
+            // that is a list or a Range is one element.
             ValueView::Capture { positional, .. } if flatten => {
                 for inner_item in positional.iter() {
-                    add_item(elems, original_keys, inner_item, true);
+                    add_item(elems, original_keys, inner_item, false);
                 }
             }
             _ => {
