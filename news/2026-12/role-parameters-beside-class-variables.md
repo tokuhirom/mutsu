@@ -9,3 +9,6 @@
 - `if (my $x where * > 3 = 2)`: the condition of a declaration inside an
   expression was never checked. It now is, on the declaration and on every later
   store.
+
+A metaclass that adds a composed method back, as the `monitor` of OO::Monitors does with every
+method of its class, still adds a method of the role: it sees the role's type parameters.
