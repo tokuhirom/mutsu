@@ -16,6 +16,7 @@
 use super::vm_method_default_prologue::DeferredDefault;
 use super::vm_param_values::ParamValues;
 use super::*;
+use crate::param_code::ParamCode;
 
 /// The parameters of `def` whose `where` clause this call has to run, each
 /// with the value it bound.
