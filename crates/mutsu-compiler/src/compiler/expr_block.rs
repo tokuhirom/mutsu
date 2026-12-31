@@ -274,7 +274,8 @@ impl Compiler {
                 }
                 if !*is_statement_modifier
                     && !self.rw_tail_branch
-                    && let Some(given) = super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
+                    && let Some(given) =
+                        super::given_topic_slot::plain_pointy_topic_in_slot(topic, body)
                 {
                     self.with_element_tag_pending = false;
                     self.compile_expr_do_stmt(&given);
@@ -1802,7 +1803,9 @@ impl Compiler {
                     run @ (Stmt::While { .. } | Stmt::Loop { repeat: true, .. }),
                 ] = inner.as_slice()
                     && !decls.is_empty()
-                    && decls.iter().all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
+                    && decls
+                        .iter()
+                        .all(|decl| matches!(decl, Stmt::VarDecl { .. })) =>
             {
                 self.compile_do_pointy_while_expr(decls, run);
             }
@@ -1818,12 +1821,11 @@ impl Compiler {
                 // `DoBlockOrigin::SourceBlock` instead (GH-7635).
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            // A term that hides an outer one gets its slot in the enclosing
-            // scope, as a variable does (the first `BindGroup` arm below).
+            // The enclosing scope declares a term, as it does a variable (the
+            // first `BindGroup` arm below).
             Stmt::TermDeclGroup(inner) | Stmt::BindGroup(inner)
                 if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
-                    && marks.sigilless_decl
-                    && self.shadows_outer_local(&crate::term_names::term_key(name)) =>
+                    && marks.sigilless_decl =>
             {
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::BareWord(name.clone()));
@@ -1840,16 +1842,19 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
-            // A name that hides an outer one gets a slot of its own here, in the
-            // enclosing scope: inlined, it would live in the group's own scope,
-            // and what follows would read the outer variable again.
+            // The enclosing scope declares the name, not the group: a name that
+            // hides an outer one has to be what the rest of the scope reads,
+            // and a block after the declaration that declares the name again
+            // needs a slot of its own.
+            // An array or hash group ends in a read of the variable.
             Stmt::BindGroup(inner)
-                if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
+                if let [decl @ Stmt::VarDecl { name, marks, .. }]
+                | [decl @ Stmt::VarDecl { name, marks, .. }, Stmt::Expr(_)] =
+                    inner.as_slice()
                     && !marks.sigilless_decl
-                    && !name.starts_with('&')
-                    && self.shadows_outer_local(name) =>
+                    && !name.starts_with('&') =>
             {
-                self.compile_stmt(stmt);
+                self.compile_stmt(decl);
                 self.compile_expr(&crate::ast::temporize::variable_expr(name));
             }
             Stmt::BindGroup(inner) => {
@@ -1902,13 +1907,10 @@ impl Compiler {
             // compile it inline rather than scope-isolated. Otherwise the targets
             // are confined to the synthetic block and read as undeclared in the
             // `if`/`while` body.
-            // As the first `BindGroup` arm: a name that hides an outer one gets
-            // its slot in the enclosing scope.
+            // As the first `BindGroup` arm: the enclosing scope declares them.
             Stmt::DestructureGroup(inner)
                 if let Some((value, decls)) = inner.split_last()
-                    && decls.iter().any(|decl| {
-                        matches!(decl, Stmt::VarDecl { name, .. } if self.shadows_outer_local(name))
-                    }) =>
+                    && !decls.is_empty() =>
             {
                 for decl in decls {
                     self.compile_stmt(decl);
