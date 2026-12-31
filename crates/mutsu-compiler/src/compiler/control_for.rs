@@ -1471,6 +1471,8 @@ impl Compiler {
         // them from leaking past the loop.
         // The loop parameters are lexicals of the body, never package variables.
         let for_param_mark = self.for_param_names.len();
+        self.for_param_scopes
+            .push((self.local_scopes.len(), for_param_mark));
         self.for_param_names
             .extend(param.iter().chain(params.iter()).cloned());
         // The loop's multi-parameters are declarations of the loop block
@@ -1693,6 +1695,7 @@ impl Compiler {
         }
         self.callframe_block_depth -= 1;
         self.for_param_names.truncate(for_param_mark);
+        self.for_param_scopes.pop();
         self.by_name_for_params.truncate(by_name_mark);
         self.sigilless_locals = sigilless_before_loop;
         self.code.patch_loop_end(loop_idx);

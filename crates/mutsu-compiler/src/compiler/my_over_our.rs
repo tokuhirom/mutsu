@@ -17,28 +17,43 @@ use crate::value::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The names a unit declares with `our`, at any depth.
+/// The names a unit declares with `our`, at any depth, and the variables it
+/// declares as constants alone.
 // Cost: O(n), n = size of the unit's AST.
-pub fn unit_our_names(stmts: &[Stmt]) -> HashSet<String> {
+pub fn unit_our_names(stmts: &[Stmt]) -> (HashSet<String>, HashSet<String>) {
     let mut scan = Scan::default();
     for stmt in stmts {
         scan.visit_stmt(stmt);
     }
-    scan.names
+    let others = scan.others;
+    scan.constants.retain(|name| !others.contains(name));
+    (scan.names, scan.constants)
 }
 
 #[derive(Default)]
 struct Scan {
     names: HashSet<String>,
+    constants: HashSet<String>,
+    others: HashSet<String>,
 }
 
 impl<'ast> Visit<'ast> for Scan {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if let Stmt::VarDecl {
-            name, is_our: true, ..
+            name,
+            is_our,
+            constant,
+            ..
         } = stmt
         {
-            self.names.insert(name.clone());
+            if *is_our {
+                self.names.insert(name.clone());
+            }
+            let kind = match constant {
+                Some(_) => &mut self.constants,
+                None => &mut self.others,
+            };
+            kind.insert(name.clone());
         }
         walk_stmt(self, stmt);
     }
@@ -91,6 +106,7 @@ impl Compiler {
         let unit_has_our = self.unit_our_names.as_ref().is_some_and(|n| !n.is_empty());
         let own = unit_has_our.then(|| ClassBodyNames::of(body));
         let saved = std::mem::replace(&mut self.class_body_names, own);
+        let around_homes = self.hide_homes_of_class_body(body);
         let mut beside = super::type_beside_scalar::types_beside_scalars(body);
         // Those of the bodies further out are visible here as well.
         beside.extend(self.types_beside_scalars.iter().cloned());
@@ -98,6 +114,7 @@ impl Compiler {
         // A class of a role body belongs to a composition, which names it.
         let class = class.filter(|_| !self.in_role_body);
         let result = self.within_body_types(body, class, f);
+        self.package_homes = around_homes;
         self.class_body_names = saved;
         self.types_beside_scalars = saved_beside;
         result
@@ -108,7 +125,9 @@ impl Compiler {
     // Cost: as `unit_our_names` the first time, then O(1).
     pub(super) fn note_unit_our_names(&mut self, stmts: &[Stmt]) {
         if self.unit_our_names.is_none() {
-            self.unit_our_names = Some(Arc::new(unit_our_names(stmts)));
+            let (ours, constants) = unit_our_names(stmts);
+            self.unit_our_names = Some(Arc::new(ours));
+            self.unit_constants = Arc::new(constants);
         }
     }
 
@@ -117,6 +136,7 @@ impl Compiler {
     // Cost: O(o * s), o = names the unit declares `our`, s = open scopes.
     pub(super) fn inherit_my_over_our(&self, sub: &mut Compiler) {
         sub.unit_our_names.clone_from(&self.unit_our_names);
+        sub.unit_constants.clone_from(&self.unit_constants);
         sub.types_beside_scalars
             .clone_from(&self.types_beside_scalars);
         self.inherit_package_homes(sub);

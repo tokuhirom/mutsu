@@ -2930,7 +2930,8 @@ impl Compiler {
                         && *target_is_sigilless
                         && self.names_free_term(effective_name);
                     if check_read_only && !store_checks {
-                        self.code.emit(Self::read_only_check_op(name_idx, modifies));
+                        let check = self.read_only_check_op(name_idx, modifies);
+                        self.code.emit(check);
                     }
                 }
                 // An assignment whose target is a sigilless binding (`-> \v`

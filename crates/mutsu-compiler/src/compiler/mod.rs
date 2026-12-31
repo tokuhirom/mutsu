@@ -2015,6 +2015,8 @@ pub struct Compiler {
     /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
     /// `None` until the unit's statements were scanned.
     unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+    /// The variables that this unit declares as constants alone.
+    unit_constants: std::sync::Arc<std::collections::HashSet<String>>,
     /// Those of `unit_our_names` that mean an enclosing `my` in this body.
     my_over_our: std::collections::HashSet<String>,
     /// Those that mean the `our` while a `my` further out has the name too.
@@ -2626,6 +2628,9 @@ pub struct Compiler {
     /// (`package P { for @a <-> $v { $v = 9 } }` wrote `$P::v`, losing the rw
     /// write-back).
     for_param_names: Vec<String>,
+    /// Of each open `for` loop: how many scopes were open around it, and where
+    /// its names start in `for_param_names`.
+    for_param_scopes: Vec<(usize, usize)>,
     /// `&name` parameters (`&middleware`) a re-compile of a block body found
     /// already bound in env, with no slot in the fresh compiler
     /// (`seed_prebound_amp_params`).
@@ -3105,6 +3110,7 @@ impl Compiler {
             package_body_split: false,
             declared_slots: HashSet::new(),
             unit_our_names: None,
+            unit_constants: Default::default(),
             my_over_our: Default::default(),
             our_over_my: Default::default(),
             package_homes: None,
@@ -3227,6 +3233,7 @@ impl Compiler {
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
+            for_param_scopes: Vec::new(),
             prebound_amp_params: Vec::new(),
             lexical_infix_ops: Vec::new(),
             by_name_for_params: Vec::new(),

@@ -11,6 +11,7 @@
 use super::Compiler;
 use super::decl_plan::PackageChunkLexicals;
 use super::lex_scope::ScopeFrame;
+use crate::ast::Stmt;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -104,6 +105,9 @@ impl Compiler {
         let body = self.package_body_frames();
         let from = body.as_ref().map_or(0, |body| body.start);
         for (at, frame) in self.local_scopes.iter().enumerate().skip(from) {
+            for name in self.loop_params_around(at) {
+                homes.remove(name);
+            }
             for name in frame.all_declared_names() {
                 if body.as_ref().is_some_and(|body| body.contains(&at)) {
                     homes.insert(name.clone(), package);
@@ -112,7 +116,37 @@ impl Compiler {
                 }
             }
         }
+        for name in self.loop_params_around(self.local_scopes.len()) {
+            homes.remove(name);
+        }
         (!homes.is_empty()).then(|| Rc::new(homes))
+    }
+
+    /// The parameters of the open `for` loops that stand right around the
+    /// scope number `at`: they are in no frame. None of a loop around the
+    /// package being compiled, whose table leaves them out.
+    // Cost: O(l + p), l = open loops, p = the names returned.
+    fn loop_params_around(&self, at: usize) -> impl Iterator<Item = &String> {
+        let ours = self.package_body_frame.is_none_or(|body| at > body);
+        let loops = self.for_param_scopes.iter().enumerate();
+        loops
+            .filter(move |(_, (depth, _))| ours && *depth == at)
+            .flat_map(|(nth, (_, start))| {
+                let next = self.for_param_scopes.get(nth + 1);
+                let end = next.map_or(self.for_param_names.len(), |(_, start)| *start);
+                self.for_param_names.get(*start..end).unwrap_or_default()
+            })
+    }
+
+    /// Those of every open loop of the package being compiled.
+    // Cost: O(l + p), as `loop_params_around`.
+    fn loop_params_of_package(&self) -> impl Iterator<Item = &String> {
+        let from = self
+            .for_param_scopes
+            .iter()
+            .find(|(depth, _)| self.package_body_frame.is_none_or(|body| *depth > body));
+        let start = from.map_or(self.for_param_names.len(), |(_, start)| *start);
+        self.for_param_names.iter().skip(start)
     }
 
     /// Hand `chunk`, the compiler of a part of the class or role body of
@@ -148,6 +182,24 @@ impl Compiler {
         (!left.is_empty()).then(|| Rc::new(left))
     }
 
+    /// Leave the variables that the class body `body`, whose parts are compiled
+    /// next, declares itself out of the table, and answer what the end of the
+    /// body puts back.
+    // Cost: O(1) outside a nested package; else O(b), b = statements at the
+    // body's own level, plus a copy of the table when one of its names is in it.
+    pub(super) fn hide_homes_of_class_body(&mut self, body: &[Stmt]) -> PackageHomes {
+        let around = self.package_homes.clone();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::VarDecl { name, .. } = stmt
+                && let Some(homes) = self.package_homes.as_mut()
+                && homes.contains_key(name)
+            {
+                Rc::make_mut(homes).remove(name);
+            }
+        }
+        around
+    }
+
     /// Hand a nested body's compiler the variables of enclosing package bodies
     /// that no scope of this chunk declares again.
     // Cost: O(1) outside a nested package; else O(d), d = variables this chunk
@@ -166,6 +218,7 @@ impl Compiler {
         let hidden: Vec<&String> = own_scopes
             .iter()
             .flat_map(|frame| frame.all_declared_names())
+            .chain(self.loop_params_of_package())
             .chain(own_body.into_iter().flat_map(|own| own.iter()))
             .filter(|name| homes.contains_key(*name))
             .collect();
@@ -186,12 +239,13 @@ impl Compiler {
         if self.package_own_lexicals.is_empty()
             && let Some(body) = self.package_body_frames()
         {
-            let scopes = self.local_scopes.iter().enumerate().skip(body.start);
+            let scopes = self.scopes_and_loops(body.start);
             return Some(Rc::new(AroundBody {
                 package: Symbol::intern(&self.current_package),
                 own: Rc::default(),
                 scopes: scopes
-                    .map(|(at, frame)| (body.contains(&at), Rc::clone(frame)))
+                    .into_iter()
+                    .map(|(at, frame)| (at.is_some_and(|at| body.contains(&at)), frame))
                     .collect(),
             }));
         }
@@ -206,10 +260,10 @@ impl Compiler {
         };
         // An attribute's code is compiled among the scopes around its class.
         let nearer = match self.package_body_frame {
-            None => &self.local_scopes[..],
-            Some(_) => &[],
+            None => self.scopes_and_loops(0),
+            Some(_) => Vec::new(),
         };
-        let nearer = nearer.iter().map(|frame| (false, frame));
+        let nearer = nearer.iter().map(|(_, frame)| (false, frame));
         Some(Rc::new(AroundBody {
             package,
             own: Rc::clone(own),
@@ -221,6 +275,24 @@ impl Compiler {
                 .map(|(body, frame)| (body, Rc::clone(frame)))
                 .collect(),
         }))
+    }
+
+    /// The open scopes from number `from` on, each with its number, and a frame
+    /// without one for the parameters of each open `for` loop among them.
+    // Cost: O(s + p), s = the scopes, p = the parameters.
+    fn scopes_and_loops(&self, from: usize) -> Vec<(Option<usize>, Rc<ScopeFrame>)> {
+        let mut all = Vec::new();
+        for at in from..=self.local_scopes.len() {
+            let mut params = self.loop_params_around(at).peekable();
+            if params.peek().is_some() {
+                let frame = params.map(|name| (name.clone(), None)).collect();
+                all.push((None, Rc::new(frame)));
+            }
+            if let Some(frame) = self.local_scopes.get(at) {
+                all.push((Some(at), Rc::clone(frame)));
+            }
+        }
+        all
     }
 
     /// The scope frames that make up the body of the package being compiled:
@@ -257,20 +329,16 @@ impl Compiler {
     // package body.
     pub(super) fn inherit_body_block_names(&self, sub: &mut Compiler) {
         sub.body_block_names.extend(self.body_block_names.clone());
-        // An `our` or a constant of the block is in the store itself.
-        let ours = self.unit_our_names.as_deref();
         let mut add = |name: &String| {
-            if !ours.is_some_and(|ours| ours.contains(name)) {
-                sub.body_block_names.insert(name.clone());
-            }
+            sub.body_block_names.insert(name.clone());
         };
         if let Some(body) = self.package_body_frames() {
-            let blocks = self
-                .local_scopes
-                .iter()
-                .skip(body.end)
-                .flat_map(|frame| frame.all_declared_names());
-            for name in blocks {
+            let blocks = self.local_scopes.iter().skip(body.end).flat_map(|frame| {
+                let names = frame.all_declared_names();
+                // An `our` or a constant of the block is in the store.
+                names.filter(|name| !frame.declares_our(name))
+            });
+            for name in blocks.chain(self.loop_params_of_package()) {
                 if self.local_scopes[body.clone()]
                     .iter()
                     .any(|frame| frame.declares(name))
@@ -290,6 +358,10 @@ impl Compiler {
                         .flat_map(|frame| frame.all_declared_names()),
                 )
                 .filter(|name| self.package_body_lexicals.contains(name.as_str()))
+                .filter(|name| {
+                    let mut frames = self.local_scopes.iter();
+                    !frames.any(|frame| frame.declares_our(name))
+                })
                 .filter(|name| {
                     self.body_statement_declares
                         .as_ref()
