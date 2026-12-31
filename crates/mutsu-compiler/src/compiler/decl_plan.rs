@@ -1553,6 +1553,18 @@ impl Compiler {
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
         let outer_types = self.outer_types_named(name.as_str(), std::iter::empty(), body);
+        let nested = self.is_routine
+            || self.in_lexical_scope
+            || self.hoist_level() > self.unit_root_scope + 1;
+        // The body of a loop does not give its types back yet, so a role that
+        // hid the outer one would still do so above its declaration on the next
+        // iteration. One with parameters stays a candidate beside the outer
+        // role there, which answers for the arguments it does not take.
+        let hides_outer = *is_lexical
+            && nested
+            && !(self.in_real_loop_body && !type_param_defs.is_empty())
+            && !pass.hoisted
+            && self.lexical_roles_current_scope.insert(*name);
         let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
@@ -1574,6 +1586,7 @@ impl Compiler {
         if let Some(plan) = self.code.role_decl_plans.last_mut() {
             plan.method_decls = decls;
             plan.outer_types = outer_types;
+            plan.hides_outer = hides_outer;
         }
         if let Some(saved) = saved_aliases {
             self.type_aliases = saved;

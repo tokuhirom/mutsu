@@ -875,16 +875,23 @@ impl Interpreter {
     /// `arg_sources` (`positional_arg_source_name`); a `$`-scalar source
     /// (`:$n` over `my $n = @a`) is excluded (it shares by reference already,
     /// like the positional scalar source).
+    ///
+    /// With `caller_code`, a variable given to a `\x` is taken too, and the
+    /// call site owes the light call [`Self::bind_named_term_args`].
     // Cost: O(a * p), a = arguments, p = parameters.
     pub(super) fn named_light_call_needs_binder(
         &self,
         cf: &CompiledFunction,
         args: &[Value],
         arg_sources: Option<&[Option<String>]>,
+        caller_code: Option<&CompiledCode>,
     ) -> bool {
         if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
             || !crate::vm::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                cf, args, None,
+                cf,
+                args,
+                None,
+                |pd, arg| self.named_term_arg_admitted(cf, pd, arg, caller_code),
             )
             || !self.light_named_slurpy_args_admitted(cf, args, None, arg_sources)
         {

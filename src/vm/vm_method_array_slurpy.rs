@@ -224,6 +224,26 @@ impl Interpreter {
         Value::real_array(items)
     }
 
+    /// The Array `**@x` binds: every positional argument of `args` as one
+    /// element, a Slip's elements in its place.
+    // Cost: O(a + e), a = arguments, e = elements of the Slips.
+    pub(crate) fn bind_lol_slurpy(&mut self, args: &[Value]) -> Value {
+        let mut items = Vec::with_capacity(args.len());
+        for arg in args {
+            let arg = crate::runtime::types::unwrap_varref_value(arg.clone());
+            if let ValueView::Slip(slipped) = arg.view() {
+                items.extend(slipped.iter().cloned());
+            } else if !arg.is_string_pair_value() {
+                items.push(arg);
+            }
+        }
+        let items = items.into_iter().map(|v| match v.is_nil() {
+            true => Value::package(crate::symbol::wk::any()),
+            false => v.itemize_for_element_store(),
+        });
+        Value::real_array(items.collect())
+    }
+
     /// The Array `*@x` binds: the positional arguments of `args`, flattened
     /// as the general binder does. Only for arguments
     /// [`array_slurpy_args_light`] admitted.
