@@ -27,6 +27,7 @@ mod activation_capture;
 mod capture_shape;
 mod eval_unit_capture;
 mod frame_scope;
+mod gc_edges;
 mod outer_scope;
 mod rebind;
 mod record_lookup;
