@@ -1563,8 +1563,9 @@ impl Compiler {
         let hides_outer = *is_lexical
             && nested
             && !(self.in_real_loop_body && !type_param_defs.is_empty())
-            && !pass.hoisted
-            && self.lexical_roles_current_scope.insert(*name);
+            && self
+                .lexical_roles_current_scope
+                .insert((*name, pass.hoisted));
         let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),

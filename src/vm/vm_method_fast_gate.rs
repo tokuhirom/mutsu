@@ -189,13 +189,11 @@ impl Interpreter {
                 if u.is_string_pair_value() {
                     has_named_args = true;
                     // A Proxy is FETCHed by the general binder as it lands in
-                    // an attribute (`submethod BUILD(:$!x)`).
+                    // a named parameter.
                     if let ValueView::Pair(key, value) = u.view()
                         && (key.starts_with("__mutsu_")
                             || (crate::vm::vm_call_helpers::bound_proxy(value).is_some()
-                                && method_def.param_defs.iter().any(|pd| {
-                                    pd.named && crate::value::attr_twigil_base(&pd.name).is_some()
-                                })))
+                                && method_def.param_defs.iter().any(|pd| pd.named)))
                     {
                         has_unmodeled_pair_arg = true;
                     }
