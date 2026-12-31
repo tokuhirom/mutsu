@@ -322,7 +322,7 @@ impl Interpreter {
             std::mem::replace(&mut self.module.suppress_exports, entry.suppress_exports);
         // The declaration was deferred at its unit's top level; the first
         // lookup may come from anywhere (a routine, a block, an `EVAL`).
-        let saved_context = self.enter_replay_context();
+        let saved_context = self.enter_replay_context(pending_base_of(entry.key));
         let loading = entry.loading_module.clone();
         let saved_file = self.env().get("?FILE").cloned();
         if let Some(file) = &entry.source_file {

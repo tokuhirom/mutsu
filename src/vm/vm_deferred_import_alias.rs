@@ -148,7 +148,7 @@ impl Interpreter {
         let saved_unit = self.current_unit;
         self.set_current_package_sym(alias.import.package);
         self.current_unit = alias.import.unit;
-        let saved_context = self.enter_replay_context();
+        let saved_context = self.enter_replay_context(base);
         let saved_load_stack = std::mem::replace(
             &mut self.module.module_load_stack,
             alias.import.module_load_stack.clone(),

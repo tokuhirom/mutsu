@@ -230,6 +230,15 @@ impl Interpreter {
         if !self.types.is_my_scoped_type_name(base) && !self.qualified_name_visible_here(base) {
             return Self::no_such_symbol_failure(name);
         }
+        // A `$X` beside the type has taken the plain key over: the type is
+        // under its own (`my $X; { my class X { }; ::("X") }`).
+        if !matches!(
+            self.env().get(name).map(Value::view),
+            None | Some(ValueView::Package(_))
+        ) && let Some(ty) = self.lexical_type_binding_sym(Symbol::intern(name))
+        {
+            return ty;
+        }
         // A lexical type remains registered for escaped values, but its
         // source-facing qualified name is not a package symbol visible from an
         // unrelated compunit (#8120). Check this before the generic compound
