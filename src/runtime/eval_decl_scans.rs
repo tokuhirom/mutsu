@@ -32,6 +32,12 @@ pub(super) fn eval_declared_lexical_keys(stmts: &[Stmt]) -> HashSet<String> {
 pub(super) fn unit_level_lexical_keys(stmts: &[Stmt]) -> HashSet<crate::symbol::Symbol> {
     crate::ast::scope_members(stmts)
         .filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                marks,
+                constant: None,
+                ..
+            } if !marks.sigilless_decl => declared_variable_key(name),
             Stmt::VarDecl { name, .. } => env_key(name),
             _ => None,
         })
@@ -49,6 +55,19 @@ fn env_key(name: &str) -> Option<String> {
     // Scalars are stored sigil-less (`$a` -> `"a"`).
     let key = name.strip_prefix('$').unwrap_or(name);
     crate::env::is_plain_user_lexical(key).then(|| key.to_string())
+}
+
+/// [`env_key`] of a variable the snippet declares. A scalar in capitals
+/// (`my $Kind`) has the key a type of that name would have, which
+/// `env_key` leaves out; the declaration tells the two apart.
+// Cost: O(|name|).
+fn declared_variable_key(name: &str) -> Option<String> {
+    env_key(name).or_else(|| {
+        let mut chars = name.chars();
+        (chars.next().is_some_and(char::is_uppercase)
+            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
+        .then(|| name.to_string())
+    })
 }
 
 impl EvalLexicalKeys {
@@ -84,7 +103,11 @@ impl<'ast> Visit<'ast> for EvalLexicalKeys {
                     self.keys.insert(key.to_string());
                     self.keys
                         .extend(crate::runtime::utils::twigil_dynamic_alias(key));
-                } else if let Some(key) = env_key(name) {
+                } else if let Some(key) = if marks.sigilless_decl || constant.is_some() {
+                    env_key(name)
+                } else {
+                    declared_variable_key(name)
+                } {
                     // Whether the name is dynamic is a mark of its own.
                     if *is_dynamic {
                         let mark = crate::meta_ns::MetaNs::VarDynamic.key_for_str(&key);
