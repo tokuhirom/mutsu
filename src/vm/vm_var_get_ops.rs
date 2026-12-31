@@ -387,7 +387,11 @@ impl Interpreter {
         let name_split = crate::qualified::split_qualified(name_sym);
         let name_is_qualified = name_split.is_some();
         // `M::x` is no more the package's `our $x` than `x` is a `$x`.
-        let over_scalar = over_scalar && !self.types.registry().has_lexical_type_key_for(name)
+        // A lexical type that is out of scope by now (an `EVAL`'s) does not hide
+        // the one registered under the plain name.
+        let over_scalar = over_scalar
+            && (!self.types.registry().has_lexical_type_key_for(name)
+                || self.has_type_direct(name))
             || name_is_qualified && self.lexicals.is_our_scalar_key(name);
         if over_scalar
             && let Some((package, last)) = name_split

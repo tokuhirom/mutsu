@@ -110,7 +110,18 @@ impl Interpreter {
             }
         };
         if used_temp {
-            self.env.insert(target_var.clone(), target.clone());
+            // Once a thread has run, a method that changes an array goes by the
+            // variable's name to the store shared between threads, unless the
+            // variable is a cell. No other thread knows this name: the array
+            // itself has to change.
+            let bound = if self.threads.shared_vars_active
+                && matches!(target.view(), ValueView::Array(..))
+            {
+                target.clone().into_container_ref()
+            } else {
+                target.clone()
+            };
+            self.env.insert(target_var.clone(), bound);
         }
         let result = self.call_method_mut_with_values(&target_var, target, name, method_args);
         if used_temp {

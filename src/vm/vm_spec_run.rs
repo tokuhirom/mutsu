@@ -197,6 +197,11 @@ impl Interpreter {
             return None;
         }
         let mut stores = SpecStores::new();
+        // `self` is the object itself, also when a `$` holds it as one item.
+        let bare = target
+            .instance_is_itemized()
+            .then(|| target.clone().with_instance_itemized(false));
+        let target = bare.as_ref().unwrap_or(target);
         // A body that calls is a frame its callees' backtraces and
         // `callframe` see, as the slot frame pushes one: at its first call
         // that is really made when nothing else in it looks at the frame.

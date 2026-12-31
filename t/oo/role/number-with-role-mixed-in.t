@@ -3,7 +3,7 @@ use Test;
 # A number with a role mixed in, or an allomorph (what a command-line argument
 # is), computes with its number.
 
-plan 41;
+plan 43;
 
 role R { }
 
@@ -30,6 +30,8 @@ is-approx exp(1 but R), e, 'exp';
 is ((5 but R)...8), (5, 6, 7, 8), 'a sequence from a number with a role';
 is (2, 4 ... (8 but R)), (2, 4, 6, 8), 'a sequence up to a number with a role';
 is ((1.5 but R)...4), (1.5, 2.5, 3.5), 'a sequence from a Rat with a role';
+is ((1.5 but R)...^3.5), (1.5, 2.5), 'a sequence from a Rat with a role up to its excluded end';
+is ((3.5 but R)...1), (3.5, 2.5, 1.5), 'a sequence down from a Rat with a role';
 
 is ((1 but R)..3).List, (1, 2, 3), 'a range from a number with a role';
 is (1..(3 but R)).elems, 3, 'a range to a number with a role';
