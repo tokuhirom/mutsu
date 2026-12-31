@@ -605,6 +605,14 @@ pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
 fn typed_hash_as_element(item: &Value) -> Value {
     let inner = match item.view() {
         ValueView::Scalar(inner) => inner.clone(),
+        // The element's own container, once something refers to it.
+        ValueView::ContainerRef(_) => {
+            let held = item.deref_container();
+            if matches!(held.view(), ValueView::Hash(_)) && is_typed_aggregate(&held) {
+                return held.with_hash_itemized(false);
+            }
+            item.clone()
+        }
         _ => item.clone(),
     };
     if matches!(inner.view(), ValueView::Hash(_))

@@ -3,7 +3,7 @@ use Test;
 # What a program does with its containers does not change once it has started
 # a thread.
 
-plan 22;
+plan 24;
 
 await start { 1 };
 
@@ -60,6 +60,11 @@ await start { 1 };
 {
     my $h = my Int %t = a => 1;
     is $h.raku, '$(my Int % = :a(1))', 'an itemized typed hash shows its $';
+    my @g;
+    @g[0] = %t;
+    is @g.raku, '[(my Int % = :a(1)),]', '... but not as an element of an array';
+    my $r := @g[0];
+    is @g.raku, '[(my Int % = :a(1)),]', '... also when a name is bound to it';
 }
 {
     my Int @i;
