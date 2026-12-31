@@ -25,6 +25,9 @@ impl Compiler {
     ) {
         let mut fresh = Vec::new();
         for stmt in body.iter_mut() {
+            let Some(declared) = declaration_of(stmt) else {
+                continue;
+            };
             let Stmt::VarDecl {
                 name,
                 is_dynamic: false,
@@ -32,7 +35,7 @@ impl Compiler {
                 anonymous: false,
                 constant: None,
                 ..
-            } = stmt
+            } = declared
             else {
                 continue;
             };
@@ -49,13 +52,13 @@ impl Compiler {
             pre.push(Self::loop_last_state_decl(tmp.clone(), None));
             // A `state` variable is one container across iterations: the
             // previous iteration's capture already is this one's.
-            let is_state_decl = matches!(stmt, Stmt::VarDecl { is_state: true, .. });
+            let is_state_decl = matches!(declared, Stmt::VarDecl { is_state: true, .. });
             let fresh_name = self.next_tmp_name("__mutsu_loop_last_fresh_");
             let fresh_name = match name.chars().next() {
                 Some(sigil @ ('@' | '%')) => format!("{sigil}{}", &fresh_name[1..]),
                 _ => fresh_name,
             };
-            let mut fresh_decl = stmt.clone();
+            let mut fresh_decl = declared.clone();
             if let Stmt::VarDecl {
                 name: decl_name,
                 expr,
@@ -135,5 +138,18 @@ impl Compiler {
             bind,
             where_constraint: None,
         }
+    }
+}
+
+/// The declaration that `stmt` is, one that binds (`my $x := 5`) included.
+// Cost: O(1).
+fn declaration_of(stmt: &Stmt) -> Option<&Stmt> {
+    match stmt {
+        Stmt::VarDecl { .. } => Some(stmt),
+        Stmt::ReadonlyBindGroup(group) | Stmt::BindGroup(group) => group
+            .iter()
+            .take(2)
+            .find(|part| matches!(part, Stmt::VarDecl { bind: Some(_), .. })),
+        _ => None,
     }
 }

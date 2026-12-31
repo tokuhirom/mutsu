@@ -748,18 +748,20 @@ impl Interpreter {
         }
     }
 
-    fn eval_truthy_impl(&mut self, val: &Value, error: &mut Option<RuntimeError>) -> bool {
-        // A successful lazy Match already knows its truth value, and reading
-        // it through `view()` would force the capture map. Plain regex
-        // Matches have no user-defined Bool method, so answer directly before
-        // entering the general instance-dispatch path. Grammar cursors can
-        // define their own Bool method; retain that override by probing only
-        // those cursor classes.
-        if val.is_lazy_match_value() {
+    /// Whether `val` is a lazy Match no user `Bool` answers for: it knows its
+    /// truth, and reading it through `view()` would build its capture map. A
+    /// plain regex Match has no such method; a grammar's cursor may.
+    // Cost: O(1), plus a method lookup for a grammar's cursor.
+    pub(super) fn is_plain_lazy_match(&mut self, val: &Value) -> bool {
+        val.is_lazy_match_value() && {
             let owner = val.match_dispatch_class();
-            if owner == "Match" || !self.has_user_method(owner, "Bool") {
-                return val.truthy();
-            }
+            owner == "Match" || !self.has_user_method(owner, "Bool")
+        }
+    }
+
+    fn eval_truthy_impl(&mut self, val: &Value, error: &mut Option<RuntimeError>) -> bool {
+        if self.is_plain_lazy_match(val) {
+            return val.truthy();
         }
         // A bare `Proxy` (e.g. the result of an `is rw` `AT-KEY`) is a
         // container: its truth is that of the FETCHed value, as rakudo's

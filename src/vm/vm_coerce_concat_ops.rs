@@ -703,7 +703,12 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let val = self.stack.pop().unwrap().hllize_operand();
+        let val = self.stack.pop().unwrap();
+        if self.is_plain_lazy_match(&val) {
+            self.stack.push(Value::truth(!val.truthy()));
+            return Ok(());
+        }
+        let val = val.hllize_operand();
         // Boolifying a Failure marks it as handled
         val.mark_failure_handled();
         let t = self.eval_truthy_result(&val)?;
@@ -732,6 +737,10 @@ impl Interpreter {
     // type declares `^find_method` (the user metamethod runs).
     pub(super) fn exec_bool_coerce_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
+        if self.is_plain_lazy_match(&val) {
+            self.stack.push(Value::truth(val.truthy()));
+            return Ok(());
+        }
         // `?(True but R)` is the value itself, as `.Bool` of a Bool is.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Bool")
             && !self.types.mixin_composes_method(&val, "Bool")
