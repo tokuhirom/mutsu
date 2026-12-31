@@ -2313,7 +2313,15 @@ impl Interpreter {
                         // cannot reach -- follow the rebind, and it is why
                         // `Value::with_deref` collapses a chain of cells rather
                         // than stopping at the first.
-                        self.set_env_with_main_alias(&name, container.clone());
+                        //
+                        // A `my` of a class body or a package block has its
+                        // store: the routine gives it the container there, with
+                        // the decision that it is writable now.
+                        if !is_rebind
+                            || !self.package_scope_lexical_rebind(&name, &container, source_kind)
+                        {
+                            self.set_env_with_main_alias(&name, container.clone());
+                        }
                         if let Some(cell) = binding_cell.clone() {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
