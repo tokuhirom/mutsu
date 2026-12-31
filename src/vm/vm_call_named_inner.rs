@@ -410,7 +410,14 @@ impl Interpreter {
         // RAII (`StateScopeGuard`, `todo/deep/panic-unwind-leaks-side-channel-call-state.md`):
         // restores `state_scope_id` on drop, including on a Rust panic
         // unwind through the body loop below.
-        let state_scope_guard = callable_id
+        let state_id = callable_id.or_else(|| {
+            if cf.code.state_locals.is_empty() && !cf.code.has_once {
+                return None;
+            }
+            self.nested_routine_registration_id(cf, fn_name_sym)
+                .map(|id| id as u64)
+        });
+        let state_scope_guard = state_id
             .map(|id| crate::vm::vm_call_state_guard::StateScopeGuard::new(self, Some(id.into())));
         // Load persisted state variable values (and seed a not yet
         // initialized one by name, which the seed above skipped).

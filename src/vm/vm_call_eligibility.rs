@@ -160,12 +160,34 @@ impl Interpreter {
             crate::runtime::runtime_var_meta::called_routine_id_key(cf.package_sym(), fn_name_sym);
         let id = self
             .registration_callable_id(key)
+            .or_else(|| self.nested_routine_registration_id(cf, fn_name_sym))
             .map(|i| (i as u64).into());
         let saved = self.lexicals.state_scope_id.get();
         if id.is_some() {
             self.lexicals.state_scope_id.set(id);
         }
         Some(saved)
+    }
+
+    /// The registration id of a routine declared inside another one, under the
+    /// package that runs. A sub declared in a method compiles under the
+    /// method's scope key (`K::&<closure>/...`), but registers under `K`, and a
+    /// call of it does not switch packages ([`Self::enter_routine_package`]).
+    /// Without the id its `state` variables were the method's, and went on
+    /// counting in the method's next call.
+    // Cost: O(1).
+    pub(super) fn nested_routine_registration_id(
+        &self,
+        cf: &CompiledFunction,
+        name: crate::symbol::Symbol,
+    ) -> Option<i64> {
+        if !cf.package_is_routine_scoped() {
+            return None;
+        }
+        self.registration_callable_id(crate::runtime::runtime_var_meta::called_routine_id_key(
+            self.current_package_sym(),
+            name,
+        ))
     }
 
     /// The positional argument count an owned argument vector presents to the
