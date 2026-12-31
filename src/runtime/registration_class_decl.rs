@@ -106,8 +106,7 @@ impl Interpreter {
         self.publish_same_named_outer_package(name);
         // Mark this as a user-declared class so its collected attribute list is
         // authoritative for accessor resolution (undeclared `.name` -> NotFound).
-        crate::runtime::cow_table_mut(&mut self.types.user_declared_classes)
-            .insert(name.to_string());
+        self.types.user_declared_classes.insert(name);
         // Loading a child module can vivify this namespace before the class
         // is declared. The class uses its own HOW from here on, including for
         // the `$*PACKAGE.HOW` its method traits see while the body registers.

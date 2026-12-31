@@ -364,6 +364,9 @@ pub(super) enum SOp {
     /// (`u32::MAX`: untyped), in a container of its own
     /// (`vm_spec_body_nested::handed_out_variable`).
     VarCell { k: u8, tc: u32 },
+    /// The container of the `$` attribute at local slot `.0`, in place of its
+    /// value on top of the stack (`vm_spec_attr_cell`).
+    AttrCell(u32),
     /// `@out.push(v)` on the declaring routine's array, which is below the
     /// value and stays: body op `at` is the call.
     FreePush(u16),

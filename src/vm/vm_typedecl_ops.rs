@@ -1764,7 +1764,7 @@ impl Interpreter {
         // made `B.^name` answer `B` instead of falling through to the bareword
         // path after the failed declaration.
         if !snapshot.had_previous_class() {
-            crate::runtime::cow_table_mut(&mut self.types.user_declared_classes).remove(&name);
+            self.types.user_declared_classes.remove(&name);
             self.types
                 .registry_mut()
                 .compound_declared_types

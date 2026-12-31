@@ -471,7 +471,12 @@ fn nqp_lock_attrs(value: &Value) -> Option<crate::value::AttrMap> {
 
 fn nqp_list_strings(value: &Value) -> Vec<String> {
     match value.view() {
-        ValueView::Array(items, _) => items.iter().map(|v| v.to_string_value()).collect(),
+        // MoarVM's join passes a null string over.
+        ValueView::Array(items, _) => items
+            .iter()
+            .filter(|v| !super::box_native::is_null_string("a str", v))
+            .map(|v| v.to_string_value())
+            .collect(),
         ValueView::Slip(items) => items.iter().map(|v| v.to_string_value()).collect(),
         _ => vec![value.to_string_value()],
     }

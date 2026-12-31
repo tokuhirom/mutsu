@@ -1198,7 +1198,8 @@ impl Interpreter {
             // from the wrap-chain key, so it would bypass the wrappers — check
             // the wrap chain BEFORE the plain `&name` callable below.
             self.vm_call_on_value(sub_val, Vec::new(), Some(compiled_fns))?
-        } else if let Some(callable) = self.env().get(&format!("&{name}")).cloned()
+        } else if name != "self"
+            && let Some(callable) = self.env().get(&format!("&{name}")).cloned()
             && matches!(
                 callable.view(),
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
