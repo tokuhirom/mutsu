@@ -767,7 +767,7 @@ impl Compiler {
         self.note_predeclared_vars(stmts);
         self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
-        self.hoist_protos(stmts);
+        self.hoist_protos(stmts, lexical_hoist);
         if self.unit_subs_prehoisted && !lexical_hoist {
             return;
         }

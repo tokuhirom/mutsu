@@ -4,7 +4,7 @@ use Test;
 # container. The write goes into that variable, also when the routine that
 # calls the closure has a parameter of the same name (#25873).
 
-plan 60;
+plan 62;
 
 sub calls($n, &c) { c(); $n }
 sub calls-named(:$n, :&c) { c(); $n }
@@ -130,4 +130,9 @@ multi by-capture(Int \h) { h = 5 }
     my $n = 1;
     is calls("x", { $n.&term }), "x", ".&term: the caller's parameter";
     is $n, 5, '.&term: the variable';
+}
+{
+    my $n = 1;
+    sub name-of(\h) { h.VAR.name }
+    is calls("x", { is name-of($n), '$n', 'the container has the name of the variable' }), "x", '... with a caller that has the name';
 }

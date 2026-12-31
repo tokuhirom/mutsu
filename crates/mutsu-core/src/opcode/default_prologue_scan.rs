@@ -173,6 +173,22 @@ fn deferral_scan(param_defs: &[ParamDef], shape_ok: impl Fn(&ParamDef) -> bool) 
 /// parameter declares (a later rename's leaf included), nor names by string.
 // Cost: O(d + p), d = size of `expr`, p = parameters.
 pub(super) fn reads_no_later_parameter(param_defs: &[ParamDef], i: usize, expr: &Expr) -> bool {
+    reads_no_later_name(param_defs, i, expr, false)
+}
+
+/// [`reads_no_later_parameter`] for the `where` clause of parameter `i`: its
+/// `$_` is the value under test, not a later `*%_` (every method has one).
+// Cost: as `reads_no_later_parameter`.
+pub(super) fn where_reads_no_later_parameter(
+    param_defs: &[ParamDef],
+    i: usize,
+    clause: &Expr,
+) -> bool {
+    reads_no_later_name(param_defs, i, clause, true)
+}
+
+// Cost: as `reads_no_later_parameter`.
+fn reads_no_later_name(param_defs: &[ParamDef], i: usize, expr: &Expr, own_topic: bool) -> bool {
     let later: Vec<&str> = param_defs[i + 1..]
         .iter()
         .flat_map(|later| {
@@ -183,6 +199,7 @@ pub(super) fn reads_no_later_parameter(param_defs: &[ParamDef], i: usize, expr: 
         .collect();
     let mut scan = DefaultNameScan {
         later: &later,
+        own_topic,
         unsafe_name: false,
     };
     scan.visit_expr(expr);
@@ -200,6 +217,8 @@ fn bare_var_name(name: &str) -> &str {
 /// later parameter's name, or reach names by string?
 struct DefaultNameScan<'a> {
     later: &'a [&'a str],
+    /// `$_` is bound for the expression itself.
+    own_topic: bool,
     unsafe_name: bool,
 }
 
@@ -215,6 +234,7 @@ impl<'ast> Visit<'ast> for DefaultNameScan<'_> {
             NameKind::Call | NameKind::UserRoutineCall if matches!(name, "EVAL" | "EVALFILE") => {
                 self.unsafe_name = true;
             }
+            NameKind::Var if self.own_topic && name == "_" => {}
             NameKind::Var
             | NameKind::ArrayVar
             | NameKind::HashVar
