@@ -380,7 +380,17 @@ impl Interpreter {
         };
         // #12456: a method that runs user code over the elements cannot hold the
         // stripe, so it runs on a snapshot taken under it (ADR-0068 §16).
-        let target = match crate::value::container_read::snapshot_read_receiver(method, &target) {
+        // A method that the program declares (`augment class Array`) has the
+        // receiver itself as its `self`.
+        let user_method = crate::value::container_lock::multi_mutator_threads_live()
+            && matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
+            && self.native_lever_a_user_override_sym(&target, Symbol::intern(method));
+        let snapshot = if user_method {
+            None
+        } else {
+            crate::value::container_read::snapshot_read_receiver(method, &target)
+        };
+        let target = match snapshot {
             Some(copy) => {
                 // An augmented method's `callsame` runs the builtin of this
                 // very receiver: the copy stands for it.

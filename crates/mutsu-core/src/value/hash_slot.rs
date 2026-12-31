@@ -169,6 +169,30 @@ impl Value {
         )
     }
 
+    /// Give every element of this Array or Hash the container that a method
+    /// hands out for it. A List, a `Map`, a native array and the rows of a
+    /// shaped one have none.
+    // Cost: O(n), n = elements, at most one cell allocation each.
+    pub(super) fn promote_elements(&self) {
+        match self.view() {
+            ValueView::Array(data, kind)
+                if kind.is_real_array()
+                    && data.native_storage_node().is_none()
+                    && data.shape.as_ref().is_none_or(|shape| shape.len() < 2) =>
+            {
+                for index in 0..data.len() {
+                    self.array_slot_ref(index, true);
+                }
+            }
+            ValueView::Hash(data)
+                if data.declared_type.as_deref() != Some("Map") && !data.bare_values =>
+            {
+                self.hash_element_cells(|_, _| ());
+            }
+            _ => {}
+        }
+    }
+
     /// The Pairs of this hash as `Any`'s list methods (`.sort`, `.head`,
     /// `.min`, `my @p = %h`) hand them out: each holds the element's own
     /// container, so a later `%h<k> = v` shows in the Pair (#25471). An

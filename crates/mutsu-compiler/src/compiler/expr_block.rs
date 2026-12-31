@@ -802,6 +802,11 @@ impl Compiler {
                         bind_declaration: false,
                         shadows_by_name: false,
                     });
+                    // As the statement form says: this slot has no constraint,
+                    // whatever an enclosing variable of the name has.
+                    if type_constraint.is_none() && !name.starts_with(['@', '%']) {
+                        self.note_untyped_local_declaration(name);
+                    }
                 }
                 // The pre-created default container makes the store see the
                 // default, so an explicit `Any` element stays `Any` while a

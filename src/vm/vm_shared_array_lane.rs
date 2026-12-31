@@ -12,6 +12,16 @@
 use super::*;
 
 impl Interpreter {
+    /// What `method` (`pop`, `shift`) answers when it `removed` that from the
+    /// array `name`: a Failure for an empty one.
+    // Cost: O(1).
+    fn popped_or_failure(&self, name: &str, method: &str, removed: Option<Value>) -> Value {
+        removed.unwrap_or_else(|| {
+            let what = crate::builtins::method_table::mutating::array::empty_what(self, Some(name));
+            crate::runtime::utils::make_empty_array_failure_what(method, &what)
+        })
+    }
+
     /// Whether a mutating call on the binding `name` holding `target` takes
     /// the thread-shared lane: the binding is held in a shared cell (`celled`),
     /// or threads share variables and the name is not one this lineage
@@ -58,11 +68,11 @@ impl Interpreter {
         );
         let pop_or_shift = |data: &mut crate::value::ArrayData| {
             if data.items().is_empty() {
-                crate::runtime::utils::make_empty_array_failure_what(method, "Array")
+                None
             } else if method == "shift" {
-                data.remove(0)
+                Some(data.remove(0))
             } else {
-                data.pop().unwrap_or(Value::NIL)
+                data.pop()
             }
         };
         // A binding held in a shared `ContainerRef` cell: the cell already IS
@@ -91,7 +101,8 @@ impl Interpreter {
                     Some(refused.map_or(Ok(result), Err))
                 }
                 "pop" | "shift" if args.is_empty() && real_array => {
-                    let (result, _) = self.celled_array_mutate(name, pop_or_shift)?;
+                    let (removed, _) = self.celled_array_mutate(name, pop_or_shift)?;
+                    let result = self.popped_or_failure(name, method, removed);
                     crate::vm::vm_stats::record_dispatch_entry_intercept(
                         "callmethodmut",
                         "celled-array-pop-shift",
@@ -171,7 +182,8 @@ impl Interpreter {
                     "callmethodmut",
                     "shared-array-pop-shift",
                 );
-                let (result, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
+                let (removed, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
+                let result = self.popped_or_failure(name, method, removed);
                 Some(Ok(result))
             }
             _ => None,

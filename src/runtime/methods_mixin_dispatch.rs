@@ -638,6 +638,23 @@ impl Interpreter {
                     )
                 };
             }
+            // An only method is picked whatever its arguments are, so one that
+            // does not bind them is neither remembered nor run without the
+            // binder, which raises its error.
+            if sole_non_multi
+                && memo_key.is_some()
+                && let Some(def) = overloads_miss.first()
+            {
+                match self.method_args_match_for_invocant(role_name, def, &args, None, Some(target))
+                {
+                    Ok(true) => {}
+                    Ok(false) => memo_key = None,
+                    Err(e) => {
+                        self.restore_role_params(saved_role_params);
+                        return Some(Err(e));
+                    }
+                }
+            }
             // Every candidate is decided by built-in type keys when a key
             // exists: the winner's parameters need no role binding.
             let key_decided = memo_key.is_some();

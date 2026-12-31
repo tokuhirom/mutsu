@@ -698,7 +698,7 @@ impl Interpreter {
                                 .map(|role| role.arguments_of_ancestors(&names, &values))
                                 .unwrap_or_default();
                             self.run_composed_role_ancestor_bodies(
-                                role_name, role_name, &arguments,
+                                role_name, role_name, &Default::default(), &arguments,
                             )
                         });
                     self.end_scoped_fixtures(class_scope);

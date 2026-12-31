@@ -59,7 +59,8 @@ pub fn state_key(
 
 /// The key of the `state` variable `name` of an `ENTER` or `NEXT` phaser's block
 /// (`ast::var_marks::StateSite`). `op_scan_index::PhaserState` of mutsu-core
-/// reads the phaser back from it.
+/// reads the phaser back from it. The key a thread shares the variable by drops
+/// `id`, as [`state_key`] says of the offset, and keeps the place.
 // Cost: O(p + n), p = package length, n = variable name length.
 pub fn phaser_state_key(
     package: &str,
@@ -72,7 +73,7 @@ pub fn phaser_state_key(
     let kind = if site.per_loop { "next" } else { "enter" };
     let (id, at) = (site.id, site.at);
     crate::symbol::Symbol::intern(&format!(
-        "__state_{package}::{name}@{session}/{kind}/{id}/{at}"
+        "__state_{package}::{name}@{session}/{kind}/{id}+{at}"
     ))
 }
 
