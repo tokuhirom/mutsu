@@ -133,6 +133,136 @@ impl Interpreter {
         )
     }
 
+    /// The operands of an element bind whose source `$v` or `&v` has no
+    /// container yet while the name leads to that of ANOTHER variable, one
+    /// that a parameter or an inner `my` hides (#25828). The source gets its
+    /// container here, or stands for its value when it is read-only.
+    // Cost: O(d), d = env depth, plus an identity check of the value.
+    pub(super) fn own_bind_source(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        sources: Value,
+        value: Value,
+    ) -> (Value, Value) {
+        let name = match sources.view() {
+            ValueView::Array(names, ..) if names.len() == 1 => names[0].clone(),
+            ValueView::Array(names, ..) if names.len() > 1 => {
+                return (
+                    self.own_code_sources(&names, &value).unwrap_or(sources),
+                    value,
+                );
+            }
+            _ => return (sources, value),
+        };
+        let Some(name) = name
+            .as_str()
+            .filter(|name| !name.is_empty() && !name.starts_with(['@', '%']))
+            .filter(|name| !name.contains('\0'))
+        else {
+            return (sources, value);
+        };
+        let slot = value.varref_slot().map(|slot| slot as usize);
+        let plain = crate::vm::vm_call_helpers::unwrap_var_ref_value(value.clone());
+        if plain.names_container() || matches!(plain.view(), ValueView::Proxy { .. }) {
+            return (sources, value);
+        }
+        let elsewhere = self.name_leads_elsewhere(name, slot, &plain);
+        // Of two variables of one name the store would box the outer one.
+        let one_of_two = || {
+            slot.is_some_and(|slot| {
+                code.local_slots_named(name).len() > 1
+                    && self
+                        .locals
+                        .get(slot)
+                        .is_some_and(|own| !own.names_container())
+            })
+        };
+        if !elsewhere && !one_of_two() {
+            return (sources, value);
+        }
+        let none = Value::array(vec![Value::str(String::new())]);
+        if self.name_is_readonly_binding(name) {
+            return (none, plain);
+        }
+        let slot = slot.or_else(|| self.slot_showing(code, name, &plain));
+        let Some(slot) = slot else {
+            return (sources, value);
+        };
+        let name = name.to_string();
+        let cell = Value::container_ref(self.promote_bind_source_cell(&name, plain));
+        self.locals[slot] = cell.clone();
+        if !elsewhere {
+            self.set_env_with_main_alias(&name, cell.clone());
+        }
+        (none, cell)
+    }
+
+    /// The sources `names` of a slice bind (`%h<a b> := (&f, &g)`) without the
+    /// read-only `&f` whose name leads to another variable. `None` when all
+    /// stay.
+    // Cost: O(s * d), s = number of sources, d = env depth.
+    fn own_code_sources(&self, names: &crate::value::ArrayData, value: &Value) -> Option<Value> {
+        let hidden = |(i, name): (usize, &Value)| {
+            let Some(name) = name.as_str().filter(|name| name.starts_with('&')) else {
+                return false;
+            };
+            let ValueView::Array(values, ..) = value.view() else {
+                return false;
+            };
+            values.get(i).is_some_and(|value| {
+                self.name_is_readonly_binding(name) && self.name_leads_elsewhere(name, None, value)
+            })
+        };
+        if !names.iter().enumerate().any(hidden) {
+            return None;
+        }
+        Some(Value::array(
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| match hidden((i, name)) {
+                    true => Value::str(String::new()),
+                    false => name.clone(),
+                })
+                .collect(),
+        ))
+    }
+
+    /// Whether the container that `name` leads to is not that of the variable
+    /// in `slot` that was just read as `value`.
+    // Cost: O(d), d = env depth, plus an identity check of the value.
+    fn name_leads_elsewhere(&self, name: &str, slot: Option<usize>, value: &Value) -> bool {
+        let Some(held) = self.env().get(name).filter(|held| held.is_container_ref()) else {
+            return false;
+        };
+        if held.names_missing_element() {
+            return false;
+        }
+        match slot.and_then(|slot| self.locals.get(slot)) {
+            Some(own) => !own.names_container(),
+            None => !crate::value::identity::values_identical(held, value),
+        }
+    }
+
+    /// The local slot of a variable `name` that holds `value` itself, in no
+    /// container.
+    // Cost: O(s), s = slots of that name, plus an identity check for each.
+    pub(crate) fn slot_showing(
+        &self,
+        code: &crate::opcode::CompiledCode,
+        name: &str,
+        value: &Value,
+    ) -> Option<usize> {
+        code.local_slots_named(name)
+            .iter()
+            .map(|&slot| slot as usize)
+            .find(|&slot| {
+                self.locals.get(slot).is_some_and(|held| {
+                    !held.names_container() && crate::value::identity::values_identical(held, value)
+                })
+            })
+    }
+
     fn pop_pair_operands_capturing(
         &mut self,
         code: &crate::opcode::CompiledCode,

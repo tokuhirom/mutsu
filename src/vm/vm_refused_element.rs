@@ -62,6 +62,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let Err(mut err) = result else {
             self.itemize_stored_lazy_list();
+            if let Some(bound) = self.topic_state.bound_missing_element.take() {
+                self.settle_self_bound_element(&bound)?;
+            }
             return Ok(());
         };
         let Some(site) = code.compound_store_at(ip) else {

@@ -193,6 +193,53 @@ impl Interpreter {
         }
     }
 
+    /// What the `:=` of `value`, read from the variables `sources`, binds an
+    /// element to, when that is an element that does not exist.
+    // Cost: O(1) plus one env probe for a named source.
+    pub(super) fn missing_element_of_bind(&self, value: &Value, sources: &Value) -> Option<Value> {
+        if value.names_missing_element() {
+            return Some(value.clone());
+        }
+        // A variable is read here; its container goes into the element.
+        let ValueView::Array(names, ..) = sources.view() else {
+            return None;
+        };
+        let name = names.first()?.as_str().filter(|name| !name.is_empty())?;
+        self.env()
+            .get(name)
+            .filter(|held| held.names_missing_element())
+            .cloned()
+    }
+
+    /// `bound`, an element that does not exist, was bound to an element just
+    /// now. When that is the element itself (`@a[0] := @a[0]`), or one bound to
+    /// it, no container is left that a store could reach: it gets one here.
+    // Cost: O(n * k), n = missing elements bound to each other, k = their paths.
+    pub(crate) fn settle_self_bound_element(&mut self, bound: &Value) -> Result<(), RuntimeError> {
+        if !bound.names_missing_element() {
+            return Ok(());
+        }
+        let Some(terminal) = bound.deref_clone().hash_entry_locate() else {
+            return Ok(());
+        };
+        let Some(held) = terminal.peek() else {
+            return Ok(());
+        };
+        if !terminal.is_led_back_by(&held) {
+            return Ok(());
+        }
+        if let ValueView::ContainerRef(cell) = held.view() {
+            let cell = Self::value_cell_of(&cell);
+            // The token in it leads nowhere.
+            cell.store(Value::NIL);
+            return self.store_first_element_value(&cell, &terminal, Value::NIL);
+        }
+        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+        self.store_first_element_value(&cell, &terminal, Value::NIL)?;
+        terminal.insert(Value::container_ref(cell));
+        Ok(())
+    }
+
     /// What a `Nil` assigned through `bound` resets to when `bound` stands for
     /// an element that does not exist yet (`my $r := @a[5]; $r = Nil`): the
     /// default of the Array or Hash. `None` for anything else.
