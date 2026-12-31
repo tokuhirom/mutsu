@@ -4288,6 +4288,14 @@ impl Interpreter {
         inner_positional: bool,
         target_slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        if self.stack.iter().rev().take(2).any(Value::is_sub_value) {
+            self.resolve_from_end_store_keys(
+                code,
+                name_idx,
+                target_slot,
+                (inner_positional, outer_positional),
+            );
+        }
         // #8069: the chained store's own fast lane, consulted before the body
         // for the same reason the two single-subscript lanes are consulted
         // before the shared preamble -- every question the body re-derives by
@@ -4976,7 +4984,7 @@ impl Interpreter {
         // below; only the inner one was missing.)
         let inner_idx = if inner_positional && matches!(inner_idx.view(), ValueView::Sub(_)) {
             let root = self.place_env_get_sym(place, var_sym).cloned();
-            self.resolve_whatever_index_for_target(inner_idx, root.as_ref())
+            refuse_before_start(self.resolve_whatever_index_for_target(inner_idx, root.as_ref()))?
         } else {
             inner_idx
         };
@@ -5021,7 +5029,9 @@ impl Interpreter {
                 _ => None,
             };
             drop(structure);
-            self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref())
+            refuse_before_start(
+                self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref()),
+            )?
         } else {
             outer_idx
         };
@@ -9325,5 +9335,17 @@ fn flatten_slice_keys(keys: &[Value], nested: bool, flat: &mut Vec<Value>) {
             }
             _ => flat.push(key.clone()),
         }
+    }
+}
+
+/// `index`, what a `*-3` subscript of a store came to, unless it names an
+/// element before the first one (`@a[*-3][0] = 1` with two rows).
+// Cost: O(1).
+fn refuse_before_start(index: Value) -> Result<Value, RuntimeError> {
+    match index.view() {
+        ValueView::Int(i) if i < 0 => {
+            Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(i))
+        }
+        _ => Ok(index),
     }
 }

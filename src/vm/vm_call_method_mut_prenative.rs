@@ -80,6 +80,9 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Err(error) = self.reify_text_args(target, args) {
+                return Some(Err(error));
+            }
             let result = crate::builtins::method_table::invoke_in(id, self, target, args)?;
             // Same bookkeeping as the general path's user-dispatch completion
             // this used to reach: the rendering may run user `gist` code, so

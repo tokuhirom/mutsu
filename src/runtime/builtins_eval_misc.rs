@@ -404,6 +404,7 @@ impl Interpreter {
         if let Some(result) = self.eval_expression_lane(args) {
             return result;
         }
+        self.reify_elements_of_args(args)?;
         self.builtin_eval_in(args, None, &[])
     }
 

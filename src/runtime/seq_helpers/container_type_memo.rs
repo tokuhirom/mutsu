@@ -115,7 +115,8 @@ impl Interpreter {
         constraint: &str,
         constraint_sym: Option<Symbol>,
     ) -> Option<(Symbol, Symbol, MemoCheck)> {
-        let kind = Self::builtin_container_kind(value)?;
+        let kind =
+            Self::builtin_container_kind(value).or_else(|| typed_array_kind(value, constraint))?;
         let ty = constraint_sym.unwrap_or_else(|| Symbol::intern(constraint));
         debug_assert_eq!(ty.as_str(), constraint);
         self.nominal_memo_type_admitted(ty, true)
@@ -144,5 +145,42 @@ impl Interpreter {
         (self.nominal_type_admission(name, false).0 != NominalAdmission::Refused
             && self.nominal_memo_type_admitted(ty, true))
             .then_some((name, ty, MemoCheck::TypeObjectMatches))
+    }
+}
+
+/// The key of an `Array` with an element type (`my Node @nodes`) against a
+/// type that names no element type: every such array is an `Array` and does
+/// what an `Array` does, whatever its elements are. `None` for a native,
+/// shaped, defaulted or lazy array and for one of a declared type
+/// (`is Array[Int]`), and for a constraint with an argument or a smiley.
+// Cost: O(n), n = length of the constraint.
+fn typed_array_kind(value: &Value, constraint: &str) -> Option<Symbol> {
+    use crate::value::ArrayKind;
+    if !value.is_array_view_value() || constraint.contains(['[', ':', '(']) {
+        return None;
+    }
+    let ValueView::Array(data, kind) = value.view() else {
+        return None;
+    };
+    let element = data.value_type.as_deref()?;
+    let typed = data.key_type.is_none()
+        && data.declared_type.as_deref().is_none_or(|declared| {
+            declared
+                .strip_prefix("Array[")
+                .and_then(|rest| rest.strip_suffix(']'))
+                == Some(element)
+        })
+        && data.default.is_none()
+        && data.shape.is_none()
+        && data.native_storage_address().is_none()
+        && !crate::runtime::native_types::is_native_array_element_type(element)
+        && matches!(data.nqp_elem, crate::value::NqpElemKind::Object)
+        && !data.bound_slice
+        && !data.row_view
+        && !data.composition.is_composed();
+    match kind {
+        ArrayKind::Array if typed => Some(crate::sym!("\u{0}typed:Array")),
+        ArrayKind::ItemArray if typed => Some(crate::sym!("\u{0}item:typed:Array")),
+        _ => None,
     }
 }

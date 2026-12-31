@@ -243,6 +243,17 @@ impl Interpreter {
         {
             return None;
         }
+        // A row that takes the text of a list finds its elements read.
+        if arity > 0
+            && let Some(Err(error)) = self.reify_text_args_on_stack(base)
+        {
+            return Some(SiteLaneAnswer {
+                result: Err(error),
+                row,
+                arity,
+                pure: false,
+            });
+        }
         // A native renderer stands in for the per-element `.Str`/`.gist`/`.raku`
         // call Rakudo would make, so a `Proxy` among the receiver's elements
         // (`(a => @buf[0])` with a bound Proxy) owes its FETCH, which only the
