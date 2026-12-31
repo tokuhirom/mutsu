@@ -288,7 +288,7 @@ fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
 /// is the variable's, not the elements') the variable's declaration. Answers
 /// the values to store, which a coercion type converts.
 // Cost: O(v) type checks, v = values.
-pub(super) fn checked_elements(
+pub(crate) fn checked_elements(
     interp: &mut Interpreter,
     name: Option<&str>,
     target: &Value,

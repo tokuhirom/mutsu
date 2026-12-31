@@ -87,6 +87,7 @@ impl Interpreter {
         // The skip/produce specs are resolved against the length alone and
         // turned into index spans; only the produced items are cloned out of
         // the borrowed invocant at the end.
+        let target = crate::value::container_read::read_operand(target);
         let len = crate::runtime::utils::list_items_len(&target);
         let collect_spans = |spans: &[(usize, usize)]| {
             Value::seq(crate::runtime::utils::with_list_items(&target, |items| {

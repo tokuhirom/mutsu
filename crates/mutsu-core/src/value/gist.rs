@@ -198,7 +198,12 @@ pub(super) fn array_head(v: &Value) -> Option<Value> {
     let ValueView::Array(data, kind) = v.view() else {
         return None;
     };
-    if data.len() <= GIST_KEEP || kind.is_shaped() || kind.is_lazy() {
+    if data.len() <= GIST_KEEP
+        || kind.is_shaped()
+        || kind.is_lazy()
+        || data.composition.is_composed()
+        || v.is_iteration_buffer_view()
+    {
         return None;
     }
     let mut head = crate::value::ArrayData::new(data.as_slice()[..GIST_KEEP].to_vec());
@@ -212,6 +217,7 @@ pub(super) fn array_head(v: &Value) -> Option<Value> {
         .map(|set| (0..GIST_KEEP).filter(|i| set.contains(i)).collect());
     head.descriptor_name = data.descriptor_name.clone();
     head.nqp_elem = data.nqp_elem;
+    head.which_id.adopt(&data.which_id);
     Some(Value::array_with_kind(crate::gc::Gc::new(head), kind))
 }
 
@@ -242,8 +248,8 @@ fn pop_ptr(
 }
 /// `(\Array_140… = [42 Array_140…])` — the binding preamble Rakudo emits on
 /// the node a cycle loops back to.
-fn cycle_binding(name: &str, ptr: usize, rendered: &str) -> String {
-    format!("(\\{}_{} = {})", name, ptr, rendered)
+fn cycle_binding(name: &str, id: u64, rendered: &str) -> String {
+    format!("(\\{}_{} = {})", name, id, rendered)
 }
 /// Append the gist of the non-lazy Array or List `value` (whose node is
 /// `items`) to `out`: its elements go into the same buffer, and a cycle that
@@ -265,7 +271,7 @@ fn gist_array_into(
         _ => "Array",
     };
     if SEEN_PTRS.with(|seen| check_and_push(seen, ptr)) {
-        out.push_str(&format!("{}_{}", cycle_name, ptr));
+        out.push_str(&format!("{}_{}", cycle_name, items.which_id.get()));
         return;
     }
     // A real array's (`@`-sigiled) elements are Scalar containers, so a cell
@@ -290,7 +296,10 @@ fn gist_array_into(
     gist_elements_into(items.items_with_default(kind).iter(), sep, out);
     out.push_str(close);
     if SEEN_PTRS.with(|seen| pop_ptr(seen, ptr)) {
-        out.insert_str(start, &format!("(\\{}_{} = ", cycle_name, ptr));
+        out.insert_str(
+            start,
+            &format!("(\\{}_{} = ", cycle_name, items.which_id.get()),
+        );
         out.push(')');
     }
 }
@@ -476,7 +485,7 @@ fn gist_value_node(value: &Value) -> String {
             };
             let is_cycle = SEEN_PTRS.with(|seen| check_and_push(seen, ptr));
             if is_cycle {
-                return format!("{}_{}", cycle_name, ptr);
+                return format!("{}_{}", cycle_name, items.which_id.get());
             }
             let mut sorted_keys: Vec<&String> = items.keys().collect();
             sorted_keys.sort();
@@ -504,7 +513,7 @@ fn gist_value_node(value: &Value) -> String {
                 format!("{{{}}}", parts.join(", "))
             };
             if looped {
-                cycle_binding(cycle_name, ptr, &rendered)
+                cycle_binding(cycle_name, items.which_id.get(), &rendered)
             } else {
                 rendered
             }
@@ -523,7 +532,7 @@ fn gist_value_node(value: &Value) -> String {
             }
             let rendered = format!("{} => {}", k, gist_value(v));
             if SEEN_PTRS.with(|seen| pop_ptr(seen, ptr)) {
-                cycle_binding("Pair", ptr, &rendered)
+                cycle_binding("Pair", ptr as u64, &rendered)
             } else {
                 rendered
             }
@@ -536,7 +545,7 @@ fn gist_value_node(value: &Value) -> String {
             let key_gist = pair_key_gist(k, gist_value);
             let rendered = format!("{} => {}", key_gist, gist_value(v));
             if SEEN_PTRS.with(|seen| pop_ptr(seen, ptr)) {
-                cycle_binding("Pair", ptr, &rendered)
+                cycle_binding("Pair", ptr as u64, &rendered)
             } else {
                 rendered
             }

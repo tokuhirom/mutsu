@@ -914,6 +914,22 @@ say &f.signature;
 - Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-28.
 - Refs: [#24339](https://github.com/tokuhirom/mutsu/issues/24339).
 
+### C30. `move` of a file to itself keeps the file
+
+```raku
+mkdir "d"; "f".IO.spurt("text");
+move "f", "d/../f";
+say "f".IO.e;
+```
+
+- raku: `False`: the file and its contents are gone.
+- mutsu: `True`: the file is untouched. The same holds for a path through a
+  linked directory.
+- Reason: rakudo artefact that loses data. Its `move` copies the file onto itself
+  and deletes the source; it refuses only two paths that are spelled alike.
+- Decision: keep the file, per the maintainer decision of 2026-12-31.
+- Refs: `t/io/io-move-links-and-chdir-paths.t`.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

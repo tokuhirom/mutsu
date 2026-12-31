@@ -550,6 +550,8 @@ impl Interpreter {
         let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
         // The variable's array whose elements are folded: a warning about an
         // undefined one names it.
+        let structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, &list_value);
         let named_source = match list_value.view() {
             ValueView::Array(items, kind)
                 if kind.is_real_array()
@@ -560,6 +562,7 @@ impl Interpreter {
             }
             _ => None,
         };
+        drop(structure);
         let count = list.len();
         // Where the elements `idx - 1` and `idx` of the fold are in the array.
         let element_at = |idx: usize| match reverse {

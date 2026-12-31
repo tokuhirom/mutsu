@@ -29,13 +29,11 @@ impl Interpreter {
         matches!(target.view(), ValueView::Array(..)) && self.container_lane_applies(name)
     }
 
-    /// `method` (`push`, `unshift`, `append`, `prepend`, `pop`, `shift`,
-    /// `splice`) on the thread-shared binding `name`, or `None` when the call
+    /// `method` (`push`, `unshift`, `append`, `prepend`, `pop`, `shift`) on the thread-shared binding `name`, or `None` when the call
     /// takes the ordinary path (another method, no shared entry yet for a
     /// removal, a twigil'd name).
     // Cost: O(k) for k elements added (one type check each), O(1) for a pop or
-    // shift, O(n) for a splice of an n-element array, each under the store's
-    // or the cell's lock.
+    // shift, each under the store's or the cell's lock.
     pub(crate) fn shared_array_lane(
         &mut self,
         name: &str,
@@ -99,16 +97,6 @@ impl Interpreter {
                         "celled-array-pop-shift",
                     );
                     Some(Ok(result))
-                }
-                "splice" if real_array => {
-                    let (removed, _) = self.celled_array_mutate(name, |data| {
-                        crate::runtime::Interpreter::splice_array_data(data, args)
-                    })?;
-                    crate::vm::vm_stats::record_dispatch_entry_intercept(
-                        "callmethodmut",
-                        "celled-array-splice",
-                    );
-                    Some(Ok(Value::real_array(removed)))
                 }
                 _ => None,
             };
@@ -186,22 +174,33 @@ impl Interpreter {
                 let (result, _) = self.shared_array_mutate(name, |data, _| pop_or_shift(data));
                 Some(Ok(result))
             }
-            "splice" if plain && real_array && self.threads.atomic_array_entry_exists(name) => {
-                crate::vm::vm_stats::record_dispatch_entry_intercept(
-                    "callmethodmut",
-                    "shared-array-splice",
-                );
-                let (removed, _) = self.shared_array_mutate(name, |data, _| {
-                    crate::runtime::Interpreter::splice_array_data(data, args)
-                });
-                Some(Ok(Value::real_array(removed)))
-            }
             _ => None,
         }
     }
 }
 
 impl Interpreter {
+    /// Run `f`, which splices, on the one shared home of the thread-shared
+    /// binding `name` holding `target`. `None`, with `f` not run, when the
+    /// binding has none ([`Self::shared_array_lane`]): the caller edits the
+    /// array the name holds.
+    // Cost: O(1) plus `f`, under the store's or the cell's lock.
+    pub(crate) fn shared_array_splice<R>(
+        &mut self,
+        name: &str,
+        target: &Value,
+        f: impl FnOnce(&mut crate::value::ArrayData) -> R,
+    ) -> Option<R> {
+        if !self.shared_array_lane_applies(name, target) {
+            return None;
+        }
+        if self.env().get(name).is_some_and(Value::is_container_ref) {
+            return self.celled_array_mutate(name, f).map(|(answer, _)| answer);
+        }
+        (Self::is_plain_lexical_array_name(name) && self.threads.atomic_array_entry_exists(name))
+            .then(|| self.shared_array_mutate(name, |data, _| f(data)).0)
+    }
+
     /// What the array `name` stores for the `items` that `method` adds, and the
     /// error to raise once it has: a native array keeps what came before a
     /// value it refuses.
@@ -219,7 +218,12 @@ impl Interpreter {
             let growth = self.native_growth(&native, method, items);
             return Ok((growth.values, growth.refused));
         }
-        self.check_container_element_types(name, target, &items)?;
+        let items = crate::builtins::method_table::mutating::array::checked_elements(
+            self,
+            Some(name),
+            target,
+            items,
+        )?;
         Ok((self.decay_grown_nils(name, target, items)?, None))
     }
 
