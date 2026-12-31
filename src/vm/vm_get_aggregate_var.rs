@@ -86,6 +86,8 @@ impl Interpreter {
             .or_else(|| {
                 // Fallback: check bare name in env (for closures capturing params)
                 name.strip_prefix('@')
+                    // The topic is no `@_`.
+                    .filter(|bare| *bare != "_")
                     // `$*x` is another variable than `@*x`, `P::x` than `@P::x`.
                     .filter(|bare| {
                         (!bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name))
@@ -284,6 +286,8 @@ impl Interpreter {
             .or_else(|| self.get_local_by_bare_name(code, name))
             .or_else(|| {
                 name.strip_prefix('%')
+                    // The topic is no `%_`.
+                    .filter(|bare| *bare != "_")
                     // `$*x` is another variable than `%*x`, `P::x` than `%P::x`.
                     .filter(|bare| {
                         (!bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name))
