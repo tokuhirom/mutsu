@@ -169,24 +169,24 @@ impl Interpreter {
         Some(saved)
     }
 
-    /// The registration id of a routine declared inside another one, under the
-    /// package that runs. A sub declared in a method compiles under the
-    /// method's scope key (`K::&<closure>/...`), but registers under `K`, and a
-    /// call of it does not switch packages ([`Self::enter_routine_package`]).
-    /// Without the id its `state` variables were the method's, and went on
-    /// counting in the method's next call.
+    /// The registration id of a routine declared in a method, under the package
+    /// that runs. The sub is compiled under the method's class but registered
+    /// under the running package, which a method's body does not switch, and a
+    /// call of it does not switch packages either. Without the id its `state`
+    /// variables were the method's, and went on counting in the method's next
+    /// call. Asked only when the routine's own package has no id for the name.
     // Cost: O(1).
     pub(super) fn nested_routine_registration_id(
         &self,
         cf: &CompiledFunction,
         name: crate::symbol::Symbol,
     ) -> Option<i64> {
-        if !cf.package_is_routine_scoped() {
+        let running = self.current_package_sym();
+        if running == cf.package_sym() {
             return None;
         }
         self.registration_callable_id(crate::runtime::runtime_var_meta::called_routine_id_key(
-            self.current_package_sym(),
-            name,
+            running, name,
         ))
     }
 
